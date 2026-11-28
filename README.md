@@ -146,6 +146,9 @@ provider, and Toxiproxy breaks connections. They check what only the whole syste
 - usage, leases and evictions;
 - the errors before and during a stream.
 
+CI runs all three on every pull request, and uploads the coverage to Codecov, which fails a pull request whose new
+or changed lines are less than 90% covered.
+
 ## Configuration
 
 - **DEALER** (`dealer/src/main/resources/application.yml`):
