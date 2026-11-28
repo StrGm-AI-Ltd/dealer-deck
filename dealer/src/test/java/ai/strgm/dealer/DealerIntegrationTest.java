@@ -36,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
@@ -49,6 +50,9 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(classes = DealerApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "dealer.timers.keep-alive-seconds=1", "dealer.timers.tick-millis=100", "dealer.timers.deck-refresh-millis=200",
         "dealer.timers.min-lease-seconds=1", "dealer.timers.idle-seconds=60"})
+// the context's DEALER keeps refreshing its DECK servers on a timer: closed after the class, it can't call the WireMock
+// that stops with it, or log into the next test class's output
+@DirtiesContext
 class DealerIntegrationTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().version(HTTP_1_1).build();
