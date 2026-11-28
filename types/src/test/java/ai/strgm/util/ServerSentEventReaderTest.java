@@ -3,10 +3,12 @@ package ai.strgm.util;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 /** How a stream of server-sent events is split into events, each kept as it was sent. */
@@ -31,5 +33,19 @@ class ServerSentEventReaderTest {
             assertEquals(new ServerSentEvent("data: x\n", List.of("x")), reader.nextEvent());
             assertNull(reader.nextEvent());
         }
+    }
+
+    /** Closing the reader closes the stream it reads, which releases the connection the events came over. */
+    @Test
+    void closingTheReaderClosesItsStream() throws IOException {
+        final var closed = new AtomicBoolean();
+        final var stream = new ByteArrayInputStream(new byte[0]) {
+            @Override
+            public void close() {
+                closed.set(true);
+            }
+        };
+        new ServerSentEventReader(stream).close();
+        assertTrue(closed.get());
     }
 }

@@ -18,8 +18,5 @@ dependencies {
     // validates requests against the constraints the generated server interfaces carry (e.g. POST /leases)
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
-    testImplementation 'org.springframework.boot:spring-boot-starter-test'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation testFixtures(project(':api'))
 }
-
-tasks.named('test') { useJUnitPlatform() }

@@ -126,6 +126,16 @@ java -jar dealer/build/libs/dealer.jar                                  # :8080 
 | `deck-stub` | The simulated local DECK server |
 | `dealer-ui` | The DEALER UI (Vaadin 25) |
 
+## Tests
+
+```bash
+./gradlew build             # the unit and integration tests, and each module's coverage gate
+./gradlew pitest            # mutation testing: each module's tests must kill at least 80% of PIT's mutants
+```
+
+`build` fails when a module's tests cover less than 90% of its lines or 80% of its branches (JaCoCo). Generated
+code and the application classes are left out.
+
 ## Configuration
 
 - **DEALER** (`dealer/src/main/resources/application.yml`):

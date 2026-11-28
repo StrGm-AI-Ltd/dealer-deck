@@ -36,9 +36,10 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.LongConsumer;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -80,12 +81,20 @@ public class StubServer extends AbstractDeckServer {
             + "and keep side effects at the edges of the system so the core stays easy to reason about.").split(" ");
 
     private final StubProperties stubProperties;
-    private final Map<String, String> loaded = new LinkedHashMap<>(Map.of("w1", "small-a", "w2", "small-b"));
+    /** Waits out a simulated duration, in milliseconds: {@code Thread.sleep}, or a test's recorder, so timing is deterministic. */
+    private final LongConsumer sleeper;
+    /** Each worker's loaded profile, in the workers' order: w1, then w2. */
+    private final Map<String, String> loaded = new LinkedHashMap<>();
 
+    @Autowired
     public StubServer(final DeckProperties properties, final StubProperties stubProperties, final ObjectMapper mapper) {
+        this(properties, stubProperties, mapper, StubServer::sleep);
+    }
+
+    StubServer(final DeckProperties properties, final StubProperties stubProperties, final ObjectMapper mapper, final LongConsumer sleeper) {
         super(properties, mapper);
         this.stubProperties = stubProperties;
-        loaded.clear();
+        this.sleeper = sleeper;
         loaded.put("w1", "small-a");
         loaded.put("w2", "small-b");
     }
@@ -192,7 +201,7 @@ public class StubServer extends AbstractDeckServer {
         if (!isLoaded) {
             profileDef.workers().forEach(worker -> loaded.put(worker, LOADING_PREFIX + profileDef.id()));
             Thread.ofVirtual().start(() -> {
-                sleep(scaled(profileDef.loadMs()));
+                sleeper.accept(scaled(profileDef.loadMs()));
                 synchronized (lock) {
                     profileDef.workers().forEach(worker -> loaded.put(worker, profileDef.id().value()));
                     markReady(leaseRecord);
@@ -230,13 +239,13 @@ public class StubServer extends AbstractDeckServer {
         final ChatStream chatStream = out -> {
             final var deadline = Instant.now().plus(Duration.ofSeconds(stubProperties.loadingWaitSeconds()));
             while (isLoading(leaseRecord) && Instant.now().isBefore(deadline)) {
-                sleep(stubProperties.loadingPollMillis());
+                sleeper.accept(stubProperties.loadingPollMillis());
             }
-            sleep(timeToFirstTokenMillis(profileDef, promptTokens, speed));
+            sleeper.accept(timeToFirstTokenMillis(profileDef, promptTokens, speed));
             final var chunks = new ChatChunkWriter(out, mapper, "chatcmpl-" + leaseRecord.id(), Instant.now(), profileDef.model());
             for (int tokenIndex = 0; tokenIndex < completionTokens; tokenIndex++) {
                 chunks.writeContent(WORDS[tokenIndex] + " ", tokenIndex == 0);
-                sleep(millisPerToken(speed));
+                sleeper.accept(millisPerToken(speed));
             }
             chunks.writeFinish("stop");
             if (includeUsage) {

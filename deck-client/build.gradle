@@ -15,4 +15,5 @@ dependencyManagement {
 dependencies {
     api project(':api')
     api 'tools.jackson.core:jackson-databind'
+    testImplementation testFixtures(project(':api'))
 }

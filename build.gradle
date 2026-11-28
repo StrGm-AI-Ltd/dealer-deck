@@ -4,6 +4,7 @@ plugins {
     id 'com.vaadin' version '25.2.8' apply false
     id 'org.openapi.generator' version '7.27.0' apply false
     id 'net.ltgt.errorprone' version '5.2.0' apply false
+    id 'info.solidsoft.pitest' version '1.19.0' apply false
 }
 
 subprojects {
@@ -44,6 +45,80 @@ configure(subprojects.findAll { it.name != 'api' }) {
             error('CollectionIncompatibleType')
             option('NullAway:OnlyNullMarked', 'true')
             option('NullAway:JSpecifyMode', 'true')
+            // tests check for null with AssertJ (assertThat(event).isNotNull()), which NullAway then trusts
+            option('NullAway:HandleTestAssertionLibraries', 'true')
+        }
+    }
+}
+
+// Tests and coverage (CLAUDE.md §15.16): every hand-written module runs its JUnit Jupiter tests, JaCoCo measures them,
+// and `check` fails below 90% of lines and 80% of branches. Only an application's main class is left out; the generated
+// code lives in `api`, which isn't measured. The end-to-end tests run apart: `./gradlew functionalTest`.
+def coverageGate = [line: 0.90, branch: 0.80]
+configure(subprojects.findAll { !(it.name in ['api', 'functional-tests']) }) {
+    apply plugin: 'jacoco'
+    jacoco {
+        toolVersion = '0.8.16'
+    }
+    // Mutation testing: PIT changes the code (a > into >=, a removed call) and checks that a test fails.
+    // `./gradlew pitest` fails below an 80% mutation score. CI runs it; `build` doesn't, because it's slow.
+    // (its extension exists once the module applies Java, so it's configured below)
+    apply plugin: 'info.solidsoft.pitest'
+    plugins.withType(JavaPlugin).configureEach {
+        dependencies {
+            testImplementation 'org.springframework.boot:spring-boot-starter-test'
+            testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+            // WireMock stands in for the remote services a module calls; the shaded jar keeps its Jetty apart
+            testImplementation 'org.wiremock:wiremock-standalone:3.13.2'
+        }
+        // springdoc (Swagger UI) brings swagger-core 3, built on Jackson 3, which breaks the contract tests' validator
+        // (swagger-core 2); the code never uses springdoc, and the end-to-end tests check Swagger UI
+        configurations.named('testRuntimeClasspath') {
+            exclude group: 'org.springdoc'
+        }
+        def measuredClasses = {
+            files(sourceSets.main.output.classesDirs.collect { classesDir -> fileTree(classesDir) { exclude '**/*Application.class' } })
+        }
+        tasks.named('test') {
+            useJUnitPlatform()
+            finalizedBy 'jacocoTestReport'
+        }
+        tasks.named('jacocoTestReport') {
+            dependsOn 'test'
+            classDirectories.setFrom(measuredClasses())
+            reports {
+                xml.required = true
+                html.required = true
+            }
+        }
+        tasks.named('jacocoTestCoverageVerification') {
+            dependsOn 'test'
+            classDirectories.setFrom(measuredClasses())
+            violationRules {
+                rule {
+                    limit {
+                        counter = 'LINE'
+                        minimum = coverageGate.line
+                    }
+                    limit {
+                        counter = 'BRANCH'
+                        minimum = coverageGate.branch
+                    }
+                }
+            }
+        }
+        tasks.named('check') {
+            dependsOn 'jacocoTestCoverageVerification'
+        }
+        project.pitest {
+            pitestVersion = '1.30.2'
+            junit5PluginVersion = '1.2.3'
+            targetClasses = ['ai.strgm.*']
+            excludedClasses = ['*Application']
+            mutationThreshold = 80
+            outputFormats = ['HTML', 'XML']
+            timestampedReports = false
+            threads = Runtime.runtime.availableProcessors()
         }
     }
 }
