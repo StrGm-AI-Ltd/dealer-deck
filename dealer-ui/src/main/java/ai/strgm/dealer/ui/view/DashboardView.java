@@ -142,6 +142,7 @@ public class DashboardView extends VerticalLayout {
 
     @Override
     protected void onDetach(final DetachEvent event) {
+        // TODO(#117): this script is dropped with the detached element, so the browser's timer keeps running; move to UI polling
         getElement().executeJs("clearInterval($0.__dealerTimer)", getElement());
     }
 
