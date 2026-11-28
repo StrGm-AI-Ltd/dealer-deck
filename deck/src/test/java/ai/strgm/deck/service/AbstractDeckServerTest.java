@@ -1,0 +1,155 @@
+package ai.strgm.deck.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import ai.strgm.deck.api.model.LeaseState;
+import ai.strgm.deck.config.DeckProperties;
+import ai.strgm.deck.exception.LeaseInactiveException;
+import ai.strgm.deck.exception.UnknownLeaseException;
+import ai.strgm.deck.model.LeaseRecord;
+import ai.strgm.deck.model.LeaseSnapshot;
+import ai.strgm.deck.model.OfferedProfiles;
+import ai.strgm.deck.model.ServerState;
+import ai.strgm.types.ChatRequest;
+import ai.strgm.types.LeaseId;
+import ai.strgm.types.ProfileId;
+import ai.strgm.types.ServerName;
+import ai.strgm.types.SessionRef;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+/** The lease store both DECK servers share, through a server that grants every lease, loading. */
+class AbstractDeckServerTest {
+    private static final ProfileId SMALL = new ProfileId("small-a");
+    private static final ProfileId LARGE = new ProfileId("large");
+    private static final SessionRef SESSION = new SessionRef("agent-a/s-1");
+    private static final SessionRef OTHER_SESSION = new SessionRef("agent-b/s-1");
+    private static final int RECENT_LEASES = 2;
+
+    private final GrantingServer server = new GrantingServer();
+
+    @Test
+    void aSessionThatAsksAgainForTheSameProfileGetsTheLeaseItHolds() {
+        final var first = server.acquireLease(SMALL, SESSION);
+        final var again = server.acquireLease(SMALL, SESSION);
+        assertThat(first.created()).isTrue();
+        assertThat(again.created()).isFalse();
+        assertThat(again.lease().id()).isEqualTo(first.lease().id());
+        assertThat(server.acquireLease(LARGE, SESSION).created()).isTrue();
+        assertThat(server.acquireLease(SMALL, OTHER_SESSION).created()).isTrue();
+    }
+
+    @Test
+    void aSessionWhoseLeaseEndedGetsANewOne() {
+        final var first = server.acquireLease(SMALL, SESSION);
+        server.releaseLease(first.lease().id());
+        final var next = server.acquireLease(SMALL, SESSION);
+        assertThat(next.created()).isTrue();
+        assertThat(next.lease().id()).isNotEqualTo(first.lease().id());
+    }
+
+    @Test
+    void theActiveLeasesCanBeFilteredByProfileAndSession() {
+        final var small = server.acquireLease(SMALL, SESSION).lease();
+        final var large = server.acquireLease(LARGE, SESSION).lease();
+        final var otherSmall = server.acquireLease(SMALL, OTHER_SESSION).lease();
+        server.releaseLease(large.id());
+        assertThat(ids(server.leases(null, null))).containsExactly(small.id(), otherSmall.id());
+        assertThat(ids(server.leases(SMALL, null))).containsExactly(small.id(), otherSmall.id());
+        assertThat(ids(server.leases(null, OTHER_SESSION))).containsExactly(otherSmall.id());
+        assertThat(ids(server.leases(SMALL, SESSION))).containsExactly(small.id());
+        assertThat(server.leases(LARGE, null)).isEmpty();
+        assertThat(server.activeLeaseIds(SMALL)).containsExactly(small.id(), otherSmall.id());
+        assertThat(server.activeLeaseRecords()).extracting(LeaseRecord::id).containsExactly(small.id(), otherSmall.id());
+    }
+
+    @Test
+    void aLeaseIsReleasedOrEvictedOnceAndStaysSo() {
+        final var released = server.acquireLease(SMALL, SESSION).lease();
+        final var evicted = server.acquireLease(LARGE, SESSION).lease();
+        server.releaseLease(released.id());
+        assertThat(server.evictLease(evicted.id()).state()).isEqualTo(LeaseState.EVICTED);
+        assertThat(server.evictLease(released.id()).state()).isEqualTo(LeaseState.RELEASED);
+        assertThat(server.lease(released.id()).state()).isEqualTo(LeaseState.RELEASED);
+    }
+
+    @Test
+    void anUnknownLeaseIsRefused() {
+        final var unknown = new LeaseId("lease-none");
+        assertThatThrownBy(() -> server.lease(unknown)).isInstanceOf(UnknownLeaseException.class).hasMessage("Unknown lease: lease-none");
+        assertThatThrownBy(() -> server.releaseLease(unknown)).isInstanceOf(UnknownLeaseException.class);
+        assertThatThrownBy(() -> server.evictLease(unknown)).isInstanceOf(UnknownLeaseException.class);
+        assertThatThrownBy(() -> server.activeLeaseRecord(unknown)).isInstanceOf(UnknownLeaseException.class);
+    }
+
+    @Test
+    void aChatOnlyGetsAnActiveLease() {
+        final var lease = server.acquireLease(SMALL, SESSION).lease();
+        assertThat(server.activeLeaseRecord(lease.id()).id()).isEqualTo(lease.id());
+        server.evictLease(lease.id());
+        assertThatThrownBy(() -> server.activeLeaseRecord(lease.id()))
+                .isInstanceOf(LeaseInactiveException.class)
+                .hasMessage("Lease " + lease.id() + " is evicted");
+    }
+
+    @Test
+    void aLoadingLeaseBecomesReadyAndCollectsUsage() {
+        final var leaseRecord = server.activeLeaseRecord(server.acquireLease(SMALL, SESSION).lease().id());
+        assertThat(server.isLoading(leaseRecord)).isTrue();
+        server.markReady(leaseRecord);
+        assertThat(server.isLoading(leaseRecord)).isFalse();
+        server.addUsage(leaseRecord, 10, 2, 3, true);
+        assertThat(server.lease(leaseRecord.id()).usage()).isEqualTo(new LeaseSnapshot.TokenUsage(10, 2, 3, true));
+    }
+
+    @Test
+    void theStateReportsOnlyTheMostRecentLeases() {
+        final var oldest = server.acquireLease(SMALL, SESSION).lease();
+        final var middle = server.acquireLease(LARGE, SESSION).lease();
+        final var newest = server.acquireLease(SMALL, OTHER_SESSION).lease();
+        assertThat(ids(server.allLeases())).containsExactly(oldest.id(), middle.id(), newest.id());
+        assertThat(ids(server.recentLeases())).containsExactly(middle.id(), newest.id());
+    }
+
+    @Test
+    void fewerLeasesThanTheLimitAreAllRecent() {
+        final var only = server.acquireLease(SMALL, SESSION).lease();
+        assertThat(ids(server.recentLeases())).containsExactly(only.id());
+    }
+
+    private static List<LeaseId> ids(final List<LeaseSnapshot> leases) {
+        return leases.stream()
+                .map(LeaseSnapshot::id)
+                .toList();
+    }
+
+    /** A server with unbounded capacity, whose leases start loading. */
+    private static final class GrantingServer extends AbstractDeckServer {
+        GrantingServer() {
+            super(new DeckProperties(new ServerName("test"), "deck-key", RECENT_LEASES), JsonMapper.builder().build());
+        }
+
+        @Override
+        protected LeaseRecord grantLease(final ProfileId profileId, final SessionRef sessionRef) {
+            return registerLease(profileId, sessionRef, LeaseState.LOADING);
+        }
+
+        @Override
+        public OfferedProfiles modelProfiles() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public ServerState state() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public ChatStream openChatStream(final LeaseId leaseId, final @Nullable String providerAuthorization, final ChatRequest chatRequest) {
+            throw new UnsupportedOperationException();
+        }
+    }
+}

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: DECK API
-  version: 0.5.0
+  version: 0.6.0
   description: >-
     One interface for every DECK server, local or external (D105). A DECK server publishes its
     capacity-aware model profiles and grants leases on them; DEALER routes and evicts
@@ -44,6 +44,8 @@ paths:
                   $ref: '#/components/examples/ExternalModelProfiles'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /leases:
     get:
       tags: [Leases]
@@ -91,6 +93,8 @@ paths:
                     usage: {cachedTokens: 0, completionTokens: 0, estimated: false, promptTokens: 0}
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
     post:
       tags: [Leases]
       operationId: acquireLease
@@ -163,6 +167,8 @@ paths:
                   $ref: '#/components/examples/LeaseBlocked'
                 budget:
                   $ref: '#/components/examples/LeaseBudgetInUse'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /leases/{leaseId}:
     parameters:
       - $ref: '#/components/parameters/LeaseId'
@@ -184,6 +190,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/UnknownLease'
+        '500':
+          $ref: '#/components/responses/InternalError'
     delete:
       tags: [Leases]
       operationId: releaseLease
@@ -195,6 +203,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/UnknownLease'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /leases/{leaseId}/evict:
     parameters:
       - $ref: '#/components/parameters/LeaseId'
@@ -221,6 +231,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/UnknownLease'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /v1/chat/completions:
     post:
       tags: [Chat]
@@ -228,7 +240,11 @@ paths:
       summary: OpenAI-compatible streaming chat completion on a leased profile
       description: >-
         Streaming only. The response is a server-sent event stream of `ChatCompletionChunk`
-        objects ending with `data: [DONE]`. The leased profile decides the model: the stub ignores the
+        objects, ending with `data: [DONE]` when the completion succeeds. If an external server's provider
+        stream breaks off, or ends before the completion does, after DECK has sent events, DECK sends an event
+        carrying an `ErrorResponse` (`data: {"error": {...}}`, type `upstream_error`) and ends the stream
+        without `[DONE]`; before any event, the failure is a `502`. An error event from the provider is passed
+        on the same way. The leased profile decides the model: the stub ignores the
         request's `model`, and an external server replaces it with the profile's model. An external server
         forwards `X-Provider-Authorization` to its provider as `Authorization`; in v0.5 DECK stores no
         provider credentials (D104).
@@ -331,7 +347,9 @@ paths:
               example:
                 error: {message: Provider nebius error 429, type: upstream_error}
         '502':
-          description: The provider's error response couldn't be read (external servers)
+          description: >-
+            The provider's error response couldn't be read, or its stream broke off or ended early before DECK
+            sent any event (external servers)
           content:
             application/json:
               schema:
@@ -361,6 +379,8 @@ paths:
                 $ref: 'common.yaml#/components/schemas/ErrorResponse'
               example:
                 error: {message: 'Provider nebius unreachable: request timed out', type: upstream_error, code: null, param: null}
+        '500':
+          $ref: '#/components/responses/InternalError'
   /metrics/state:
     get:
       tags: [Metrics]
@@ -380,6 +400,8 @@ paths:
                   $ref: '#/components/examples/ExternalState'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     bearerAuth:
@@ -395,6 +417,15 @@ components:
         $ref: 'common.yaml#/components/schemas/LeaseId'
       example: lease-24af55a1
   responses:
+    InternalError:
+      description: >-
+        An unexpected failure. The cause is logged; the response leaks none of its details.
+      content:
+        application/json:
+          schema:
+            $ref: 'common.yaml#/components/schemas/ErrorResponse'
+          example:
+            error: {message: Internal server error, type: server_error, code: null, param: null}
     Unauthorized:
       description: Missing or invalid DECK key
       content:
@@ -691,6 +722,7 @@ components:
       example: ready
     Prices:
       type: object
+      required: [inputPerMTok, cachedInputPerMTok, outputPerMTok]
       description: USD per 1M tokens (0 on the stub)
       properties:
         inputPerMTok:
@@ -719,6 +751,7 @@ components:
           example: 1
     Limitations:
       type: object
+      required: [leaseReductions]
       description: What a lease on this profile costs the server's other profiles
       properties:
         leaseReductions:
@@ -753,7 +786,7 @@ components:
       description: >-
         How the model's weights are stored, so DEALER can weigh quality against speed and cost when it plans a
         route. Null on a profile whose server doesn't know it.
-      required: [format]
+      required: [format, bitsPerWeight]
       properties:
         format:
           type: string
@@ -763,6 +796,7 @@ components:
           example: fp8
         bitsPerWeight:
           type: number
+          nullable: true
           format: double
           description: >-
             Nominal bits per weight, for comparing formats: e.g. 16 for `bf16`, 8 for `fp8`, 4 for `fp4` or
@@ -770,7 +804,7 @@ components:
           example: 8
     ModelProfile:
       type: object
-      required: [id, model, contextWindow, readiness]
+      required: [id, model, provider, contextWindow, quantization, readiness, loadingTimeMs, limitations, prices, maxLeases, activeLeases, speeds]
       properties:
         id:
           $ref: 'common.yaml#/components/schemas/ProfileId'
@@ -778,17 +812,21 @@ components:
           $ref: 'common.yaml#/components/schemas/ModelName'
         provider:
           type: string
+          nullable: true
           description: The provider behind the server, e.g. `nebius` or `omlx`; null on the stub
           example: nebius
         contextWindow:
           type: integer
           example: 32768
         quantization:
-          $ref: '#/components/schemas/Quantization'
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Quantization'
         readiness:
           $ref: '#/components/schemas/Readiness'
         loadingTimeMs:
           type: integer
+          nullable: true
           description: >-
             How long a lease on this profile spends in `loading` when the profile is `unloaded`. Given whatever
             the current readiness, so DEALER can weigh the cost of coming back to the profile later. Null when
@@ -800,6 +838,7 @@ components:
           $ref: '#/components/schemas/Prices'
         maxLeases:
           type: integer
+          nullable: true
           description: >-
             The profile's instance budget: how many leases it allows at once. Absent means unbounded.
             External servers can set it per model, e.g. to cap the use of an expensive model (D106).
@@ -857,6 +896,7 @@ components:
           $ref: 'common.yaml#/components/schemas/SessionRef'
     Usage:
       type: object
+      required: [promptTokens, cachedTokens, completionTokens, estimated]
       properties:
         promptTokens:
           type: integer
@@ -876,7 +916,7 @@ components:
           example: false
     Lease:
       type: object
-      required: [id, profileId, state]
+      required: [id, profileId, sessionRef, state, createdAtMs, readyAtMs, usage]
       properties:
         id:
           $ref: 'common.yaml#/components/schemas/LeaseId'
@@ -893,6 +933,7 @@ components:
           example: 1795545070814
         readyAtMs:
           type: integer
+          nullable: true
           format: int64
           description: When the lease became `ready`, in Unix milliseconds; null while it's `loading`
           example: 1795545070814
@@ -912,6 +953,7 @@ components:
           example: [lease-24af55a1]
     Worker:
       type: object
+      required: [id, loadedProfile, state]
       description: A simulated worker (stub only)
       properties:
         id:
@@ -932,7 +974,7 @@ components:
       example: leased
     DeckState:
       type: object
-      required: [server, implementation, profiles, leases]
+      required: [server, implementation, provider, workers, profiles, leases, spendUsd]
       properties:
         server:
           $ref: 'common.yaml#/components/schemas/ServerName'
@@ -940,6 +982,7 @@ components:
           $ref: '#/components/schemas/Implementation'
         provider:
           type: string
+          nullable: true
           description: The provider behind the server, e.g. `nebius` or `omlx`; null on the stub
           example: nebius
         workers:

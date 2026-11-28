@@ -1,0 +1,19 @@
+# Codecov: each pull request's added and changed lines must be 90% covered (codecov/patch), and the
+# whole repository's coverage mustn't drop (codecov/project). Each module's own JaCoCo gate in the build checks its
+# coverage as a whole.
+coverage:
+  status:
+    patch:
+      default:
+        target: 90%
+    project:
+      default:
+        target: auto
+        threshold: 0.5%
+comment:
+  layout: "condensed_header, diff, files"
+ignore:
+  # generated from the OpenAPI documents
+  - "api/**"
+  - "functional-tests/**"
+  - "**/*Application.java"

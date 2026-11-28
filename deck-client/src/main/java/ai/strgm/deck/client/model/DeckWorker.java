@@ -1,0 +1,6 @@
+package ai.strgm.deck.client.model;
+
+import ai.strgm.deck.api.model.WorkerState;
+
+/** A worker on a DECK server, as the server reports it: the profile it has loaded (or is loading), and its state. */
+public record DeckWorker(String id, String loadedProfile, WorkerState state) {}

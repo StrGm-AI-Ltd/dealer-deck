@@ -117,12 +117,37 @@ java -jar dealer/build/libs/dealer.jar                                  # :8080 
 
 | Module | What it is |
 |---|---|
+| `types` | The microtypes (identifiers, names and bounded values) and small utilities DEALER and DECK share (`ai.strgm.util`) |
 | `api` | The OpenAPI documents (the single source of truth) and the code generated from them |
+| `deck-client` | DECK's client (`ai.strgm.deck.client`): one `DeckClient` per DECK server, used by DEALER and the DEALER UI |
 | `dealer` | The router (Spring Boot 4, Java 21) |
 | `deck` | What every DECK server shares (`ai.strgm.deck`): the DECK API's web layer, the `DeckServer` interface and the lease store |
 | `deck-openai` | The DECK server backed by an OpenAI-compatible provider: Nebius by default, or a local server such as oMLX |
 | `deck-stub` | The simulated local DECK server |
 | `dealer-ui` | The DEALER UI (Vaadin 25) |
+| `functional-tests` | End-to-end tests of DEALER and both DECK servers, run from their boot jars in containers |
+
+## Tests
+
+```bash
+./gradlew build             # the unit and integration tests, and each module's coverage gate
+./gradlew pitest            # mutation testing: each module's tests must kill at least 80% of PIT's mutants
+./gradlew functionalTest    # end-to-end: DEALER and both DECK servers in containers (needs Docker)
+```
+
+`build` fails when a module's tests cover less than 90% of its lines or 80% of its branches (JaCoCo). Generated
+code and the application classes are left out.
+
+The functional tests run the boot jars with Testcontainers on one Docker network. WireMock stands in for the
+provider, and Toxiproxy breaks connections. They check what only the whole system shows:
+- events stream as they're produced;
+- DEALER keeps a silent stream alive;
+- a client that leaves frees its lease;
+- usage, leases and evictions;
+- the errors before and during a stream.
+
+CI runs all three on every pull request, and uploads the coverage to Codecov, which fails a pull request whose new
+or changed lines are less than 90% covered.
 
 ## Configuration
 
@@ -138,6 +163,8 @@ java -jar dealer/build/libs/dealer.jar                                  # :8080 
     - how long a request waits for its lease to be ready, and how often it asks DECK meanwhile;
     - how often idle leases are released and the queue is dispatched;
     - how often DEALER refreshes the DECK servers' model profiles;
+    - how long DECK may be silent before DEALER writes a keep-alive comment to the client: a write is
+      also how DEALER notices that a client has gone, and frees its lease;
   - `dealer.timeouts`: the connect and read timeouts of DEALER's calls to DECK, and of a forwarded chat
     request, whose time limit covers its whole stream;
   - `dealer.eviction-history`: how many eviction events `/metrics/state` keeps.

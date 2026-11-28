@@ -26,6 +26,7 @@ dealer:
     readiness-poll-millis: 150
     tick-millis: 500
     deck-refresh-millis: 1000
+    keep-alive-seconds: 5
   timeouts:
     deck-connect-seconds: 2
     deck-read-seconds: 10

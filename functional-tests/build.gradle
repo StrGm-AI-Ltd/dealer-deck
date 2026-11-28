@@ -1,0 +1,39 @@
+import org.springframework.boot.gradle.plugin.SpringBootPlugin
+
+plugins {
+    id 'java'
+}
+
+// End-to-end tests of DEALER and the DECK servers together: the boot jars run in containers
+// (Testcontainers) on one network, WireMock stands in for the provider, and Toxiproxy breaks connections. They need
+// Docker, so `check` doesn't run them: run `./gradlew functionalTest`.
+testing {
+    suites {
+        functionalTest(JvmTestSuite) {
+            useJUnitJupiter()
+            dependencies {
+                implementation platform(SpringBootPlugin.BOM_COORDINATES)
+                implementation 'org.testcontainers:testcontainers-junit-jupiter'
+                implementation 'org.testcontainers:testcontainers-toxiproxy'
+                implementation 'org.wiremock:wiremock-standalone:3.13.2'
+                implementation 'org.assertj:assertj-core'
+                implementation 'org.awaitility:awaitility'
+                implementation 'tools.jackson.core:jackson-databind'
+                implementation 'org.jspecify:jspecify'
+                runtimeOnly 'ch.qos.logback:logback-classic'
+            }
+            targets {
+                all {
+                    testTask.configure {
+                        dependsOn ':dealer:bootJar', ':deck-stub:bootJar', ':deck-openai:bootJar'
+                        ['dealer', 'deck-stub', 'deck-openai'].each { application ->
+                            def bootJar = rootProject.file("$application/build/libs/${application}.jar")
+                            inputs.file(bootJar).withPropertyName("${application}BootJar")
+                            systemProperty "functional.jar.$application", bootJar.absolutePath
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

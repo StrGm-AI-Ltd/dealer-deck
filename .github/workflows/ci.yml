@@ -1,0 +1,83 @@
+# CI: the build (unit and integration tests, and JaCoCo's coverage gate), with its coverage sent to
+# Codecov, whose codecov/patch status gates the coverage of each pull request's new code; the end-to-end tests; and PIT's
+# mutation testing. Each is a job of its own, so a slow one doesn't hold up the others' results.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run on its previous commit, whose result no longer counts. Runs on main are
+# never cancelled, so each of its commits gets its full run and Codecov upload.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build, unit and integration tests, coverage gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Codecov's upload authenticates with an OIDC token instead of a stored secret
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-java@v6.2.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6.4.1
+      - run: ./gradlew build
+      - name: Send the coverage to Codecov
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@v7.1.1
+        with:
+          use_oidc: true
+          fail_ci_if_error: true
+      - name: Keep the test and coverage reports of a failed build
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: build-reports
+          path: '**/build/reports/'
+
+  functional:
+    name: End-to-end tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-java@v6.2.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6.4.1
+      - run: ./gradlew functionalTest
+      - name: Keep the end-to-end test reports
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: functional-test-reports
+          path: functional-tests/build/reports/
+
+  mutation:
+    name: Mutation tests (PIT)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-java@v6.2.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6.4.1
+      - run: ./gradlew pitest
+      - name: Keep PIT's reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: mutation-reports
+          path: '**/build/reports/pitest/'
