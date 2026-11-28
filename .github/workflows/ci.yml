@@ -11,6 +11,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run on its previous commit, whose result no longer counts. Runs on main are
+# never cancelled, so each of its commits gets its full run and Codecov upload.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     name: Build, unit and integration tests, coverage gate
