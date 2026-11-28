@@ -39,6 +39,22 @@ final class DealerState {
                 .count();
     }
 
+    /** Ends a lease on the OpenAI-compatible DECK directly, as DECK's own API or another router could; DECK's status. */
+    static int releaseOnDeckOpenAi(final String leaseId) {
+        final var request = HttpRequest.newBuilder(DealerDeckStack.stack().deckOpenAi().resolve("/leases/" + leaseId))
+                .header("Authorization", "Bearer " + DealerDeckStack.DECK_OPENAI_KEY)
+                .DELETE()
+                .build();
+        try {
+            return HTTP_CLIENT.send(request, BodyHandlers.discarding()).statusCode();
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(exception);
+        }
+    }
+
     private static JsonNode get(final URI uri, final String key) {
         final var request = HttpRequest.newBuilder(uri)
                 .header("Authorization", "Bearer " + key)

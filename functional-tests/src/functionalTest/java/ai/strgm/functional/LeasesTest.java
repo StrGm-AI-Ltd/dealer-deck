@@ -5,17 +5,24 @@ import static ai.strgm.functional.Chats.AGENT_A_KEY;
 import static ai.strgm.functional.DealerDeckStack.FAKE;
 import static ai.strgm.functional.DealerDeckStack.IDLE_TIMEOUT;
 import static ai.strgm.functional.DealerDeckStack.STREAM_MODEL;
+import static java.util.concurrent.TimeUnit.MINUTES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
-/** A session keeps its lease across requests, shares one lease between concurrent requests, and loses it once idle. */
+/**
+ * A session keeps its lease across requests, shares one lease between concurrent requests, loses it once idle, and gets a
+ * new one, unnoticed, when DECK no longer has it.
+ */
 class LeasesTest extends FunctionalTest {
     private static final String STREAM_PROFILE = FAKE + "/" + STREAM_MODEL;
+    /** How often a retrying agent sends a request: well within the stack's idle timeout, so the session never idles. */
+    private static final Duration AGENT_RETRY_INTERVAL = Duration.ofMillis(500);
 
     @Test
     void aSessionKeepsItsLeaseAcrossRequests() throws Exception {
@@ -53,6 +60,59 @@ class LeasesTest extends FunctionalTest {
         completeChat(sessionId);
         await().atMost(IDLE_TIMEOUT.plusSeconds(3)).untilAsserted(() ->
                 assertThat(DealerState.session(AGENT_A, sessionId).path("lease_state").asString()).isEqualTo("released_idle"));
+    }
+
+    /** #118: a lease DECK has ended while the session still holds it costs the agent nothing; its next request gets a new lease. */
+    @Test
+    void aLeaseDeckHasEndedIsReplacedWithoutTheAgentNoticing() throws Exception {
+        ProviderStubs.streams(STREAM_MODEL, 3, Duration.ofMillis(50));
+        final var sessionId = newSessionId();
+        completeChat(sessionId);
+        final var lostLeaseId = DealerState.session(AGENT_A, sessionId).path("lease_id").asString();
+        assertThat(DealerState.releaseOnDeckOpenAi(lostLeaseId)).isEqualTo(204);
+        assertThat(completeChat(sessionId)).extracting(ArrivedEvent::data).last().isEqualTo("[DONE]");
+        assertTheSessionHoldsANewLease(sessionId, lostLeaseId);
+        assertThat(DealerState.session(AGENT_A, sessionId).path("requests").asInt()).isEqualTo(2);
+    }
+
+    /**
+     * #118 with #103: a DECK restart loses its leases. An agent keeps working through it: its requests fail while DECK is
+     * down, and keep the session from idling, so the session still holds the lost lease when DECK is back. Its first
+     * request then completes, on a new lease.
+     */
+    @Test
+    void aDeckRestartCostsTheSessionNoFailedRequestOnceDeckIsBack() throws Exception {
+        ProviderStubs.streams(STREAM_MODEL, 3, Duration.ofMillis(50));
+        final var sessionId = newSessionId();
+        completeChat(sessionId);
+        final var lostLeaseId = DealerState.session(AGENT_A, sessionId).path("lease_id").asString();
+        final var restarted = new AtomicBoolean();
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            final var agent = executor.submit(() -> {
+                while (!restarted.get()) {
+                    // what these requests get while DECK is down doesn't matter: they keep the session from idling
+                    try (var chat = Chats.open(AGENT_A_KEY, sessionId, STREAM_PROFILE, false, 50)) {
+                        chat.status();
+                    }
+                    Thread.sleep(AGENT_RETRY_INTERVAL);
+                }
+                return null;
+            });
+            STACK.restartDeckOpenAi();
+            restarted.set(true);
+            agent.get(1, MINUTES);
+        }
+        assertThat(completeChat(sessionId)).extracting(ArrivedEvent::data).last().isEqualTo("[DONE]");
+        assertTheSessionHoldsANewLease(sessionId, lostLeaseId);
+    }
+
+    private static void assertTheSessionHoldsANewLease(final String sessionId, final String lostLeaseId) {
+        await().atMost(Duration.ofSeconds(2)).untilAsserted(() -> {
+            final var session = DealerState.session(AGENT_A, sessionId);
+            assertThat(session.path("lease_id").asString()).isNotEqualTo(lostLeaseId);
+            assertThat(session.path("lease_state").asString()).isEqualTo("ready");
+            assertThat(session.path("in_flight").asInt()).isZero();
+        });
     }
 
     private static List<ArrivedEvent> completeChat(final String sessionId) throws Exception {

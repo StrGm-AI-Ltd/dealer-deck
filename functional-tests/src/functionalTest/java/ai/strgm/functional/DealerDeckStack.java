@@ -97,6 +97,12 @@ final class DealerDeckStack {
         return baseUri(deckOpenAi);
     }
 
+    /** Restarts the OpenAI-compatible DECK, which loses the leases it keeps in memory (#103), as a deploy or a crash would. */
+    void restartDeckOpenAi() {
+        deckOpenAi.stop();
+        deckOpenAi.start();
+    }
+
     /** The provider behind the OpenAI-compatible DECK. */
     WireMock provider() {
         return provider;
