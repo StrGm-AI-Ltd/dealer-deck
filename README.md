@@ -220,4 +220,15 @@ The full design, with its decision record, is in the
 
 ## License
 
-Apache 2.0
+DEALER + DECK is source-available under [the Prosperity Public License 3.0.0](LICENSE.md). It isn't open source.
+
+- **Free for noncommercial use:** personal research, study, hobby projects and amateur pursuits, and use by charities,
+  educational institutions, public research organizations and government institutions, as the license lists them.
+- **A thirty-day trial for commercial use:** one trial per company, for all its personnel.
+- **After the trial, commercial use needs a commercial license:** see [strgm-ai.com](https://strgm-ai.com).
+
+Versions published before this change, up to and including commit [`725ca7a`](https://github.com/StrGm-AI-Ltd/dealer-deck/commit/725ca7a) on `main`, were offered under the
+Apache License 2.0 (this README said so from `8ced709`, 2026-11-24), which still applies to copies of them.
+
+Third-party files keep their own licenses: Gradle's wrapper (`gradlew`, `gradlew.bat` and `gradle/wrapper/`) is
+under the Apache License 2.0, and each dependency is under its own license.
