@@ -3,6 +3,7 @@ package ai.strgm.deck.client;
 import static ai.strgm.util.Nulls.mapNullable;
 import static java.util.Objects.requireNonNull;
 import static org.springframework.http.HttpStatus.CONFLICT;
+import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 import ai.strgm.deck.api.client.LeasesApi;
 import ai.strgm.deck.api.client.MetricsApi;
@@ -17,6 +18,7 @@ import ai.strgm.deck.client.config.DeckEndpoint;
 import ai.strgm.deck.client.config.DeckTimeouts;
 import ai.strgm.deck.client.exception.DeckConnectionException;
 import ai.strgm.deck.client.exception.DeckLeaseConflictException;
+import ai.strgm.deck.client.exception.DeckLeaseGoneException;
 import ai.strgm.deck.client.exception.DeckResponseException;
 import ai.strgm.deck.client.model.DeckLease;
 import ai.strgm.deck.client.model.DeckProfile;
@@ -31,6 +33,7 @@ import ai.strgm.types.ProfileId;
 import ai.strgm.types.SessionRef;
 import ai.strgm.types.TokenPrices;
 import ai.strgm.util.AuthorizationHeaders;
+import ai.strgm.util.JsonFields;
 import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -46,6 +49,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.support.RestClientAdapter;
 import org.springframework.web.service.invoker.HttpServiceProxyFactory;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -62,6 +66,9 @@ import tools.jackson.databind.node.ObjectNode;
  * </ul>
  */
 public final class DeckClient {
+    /** The error type of DECK's 409 for a chat on a lease that has ended (deck.yaml's chat operation). */
+    private static final String LEASE_INACTIVE = "lease_inactive";
+
     private final String baseUrl;
     private final ModelProfilesApi modelProfilesApi;
     private final LeasesApi leasesApi;
@@ -127,8 +134,16 @@ public final class DeckClient {
         }
     }
 
+    /** A lease, as DECK reports it; {@link DeckLeaseGoneException} if DECK doesn't know it, e.g. after a restart. */
     public DeckLease lease(final LeaseId leaseId) {
-        return deckLease(call(() -> requireNonNull(leasesApi.getLease(leaseId).getBody(), "no lease in the response")));
+        try {
+            return deckLease(call(() -> requireNonNull(leasesApi.getLease(leaseId).getBody(), "no lease in the response")));
+        } catch (DeckResponseException exception) {
+            if (exception.status() == NOT_FOUND.value()) {
+                throw new DeckLeaseGoneException(exception.status(), exception.body());
+            }
+            throw exception;
+        }
     }
 
     public void releaseLease(final LeaseId leaseId) {
@@ -168,9 +183,32 @@ public final class DeckClient {
         final var deckRequest = (ObjectNode) mapper.readTree(chatRequest.json());
         deckRequest.put("model", modelName.value());
         deckRequest.putObject("stream_options").put("include_usage", true);
-        final var events = call(() -> chatStreamApi.openChatStream(leaseId, providerAuthorization, deckRequest.toString()));
+        final InputStream events;
+        try {
+            events = call(() -> chatStreamApi.openChatStream(leaseId, providerAuthorization, deckRequest.toString()));
+        } catch (DeckResponseException exception) {
+            if (leaseGone(exception)) {
+                throw new DeckLeaseGoneException(exception.status(), exception.body());
+            }
+            throw exception;
+        }
         // an empty body is a stream that ended at once, before the completion did
         return new DeckChatStream(events == null ? InputStream.nullInputStream() : events, mapper);
+    }
+
+    /** Whether DECK refused a chat because its lease is gone: {@code 404} (unknown), or {@code 409} of type {@code lease_inactive}. */
+    private boolean leaseGone(final DeckResponseException refusal) {
+        return refusal.status() == NOT_FOUND.value()
+                || refusal.status() == CONFLICT.value() && LEASE_INACTIVE.equals(errorType(refusal.body()));
+    }
+
+    /** The type of DECK's error body. A body that isn't JSON has none: it isn't DECK's documented error, so it's no lease-gone answer either. */
+    private String errorType(final String deckErrorBody) {
+        try {
+            return JsonFields.text(mapper.readTree(deckErrorBody).path("error").path("type"));
+        } catch (JacksonException exception) {
+            return "";
+        }
     }
 
     /** Makes a request, and turns an error status or a connection failure into this client's exceptions. */

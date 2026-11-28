@@ -25,6 +25,7 @@ import ai.strgm.deck.client.config.DeckEndpoint;
 import ai.strgm.deck.client.config.DeckTimeouts;
 import ai.strgm.deck.client.exception.DeckConnectionException;
 import ai.strgm.deck.client.exception.DeckLeaseConflictException;
+import ai.strgm.deck.client.exception.DeckLeaseGoneException;
 import ai.strgm.deck.client.exception.DeckResponseException;
 import ai.strgm.deck.client.model.DeckChatEvent.Kind;
 import ai.strgm.deck.client.model.DeckLease;
@@ -65,6 +66,8 @@ class DeckClientTest {
     private static final String DECK_KEY = "deck-key";
     private static final String PROVIDER_CREDENTIAL = "provider-secret";
     private static final LeaseId LEASE_ID = new LeaseId("lease-1");
+    private static final ModelName CHAT_MODEL = new ModelName("stub/small-a");
+    private static final ChatRequest CHAT_REQUEST = ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON);
     private static final String LEASE = """
             {"id": "lease-1", "profileId": "nebius/large", "sessionRef": "agent-a/s-1", "state": "ready", "createdAtMs": 1795545071000,
              "readyAtMs": 1795545074000, "usage": {"promptTokens": 0, "cachedTokens": 0, "completionTokens": 0, "estimated": false}}""";
@@ -144,6 +147,60 @@ class DeckClientTest {
                     assertThat(error.status()).isEqualTo(404);
                     assertThat(error.body()).isEqualTo(errorBody);
                 });
+    }
+
+    /** DECK refuses a chat on a lease it has ended ({@code 409 lease_inactive}) or doesn't know ({@code 404}): the lease is gone (#118). */
+    @Test
+    void aChatOnALeaseDeckEndedOrDoesntKnowIsALeaseGone() {
+        final var inactive = "{\"error\": {\"message\": \"Lease lease-1 is released\", \"type\": \"lease_inactive\", \"code\": null, \"param\": null}}";
+        final var unknown = "{\"error\": {\"message\": \"Unknown lease: lease-2\", \"type\": \"not_found\", \"code\": null, \"param\": null}}";
+        DECK.stubFor(post("/v1/chat/completions").withHeader("X-Lease-Id", equalTo("lease-1"))
+                .willReturn(aResponse().withStatus(409).withHeader("Content-Type", "application/json").withBody(inactive)));
+        DECK.stubFor(post("/v1/chat/completions").withHeader("X-Lease-Id", equalTo("lease-2"))
+                .willReturn(aResponse().withStatus(404).withHeader("Content-Type", "application/json").withBody(unknown)));
+        assertThatThrownBy(() -> deckClient.openChatStream(LEASE_ID, CHAT_MODEL, CHAT_REQUEST)).isInstanceOfSatisfying(DeckLeaseGoneException.class, gone -> {
+            assertThat(gone.status()).isEqualTo(409);
+            assertThat(gone.body()).isEqualTo(inactive);
+        });
+        assertThatThrownBy(() -> deckClient.openChatStream(new LeaseId("lease-2"), CHAT_MODEL, CHAT_REQUEST))
+                .isInstanceOfSatisfying(DeckLeaseGoneException.class, gone -> assertThat(gone.status()).isEqualTo(404));
+    }
+
+    /** A lease DECK doesn't know, e.g. after a restart, is gone (#118). */
+    @Test
+    void aLeaseDeckDoesntKnowIsGone() {
+        final var unknown = "{\"error\": {\"message\": \"Unknown lease: lease-1\", \"type\": \"not_found\", \"code\": null, \"param\": null}}";
+        DECK.stubFor(get("/leases/lease-1").willReturn(aResponse().withStatus(404).withHeader("Content-Type", "application/json").withBody(unknown)));
+        assertThatThrownBy(() -> deckClient.lease(LEASE_ID)).isInstanceOfSatisfying(DeckLeaseGoneException.class, gone -> assertThat(gone.body()).isEqualTo(unknown));
+        // any other refusal stays an ordinary one
+        DECK.stubFor(get("/leases/lease-2").willReturn(aResponse().withStatus(500).withHeader("Content-Type", "application/json")
+                .withBody("{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"code\": null, \"param\": null}}")));
+        assertThatThrownBy(() -> deckClient.lease(new LeaseId("lease-2")))
+                .isInstanceOfSatisfying(DeckResponseException.class, refusal -> assertThat(refusal).isNotInstanceOf(DeckLeaseGoneException.class));
+    }
+
+    /** Any other refusal of a chat stays an ordinary refusal: a 409 of another type, or one whose body isn't DECK's error. */
+    @Test
+    void anotherRefusalOfAChatIsNoLeaseGone() {
+        // the body that isn't JSON breaks the document, on purpose
+        responsesFollowTheContract = false;
+        final var conflict = "{\"error\": {\"message\": \"Busy\", \"type\": \"lease_conflict\", \"code\": null, \"param\": null}}";
+        DECK.stubFor(post("/v1/chat/completions").withHeader("X-Lease-Id", equalTo("lease-1"))
+                .willReturn(aResponse().withStatus(409).withHeader("Content-Type", "application/json").withBody(conflict)));
+        DECK.stubFor(post("/v1/chat/completions").withHeader("X-Lease-Id", equalTo("lease-2"))
+                .willReturn(aResponse().withStatus(409).withHeader("Content-Type", "text/html").withBody("<html>Conflict</html>")));
+        assertThatThrownBy(() -> deckClient.openChatStream(LEASE_ID, CHAT_MODEL, CHAT_REQUEST))
+                .isInstanceOfSatisfying(DeckResponseException.class, refusal -> assertThat(refusal).isNotInstanceOf(DeckLeaseGoneException.class));
+        assertThatThrownBy(() -> deckClient.openChatStream(new LeaseId("lease-2"), CHAT_MODEL, CHAT_REQUEST))
+                .isInstanceOfSatisfying(DeckResponseException.class, refusal -> {
+                    assertThat(refusal).isNotInstanceOf(DeckLeaseGoneException.class);
+                    assertThat(refusal.body()).isEqualTo("<html>Conflict</html>");
+                });
+        DECK.stubFor(post("/v1/chat/completions").withHeader("X-Lease-Id", equalTo("lease-3")).willReturn(aResponse().withStatus(401)
+                .withHeader("Content-Type", "application/json")
+                .withBody("{\"error\": {\"message\": \"Missing X-Provider-Authorization\", \"type\": \"authentication_error\", \"code\": null, \"param\": null}}")));
+        assertThatThrownBy(() -> deckClient.openChatStream(new LeaseId("lease-3"), CHAT_MODEL, CHAT_REQUEST))
+                .isInstanceOfSatisfying(DeckResponseException.class, refusal -> assertThat(refusal).isNotInstanceOf(DeckLeaseGoneException.class));
     }
 
     @Test

@@ -6,11 +6,13 @@ import static java.lang.Thread.currentThread;
 import static java.util.Comparator.comparing;
 import static java.util.Comparator.comparingInt;
 import static java.util.Comparator.reverseOrder;
+import static java.util.Objects.requireNonNullElse;
 
 import ai.strgm.dealer.client.DeckRegistry;
 import ai.strgm.dealer.config.DealerProperties;
 import ai.strgm.dealer.config.DealerProperties.ClientConfig;
 import ai.strgm.dealer.exception.LeaseBlockedException;
+import ai.strgm.dealer.exception.LeaseLostException;
 import ai.strgm.dealer.exception.LeaseUnavailableException;
 import ai.strgm.dealer.model.AutoTier;
 import ai.strgm.dealer.model.DeckServerRef;
@@ -153,6 +155,34 @@ public class Scheduler {
             session = sessions.computeIfAbsent(sessionKey(clientConfig, sessionId), sessionRef -> new Session(clientConfig, sessionId));
             session.recordRequest();
         }
+        return place(session, modelName, requestPriority);
+    }
+
+    /**
+     * DECK no longer has the lease {@code lostPlacement} is on (#118), as {@code loss} says: the session forgets it, if it
+     * still holds it, and the request is placed again, as {@link #placeRequest} places one, without being counted again.
+     * Another request that found the same loss may have placed the session on a new lease already: this one then uses
+     * it. The new placement is counted in flight, beside the lost one, which its caller ends with {@link #endRequest}.
+     */
+    public RequestPlacement replaceLostLease(final RequestPlacement lostPlacement, final LeaseLostException loss, final ModelName modelName,
+            final Priority requestPriority) {
+        synchronized (lock) {
+            if (lostPlacement.session().clearLostLease(lostPlacement.leaseId()) != null) {
+                // once per lost lease, not per request on it; a DECK restart loses every session's, so no stack trace
+                log.warn("{} ({}): placing {}'s requests again", loss.getMessage(), lossDetail(loss), lostPlacement.session().ref());
+            }
+        }
+        return place(lostPlacement.session(), modelName, requestPriority);
+    }
+
+    /** What DECK said about a lost lease: its answer, or that it reports the lease as ended. */
+    private static String lossDetail(final LeaseLostException loss) {
+        final var deckAnswer = loss.getCause();
+        return deckAnswer == null ? "DECK reports it as ended" : requireNonNullElse(deckAnswer.getMessage(), deckAnswer.getClass().getSimpleName());
+    }
+
+    /** Places a request the session has counted: on its lease, or on a new one it queues for. See {@link #placeRequest}. */
+    private RequestPlacement place(final Session session, final ModelName modelName, final Priority requestPriority) {
         while (true) {
             final LeaseRequest leaseRequest;
             // The choice below is made under the lock, so two requests can't both queue a lease request. The waiting
@@ -237,7 +267,8 @@ public class Scheduler {
 
     /**
      * Waits for the placement's lease to be ready, asking DECK until the session knows it is. Stops when the thread is
-     * interrupted: the request's client has gone.
+     * interrupted: the request's client has gone. Throws {@link LeaseLostException} when DECK no longer has the lease
+     * (#118): it ended it, or doesn't know it.
      */
     public void awaitReady(final RequestPlacement placement) {
         final var deadline = Instant.now().plus(Duration.ofSeconds(properties.timers().readinessTimeoutSeconds()));
@@ -251,6 +282,9 @@ public class Scheduler {
                 }
             }
             final var lease = decks.lease(placement.profileRef().serverRef(), placement.leaseId());
+            if (lease.state() == LeaseState.RELEASED || lease.state() == LeaseState.EVICTED) {
+                throw new LeaseLostException(placement.profileRef().serverRef().name(), placement.leaseId());
+            }
             if (lease.state() == LeaseState.READY) {
                 synchronized (lock) {
                     placement.session().markReady(lease);

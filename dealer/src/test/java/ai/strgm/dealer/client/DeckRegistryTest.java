@@ -23,9 +23,12 @@ import ai.strgm.dealer.config.DealerProperties.Timers;
 import ai.strgm.dealer.exception.DeckErrorException;
 import ai.strgm.dealer.exception.DeckUnreachableException;
 import ai.strgm.dealer.exception.LeaseBlockedException;
+import ai.strgm.dealer.exception.LeaseLostException;
 import ai.strgm.dealer.model.ModelProfileRef;
 import ai.strgm.deck.api.model.LeaseState;
 import ai.strgm.deck.client.exception.DeckConnectionException;
+import ai.strgm.deck.client.exception.DeckLeaseGoneException;
+import ai.strgm.deck.client.exception.DeckResponseException;
 import ai.strgm.types.ChatRequest;
 import ai.strgm.types.LeaseId;
 import ai.strgm.types.ModelName;
@@ -101,6 +104,8 @@ class DeckRegistryTest {
     void aServerThatStopsAnsweringKeepsItsLastProfiles(final CapturedOutput output) {
         DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
         final var registry = registry(null);
+        registry.refreshProfiles();
+        assertThat(output.getOut()).doesNotContain("is reachable again");
         DECK.stubFor(get("/model-profiles").willReturn(serverError()));
         registry.refreshProfiles();
         registry.refreshProfiles();
@@ -229,18 +234,61 @@ class DeckRegistryTest {
                 .withHeader("X-Provider-Authorization", equalTo("Bearer " + System.getenv("HOME"))));
     }
 
+    /** DECK refusing a chat because its lease is gone is a lost lease (#118), with the client's exception as its cause. */
+    @Test
+    void aChatOnALeaseDeckNoLongerHasIsALostLease() {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        DECK.stubFor(post("/v1/chat/completions").willReturn(aResponse().withStatus(409).withHeader("Content-Type", "application/json")
+                .withBody("{\"error\": {\"message\": \"Lease lease-1 is released\", \"type\": \"lease_inactive\", \"code\": null, \"param\": null}}")));
+        final var registry = registry(null);
+        final var chatRequest = ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON);
+        assertThatThrownBy(() -> registry.openChatStream(smallA(registry).serverRef(), new LeaseId("lease-1"), new ModelName("stub/small-a"), chatRequest))
+                .isInstanceOf(LeaseLostException.class)
+                .hasMessage("DECK server stub no longer has lease lease-1")
+                .hasCauseInstanceOf(DeckLeaseGoneException.class);
+    }
+
+    /**
+     * Reading a lease DECK doesn't know is a lost lease (#118); a server out of reach is unreachable, not an unhandled
+     * error; and any other refusal is DECK's, with the client's exception as its cause.
+     */
+    @Test
+    void readingALeaseMapsDecksAnswersToDealersExceptions() {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        DECK.stubFor(get("/leases/lease-1").willReturn(aResponse().withStatus(404).withHeader("Content-Type", "application/json")
+                .withBody("{\"error\": {\"message\": \"Unknown lease: lease-1\", \"type\": \"not_found\", \"code\": null, \"param\": null}}")));
+        DECK.stubFor(get("/leases/lease-2").willReturn(aResponse().withStatus(401).withHeader("Content-Type", "application/json")
+                .withBody("{\"error\": {\"message\": \"Missing or invalid API key\", \"type\": \"authentication_error\", \"code\": null, \"param\": null}}")));
+        final var registry = registry(null);
+        final var serverRef = smallA(registry).serverRef();
+        assertThatThrownBy(() -> registry.lease(serverRef, new LeaseId("lease-1")))
+                .isInstanceOf(LeaseLostException.class)
+                .hasMessage("DECK server stub no longer has lease lease-1")
+                .hasCauseInstanceOf(DeckLeaseGoneException.class);
+        assertThatThrownBy(() -> registry.lease(serverRef, new LeaseId("lease-2")))
+                .isInstanceOfSatisfying(DeckErrorException.class, error -> assertThat(error.deckErrorStatus()).isEqualTo(401))
+                .hasCauseInstanceOf(DeckResponseException.class);
+        final var gone = registry.servers().get(new ServerName("gone"));
+        assertThat(gone).isNotNull();
+        assertThatThrownBy(() -> registry.lease(gone, new LeaseId("lease-1")))
+                .isInstanceOf(DeckUnreachableException.class)
+                .hasMessage("DECK server gone unreachable")
+                .hasCauseInstanceOf(DeckConnectionException.class);
+    }
+
     @Test
     void aChatThatDeckRefusesOrCantTakeIsDealersOwnException() {
         DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
-        final var deckErrorBody = "{\"error\": {\"message\": \"Lease lease-1 is evicted\", \"type\": \"lease_inactive\", \"code\": null, \"param\": null}}";
-        DECK.stubFor(post("/v1/chat/completions").willReturn(aResponse().withStatus(409).withHeader("Content-Type", "application/json").withBody(deckErrorBody)));
+        final var deckErrorBody = "{\"error\": {\"message\": \"Provider nebius error 400\", \"type\": \"upstream_error\", \"code\": null, \"param\": null}}";
+        DECK.stubFor(post("/v1/chat/completions").willReturn(aResponse().withStatus(400).withHeader("Content-Type", "application/json").withBody(deckErrorBody)));
         final var registry = registry("NO_SUCH_VARIABLE_IN_THE_ENVIRONMENT");
         final var chatRequest = ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON);
         assertThatThrownBy(() -> registry.openChatStream(smallA(registry).serverRef(), new LeaseId("lease-1"), new ModelName("stub/small-a"), chatRequest))
                 .isInstanceOfSatisfying(DeckErrorException.class, error -> {
-                    assertThat(error.deckErrorStatus()).isEqualTo(409);
+                    assertThat(error.deckErrorStatus()).isEqualTo(400);
                     assertThat(error.deckErrorBody()).isEqualTo(deckErrorBody);
-                });
+                })
+                .hasCauseInstanceOf(DeckResponseException.class);
         final var gone = registry.servers().get(new ServerName("gone"));
         assertThat(gone).isNotNull();
         assertThatThrownBy(() -> registry.openChatStream(gone, new LeaseId("lease-1"), new ModelName("x"), chatRequest))

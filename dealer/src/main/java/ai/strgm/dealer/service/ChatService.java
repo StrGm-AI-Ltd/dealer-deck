@@ -38,6 +38,6 @@ public class ChatService {
                     + (clientConfig.externalRouting() ? "" : " (external routing is off for this client)"));
         }
         final var placement = scheduler.placeRequest(clientConfig, sessionId, modelName, priority);
-        return new ChatRelay(placement, chatRequest, scheduler, decks, keepAliveInterval);
+        return new ChatRelay(placement, chatRequest, modelName, priority, scheduler, decks, keepAliveInterval);
     }
 }

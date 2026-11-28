@@ -31,6 +31,7 @@ import ai.strgm.dealer.config.DealerProperties.ClientConfig;
 import ai.strgm.dealer.config.DealerProperties.Timeouts;
 import ai.strgm.dealer.config.DealerProperties.Timers;
 import ai.strgm.dealer.exception.LeaseBlockedException;
+import ai.strgm.dealer.exception.LeaseLostException;
 import ai.strgm.dealer.exception.LeaseUnavailableException;
 import ai.strgm.dealer.model.Eviction;
 import ai.strgm.dealer.model.LeaseRequestSnapshot;
@@ -53,14 +54,19 @@ import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
  * The scheduler, with DECK stood in for: which profiles a request may use, how it's placed on a lease or queued, how a
  * higher-priority client evicts, how leases idle out, and what it reports. Its tests use no real time but short timers.
  */
 @Timeout(30)
+@ExtendWith(OutputCaptureExtension.class)
 class SchedulerTest {
     private static final ModelName SMALL_A_MODEL = new ModelName("small-a");
     private static final ModelName LARGE_MODEL = new ModelName("large");
@@ -311,6 +317,69 @@ class SchedulerTest {
         }
     }
 
+    private static LeaseLostException lost(final RequestPlacement lostPlacement) {
+        return new LeaseLostException(lostPlacement.profileRef().serverRef().name(), lostPlacement.leaseId(), new IllegalStateException("DECK error 409"));
+    }
+
+    /**
+     * DECK no longer has the session's lease (#118): the request is placed on a new lease without being counted again,
+     * and in flight on both until its caller ends the lost placement. DECK has nothing left to release.
+     */
+    @Test
+    void aLostLeasesRequestIsPlacedOnANewLease() throws LeaseBlockedException {
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"), ready("lease-2"));
+        final var lostPlacement = place(AGENT_A, "s-1", SMALL_A_MODEL);
+        final var newPlacement = scheduler.replaceLostLease(lostPlacement, lost(lostPlacement), SMALL_A_MODEL, Priority.DEFAULT_REQUEST);
+        assertThat(newPlacement.leaseId()).isEqualTo(new LeaseId("lease-2"));
+        assertThat(session(AGENT_A, "s-1").inFlight()).isEqualTo(2);
+        assertThat(session(AGENT_A, "s-1").requests()).isEqualTo(1);
+        scheduler.endRequest(lostPlacement, 0, 0, 0);
+        final var lostAndReplaced = session(AGENT_A, "s-1");
+        assertThat(lostAndReplaced.inFlight()).isEqualTo(1);
+        assertThat(lostAndReplaced.leaseId()).isEqualTo(new LeaseId("lease-2"));
+        assertThat(lostAndReplaced.leaseState()).isEqualTo(SessionLeaseState.READY);
+        verify(decks, never()).releaseLease(any(), any());
+    }
+
+    /**
+     * Two requests on a lost lease: the first places the session on a new lease, and the second uses it, so DECK grants
+     * one. The loss is logged once, with what DECK said.
+     */
+    @Test
+    void twoRequestsOnALostLeaseShareTheNewOne(final CapturedOutput output) throws LeaseBlockedException {
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"), ready("lease-2"));
+        final var first = place(AGENT_A, "s-1", SMALL_A_MODEL);
+        final var second = place(AGENT_A, "s-1", SMALL_A_MODEL);
+        assertThat(second.leaseId()).isEqualTo(first.leaseId());
+        final var firstPlacedAgain = scheduler.replaceLostLease(first, lost(first), SMALL_A_MODEL, Priority.DEFAULT_REQUEST);
+        final var secondPlacedAgain = scheduler.replaceLostLease(second, lost(second), SMALL_A_MODEL, Priority.DEFAULT_REQUEST);
+        assertThat(firstPlacedAgain.leaseId()).isEqualTo(new LeaseId("lease-2"));
+        assertThat(secondPlacedAgain.leaseId()).isEqualTo(new LeaseId("lease-2"));
+        verify(decks, times(2)).acquireLease(any(), any());
+        final var lossLine = "DECK server stub no longer has lease lease-1 (DECK error 409): placing agent-a/s-1's requests again";
+        assertThat(output.getOut().split(Pattern.quote(lossLine), -1)).hasSize(2);
+    }
+
+    /**
+     * While a lost lease's request waits for a new lease, the session reports its lease as lost, and holds none. A lease
+     * DECK reports as ended is logged as such.
+     */
+    @Test
+    void aSessionWhoseLostLeasesRequestWaitsReportsTheLeaseLost(final CapturedOutput output) throws Exception {
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1")).thenThrow(new LeaseBlockedException(List.of(new LeaseId("lease-0"))));
+        final var lostPlacement = place(AGENT_A, "s-1", SMALL_A_MODEL);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            executor.submit(() -> scheduler.replaceLostLease(lostPlacement, new LeaseLostException(STUB.name(), lostPlacement.leaseId()), SMALL_A_MODEL,
+                    Priority.DEFAULT_REQUEST));
+            await().atMost(WAIT).untilAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(1));
+            final var waiting = session(AGENT_A, "s-1");
+            assertThat(waiting.leaseState()).isEqualTo(SessionLeaseState.LOST);
+            assertThat(waiting.leaseId()).isNull();
+            assertThat(output.getOut()).contains("DECK server stub no longer has lease lease-1 (DECK reports it as ended)");
+            executor.shutdownNow();
+        }
+    }
+
     /** A request for another model releases the session's lease once its requests end, so it never holds two (#64). */
     @Test
     void aModelSwitchReleasesTheOldLeaseFirst() throws Exception {
@@ -319,6 +388,20 @@ class SchedulerTest {
         scheduler.endRequest(place(AGENT_A, "s-1", SMALL_A_MODEL), 0, 0, 0);
         assertThat(place(AGENT_A, "s-1", LARGE_MODEL).leaseId()).isEqualTo(new LeaseId("lease-2"));
         verify(decks).releaseLease(STUB, new LeaseId("lease-1"));
+    }
+
+    /** A lease DECK reports as ended while its request waits for it to be ready is lost (#118), at once rather than at the timeout. */
+    @Test
+    void aLeaseThatEndsWhileLoadingIsLost() throws LeaseBlockedException {
+        scheduler = scheduler(30, 10, 1);
+        when(decks.acquireLease(LARGE, ref(AGENT_A, "s-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), LeaseState.LOADING, null));
+        when(decks.lease(STUB, new LeaseId("lease-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), LeaseState.EVICTED, null));
+        final var placement = place(AGENT_A, "s-1", LARGE_MODEL);
+        assertThatThrownBy(() -> scheduler.awaitReady(placement))
+                .isInstanceOf(LeaseLostException.class)
+                .hasMessage("DECK server stub no longer has lease lease-1");
+        when(decks.lease(STUB, new LeaseId("lease-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), LeaseState.RELEASED, null));
+        assertThatThrownBy(() -> scheduler.awaitReady(placement)).isInstanceOf(LeaseLostException.class);
     }
 
     @Test

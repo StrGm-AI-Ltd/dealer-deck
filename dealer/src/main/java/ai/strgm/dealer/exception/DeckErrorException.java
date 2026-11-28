@@ -1,12 +1,19 @@
 package ai.strgm.dealer.exception;
 
+import org.jspecify.annotations.Nullable;
+
 /** A DECK server refused a chat request, with its status and error body, which DEALER passes on unchanged. */
 public class DeckErrorException extends RuntimeException {
     private final int deckErrorStatus;
     private final String deckErrorBody;
 
     public DeckErrorException(final int deckErrorStatus, final String deckErrorBody) {
-        super("DECK error " + deckErrorStatus);
+        this(deckErrorStatus, deckErrorBody, null);
+    }
+
+    /** {@code cause}: the client's exception for DECK's answer. */
+    public DeckErrorException(final int deckErrorStatus, final String deckErrorBody, final @Nullable Throwable cause) {
+        super("DECK error " + deckErrorStatus, cause);
         this.deckErrorStatus = deckErrorStatus;
         this.deckErrorBody = deckErrorBody;
     }

@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ai.strgm.dealer.api.model.ServerType;
 import ai.strgm.dealer.api.model.SessionLeaseState;
+import ai.strgm.dealer.model.Session.HeldLease;
 import ai.strgm.deck.api.model.LeaseState;
 import ai.strgm.deck.client.model.DeckLease;
 import ai.strgm.types.LeaseId;
@@ -162,6 +163,25 @@ class SessionTest {
     void aLoadingLeaseCanBeEvictedAtOnce() {
         session.placeOnLease(leaseRequest(SMALL_MODEL), SMALL_A, new DeckLease(LEASE_ID, LeaseState.LOADING, null));
         assertThat(session.markEvicting(Instant.now(), MIN_LEASE)).isTrue();
+    }
+
+    /**
+     * A lease DECK no longer has is cleared only if the session still holds it (#118): another request may have placed
+     * the session on a new lease already. The session then reports it as lost, holding nothing.
+     */
+    @Test
+    void aLostLeaseIsClearedOnlyIfTheSessionStillHoldsIt() {
+        placeOnReadyLease(Instant.now());
+        assertThat(session.clearLostLease(new LeaseId("lease-0"))).isNull();
+        assertThat(session.holdsLease()).isTrue();
+        final var lostLease = session.clearLostLease(LEASE_ID);
+        assertThat(lostLease).isNotNull().extracting(HeldLease::id).isEqualTo(LEASE_ID);
+        assertThat(session.holdsLease()).isFalse();
+        assertThat(session.canReuseLease(SMALL_MODEL)).isFalse();
+        final var snapshot = session.snapshot(Instant.now());
+        assertThat(snapshot.leaseState()).isEqualTo(SessionLeaseState.LOST);
+        assertThat(snapshot.leaseId()).isNull();
+        assertThat(session.clearLostLease(LEASE_ID)).isNull();
     }
 
     @Test

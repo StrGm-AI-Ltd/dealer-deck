@@ -165,6 +165,14 @@ public final class Session {
         return true;
     }
 
+    /**
+     * DECK no longer has lease {@code lostLeaseId} (#118): clears it, if the session still holds it, and returns it.
+     * Null when the session holds another lease by now, which another of its requests placed after finding the loss.
+     */
+    public @Nullable HeldLease clearLostLease(final LeaseId lostLeaseId) {
+        return heldLease != null && heldLease.id().equals(lostLeaseId) ? clearLease(SessionLeaseState.LOST) : null;
+    }
+
     /** Clears the session's lease and returns it, for the caller to evict on DECK. */
     public @Nullable HeldLease clearLeaseForEviction() {
         return clearLease(SessionLeaseState.EVICTED);

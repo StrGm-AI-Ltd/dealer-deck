@@ -9,6 +9,7 @@ import ai.strgm.dealer.security.AuthFilter;
 import ai.strgm.dealer.service.ChatService;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -22,7 +23,7 @@ class ChatControllerTest {
     @Test
     void aRequestWithoutAClientIsUnauthorized() {
         final var controller = new ChatController(mock(ChatService.class), new ChatErrorEvents(JSON), JSON);
-        assertThatThrownBy(() -> controller.chat("{}", "s-1", null, new MockHttpServletRequest()))
+        assertThatThrownBy(() -> controller.chat("{}", "s-1", null, new MockHttpServletRequest(), new MockHttpServletResponse()))
                 .isInstanceOfSatisfying(ApiException.class, rejected -> {
                     assertThat(rejected.status.value()).isEqualTo(401);
                     assertThat(rejected.type).isEqualTo("authentication_error");
@@ -35,16 +36,16 @@ class ChatControllerTest {
         final var request = new MockHttpServletRequest();
         request.setAttribute(AuthFilter.CLIENT_CONFIG_ATTRIBUTE, AGENT_A);
         final var chatRequest = "{\"model\": \"small-a\", \"stream\": true, \"messages\": []}";
-        assertThatThrownBy(() -> controller.chat("{not json", "s-1", null, request))
+        assertThatThrownBy(() -> controller.chat("{not json", "s-1", null, request, new MockHttpServletResponse()))
                 .hasMessage("The request body isn't valid JSON")
                 .hasCauseInstanceOf(JacksonException.class);
-        assertThatThrownBy(() -> controller.chat(chatRequest, " ", null, request))
+        assertThatThrownBy(() -> controller.chat(chatRequest, " ", null, request, new MockHttpServletResponse()))
                 .hasMessage("Missing or invalid required header X-Session-Id")
                 .hasCauseInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> controller.chat(chatRequest, null, null, request))
+        assertThatThrownBy(() -> controller.chat(chatRequest, null, null, request, new MockHttpServletResponse()))
                 .hasMessage("Missing or invalid required header X-Session-Id")
                 .hasNoCause();
-        assertThatThrownBy(() -> controller.chat(chatRequest, "s-1", 0, request))
+        assertThatThrownBy(() -> controller.chat(chatRequest, "s-1", 0, request, new MockHttpServletResponse()))
                 .hasMessage("X-Request-Priority must be between 1 and 100")
                 .hasCauseInstanceOf(IllegalArgumentException.class);
     }
