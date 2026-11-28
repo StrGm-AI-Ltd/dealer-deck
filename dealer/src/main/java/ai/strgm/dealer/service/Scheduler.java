@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -189,29 +190,36 @@ public class Scheduler {
         return SessionRef.of(clientConfig.name(), sessionId);
     }
 
-    /** Waits for the request's own acquisition to be placed. */
+    /**
+     * Waits for the request's own acquisition to be placed. Only this request's own thread cancels it, when interrupted,
+     * and a placement never completes with a failure, so an {@link ExecutionException} is a bug, and propagates.
+     */
     private RequestPlacement awaitPlacement(final LeaseRequest leaseRequest) {
         try {
             return leaseRequest.placement().get();
         } catch (InterruptedException exception) {
             currentThread().interrupt();
             cancel(leaseRequest);
-            throw new LeaseUnavailableException("Interrupted while queued");
+            throw new LeaseUnavailableException("Interrupted while queued", exception);
         } catch (ExecutionException exception) {
-            final var reason = mapNullable(exception.getCause(), Throwable::getMessage);
-            throw new LeaseUnavailableException(reason != null ? reason : "The request couldn't be placed");
+            throw new IllegalStateException("A placement completed with a failure", exception);
         }
     }
 
-    /** Waits, without holding the lock, for another request's acquisition in the session to be placed or cancelled. */
+    /**
+     * Waits, without holding the lock, for another request's acquisition in the session to be placed or cancelled. A
+     * cancelled one is expected: the next attempt then decides what this request does.
+     */
     private static void awaitSettled(final LeaseRequest leaseRequest) {
         try {
             leaseRequest.placement().get();
+        } catch (CancellationException exception) {
+            log.debug("{}'s queued request was cancelled; the request waiting behind it tries again", leaseRequest.session().ref());
         } catch (ExecutionException exception) {
-            // it was cancelled: the next attempt decides what this request does
+            throw new IllegalStateException("A placement completed with a failure", exception);
         } catch (InterruptedException exception) {
             currentThread().interrupt();
-            throw new LeaseUnavailableException("Interrupted while queued");
+            throw new LeaseUnavailableException("Interrupted while queued", exception);
         }
     }
 
@@ -221,7 +229,7 @@ public class Scheduler {
             reservations.values().removeIf(reservingLeaseRequest -> reservingLeaseRequest == leaseRequest);
             leaseRequest.session().dequeue(leaseRequest);
             // wakes the requests waiting for it; a placement made just before the cancel is undone
-            if (!leaseRequest.placement().completeExceptionally(new IllegalStateException("The queued request was cancelled"))) {
+            if (!leaseRequest.placement().cancel(false)) {
                 endRequest(leaseRequest.placement().join(), 0, 0, 0);
             }
         }

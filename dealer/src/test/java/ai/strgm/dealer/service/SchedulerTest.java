@@ -407,12 +407,48 @@ class SchedulerTest {
                 .containsExactly("stub/large"));
         queued.interrupt();
         assertThat(queued.join(WAIT)).isTrue();
-        assertThat(outcome.get()).isInstanceOf(LeaseUnavailableException.class).hasMessage("Interrupted while queued");
+        assertThat(outcome.get()).isInstanceOf(LeaseUnavailableException.class).hasMessage("Interrupted while queued")
+                .hasCauseInstanceOf(InterruptedException.class);
         assertThat(stillInterrupted).isTrue();
         assertThat(scheduler.queuedLeaseRequests()).isEmpty();
         assertThat(place(AGENT_B, "s-2", new ModelName("small-b")).leaseId()).isEqualTo(new LeaseId("lease-5"));
         blocked.set(false);
         assertThat(place(VIP, "v-1", LARGE_MODEL).leaseId()).isEqualTo(new LeaseId("lease-9"));
+    }
+
+    /**
+     * When a session's queued request is called off (its client has gone), the request waiting behind it tries again:
+     * it queues in its place, and gets the lease once one is free.
+     */
+    @Test
+    void aRequestWaitingBehindACalledOffOneQueuesInItsPlace() throws Exception {
+        final var blocked = new AtomicBoolean(true);
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenAnswer(invocation -> {
+            if (blocked.get()) {
+                throw new LeaseBlockedException(List.of(new LeaseId("lease-0")));
+            }
+            return ready("lease-1");
+        });
+        final var firstOutcome = new AtomicReference<Throwable>();
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            final var first = Thread.ofVirtual().start(() -> {
+                try {
+                    place(AGENT_A, "s-1", SMALL_A_MODEL);
+                } catch (RuntimeException exception) {
+                    firstOutcome.set(exception);
+                }
+            });
+            await().atMost(WAIT).untilAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(1));
+            final var behind = executor.submit(() -> place(AGENT_A, "s-1", SMALL_A_MODEL));
+            await().atMost(WAIT).untilAsserted(() -> assertThat(session(AGENT_A, "s-1").requests()).isEqualTo(2));
+            first.interrupt();
+            assertThat(first.join(WAIT)).isTrue();
+            assertThat(firstOutcome.get()).isInstanceOf(LeaseUnavailableException.class).hasMessage("Interrupted while queued");
+            await().atMost(WAIT).untilAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(1));
+            blocked.set(false);
+            scheduler.dispatch();
+            assertThat(behind.get(5, SECONDS).leaseId()).isEqualTo(new LeaseId("lease-1"));
+        }
     }
 
     /** A request waiting behind its session's queued one stops when interrupted, and keeps its interrupt; the queued one stays. */
@@ -435,7 +471,8 @@ class SchedulerTest {
             await().atMost(WAIT).untilAsserted(() -> assertThat(session(AGENT_A, "s-1").requests()).isEqualTo(2));
             behind.interrupt();
             assertThat(behind.join(WAIT)).isTrue();
-            assertThat(outcome.get()).isInstanceOf(LeaseUnavailableException.class).hasMessage("Interrupted while queued");
+            assertThat(outcome.get()).isInstanceOf(LeaseUnavailableException.class).hasMessage("Interrupted while queued")
+                    .hasCauseInstanceOf(InterruptedException.class);
             assertThat(stillInterrupted).isTrue();
             assertThat(scheduler.queuedLeaseRequests()).hasSize(1);
             executor.shutdownNow();
