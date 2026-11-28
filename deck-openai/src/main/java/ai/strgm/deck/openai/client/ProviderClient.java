@@ -1,6 +1,7 @@
 package ai.strgm.deck.openai.client;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.Objects.requireNonNullElse;
 import static org.springframework.http.HttpStatus.OK;
 
 import ai.strgm.deck.exception.ProviderErrorException;
@@ -70,9 +71,10 @@ public class ProviderClient {
             // an empty body is a stream that ended at once, before the completion did
             return new ProviderChatStream(events == null ? InputStream.nullInputStream() : events, mapper, providerLabel);
         } catch (ResourceAccessException exception) {
-            // the connection failure's own message, not the wrapper's
+            // the connection failure's own message, not the wrapper's; a refused connection's has none, so its name
             final var cause = exception.getCause();
-            throw new ProviderUnreachableException(providerLabel + " unreachable: " + (cause == null ? exception.getMessage() : cause.getMessage()));
+            throw new ProviderUnreachableException(providerLabel + " unreachable: "
+                    + (cause == null ? exception.getMessage() : requireNonNullElse(cause.getMessage(), cause.getClass().getSimpleName())));
         }
     }
 
