@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: DEALER API
-  version: 0.6.0
+  version: 0.7.0
   description: >-
     DEALER is the router for agent fleets: one OpenAI-compatible endpoint that routes agent sessions
     across a DECK of local and cloud LLM servers by client priority, availability and cost.
@@ -176,8 +176,10 @@ components:
       description: >-
         Where a session's lease stands: `none` before its first lease; `loading` and `ready` while it
         holds one; `evicting` while a higher-priority client waits for its requests in flight to end;
-        `evicted`, `released` (for a model switch) or `released_idle` once it no longer holds one.
-      enum: [none, loading, ready, evicting, evicted, released, released_idle]
+        `evicted`, `released` (for a model switch) or `released_idle` once it no longer holds one; `lost`
+        once DECK no longer has it (DECK ended it, or lost it in a restart) and the request that found out is
+        being placed again.
+      enum: [none, loading, ready, evicting, evicted, released, released_idle, lost]
       example: ready
     Model:
       type: object
