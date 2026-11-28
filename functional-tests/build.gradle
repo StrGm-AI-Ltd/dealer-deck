@@ -4,7 +4,7 @@ plugins {
     id 'java'
 }
 
-// End-to-end tests of DEALER and the DECK servers together (CLAUDE.md §15.16): the boot jars run in containers
+// End-to-end tests of DEALER and the DECK servers together: the boot jars run in containers
 // (Testcontainers) on one network, WireMock stands in for the provider, and Toxiproxy breaks connections. They need
 // Docker, so `check` doesn't run them: run `./gradlew functionalTest`.
 testing {

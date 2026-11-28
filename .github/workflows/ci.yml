@@ -1,4 +1,4 @@
-# CI (CLAUDE.md §15.16): the build (unit and integration tests, and JaCoCo's coverage gate), with its coverage sent to
+# CI: the build (unit and integration tests, and JaCoCo's coverage gate), with its coverage sent to
 # Codecov, whose codecov/patch status gates the coverage of each pull request's new code; the end-to-end tests; and PIT's
 # mutation testing. Each is a job of its own, so a slow one doesn't hold up the others' results.
 name: CI

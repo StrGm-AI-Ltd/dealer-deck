@@ -1,4 +1,4 @@
-# Codecov (CLAUDE.md §15.16): each pull request's added and changed lines must be 90% covered (codecov/patch), and the
+# Codecov: each pull request's added and changed lines must be 90% covered (codecov/patch), and the
 # whole repository's coverage mustn't drop (codecov/project). Each module's own JaCoCo gate in the build checks its
 # coverage as a whole.
 coverage:

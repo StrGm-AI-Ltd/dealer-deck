@@ -26,7 +26,7 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The contract tests (CLAUDE.md §15.16): a request or a response that the OpenAPI document doesn't allow fails the
+ * The contract tests: a request or a response that the OpenAPI document doesn't allow fails the
  * test. The documents are the contract between DEALER, DECK and their clients (§15.2), so the code can't drift from
  * what they promise. A streamed response is checked event by event: each chunk against the stream's schema, and an
  * error event against the error body, which the documents give their 502 responses (#116).

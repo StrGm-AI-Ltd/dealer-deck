@@ -51,7 +51,7 @@ configure(subprojects.findAll { it.name != 'api' }) {
     }
 }
 
-// Tests and coverage (CLAUDE.md §15.16): every hand-written module runs its JUnit Jupiter tests, JaCoCo measures them,
+// Tests and coverage: every hand-written module runs its JUnit Jupiter tests, JaCoCo measures them,
 // and `check` fails below 90% of lines and 80% of branches. Only an application's main class is left out; the generated
 // code lives in `api`, which isn't measured. The end-to-end tests run apart: `./gradlew functionalTest`.
 def coverageGate = [line: 0.90, branch: 0.80]

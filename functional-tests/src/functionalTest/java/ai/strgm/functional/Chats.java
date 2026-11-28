@@ -47,7 +47,7 @@ final class Chats {
                 .timeout(RESPONSE_TIMEOUT)
                 .POST(BodyPublishers.ofString(body));
         if (clientKey != null) {
-            // the wire format this test checks (CLAUDE.md §15.14)
+            // the wire format this test checks
             request.header("Authorization", "Bearer " + clientKey);
         }
         final var sentAtNanos = System.nanoTime();
