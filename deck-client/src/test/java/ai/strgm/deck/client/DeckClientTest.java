@@ -59,7 +59,7 @@ class DeckClientTest {
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
     private static final DeckTimeouts TIMEOUTS = new DeckTimeouts(TIMEOUT, TIMEOUT, TIMEOUT, TIMEOUT);
     private static final Duration SHORT = Duration.ofMillis(300);
-    private static final int SLOW_ANSWER_MILLIS = 2000;
+    private static final int SLOW_ANSWER_MILLIS = 8000;
     /** An address in a range no network routes (RFC 5737's TEST-NET-1), so a connection to it is never accepted. */
     private static final String UNROUTABLE_URL = "http://192.0.2.1:80";
     private static final String DECK_KEY = "deck-key";
@@ -174,6 +174,9 @@ class DeckClientTest {
     /** Connecting to an address nothing answers on gives up after the connect timeout, for both kinds of call. */
     @Test
     void aServerThatDoesntAcceptTheConnectionInTimeFails() {
+        // a first call loads the HTTP stack and warms up WireMock, so the time measured is only the connection attempts'
+        DECK.stubFor(get("/leases/lease-1").willReturn(okJson(LEASE)));
+        deckClient.lease(LEASE_ID);
         final var nowhere = new DeckClient(new DeckEndpoint(UNROUTABLE_URL, DECK_KEY, null), new DeckTimeouts(SHORT, TIMEOUT, SHORT, TIMEOUT), JSON);
         final var started = System.nanoTime();
         assertThatThrownBy(nowhere::modelProfiles).isInstanceOf(DeckConnectionException.class);

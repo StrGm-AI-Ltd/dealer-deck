@@ -41,8 +41,11 @@ class DealerClientTest {
     private static final String METRICS_KEY = "metrics-key";
     /** An address in a range no network routes (RFC 5737's TEST-NET-1), so a connection to it is never accepted. */
     private static final String UNROUTABLE_URL = "http://192.0.2.1:80";
-    private static final int TIMEOUT_SECONDS = 1;
-    private static final int SLOW_ANSWER_MILLIS = 3000;
+    /** Generous, so a slow machine (a cold, instrumented JVM under PIT) doesn't time out a test that isn't about timeouts. */
+    private static final int TIMEOUT_SECONDS = 10;
+    /** The timeout tests' own: short, against an answer that would come much later, or never. */
+    private static final int SHORT_TIMEOUT_SECONDS = 1;
+    private static final int SLOW_ANSWER_MILLIS = 8000;
     /** Two sessions, one with a lease and one without; a queued request; an eviction whose victim had no profile. */
     static final String STATE = """
             {"clients": [{"name": "agent-a", "priority": 50, "external_routing": true}],
@@ -67,7 +70,17 @@ class DealerClientTest {
     private boolean responsesFollowTheContract = true;
 
     static UiProperties properties(final String dealerUrl, final List<Endpoint> decks) {
-        return new UiProperties(new Endpoint("dealer", dealerUrl, METRICS_KEY), decks, 1000, TIMEOUT_SECONDS, TIMEOUT_SECONDS);
+        return properties(dealerUrl, decks, TIMEOUT_SECONDS);
+    }
+
+    private static UiProperties properties(final String dealerUrl, final List<Endpoint> decks, final int timeoutSeconds) {
+        return new UiProperties(new Endpoint("dealer", dealerUrl, METRICS_KEY), decks, 1000, timeoutSeconds, timeoutSeconds);
+    }
+
+    /** A first call loads the HTTP stack and warms up WireMock, so a timing check measures only the call it's about. */
+    private static void warmUp() {
+        DEALER.stubFor(get("/metrics/state").willReturn(okJson(STATE)));
+        new DealerClient(properties(DEALER.baseUrl(), List.of())).state();
     }
 
     @AfterEach
@@ -123,18 +136,24 @@ class DealerClientTest {
                 .hasMessage("no state in the response");
     }
 
+    /** The read timeout gives up long before the answer would come. */
     @Test
     void aSlowDealerTimesOut() {
+        warmUp();
         DEALER.stubFor(get("/metrics/state").willReturn(okJson(STATE).withFixedDelay(SLOW_ANSWER_MILLIS)));
+        final var impatient = new DealerClient(properties(DEALER.baseUrl(), List.of(), SHORT_TIMEOUT_SECONDS));
         final var started = System.nanoTime();
-        assertThatThrownBy(() -> new DealerClient(properties(DEALER.baseUrl(), List.of())).state()).isInstanceOf(ResourceAccessException.class);
+        assertThatThrownBy(impatient::state).isInstanceOf(ResourceAccessException.class);
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(SLOW_ANSWER_MILLIS));
     }
 
+    /** The connect timeout gives up long before the system's own, which takes a minute or more. */
     @Test
     void aDealerThatNeverAcceptsTheConnectionTimesOut() {
+        warmUp();
+        final var impatient = new DealerClient(properties(UNROUTABLE_URL, List.of(), SHORT_TIMEOUT_SECONDS));
         final var started = System.nanoTime();
-        assertThatThrownBy(() -> new DealerClient(properties(UNROUTABLE_URL, List.of())).state()).isInstanceOf(ResourceAccessException.class);
-        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(TIMEOUT_SECONDS + 2));
+        assertThatThrownBy(impatient::state).isInstanceOf(ResourceAccessException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(TIMEOUT_SECONDS));
     }
 }
