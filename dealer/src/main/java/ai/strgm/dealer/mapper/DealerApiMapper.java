@@ -32,30 +32,29 @@ public final class DealerApiMapper {
     /** {@code createdAt}: every model's {@code created}. */
     public static ModelList modelList(final List<ListedModel> listedModels, final Instant createdAt) {
         final var models = listedModels.stream()
-                .map(listedModel -> new Model(listedModel.modelName(), "model", createdAt.getEpochSecond(), listedModel.ownedBy())
-                        .deckServer(listedModel.deckServer()).serverType(listedModel.serverType())
-                        .contextWindow(listedModel.contextWindow()).virtual(listedModel.virtual()))
+                .map(listedModel -> new Model(listedModel.modelName(), "model", createdAt.getEpochSecond(), listedModel.ownedBy(),
+                        listedModel.deckServer(), listedModel.serverType(), listedModel.contextWindow(), listedModel.virtual()))
                 .toList();
         return new ModelList("list", models);
     }
 
     public static DealerState dealerState(final DealerSnapshot snapshot) {
-        return new DealerState()
-                .clients(snapshot.clients().stream()
-                        .map(DealerApiMapper::clientInfo)
-                        .toList())
-                .servers(snapshot.servers().stream()
-                        .map(DealerApiMapper::serverInfo)
-                        .toList())
-                .queue(snapshot.queue().stream()
-                        .map(DealerApiMapper::queuedRequest)
-                        .toList())
-                .sessions(snapshot.sessions().stream()
-                        .map(DealerApiMapper::sessionInfo)
-                        .toList())
-                .evictions(snapshot.evictions().stream()
-                        .map(DealerApiMapper::evictionEvent)
-                        .toList());
+        final var clients = snapshot.clients().stream()
+                .map(DealerApiMapper::clientInfo)
+                .toList();
+        final var servers = snapshot.servers().stream()
+                .map(DealerApiMapper::serverInfo)
+                .toList();
+        final var queue = snapshot.queue().stream()
+                .map(DealerApiMapper::queuedRequest)
+                .toList();
+        final var sessions = snapshot.sessions().stream()
+                .map(DealerApiMapper::sessionInfo)
+                .toList();
+        final var evictions = snapshot.evictions().stream()
+                .map(DealerApiMapper::evictionEvent)
+                .toList();
+        return new DealerState(clients, servers, queue, sessions, evictions);
     }
 
     /** The documented error body; {@code param} names the offending field or header, if any. */
@@ -65,32 +64,27 @@ public final class DealerApiMapper {
 
     // TODO(#62): report each client's DECK servers and model profiles instead of its external-routing flag
     private static ClientInfo clientInfo(final ClientConfig clientConfig) {
-        return new ClientInfo().name(clientConfig.name()).priority(clientConfig.priority()).externalRouting(clientConfig.externalRouting());
+        return new ClientInfo(clientConfig.name(), clientConfig.priority(), clientConfig.externalRouting());
     }
 
     private static ServerInfo serverInfo(final ServerStatus serverStatus) {
-        return new ServerInfo().name(serverStatus.serverName()).url(serverStatus.url()).serverType(serverStatus.serverType())
-                .reachable(serverStatus.reachable()).profiles(serverStatus.profiles());
+        return new ServerInfo(serverStatus.serverName(), serverStatus.url(), serverStatus.serverType(), serverStatus.reachable(), serverStatus.profiles());
     }
 
     private static QueuedRequest queuedRequest(final LeaseRequestSnapshot leaseRequest) {
-        return new QueuedRequest().client(leaseRequest.clientName()).sessionId(leaseRequest.sessionId()).model(leaseRequest.modelName())
-                .clientPriority(leaseRequest.clientPriority()).requestPriority(leaseRequest.requestPriority())
-                .waitingMs(leaseRequest.waiting().toMillis()).reservedProfile(leaseRequest.reservedProfile());
+        return new QueuedRequest(leaseRequest.clientName(), leaseRequest.sessionId(), leaseRequest.modelName(), leaseRequest.clientPriority(),
+                leaseRequest.requestPriority(), leaseRequest.waiting().toMillis(), leaseRequest.reservedProfile());
     }
 
     private static SessionInfo sessionInfo(final SessionSnapshot session) {
-        return new SessionInfo().client(session.clientName()).sessionId(session.sessionId()).model(session.modelName())
-                .deckServer(session.deckServer()).serverType(session.serverType()).profileId(session.profileId()).leaseId(session.leaseId())
-                .leaseState(session.leaseState()).leaseAgeMs(mapNullable(session.leaseAge(), Duration::toMillis))
-                .idleMs(session.idle().toMillis()).inFlight(session.inFlight())
-                .evictPending(session.evictPending()).requests(session.requests()).promptTokens(session.promptTokens())
-                .cachedTokens(session.cachedTokens()).completionTokens(session.completionTokens()).costUsd(session.costUsd());
+        return new SessionInfo(session.clientName(), session.sessionId(), session.modelName(), session.deckServer(), session.serverType(),
+                session.profileId(), session.leaseId(), session.leaseState(), mapNullable(session.leaseAge(), Duration::toMillis),
+                session.idle().toMillis(), session.inFlight(), session.evictPending(), session.requests(), session.promptTokens(),
+                session.cachedTokens(), session.completionTokens(), session.costUsd());
     }
 
     private static EvictionEvent evictionEvent(final Eviction eviction) {
-        return new EvictionEvent().createdAt(eviction.createdAt().getEpochSecond()).victimClient(eviction.victimClient())
-                .victimSession(eviction.victimSession()).deckServer(eviction.deckServer()).profileId(eviction.profileId())
-                .byClient(eviction.byClient()).reason(eviction.reason());
+        return new EvictionEvent(eviction.createdAt().getEpochSecond(), eviction.victimClient(), eviction.victimSession(), eviction.deckServer(),
+                eviction.profileId(), eviction.byClient(), eviction.reason());
     }
 }

@@ -697,6 +697,7 @@ components:
       example: ready
     Prices:
       type: object
+      required: [inputPerMTok, cachedInputPerMTok, outputPerMTok]
       description: USD per 1M tokens (0 on the stub)
       properties:
         inputPerMTok:
@@ -725,6 +726,7 @@ components:
           example: 1
     Limitations:
       type: object
+      required: [leaseReductions]
       description: What a lease on this profile costs the server's other profiles
       properties:
         leaseReductions:
@@ -759,7 +761,7 @@ components:
       description: >-
         How the model's weights are stored, so DEALER can weigh quality against speed and cost when it plans a
         route. Null on a profile whose server doesn't know it.
-      required: [format]
+      required: [format, bitsPerWeight]
       properties:
         format:
           type: string
@@ -769,6 +771,7 @@ components:
           example: fp8
         bitsPerWeight:
           type: number
+          nullable: true
           format: double
           description: >-
             Nominal bits per weight, for comparing formats: e.g. 16 for `bf16`, 8 for `fp8`, 4 for `fp4` or
@@ -776,7 +779,7 @@ components:
           example: 8
     ModelProfile:
       type: object
-      required: [id, model, contextWindow, readiness]
+      required: [id, model, provider, contextWindow, quantization, readiness, loadingTimeMs, limitations, prices, maxLeases, activeLeases, speeds]
       properties:
         id:
           $ref: 'common.yaml#/components/schemas/ProfileId'
@@ -784,17 +787,21 @@ components:
           $ref: 'common.yaml#/components/schemas/ModelName'
         provider:
           type: string
+          nullable: true
           description: The provider behind the server, e.g. `nebius` or `omlx`; null on the stub
           example: nebius
         contextWindow:
           type: integer
           example: 32768
         quantization:
-          $ref: '#/components/schemas/Quantization'
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Quantization'
         readiness:
           $ref: '#/components/schemas/Readiness'
         loadingTimeMs:
           type: integer
+          nullable: true
           description: >-
             How long a lease on this profile spends in `loading` when the profile is `unloaded`. Given whatever
             the current readiness, so DEALER can weigh the cost of coming back to the profile later. Null when
@@ -806,6 +813,7 @@ components:
           $ref: '#/components/schemas/Prices'
         maxLeases:
           type: integer
+          nullable: true
           description: >-
             The profile's instance budget: how many leases it allows at once. Absent means unbounded.
             External servers can set it per model, e.g. to cap the use of an expensive model (D106).
@@ -863,6 +871,7 @@ components:
           $ref: 'common.yaml#/components/schemas/SessionRef'
     Usage:
       type: object
+      required: [promptTokens, cachedTokens, completionTokens, estimated]
       properties:
         promptTokens:
           type: integer
@@ -882,7 +891,7 @@ components:
           example: false
     Lease:
       type: object
-      required: [id, profileId, state]
+      required: [id, profileId, sessionRef, state, createdAtMs, readyAtMs, usage]
       properties:
         id:
           $ref: 'common.yaml#/components/schemas/LeaseId'
@@ -899,6 +908,7 @@ components:
           example: 1795545070814
         readyAtMs:
           type: integer
+          nullable: true
           format: int64
           description: When the lease became `ready`, in Unix milliseconds; null while it's `loading`
           example: 1795545070814
@@ -918,6 +928,7 @@ components:
           example: [lease-24af55a1]
     Worker:
       type: object
+      required: [id, loadedProfile, state]
       description: A simulated worker (stub only)
       properties:
         id:
@@ -938,7 +949,7 @@ components:
       example: leased
     DeckState:
       type: object
-      required: [server, implementation, profiles, leases]
+      required: [server, implementation, provider, workers, profiles, leases, spendUsd]
       properties:
         server:
           $ref: 'common.yaml#/components/schemas/ServerName'
@@ -946,6 +957,7 @@ components:
           $ref: '#/components/schemas/Implementation'
         provider:
           type: string
+          nullable: true
           description: The provider behind the server, e.g. `nebius` or `omlx`; null on the stub
           example: nebius
         workers:

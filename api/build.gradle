@@ -59,7 +59,8 @@ def microtypes = ['LeaseId', 'ProfileId', 'SessionRef', 'SessionId', 'ModelName'
             modelPackage.set("ai.strgm.${name}.api.model")
             invokerPackage.set("ai.strgm.${name}.api")
             validateSpec.set(true)
-            schemaMappings.set(microtypes)
+            // a nullable ServerType is the same enum in the code (dealer.yaml's NullableServerType)
+            schemaMappings.set(name == 'dealer' ? microtypes + [NullableServerType: 'ai.strgm.dealer.api.model.ServerType'] : microtypes)
             cleanupOutput.set(true)   // a renamed or removed schema must not leave its old class behind in the jar
             if (kind == 'server') {
                 // the servers validate what the documents require (required fields, minimum, maximum)

@@ -13,7 +13,6 @@ import ai.strgm.deck.api.model.LeaseConflict;
 import ai.strgm.deck.api.model.LeaseReduction;
 import ai.strgm.deck.api.model.LeaseRequest;
 import ai.strgm.deck.api.model.ModelProfile;
-import ai.strgm.deck.api.model.Worker;
 import ai.strgm.deck.client.config.DeckEndpoint;
 import ai.strgm.deck.client.config.DeckTimeouts;
 import ai.strgm.deck.client.exception.DeckConnectionException;
@@ -104,18 +103,11 @@ public final class DeckClient {
 
     private static DeckProfile deckProfile(final ModelProfile profile) {
         final var prices = profile.getPrices();
-        final var limitations = profile.getLimitations();
-        final var leaseReductions = limitations == null || limitations.getLeaseReductions() == null ? List.<LeaseReduction>of()
-                : limitations.getLeaseReductions();
-        return new DeckProfile(profile.getId(), profile.getModel(), profile.getContextWindow(), prices == null ? TokenPrices.NONE
-                : new TokenPrices(orZero(prices.getInputPerMTok()), orZero(prices.getCachedInputPerMTok()), orZero(prices.getOutputPerMTok())),
-                leaseReductions.stream()
-                        .map(LeaseReduction::getProfileId)
-                        .toList());
-    }
-
-    private static double orZero(final @Nullable Double price) {
-        return price == null ? 0 : price;
+        final var reducedProfileIds = profile.getLimitations().getLeaseReductions().stream()
+                .map(LeaseReduction::getProfileId)
+                .toList();
+        return new DeckProfile(profile.getId(), profile.getModel(), profile.getContextWindow(),
+                new TokenPrices(prices.getInputPerMTok(), prices.getCachedInputPerMTok(), prices.getOutputPerMTok()), reducedProfileIds);
     }
 
     private static DeckLease deckLease(final Lease lease) {
@@ -150,24 +142,22 @@ public final class DeckClient {
     /** The server's state: what it is, what it has spent, and its profiles and workers. */
     public DeckServerState state() {
         final DeckState deckState = call(() -> requireNonNull(metricsApi.getDeckState().getBody(), "no state in the response"));
-        final var workers = deckState.getWorkers() == null ? List.<Worker>of() : deckState.getWorkers();
-        return new DeckServerState(deckState.getImplementation(), deckState.getProvider(), orZero(deckState.getSpendUsd()),
-                deckState.getProfiles().stream()
-                        .map(DeckClient::deckProfileState)
-                        .toList(),
-                workers.stream()
-                        .map(worker -> new DeckWorker(worker.getId(), worker.getLoadedProfile(), worker.getState()))
-                        .toList());
+        final var profiles = deckState.getProfiles().stream()
+                .map(DeckClient::deckProfileState)
+                .toList();
+        final var workers = deckState.getWorkers().stream()
+                .map(worker -> new DeckWorker(worker.getId(), worker.getLoadedProfile(), worker.getState()))
+                .toList();
+        return new DeckServerState(deckState.getImplementation(), deckState.getProvider(), deckState.getSpendUsd(), profiles, workers);
     }
 
     private static DeckProfileState deckProfileState(final ModelProfile profile) {
-        final var leaseReductions = profile.getLimitations() == null || profile.getLimitations().getLeaseReductions() == null
-                ? List.<LeaseReduction>of() : profile.getLimitations().getLeaseReductions();
+        final var reductions = profile.getLimitations().getLeaseReductions().stream()
+                .map(reduction -> new Reduction(reduction.getProfileId(), reduction.getLeases()))
+                .toList();
         return new DeckProfileState(profile.getId(), profile.getContextWindow(), profile.getReadiness(),
-                mapNullable(profile.getLoadingTimeMs(), loadingTimeMs -> Duration.ofMillis(loadingTimeMs)), profile.getActiveLeases() == null ? 0 : profile.getActiveLeases(),
-                profile.getMaxLeases(), leaseReductions.stream()
-                        .map(reduction -> new Reduction(reduction.getProfileId(), reduction.getLeases()))
-                        .toList());
+                mapNullable(profile.getLoadingTimeMs(), loadingTimeMs -> Duration.ofMillis(loadingTimeMs)), profile.getActiveLeases(),
+                profile.getMaxLeases(), reductions);
     }
 
     /**

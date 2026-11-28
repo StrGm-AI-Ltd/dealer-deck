@@ -144,8 +144,17 @@ components:
       description: >-
         The type of a DECK server, set per server by DEALER's operator, not by the server (D94): `local`
         hardware, or an `external` cloud provider. Only clients allowed external routing are placed on
-        `external` servers. Null where no DECK server applies, e.g. on virtual models.
+        `external` servers.
       enum: [local, external]
+      example: local
+    NullableServerType:
+      type: string
+      nullable: true
+      description: >-
+        A `ServerType`, or null where no DECK server applies: a virtual model, or a session without a lease.
+        OpenAPI 3.0 allows null in an enum only when the enum lists it, so this is a schema of its own; the
+        generated code uses the `ServerType` enum for both.
+      enum: [local, external, null]
       example: local
     SessionLeaseState:
       type: string
@@ -160,7 +169,7 @@ components:
       description: >-
         A model a client can request: a DECK profile, or a virtual `auto-*` model. `deck_server` is the DECK
         server that serves the profile, and null for virtual models.
-      required: [id, object, created, owned_by]
+      required: [id, object, created, owned_by, deck_server, server_type, context_window, virtual]
       properties:
         id:
           $ref: 'common.yaml#/components/schemas/ModelName'
@@ -178,9 +187,11 @@ components:
           type: string
           example: dealer
         deck_server:
-          $ref: 'common.yaml#/components/schemas/ServerName'
+          nullable: true
+          allOf:
+            - $ref: 'common.yaml#/components/schemas/ServerName'
         server_type:
-          $ref: '#/components/schemas/ServerType'
+          $ref: '#/components/schemas/NullableServerType'
         context_window:
           type: integer
         virtual:
@@ -199,6 +210,7 @@ components:
             $ref: '#/components/schemas/Model'
     ClientInfo:
       type: object
+      required: [name, priority, external_routing]
       properties:
         name:
           $ref: 'common.yaml#/components/schemas/ClientName'
@@ -208,6 +220,7 @@ components:
           type: boolean
     QueuedRequest:
       type: object
+      required: [client, session_id, model, client_priority, request_priority, waiting_ms, reserved_profile]
       properties:
         client:
           $ref: 'common.yaml#/components/schemas/ClientName'
@@ -224,9 +237,11 @@ components:
           format: int64
         reserved_profile:
           type: string
+          nullable: true
           description: A profile being drained for this request, if any
     SessionInfo:
       type: object
+      required: [client, session_id, model, deck_server, server_type, profile_id, lease_id, lease_state, lease_age_ms, idle_ms, in_flight, evict_pending, requests, prompt_tokens, cached_tokens, completion_tokens, cost_usd]
       description: >-
         A session DEALER tracks. `deck_server`, `profile_id` and `lease_id` describe the session's lease, and are
         null without one.
@@ -236,19 +251,28 @@ components:
         session_id:
           $ref: 'common.yaml#/components/schemas/SessionId'
         model:
-          $ref: 'common.yaml#/components/schemas/ModelName'
+          nullable: true
+          allOf:
+            - $ref: 'common.yaml#/components/schemas/ModelName'
         deck_server:
-          $ref: 'common.yaml#/components/schemas/ServerName'
+          nullable: true
+          allOf:
+            - $ref: 'common.yaml#/components/schemas/ServerName'
         server_type:
-          $ref: '#/components/schemas/ServerType'
+          $ref: '#/components/schemas/NullableServerType'
         profile_id:
-          $ref: 'common.yaml#/components/schemas/ProfileId'
+          nullable: true
+          allOf:
+            - $ref: 'common.yaml#/components/schemas/ProfileId'
         lease_id:
-          $ref: 'common.yaml#/components/schemas/LeaseId'
+          nullable: true
+          allOf:
+            - $ref: 'common.yaml#/components/schemas/LeaseId'
         lease_state:
           $ref: '#/components/schemas/SessionLeaseState'
         lease_age_ms:
           type: integer
+          nullable: true
           format: int64
         idle_ms:
           type: integer
@@ -273,6 +297,7 @@ components:
           format: double
     EvictionEvent:
       type: object
+      required: [created_at, victim_client, victim_session, deck_server, profile_id, by_client, reason]
       description: >-
         A lease evicted for a higher-priority client. `deck_server` and `profile_id` say where the victim's lease
         was.
@@ -289,13 +314,16 @@ components:
         deck_server:
           $ref: 'common.yaml#/components/schemas/ServerName'
         profile_id:
-          $ref: 'common.yaml#/components/schemas/ProfileId'
+          nullable: true
+          allOf:
+            - $ref: 'common.yaml#/components/schemas/ProfileId'
         by_client:
           $ref: 'common.yaml#/components/schemas/ClientName'
         reason:
           type: string
     ServerInfo:
       type: object
+      required: [name, url, server_type, reachable, profiles]
       properties:
         name:
           $ref: 'common.yaml#/components/schemas/ServerName'
@@ -309,6 +337,7 @@ components:
           type: integer
     DealerState:
       type: object
+      required: [clients, servers, queue, sessions, evictions]
       properties:
         clients:
           type: array

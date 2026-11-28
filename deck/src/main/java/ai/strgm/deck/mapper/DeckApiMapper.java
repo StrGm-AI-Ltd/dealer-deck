@@ -18,6 +18,7 @@ import ai.strgm.deck.api.model.Usage;
 import ai.strgm.deck.api.model.Worker;
 import java.time.Instant;
 import ai.strgm.deck.model.LeaseSnapshot;
+import ai.strgm.deck.model.LeaseSnapshot.TokenUsage;
 import ai.strgm.deck.model.OfferedProfile;
 import ai.strgm.deck.model.OfferedProfiles;
 import ai.strgm.deck.model.ServerState;
@@ -56,10 +57,12 @@ public final class DeckApiMapper {
     }
 
     public static Lease lease(final LeaseSnapshot lease) {
-        return new Lease(lease.id(), lease.profileId(), lease.state()).sessionRef(lease.sessionRef()).createdAtMs(lease.createdAt().toEpochMilli())
-                .readyAtMs(mapNullable(lease.readyAt(), Instant::toEpochMilli))
-                .usage(new Usage().promptTokens(lease.usage().promptTokens()).cachedTokens(lease.usage().cachedTokens())
-                        .completionTokens(lease.usage().completionTokens()).estimated(lease.usage().estimated()));
+        return new Lease(lease.id(), lease.profileId(), lease.sessionRef(), lease.state(), lease.createdAt().toEpochMilli(),
+                mapNullable(lease.readyAt(), Instant::toEpochMilli), usage(lease.usage()));
+    }
+
+    private static Usage usage(final TokenUsage usage) {
+        return new Usage(usage.promptTokens(), usage.cachedTokens(), usage.completionTokens(), usage.estimated());
     }
 
     public static DeckState deckState(final ServerState state) {
@@ -69,11 +72,10 @@ public final class DeckApiMapper {
         final var leases = state.leases().stream()
                 .map(DeckApiMapper::lease)
                 .toList();
-        return new DeckState(state.serverName(), state.implementation(), profiles, leases).provider(state.provider())
-                .workers(state.workers().stream()
-                        .map(worker -> new Worker().id(worker.id()).loadedProfile(worker.loadedProfile()).state(worker.state()))
-                        .toList())
-                .spendUsd(state.spendUsd());
+        final var workers = state.workers().stream()
+                .map(worker -> new Worker(worker.id(), worker.loadedProfile(), worker.state()))
+                .toList();
+        return new DeckState(state.serverName(), state.implementation(), state.provider(), workers, profiles, leases, state.spendUsd());
     }
 
     private static ModelProfile modelProfile(final OfferedProfile profile) {
@@ -83,14 +85,9 @@ public final class DeckApiMapper {
         final var speeds = profile.speeds().stream()
                 .map(point -> new SpeedPoint(point.contextTokens(), point.prefillTokensPerSecond(), point.decodeTokensPerSecond()))
                 .toList();
-        return new ModelProfile(profile.id(), profile.modelName(), profile.contextWindow(), profile.readiness()).provider(profile.provider())
-                .quantization(mapNullable(profile.quantization(),
-                        quantization -> new Quantization(quantization.format()).bitsPerWeight(quantization.bitsPerWeight())))
-                .loadingTimeMs(profile.loadingTimeMs())
-                .limitations(new Limitations().leaseReductions(leaseReductions))
-                .prices(new Prices().inputPerMTok(profile.prices().inputPerMTok()).cachedInputPerMTok(profile.prices().cachedInputPerMTok())
-                        .outputPerMTok(profile.prices().outputPerMTok()))
-                .maxLeases(profile.maxLeases()).activeLeases(profile.activeLeases())
-                .speeds(speeds);
+        final var quantization = mapNullable(profile.quantization(), offered -> new Quantization(offered.format(), offered.bitsPerWeight()));
+        final var prices = new Prices(profile.prices().inputPerMTok(), profile.prices().cachedInputPerMTok(), profile.prices().outputPerMTok());
+        return new ModelProfile(profile.id(), profile.modelName(), profile.provider(), profile.contextWindow(), quantization, profile.readiness(),
+                profile.loadingTimeMs(), new Limitations(leaseReductions), prices, profile.maxLeases(), profile.activeLeases(), speeds);
     }
 }

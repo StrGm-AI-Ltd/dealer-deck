@@ -8,5 +8,5 @@ import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
 /** An eviction: when, whose session lost its lease on which DECK server and profile, for which client, and why. */
-public record Eviction(@Nullable Instant createdAt, @Nullable ClientName victimClient, @Nullable SessionId victimSession, @Nullable ServerName deckServer,
-        @Nullable ProfileId profileId, @Nullable ClientName byClient, @Nullable String reason) {}
+public record Eviction(Instant createdAt, ClientName victimClient, SessionId victimSession, ServerName deckServer, @Nullable ProfileId profileId,
+        ClientName byClient, String reason) {}

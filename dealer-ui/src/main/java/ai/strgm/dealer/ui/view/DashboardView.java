@@ -88,10 +88,10 @@ public class DashboardView extends VerticalLayout {
         queue.addColumn(leaseRequest -> leaseRequest.reservedProfile() == null ? "-" : leaseRequest.reservedProfile()).setHeader("Reserved (draining)");
         queue.setAllRowsVisible(true);
 
-        evictions.addColumn(eviction -> eviction.createdAt() == null ? "-" : TIME.format(eviction.createdAt()))
-                .setHeader("Time").setAutoWidth(true);
+        evictions.addColumn(eviction -> TIME.format(eviction.createdAt())).setHeader("Time").setAutoWidth(true);
         evictions.addColumn(eviction -> eviction.victimClient() + " / " + eviction.victimSession()).setHeader("Evicted").setAutoWidth(true);
-        evictions.addColumn(eviction -> eviction.deckServer() + "/" + eviction.profileId()).setHeader("From").setAutoWidth(true);
+        evictions.addColumn(eviction -> eviction.profileId() == null ? eviction.deckServer().value() : eviction.deckServer() + "/" + eviction.profileId())
+                .setHeader("From").setAutoWidth(true);
         evictions.addColumn(Eviction::byClient).setHeader("For").setAutoWidth(true);
         evictions.addColumn(Eviction::reason).setHeader("Why").setAutoWidth(true);
         evictions.setAllRowsVisible(true);
