@@ -7,6 +7,7 @@ import ai.strgm.dealer.exception.DeckErrorException;
 import ai.strgm.dealer.exception.DeckStreamFailedException;
 import ai.strgm.dealer.exception.DeckUnreachableException;
 import ai.strgm.dealer.exception.LeaseUnavailableException;
+import java.net.ConnectException;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -40,7 +41,7 @@ class ChatErrorEventsTest {
     @Test
     void dealersOwnFailuresAreServerErrorsWithTheirMessage() {
         assertThat(errorEvent(new LeaseUnavailableException("Lease lease-1 never became ready"))).isEqualTo(serverError("Lease lease-1 never became ready"));
-        assertThat(errorEvent(new DeckUnreachableException("DECK server stub unreachable"))).isEqualTo(serverError("DECK server stub unreachable"));
+        assertThat(errorEvent(new DeckUnreachableException("DECK server stub unreachable", new ConnectException("Connection refused")))).isEqualTo(serverError("DECK server stub unreachable"));
         assertThat(errorEvent(new DeckStreamFailedException("DECK server stub's stream broke off"))).isEqualTo(serverError("DECK server stub's stream broke off"));
     }
 

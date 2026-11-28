@@ -2,6 +2,7 @@ package ai.strgm.dealer.client;
 
 import static ai.strgm.util.Nulls.mapNullable;
 import static java.util.Objects.requireNonNull;
+import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 import ai.strgm.dealer.config.DealerProperties;
 import ai.strgm.dealer.exception.DeckErrorException;
@@ -29,7 +30,10 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
@@ -40,10 +44,17 @@ import tools.jackson.databind.ObjectMapper;
  */
 @Component
 public class DeckRegistry {
+    private static final Logger log = LoggerFactory.getLogger(DeckRegistry.class);
+
     private final Map<ServerName, DeckServerRef> servers = new LinkedHashMap<>();
     private final Map<ServerName, DeckClient> deckClients = new HashMap<>();
     private final Map<ServerName, Boolean> reachable = new ConcurrentHashMap<>();
     private volatile List<ModelProfileRef> profiles = List.of();
+    /**
+     * The releases and evictions DECK hasn't confirmed: DECK never expires a lease, so each is retried until DECK
+     * confirms it, or answers that the lease is already gone.
+     */
+    private final Set<LeaseEnd> unconfirmedLeaseEnds = ConcurrentHashMap.newKeySet();
 
     public DeckRegistry(final DealerProperties properties, final ObjectMapper mapper) {
         final var timeouts = new DeckTimeouts(Duration.ofSeconds(properties.timeouts().deckConnectSeconds()),
@@ -68,9 +79,14 @@ public class DeckRegistry {
         servers.values().forEach(serverRef -> {
             try {
                 clientOf(serverRef).modelProfiles().forEach(profile -> next.add(new ModelProfileRef(serverRef, profile)));
-                reachable.put(serverRef.name(), true);
-            } catch (Exception exception) {
-                reachable.put(serverRef.name(), false);
+                if (Boolean.FALSE.equals(reachable.put(serverRef.name(), true))) {
+                    log.info("DECK server {} is reachable again", serverRef.name());
+                }
+            } catch (RuntimeException exception) {
+                // one server's failure, whatever it is, mustn't keep the others' profiles from being refreshed
+                if (!Boolean.FALSE.equals(reachable.put(serverRef.name(), false))) {
+                    log.warn("DECK server {} can't be reached; keeping the profiles it last offered", serverRef.name(), exception);
+                }
                 profiles.stream()
                         .filter(profileRef -> profileRef.serverRef() == serverRef)
                         .forEach(next::add);
@@ -103,12 +119,9 @@ public class DeckRegistry {
         return clientOf(serverRef).lease(leaseId);
     }
 
+    /** Releases a lease on its server; if DECK can't confirm it, logs why and retries it (see {@link #retryLeaseEnds}). */
     public void releaseLease(final DeckServerRef serverRef, final LeaseId leaseId) {
-        try {
-            clientOf(serverRef).releaseLease(leaseId);
-        } catch (Exception ignored) {
-            // the lease may already be gone
-        }
+        endLease(new LeaseEnd(serverRef, leaseId, LeaseEnd.Kind.RELEASE));
     }
 
     /**
@@ -120,17 +133,83 @@ public class DeckRegistry {
         try {
             return clientOf(serverRef).openChatStream(leaseId, modelName, chatRequest);
         } catch (DeckConnectionException exception) {
-            throw new DeckUnreachableException("DECK server " + serverRef.name() + " unreachable");
+            throw new DeckUnreachableException("DECK server " + serverRef.name() + " unreachable", exception);
         } catch (DeckResponseException exception) {
             throw new DeckErrorException(exception.status(), exception.body());
         }
     }
 
+    /** Evicts a lease on its server; if DECK can't confirm it, logs why and retries it (see {@link #retryLeaseEnds}). */
     public void evictLease(final DeckServerRef serverRef, final LeaseId leaseId) {
+        endLease(new LeaseEnd(serverRef, leaseId, LeaseEnd.Kind.EVICT));
+    }
+
+    private void endLease(final LeaseEnd leaseEnd) {
+        if (!confirmedByDeck(leaseEnd, true)) {
+            unconfirmedLeaseEnds.add(leaseEnd);
+        }
+    }
+
+    /** Retries each release or eviction DECK hasn't confirmed, until it does. */
+    @Scheduled(fixedDelayString = "${dealer.timers.deck-refresh-millis}")
+    public void retryLeaseEnds() {
+        unconfirmedLeaseEnds.forEach(leaseEnd -> {
+            if (confirmedByDeck(leaseEnd, false)) {
+                unconfirmedLeaseEnds.remove(leaseEnd);
+                log.info("DECK server {} confirmed the {} of lease {} on a retry", leaseEnd.serverRef().name(), leaseEnd.kind().noun, leaseEnd.leaseId());
+            }
+        });
+    }
+
+    /**
+     * Asks DECK to end the lease. Whether DECK confirmed it: it ended the lease, or answered 404 because the lease is
+     * already gone. Any other failure leaves the lease held on DECK, and is logged: as a warning on the first attempt,
+     * then at debug level while it's retried.
+     */
+    private boolean confirmedByDeck(final LeaseEnd leaseEnd, final boolean firstAttempt) {
+        final var serverName = leaseEnd.serverRef().name();
         try {
-            clientOf(serverRef).evictLease(leaseId);
-        } catch (Exception ignored) {
-            // the lease may already be gone
+            switch (leaseEnd.kind()) {
+                case RELEASE -> clientOf(leaseEnd.serverRef()).releaseLease(leaseEnd.leaseId());
+                case EVICT -> clientOf(leaseEnd.serverRef()).evictLease(leaseEnd.leaseId());
+            }
+            return true;
+        } catch (DeckResponseException exception) {
+            if (exception.status() == NOT_FOUND.value()) {
+                log.debug("Lease {} was already gone from DECK server {}", leaseEnd.leaseId(), serverName);
+                return true;
+            }
+            logUnconfirmed(leaseEnd, firstAttempt, exception);
+            return false;
+        } catch (DeckConnectionException exception) {
+            logUnconfirmed(leaseEnd, firstAttempt, exception);
+            return false;
+        }
+    }
+
+    private static void logUnconfirmed(final LeaseEnd leaseEnd, final boolean firstAttempt, final RuntimeException failure) {
+        if (firstAttempt) {
+            log.warn("DECK server {} couldn't {} lease {}, which it keeps holding; retrying", leaseEnd.serverRef().name(), leaseEnd.kind().verb,
+                    leaseEnd.leaseId(), failure);
+        } else {
+            log.debug("DECK server {} still couldn't {} lease {}: {}", leaseEnd.serverRef().name(), leaseEnd.kind().verb, leaseEnd.leaseId(),
+                    failure.getMessage());
+        }
+    }
+
+    /** The release or eviction of a lease on its server. */
+    private record LeaseEnd(DeckServerRef serverRef, LeaseId leaseId, Kind kind) {
+        enum Kind {
+            RELEASE("release", "release"),
+            EVICT("evict", "eviction");
+
+            private final String verb;
+            private final String noun;
+
+            Kind(final String verb, final String noun) {
+                this.verb = verb;
+                this.noun = noun;
+            }
         }
     }
 }

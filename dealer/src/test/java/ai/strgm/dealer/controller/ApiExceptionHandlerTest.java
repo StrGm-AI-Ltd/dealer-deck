@@ -23,6 +23,7 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Path;
 import jakarta.validation.constraints.Min;
 import java.io.IOException;
+import java.net.ConnectException;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -97,7 +98,7 @@ class ApiExceptionHandlerTest {
         assertThat(unavailable.getStatusCode()).isEqualTo(SERVICE_UNAVAILABLE);
         assertThat(response.getHeader("X-Dealer-Server")).isNull();
         assertThat(response.getHeader("X-Dealer-Profile")).isNull();
-        assertThat(handler.handleUnavailable(new DeckUnreachableException("DECK server stub unreachable"), unsentStream()).getStatusCode())
+        assertThat(handler.handleUnavailable(new DeckUnreachableException("DECK server stub unreachable", new ConnectException("Connection refused")), unsentStream()).getStatusCode())
                 .isEqualTo(SERVICE_UNAVAILABLE);
         final var broken = handler.handle(new DeckStreamFailedException("DECK server stub's stream broke off"), unsentStream());
         assertThat(broken.getStatusCode()).isEqualTo(BAD_GATEWAY);
