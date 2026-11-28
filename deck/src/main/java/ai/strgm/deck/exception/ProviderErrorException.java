@@ -26,7 +26,13 @@ public class ProviderErrorException extends RuntimeException {
     private final @Nullable String retryAfter;
 
     public ProviderErrorException(final Reason reason, final String message, final String providerErrorBody, final @Nullable String retryAfter) {
-        super(message);
+        this(reason, message, providerErrorBody, retryAfter, null);
+    }
+
+    /** {@code cause}: why the provider's error couldn't be read, for {@link Reason#UNREADABLE}. */
+    public ProviderErrorException(final Reason reason, final String message, final String providerErrorBody, final @Nullable String retryAfter,
+            final @Nullable Throwable cause) {
+        super(message, cause);
         this.reason = reason;
         this.providerErrorBody = providerErrorBody;
         this.retryAfter = retryAfter;

@@ -38,6 +38,7 @@ import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.data.provider.KeyMapper;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.server.VaadinSession;
+import java.net.ConnectException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -145,7 +146,7 @@ class DashboardViewTest {
     void eachDeckServerShowsItsProfilesWorkersAndSpendOrThatItsUnreachable() {
         when(dealerClient.state()).thenReturn(DEALER_STATE);
         when(stubClient.state()).thenReturn(STUB_STATE);
-        when(nebiusClient.state()).thenThrow(new DeckConnectionException("DECK server unreachable", new RuntimeException()));
+        when(nebiusClient.state()).thenThrow(new DeckConnectionException("http://nebius:8082", new ConnectException("Connection refused")));
         view.tick();
         assertThat(sectionText("DECK: stub")).isEqualTo("stub · spend $0.001200");
         final var profiles = grid("DECK: stub", 0);
@@ -156,7 +157,8 @@ class DashboardViewTest {
         final var workers = grid("DECK: stub", 1);
         assertThat(row(workers, 0)).containsExactly("w1", "small-a", "leased");
         assertThat(workers.isVisible()).isTrue();
-        assertThat(sectionText("DECK: nebius")).isEqualTo("unreachable");
+        // an unreachable server's status line says why, as the client reports it
+        assertThat(sectionText("DECK: nebius")).isEqualTo("DECK server at http://nebius:8082 unreachable");
     }
 
     @Test

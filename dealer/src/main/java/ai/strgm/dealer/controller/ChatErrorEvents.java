@@ -53,7 +53,8 @@ public class ChatErrorEvents {
                 return mapper.writeValueAsString(deckErrorBody);
             }
         } catch (JacksonException exception) {
-            // not JSON: named by its status below
+            // the document says DECK's errors are JSON: this one breaks it, so the event names DECK's status instead
+            log.warn("DECK's error body for status {} isn't JSON", deckError.deckErrorStatus(), exception);
         }
         return serverError("DECK error " + deckError.deckErrorStatus());
     }

@@ -14,7 +14,13 @@ public class ApiException extends RuntimeException {
 
     /** {@code param}: the request field or header at fault. */
     public ApiException(final HttpStatus status, final String type, final String message, final @Nullable String param) {
-        super(message);
+        this(status, type, message, param, null);
+    }
+
+    /** {@code cause}: the exception that showed the request is at fault, e.g. the parser's. */
+    public ApiException(final HttpStatus status, final String type, final String message, final @Nullable String param,
+            final @Nullable Throwable cause) {
+        super(message, cause);
         this.status = status;
         this.type = type;
         this.param = param;

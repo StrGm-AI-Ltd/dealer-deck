@@ -86,7 +86,7 @@ public class ProviderClient {
         try (var responseBody = providerResponse.getBody()) {
             providerErrorBody = new String(responseBody.readAllBytes(), UTF_8);
         } catch (IOException exception) {
-            return new ProviderErrorException(Reason.UNREADABLE, message, "", null);
+            return new ProviderErrorException(Reason.UNREADABLE, message, "", null, exception);
         }
         return new ProviderErrorException(reason(providerStatus), message, providerErrorBody, providerResponse.getHeaders().getFirst("Retry-After"));
     }

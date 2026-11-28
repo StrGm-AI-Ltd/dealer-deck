@@ -51,27 +51,27 @@ public class ChatController {
         try {
             chatRequest = ChatRequest.parse(rawBody, mapper);
         } catch (JacksonException exception) {
-            throw new ApiException(BAD_REQUEST, "invalid_request_error", "The request body isn't valid JSON");
+            throw new ApiException(BAD_REQUEST, "invalid_request_error", "The request body isn't valid JSON", null, exception);
         }
         if (!chatRequest.stream()) {
             throw new ApiException(BAD_REQUEST, "invalid_request_error", "DEALER streams only in v0.5: set \"stream\": true");
         }
         // TODO(#111): reject with 400 a request whose messages isn't an array of objects
         if (sessionIdHeader == null) {
-            throw invalidSessionId();
+            throw invalidSessionId(null);
         }
         final SessionId sessionId;
         try {
             sessionId = new SessionId(sessionIdHeader);
         } catch (IllegalArgumentException exception) {
-            throw invalidSessionId();
+            throw invalidSessionId(exception);
         }
         final Priority priority;
         try {
             priority = requestPriority == null ? Priority.DEFAULT_REQUEST : new Priority(requestPriority);
         } catch (IllegalArgumentException exception) {
             throw new ApiException(BAD_REQUEST, "invalid_request_error",
-                    "X-Request-Priority must be between " + Priority.MIN + " and " + Priority.MAX, "X-Request-Priority");
+                    "X-Request-Priority must be between " + Priority.MIN + " and " + Priority.MAX, "X-Request-Priority", exception);
         }
         final var requestedModel = chatRequest.model();
         if (requestedModel == null) {
@@ -85,7 +85,8 @@ public class ChatController {
                 .body(responseBody);
     }
 
-    private static ApiException invalidSessionId() {
-        return new ApiException(BAD_REQUEST, "invalid_request_error", "Missing or invalid required header X-Session-Id");
+    /** {@code cause}: why the header isn't a valid session id, or null when it's missing. */
+    private static ApiException invalidSessionId(final @Nullable IllegalArgumentException cause) {
+        return new ApiException(BAD_REQUEST, "invalid_request_error", "Missing or invalid required header X-Session-Id", null, cause);
     }
 }

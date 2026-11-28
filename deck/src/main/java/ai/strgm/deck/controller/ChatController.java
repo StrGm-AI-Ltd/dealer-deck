@@ -41,7 +41,7 @@ public class ChatController {
         try {
             chatRequest = ChatRequest.parse(rawBody, mapper);
         } catch (JacksonException exception) {
-            throw new ApiException(BAD_REQUEST, "invalid_request_error", "The request body isn't valid JSON");
+            throw new ApiException(BAD_REQUEST, "invalid_request_error", "The request body isn't valid JSON", exception);
         }
         if (!chatRequest.stream()) {
             throw new ApiException(BAD_REQUEST, "invalid_request_error", "Streaming only: set \"stream\": true");

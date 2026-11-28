@@ -1,15 +1,21 @@
 package ai.strgm.dealer.controller;
 
+import static ai.strgm.dealer.DealerFixtures.AGENT_A;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
+import ai.strgm.dealer.security.AuthFilter;
 import ai.strgm.dealer.service.ChatService;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
-/** What only a direct call shows: the filter normally stops a request without a client key before the controller. */
+/**
+ * What only a direct call shows: the filter normally stops a request without a client key before the controller, and a
+ * rejection keeps the exception that showed the request is at fault as its cause.
+ */
 class ChatControllerTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -21,5 +27,25 @@ class ChatControllerTest {
                     assertThat(rejected.status.value()).isEqualTo(401);
                     assertThat(rejected.type).isEqualTo("authentication_error");
                 });
+    }
+
+    @Test
+    void aRejectedRequestKeepsWhyAsItsCause() {
+        final var controller = new ChatController(mock(ChatService.class), new ChatErrorEvents(JSON), JSON);
+        final var request = new MockHttpServletRequest();
+        request.setAttribute(AuthFilter.CLIENT_CONFIG_ATTRIBUTE, AGENT_A);
+        final var chatRequest = "{\"model\": \"small-a\", \"stream\": true, \"messages\": []}";
+        assertThatThrownBy(() -> controller.chat("{not json", "s-1", null, request))
+                .hasMessage("The request body isn't valid JSON")
+                .hasCauseInstanceOf(JacksonException.class);
+        assertThatThrownBy(() -> controller.chat(chatRequest, " ", null, request))
+                .hasMessage("Missing or invalid required header X-Session-Id")
+                .hasCauseInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> controller.chat(chatRequest, null, null, request))
+                .hasMessage("Missing or invalid required header X-Session-Id")
+                .hasNoCause();
+        assertThatThrownBy(() -> controller.chat(chatRequest, "s-1", 0, request))
+                .hasMessage("X-Request-Priority must be between 1 and 100")
+                .hasCauseInstanceOf(IllegalArgumentException.class);
     }
 }

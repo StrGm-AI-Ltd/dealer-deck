@@ -1,6 +1,7 @@
 package ai.strgm.dealer.ui.view;
 
 import static java.util.Objects.requireNonNull;
+import static java.util.Objects.requireNonNullElse;
 import static java.util.stream.Collectors.joining;
 
 import ai.strgm.dealer.ui.client.DealerClient;
@@ -129,8 +130,12 @@ public class DashboardView extends VerticalLayout {
         add(decks, new H3("Clients"), clientGrid);
     }
 
-    /** What one refresh read: DEALER's state, or why it couldn't be read, and each DECK server's state, or null if unreachable. */
-    private record RefreshedMetrics(@Nullable DealerSnapshot dealer, @Nullable String dealerError, Map<String, @Nullable DeckServerState> decks) {}
+    /**
+     * What one refresh read: DEALER's state, or why it couldn't be read, and each DECK server's state, or null with why
+     * it couldn't be read.
+     */
+    private record RefreshedMetrics(@Nullable DealerSnapshot dealer, @Nullable String dealerError, Map<String, @Nullable DeckServerState> decks,
+            Map<String, String> deckErrors) {}
 
     @Override
     protected void onAttach(final AttachEvent event) {
@@ -161,14 +166,17 @@ public class DashboardView extends VerticalLayout {
             error = exception.getMessage();
         }
         final Map<String, @Nullable DeckServerState> decks = new LinkedHashMap<>();
+        final Map<String, String> deckErrors = new LinkedHashMap<>();
         deckClients.clientsByName().forEach((deckName, deckClient) -> {
             try {
                 decks.put(deckName, deckClient.state());
-            } catch (Exception exception) {
+            } catch (RuntimeException exception) {
+                // one server's failure, whatever it is, mustn't keep the others from showing: its status line says why
                 decks.put(deckName, null);
+                deckErrors.put(deckName, requireNonNullElse(exception.getMessage(), exception.getClass().getSimpleName()));
             }
         });
-        return new RefreshedMetrics(dealer, error, decks);
+        return new RefreshedMetrics(dealer, error, decks, deckErrors);
     }
 
     private void apply(final RefreshedMetrics refreshedMetrics) {
@@ -186,7 +194,7 @@ public class DashboardView extends VerticalLayout {
         refreshedMetrics.decks().forEach((deckName, deck) -> {
             final var statusLabel = requireNonNull(deckStatus.get(deckName), "every configured DECK server has a status label");
             if (deck == null) {
-                statusLabel.setText("unreachable");
+                statusLabel.setText(refreshedMetrics.deckErrors().get(deckName));
                 return;
             }
             requireNonNull(profileGrids.get(deckName), "every configured DECK server has a profile grid").setItems(deck.profiles());

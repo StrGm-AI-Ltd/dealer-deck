@@ -9,9 +9,13 @@ import ai.strgm.dealer.exception.DeckUnreachableException;
 import ai.strgm.dealer.exception.LeaseUnavailableException;
 import java.net.ConnectException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.json.JsonMapper;
 
 /** A failure once a stream has started, as the error event DEALER writes: the documented body, on one line (#116). */
+@ExtendWith(OutputCaptureExtension.class)
 class ChatErrorEventsTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private final ChatErrorEvents chatErrorEvents = new ChatErrorEvents(JSON);
@@ -32,10 +36,13 @@ class ChatErrorEventsTest {
                 .isEqualTo("data: {\"error\":{\"message\":\"Provider nebius error 500\",\"type\":\"upstream_error\"}}\n\n");
     }
 
+    /** A body that isn't DECK's documented error is named by DECK's status; one that isn't JSON at all is logged, with why. */
     @Test
-    void aDeckBodyThatIsntAnErrorIsNamedByDecksStatus() {
-        assertThat(errorEvent(new DeckErrorException(503, "<html>Bad gateway</html>"))).isEqualTo(serverError("DECK error 503"));
+    void aDeckBodyThatIsntAnErrorIsNamedByDecksStatus(final CapturedOutput output) {
         assertThat(errorEvent(new DeckErrorException(500, "{\"message\": \"no error object\"}"))).isEqualTo(serverError("DECK error 500"));
+        assertThat(output.getOut()).doesNotContain("isn't JSON");
+        assertThat(errorEvent(new DeckErrorException(503, "<html>Bad gateway</html>"))).isEqualTo(serverError("DECK error 503"));
+        assertThat(output.getOut()).contains("DECK's error body for status 503 isn't JSON").contains("Unexpected character ('<'");
     }
 
     @Test
