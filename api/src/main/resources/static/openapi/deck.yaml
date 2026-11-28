@@ -44,6 +44,8 @@ paths:
                   $ref: '#/components/examples/ExternalModelProfiles'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /leases:
     get:
       tags: [Leases]
@@ -91,6 +93,8 @@ paths:
                     usage: {cachedTokens: 0, completionTokens: 0, estimated: false, promptTokens: 0}
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
     post:
       tags: [Leases]
       operationId: acquireLease
@@ -163,6 +167,8 @@ paths:
                   $ref: '#/components/examples/LeaseBlocked'
                 budget:
                   $ref: '#/components/examples/LeaseBudgetInUse'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /leases/{leaseId}:
     parameters:
       - $ref: '#/components/parameters/LeaseId'
@@ -184,6 +190,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/UnknownLease'
+        '500':
+          $ref: '#/components/responses/InternalError'
     delete:
       tags: [Leases]
       operationId: releaseLease
@@ -195,6 +203,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/UnknownLease'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /leases/{leaseId}/evict:
     parameters:
       - $ref: '#/components/parameters/LeaseId'
@@ -221,6 +231,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/UnknownLease'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /v1/chat/completions:
     post:
       tags: [Chat]
@@ -367,6 +379,8 @@ paths:
                 $ref: 'common.yaml#/components/schemas/ErrorResponse'
               example:
                 error: {message: 'Provider nebius unreachable: request timed out', type: upstream_error, code: null, param: null}
+        '500':
+          $ref: '#/components/responses/InternalError'
   /metrics/state:
     get:
       tags: [Metrics]
@@ -386,6 +400,8 @@ paths:
                   $ref: '#/components/examples/ExternalState'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     bearerAuth:
@@ -401,6 +417,15 @@ components:
         $ref: 'common.yaml#/components/schemas/LeaseId'
       example: lease-24af55a1
   responses:
+    InternalError:
+      description: >-
+        An unexpected failure. The cause is logged; the response leaks none of its details.
+      content:
+        application/json:
+          schema:
+            $ref: 'common.yaml#/components/schemas/ErrorResponse'
+          example:
+            error: {message: Internal server error, type: server_error, code: null, param: null}
     Unauthorized:
       description: Missing or invalid DECK key
       content:

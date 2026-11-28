@@ -97,6 +97,8 @@ paths:
                 $ref: 'common.yaml#/components/schemas/ErrorResponse'
               example:
                 error: {message: 'Provider nebius unreachable: request timed out', type: upstream_error, code: null, param: null}
+        '500':
+          $ref: '#/components/responses/InternalError'
   /v1/models:
     get:
       tags: [Models]
@@ -111,6 +113,8 @@ paths:
                 $ref: '#/components/schemas/ModelList'
         '401':
           $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /metrics/state:
     get:
       tags: [Metrics]
@@ -125,6 +129,8 @@ paths:
                 $ref: '#/components/schemas/DealerState'
         '401':
           $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     bearerAuth:
@@ -132,6 +138,15 @@ components:
       scheme: bearer
       description: A client API key (or the metrics key, for /metrics only)
   responses:
+    InternalError:
+      description: >-
+        An unexpected failure. The cause is logged; the response leaks none of its details.
+      content:
+        application/json:
+          schema:
+            $ref: 'common.yaml#/components/schemas/ErrorResponse'
+          example:
+            error: {message: Internal server error, type: server_error, code: null, param: null}
     Error:
       description: OpenAI-style error
       content:
