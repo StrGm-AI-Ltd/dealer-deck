@@ -1,0 +1,146 @@
+@startuml relay-to
+' DEALER's chat relay: ChatRelay.relayTo and every call it makes, on its request thread and its reader thread.
+' Regenerate the SVG beside it after a change: plantuml -tsvg docs/diagrams/relay-to.puml
+title ChatRelay.relayTo and the calls it makes
+
+skinparam sequenceMessageAlign left
+skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 260
+autonumber "<b>0."
+
+participant "Spring MVC\n(StreamingResponseBody)" as Spring
+participant "ChatRelay\n<i>request thread</i>" as Relay
+queue "deckOutcomes\n(ArrayBlockingQueue, 16)" as Queue
+participant "ChatRelay reader\n<i>virtual thread</i>" as Reader
+participant "Scheduler" as Scheduler
+participant "Session" as Session
+participant "DeckRegistry" as Registry
+participant "DeckClient" as Client
+participant "DECK server\n(HTTP)" as Deck
+participant "Client's\nOutputStream" as Out
+
+Spring -> Relay : relayTo(out, errorEventOf, beforeFirstWrite)
+activate Relay
+Relay -> Reader ** : Thread.ofVirtual().start(readDeck)
+
+par reader thread: open the completion and queue its events
+    activate Reader
+    Reader -> Reader : openCompletion()
+    group openCompletionOn(placement)
+        Reader -> Scheduler : awaitReady(placement)
+        activate Scheduler
+        loop until the session's lease is ready, or the readiness timeout
+            Scheduler -> Session : isReady()
+            alt not ready yet
+                Scheduler -> Registry : lease(serverRef, leaseId)
+                Registry -> Client : lease(leaseId)
+                Client -> Deck : GET /leases/{leaseId}
+                Deck --> Client : 200 lease | 404 unknown lease
+                Client --> Registry : DeckLease | DeckLeaseGoneException (404)
+                Registry --> Scheduler : DeckLease | LeaseLostException\n| DeckUnreachableException | DeckErrorException
+                alt DECK reports the lease as released or evicted
+                    Scheduler --> Reader : throw LeaseLostException
+                else ready
+                    Scheduler -> Session : markReady(lease)
+                else still loading
+                    Scheduler -> Scheduler : sleep(readinessPollMillis)
+                end
+            end
+        end
+        deactivate Scheduler
+        Reader -> Registry : openChatStream(serverRef, leaseId, modelName, chatRequest)
+        Registry -> Client : openChatStream(leaseId, modelName, chatRequest)
+        Client -> Deck : POST /v1/chat/completions\n(X-Lease-Id, stream_options.include_usage)
+        Deck --> Client : 200 event stream | 409 lease_inactive | 404 | other refusal
+        Client --> Registry : DeckChatStream | DeckLeaseGoneException\n| DeckResponseException | DeckConnectionException
+        Registry --> Reader : DeckChatStream | LeaseLostException\n| DeckErrorException | DeckUnreachableException
+    end
+
+    opt LeaseLostException: DECK no longer has the lease (#118)
+        Reader -> Scheduler : replaceLostLease(lostPlacement, loss, modelName, priority)
+        activate Scheduler
+        Scheduler -> Session : clearLostLease(leaseId)
+        note right of Session : clears it only if the session\nstill holds that same lease;\nstate LOST, logged once per lease
+        Scheduler -> Scheduler : place(session, modelName, priority)
+        note right of Scheduler : reuses a lease another request\nalready got, or queues, dispatch()es\n(DeckRegistry.acquireLease) and\nawaitPlacement()s; not counted again
+        Scheduler --> Reader : newPlacement
+        deactivate Scheduler
+        Reader -> Reader : moveTo(newPlacement)\nsynchronized (placementLock)
+        alt the relay has ended meanwhile (the client is gone)
+            Reader -> Scheduler : endRequest(newPlacement, 0, 0, 0)
+            Reader --> Reader : openCompletion() returns null
+            note over Reader : the reader stops: no completion is opened
+        else the request moves to the new lease
+            Reader -> Scheduler : endRequest(lostPlacement, 0, 0, 0)
+            Reader -> Reader : openCompletionOn(newPlacement)
+            note right of Reader : the same calls as above;\na second loss becomes\nLeaseUnavailableException (503)
+        end
+    end
+
+    loop while DeckChatStream.nextEvent() returns an event
+        Reader -> Client : nextEvent()
+        Client -> Deck : read the next server-sent event
+        Client --> Reader : DeckChatEvent (CHUNK | USAGE_ONLY | DONE | ERROR)
+        Reader -> Queue : put(DeckEvent)
+    end
+    alt the stream ended
+        Reader -> Queue : put(DeckEnded)
+    else IOException: DECK's stream broke off
+        Reader -> Queue : put(DeckFailed(DeckStreamFailedException))
+    else any other failure (refusal, unreachable, lost twice)
+        Reader -> Queue : put(DeckFailed(failure))
+    end
+    deactivate Reader
+
+else request thread: relay to the client
+    loop until the stream ends or a write fails
+        Relay -> Queue : poll(keepAliveInterval)
+        alt nothing for keepAliveInterval (DECK silent)
+            opt nothing written yet
+                Relay -> Spring : beforeFirstWrite.run()
+                note right of Spring : sets X-Dealer-Server and\nX-Dealer-Profile from the\nplacement current now
+            end
+            Relay -> Out : write(": keep-alive"), flush()
+            note right of Out : the first write commits the 200;\na write fails once the client is gone
+        else DeckEvent
+            Relay -> Relay : keep its usage, if it carries any
+            opt a usage-only chunk the client didn't ask for
+                Relay -> Relay : skip it
+            end
+            opt nothing written yet
+                Relay -> Spring : beforeFirstWrite.run()
+            end
+            Relay -> Out : write(event), flush()
+            opt DONE or ERROR
+                Relay -> Relay : completionEnded = true
+            end
+        else DeckEnded
+            opt the completion hadn't ended (no DONE or ERROR)
+                Relay -> Relay : fail(DeckStreamFailedException)
+            end
+            note over Relay : leaves the loop
+        else DeckFailed(failure)
+            Relay -> Relay : fail(failure)
+            note over Relay : leaves the loop
+        end
+    end
+    note over Relay : fail(): nothing written yet -> throw\n(ApiExceptionHandler answers with a status);\nelse write(errorEventOf(failure)), flush()
+end
+
+group finally (always, also when a write or fail() throws)
+    Relay -> Reader : interrupt()
+    note right of Reader : stops a reader still waiting:\nfor readiness, a placement,\nDECK's stream or the queue
+    Relay -> Relay : synchronized (placementLock)\nended = true; endedPlacement = placement
+    Relay -> Scheduler : endRequest(endedPlacement, promptTokens, cachedTokens, completionTokens)
+    activate Scheduler
+    Scheduler -> Session : endRequest(usage, prices)
+    opt an eviction is due (evictPending, nothing in flight)
+        Scheduler -> Registry : evictLease(serverRef, leaseId)
+        note right of Registry : logged and retried\nuntil DECK confirms it
+    end
+    Scheduler -> Scheduler : dispatch()
+    deactivate Scheduler
+end
+Relay --> Spring : return, or throw
+deactivate Relay
+@enduml
