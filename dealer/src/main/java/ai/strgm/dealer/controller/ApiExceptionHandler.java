@@ -3,6 +3,7 @@ package ai.strgm.dealer.controller;
 import static ai.strgm.util.Nulls.mapNullable;
 import static java.util.Comparator.comparing;
 import static java.util.stream.Collectors.joining;
+import static org.springframework.http.HttpStatus.BAD_GATEWAY;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
@@ -10,10 +11,12 @@ import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 import ai.strgm.dealer.exception.DeckErrorException;
+import ai.strgm.dealer.exception.DeckStreamFailedException;
 import ai.strgm.dealer.exception.DeckUnreachableException;
 import ai.strgm.dealer.exception.LeaseUnavailableException;
 import ai.strgm.dealer.exception.ModelNotFoundException;
 import ai.strgm.dealer.mapper.DealerApiMapper;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.jspecify.annotations.Nullable;
@@ -58,8 +61,20 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /** An exception's message, or its class name when it has none. */
-    private static String message(final Throwable exception) {
+    static String message(final Throwable exception) {
         return exception.getMessage() != null ? exception.getMessage() : exception.getClass().getSimpleName();
+    }
+
+    /**
+     * A chat stream that failed before it sent anything has its headers set but not sent (#116). Spring clears the
+     * content type and the buffer before an exception handler runs, but leaves the other headers in place, and the
+     * stream's {@code X-Dealer-Server} and {@code X-Dealer-Profile} would name a server for a request that failed:
+     * reset them all, so the error response carries only its own.
+     */
+    private static void resetUnsentStream(final HttpServletResponse response) {
+        if (!response.isCommitted()) {
+            response.reset();
+        }
     }
 
     @ExceptionHandler(ApiException.class)
@@ -74,13 +89,22 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     /** A request that couldn't get a ready lease, or whose DECK server couldn't be reached. */
     @ExceptionHandler({LeaseUnavailableException.class, DeckUnreachableException.class})
-    public ResponseEntity<Object> handleUnavailable(final RuntimeException exception) {
+    public ResponseEntity<Object> handleUnavailable(final RuntimeException exception, final HttpServletResponse response) {
+        resetUnsentStream(response);
         return errorResponse(SERVICE_UNAVAILABLE, "server_error", message(exception), null);
+    }
+
+    /** DECK's stream broke off, or ended before the completion did, before anything was sent (#116). */
+    @ExceptionHandler(DeckStreamFailedException.class)
+    public ResponseEntity<Object> handle(final DeckStreamFailedException exception, final HttpServletResponse response) {
+        resetUnsentStream(response);
+        return errorResponse(BAD_GATEWAY, "server_error", message(exception), null);
     }
 
     /** DECK's own error, passed on with its status and body. */
     @ExceptionHandler(DeckErrorException.class)
-    public ResponseEntity<Object> handle(final DeckErrorException exception) {
+    public ResponseEntity<Object> handle(final DeckErrorException exception, final HttpServletResponse response) {
+        resetUnsentStream(response);
         final var responseBody = exception.deckErrorBody().isBlank()
                 ? "{\"error\":{\"message\":\"DECK error " + exception.deckErrorStatus() + "\",\"type\":\"server_error\"}}" : exception.deckErrorBody();
         return ResponseEntity.status(exception.deckErrorStatus()).contentType(APPLICATION_JSON).body(responseBody);
@@ -98,10 +122,18 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 mapNullable(firstPropertyPath, propertyPath -> propertyPath.substring(propertyPath.lastIndexOf('.') + 1)));
     }
 
-    /** Anything else: a 500, without the exception's details, which are logged. */
+    /**
+     * Anything else: a 500, without the exception's details, which are logged. A response already committed, such as
+     * a stream under way, has sent its status and part of its body, so no error body can follow it (#116).
+     */
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<Object> handle(final Exception exception) {
+    public @Nullable ResponseEntity<Object> handle(final Exception exception, final HttpServletResponse response) {
+        if (response.isCommitted()) {
+            log.warn("Error after the response was committed", exception);
+            return null;
+        }
         log.error("Unhandled error", exception);
+        resetUnsentStream(response);
         return errorResponse(INTERNAL_SERVER_ERROR, "server_error", "Internal server error", null);
     }
 

@@ -140,6 +140,8 @@ java -jar dealer/build/libs/dealer.jar                                  # :8080 
     - how long a request waits for its lease to be ready, and how often it asks DECK meanwhile;
     - how often idle leases are released and the queue is dispatched;
     - how often DEALER refreshes the DECK servers' model profiles;
+    - how long DECK may be silent before DEALER writes a keep-alive comment to the client: a write is
+      also how DEALER notices that a client has gone, and frees its lease;
   - `dealer.timeouts`: the connect and read timeouts of DEALER's calls to DECK, and of a forwarded chat
     request, whose time limit covers its whole stream;
   - `dealer.eviction-history`: how many eviction events `/metrics/state` keeps.

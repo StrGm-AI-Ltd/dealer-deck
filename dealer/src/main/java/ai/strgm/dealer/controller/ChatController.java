@@ -29,10 +29,12 @@ import tools.jackson.databind.ObjectMapper;
 @RestController
 public class ChatController {
     private final ChatService chatService;
+    private final ChatErrorEvents chatErrorEvents;
     private final ObjectMapper mapper;
 
-    public ChatController(final ChatService chatService, final ObjectMapper mapper) {
+    public ChatController(final ChatService chatService, final ChatErrorEvents chatErrorEvents, final ObjectMapper mapper) {
         this.chatService = chatService;
+        this.chatErrorEvents = chatErrorEvents;
         this.mapper = mapper;
     }
 
@@ -76,7 +78,7 @@ public class ChatController {
             throw new ApiException(BAD_REQUEST, "invalid_request_error", "Missing \"model\"");
         }
         final var chatRelay = chatService.openChatStream(clientConfig, sessionId, requestedModel, priority, chatRequest);
-        final StreamingResponseBody responseBody = chatRelay::relayTo;
+        final StreamingResponseBody responseBody = out -> chatRelay.relayTo(out, chatErrorEvents::errorEvent);
         return ResponseEntity.ok().contentType(TEXT_EVENT_STREAM)
                 .header("X-Dealer-Server", chatRelay.serverName().value())
                 .header("X-Dealer-Profile", chatRelay.profileId().value())

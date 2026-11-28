@@ -10,6 +10,7 @@ import ai.strgm.deck.openai.config.UpstreamProperties;
 import ai.strgm.types.ChatRequest;
 import ai.strgm.types.ModelName;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import org.springframework.http.HttpStatus;
@@ -65,7 +66,9 @@ public class ProviderClient {
         providerRequest.put("stream", true);
         providerRequest.putObject("stream_options").put("include_usage", true);
         try {
-            return new ProviderChatStream(providerChatApi.openChatStream(providerAuthorization, providerRequest.toString()), mapper);
+            final var events = providerChatApi.openChatStream(providerAuthorization, providerRequest.toString());
+            // an empty body is a stream that ended at once, before the completion did
+            return new ProviderChatStream(events == null ? InputStream.nullInputStream() : events, mapper, providerLabel);
         } catch (ResourceAccessException exception) {
             // the connection failure's own message, not the wrapper's
             final var cause = exception.getCause();

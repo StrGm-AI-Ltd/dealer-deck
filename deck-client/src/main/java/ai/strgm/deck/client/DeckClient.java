@@ -32,6 +32,7 @@ import ai.strgm.types.ProfileId;
 import ai.strgm.types.SessionRef;
 import ai.strgm.types.TokenPrices;
 import ai.strgm.util.AuthorizationHeaders;
+import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.Instant;
@@ -178,7 +179,8 @@ public final class DeckClient {
         deckRequest.put("model", modelName.value());
         deckRequest.putObject("stream_options").put("include_usage", true);
         final var events = call(() -> chatStreamApi.openChatStream(leaseId, providerAuthorization, deckRequest.toString()));
-        return new DeckChatStream(events, mapper);
+        // an empty body is a stream that ended at once, before the completion did
+        return new DeckChatStream(events == null ? InputStream.nullInputStream() : events, mapper);
     }
 
     /** Makes a request, and turns an error status or a connection failure into this client's exceptions. */

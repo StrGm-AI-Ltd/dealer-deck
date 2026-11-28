@@ -24,6 +24,7 @@ import ai.strgm.deck.model.ServerState;
 import ai.strgm.types.LeaseId;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.databind.ObjectMapper;
 
 /** Maps DECK's domain objects to the models generated from the DECK OpenAPI document (D144). */
 public final class DeckApiMapper {
@@ -39,6 +40,14 @@ public final class DeckApiMapper {
     /** The documented error body; {@code param} names the offending field or header, if any. */
     public static ErrorResponse errorResponse(final String message, final String type, final @Nullable String param) {
         return new ErrorResponse(new ErrorBody(message, type).param(param));
+    }
+
+    /**
+     * An error as a server-sent event, for a stream already under way (#116): the documented error body, as the event's
+     * data. OpenAI's SDKs raise an error on such an event.
+     */
+    public static String errorEvent(final ObjectMapper mapper, final String message, final String type) {
+        return "data: " + mapper.writeValueAsString(errorResponse(message, type, null)) + "\n\n";
     }
 
     /** A lease conflict's body: the error, and the leases that block the request. */

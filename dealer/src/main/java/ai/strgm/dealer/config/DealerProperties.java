@@ -31,7 +31,7 @@ public record DealerProperties(String metricsKey, Timers timers, Timeouts timeou
      * how often DEALER refreshes every DECK server's model profiles.
      */
     public record Timers(int minLeaseSeconds, int idleSeconds, int readinessTimeoutSeconds, int readinessPollMillis,
-            int tickMillis, int deckRefreshMillis) {}
+            int tickMillis, int deckRefreshMillis, int keepAliveSeconds) {}
 
     /**
      * DEALER's calls to DECK: the lease and model-profile calls ({@code deck*}), and a forwarded chat request, whose

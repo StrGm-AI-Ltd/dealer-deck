@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: DEALER API
-  version: 0.5.0
+  version: 0.6.0
   description: >-
     DEALER is the router for agent fleets: one OpenAI-compatible endpoint that routes agent sessions
     across a DECK of local and cloud LLM servers by client priority, availability and cost.
@@ -30,7 +30,14 @@ paths:
         evicted by a higher-priority client. A session holds one lease at a time: a request that arrives
         while another request in the session is queued waits for it, and a request for another model
         waits until the session's requests in flight end. The response is a server-sent event stream of
-        `ChatCompletionChunk` objects ending with `data: [DONE]`.
+        `ChatCompletionChunk` objects, ending with `data: [DONE]` when the completion succeeds.
+
+        While DECK sends nothing for `dealer.timers.keep-alive-seconds` (a model loading, a long prompt
+        being processed), DEALER writes a comment line, `: keep-alive`, which SSE clients ignore; a write
+        also tells DEALER when the client has gone, so the request's lease is freed. The first comment sends
+        the response's `200`. A failure before anything is sent is an error response with one of the statuses
+        below. Once the stream has started, its status is sent: a failure is an event carrying an
+        `ErrorResponse` (`data: {"error": {...}}`), and the stream ends without `[DONE]`.
       parameters:
         - name: X-Session-Id
           in: header
@@ -72,8 +79,24 @@ paths:
           $ref: '#/components/responses/Error'
         '429':
           $ref: '#/components/responses/Error'
+        '502':
+          description: DECK's stream broke off, or ended before the completion did, before anything was sent
+          content:
+            application/json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/ErrorResponse'
+              example:
+                error: {message: "DECK server stub's stream broke off", type: server_error, code: null, param: null}
         '503':
           $ref: '#/components/responses/Error'
+        '504':
+          description: DECK's provider couldn't be reached; DECK's error body is passed through
+          content:
+            application/json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/ErrorResponse'
+              example:
+                error: {message: 'Provider nebius unreachable: request timed out', type: upstream_error, code: null, param: null}
   /v1/models:
     get:
       tags: [Models]

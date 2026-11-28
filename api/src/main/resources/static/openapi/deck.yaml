@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: DECK API
-  version: 0.5.0
+  version: 0.6.0
   description: >-
     One interface for every DECK server, local or external (D105). A DECK server publishes its
     capacity-aware model profiles and grants leases on them; DEALER routes and evicts
@@ -228,7 +228,11 @@ paths:
       summary: OpenAI-compatible streaming chat completion on a leased profile
       description: >-
         Streaming only. The response is a server-sent event stream of `ChatCompletionChunk`
-        objects ending with `data: [DONE]`. The leased profile decides the model: the stub ignores the
+        objects, ending with `data: [DONE]` when the completion succeeds. If an external server's provider
+        stream breaks off, or ends before the completion does, after DECK has sent events, DECK sends an event
+        carrying an `ErrorResponse` (`data: {"error": {...}}`, type `upstream_error`) and ends the stream
+        without `[DONE]`; before any event, the failure is a `502`. An error event from the provider is passed
+        on the same way. The leased profile decides the model: the stub ignores the
         request's `model`, and an external server replaces it with the profile's model. An external server
         forwards `X-Provider-Authorization` to its provider as `Authorization`; in v0.5 DECK stores no
         provider credentials (D104).
@@ -331,7 +335,9 @@ paths:
               example:
                 error: {message: Provider nebius error 429, type: upstream_error}
         '502':
-          description: The provider's error response couldn't be read (external servers)
+          description: >-
+            The provider's error response couldn't be read, or its stream broke off or ended early before DECK
+            sent any event (external servers)
           content:
             application/json:
               schema:

@@ -140,25 +140,13 @@ public class Scheduler {
         return OptionalInt.of(minContextWindow);
     }
 
-    /** Blocks until the request is placed on a ready lease. */
-    public RequestPlacement acquireLease(final ClientConfig clientConfig, final SessionId sessionId, final ModelName modelName, final Priority requestPriority) {
-        final var placement = placeRequest(clientConfig, sessionId, modelName, requestPriority);
-        try {
-            awaitReady(placement);
-        } catch (RuntimeException exception) {
-            // the request won't be served: undo its in-flight count, so the lease can still idle out or be evicted,
-            // and keep the lease, so a retry can use it (#101)
-            endRequest(placement, 0, 0, 0);
-            throw exception;
-        }
-        return placement;
-    }
-
     /**
-     * Places the request on its session's lease, or queues it for a new one. A session queues one acquisition at a
-     * time (#64): a request that finds one queued waits for it, then tries again.
+     * Blocks until the request is placed on its session's lease, or queues it for a new one. A session queues one
+     * acquisition at a time (#64): a request that finds one queued waits for it, then tries again. The placement
+     * counts the request in flight; {@link #endRequest} ends it, also when it's never served, so the lease can still
+     * idle out or be evicted, and a retry can use it (#101). The lease may still be loading: see {@link #awaitReady}.
      */
-    private RequestPlacement placeRequest(final ClientConfig clientConfig, final SessionId sessionId, final ModelName modelName, final Priority requestPriority) {
+    public RequestPlacement placeRequest(final ClientConfig clientConfig, final SessionId sessionId, final ModelName modelName, final Priority requestPriority) {
         final Session session;
         synchronized (lock) {
             session = sessions.computeIfAbsent(sessionKey(clientConfig, sessionId), sessionRef -> new Session(clientConfig, sessionId));
@@ -239,10 +227,16 @@ public class Scheduler {
         }
     }
 
-    /** Waits for the placement's lease to be ready, asking DECK until the session knows it is. */
-    private void awaitReady(final RequestPlacement placement) {
+    /**
+     * Waits for the placement's lease to be ready, asking DECK until the session knows it is. Stops when the thread is
+     * interrupted: the request's client has gone.
+     */
+    public void awaitReady(final RequestPlacement placement) {
         final var deadline = Instant.now().plus(Duration.ofSeconds(properties.timers().readinessTimeoutSeconds()));
         while (Instant.now().isBefore(deadline)) {
+            if (currentThread().isInterrupted()) {
+                throw new LeaseUnavailableException("Stopped waiting for lease " + placement.leaseId() + ": interrupted");
+            }
             synchronized (lock) {
                 if (placement.session().isReady()) {
                     return;

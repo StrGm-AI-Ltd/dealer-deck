@@ -2,6 +2,7 @@ package ai.strgm.deck.client;
 
 import ai.strgm.deck.client.model.ChatUsage;
 import ai.strgm.deck.client.model.DeckChatEvent;
+import ai.strgm.deck.client.model.DeckChatEvent.Kind;
 import ai.strgm.util.JsonFields;
 import ai.strgm.util.ServerSentEventReader;
 import java.io.IOException;
@@ -11,6 +12,9 @@ import tools.jackson.databind.ObjectMapper;
 
 /** A chat completion's server-sent events, read one event at a time. Close it to release the connection. */
 public final class DeckChatStream implements AutoCloseable {
+    /** The data of the event that ends a successful completion. */
+    private static final String DONE_DATA = "[DONE]";
+
     private final ServerSentEventReader events;
     private final ObjectMapper mapper;
 
@@ -25,22 +29,30 @@ public final class DeckChatStream implements AutoCloseable {
         if (event == null) {
             return null;
         }
-        // DECK sends one chunk per event; if an event carried several, the last one to report usage would count
-        final var usageChunk = event.data().stream()
+        if (event.data().contains(DONE_DATA)) {
+            return new DeckChatEvent(event.text(), Kind.DONE, null);
+        }
+        final var chunks = event.data().stream()
                 .filter(eventData -> eventData.startsWith("{"))
                 .map(mapper::readTree)
+                .toList();
+        if (chunks.stream().anyMatch(chunk -> chunk.path("error").isObject())) {
+            return new DeckChatEvent(event.text(), Kind.ERROR, null);
+        }
+        // DECK sends one chunk per event; if an event carried several, the last one to report usage would count
+        final var usageChunk = chunks.stream()
                 .filter(chunk -> chunk.path("usage").isObject())
                 .reduce((earlierChunk, laterChunk) -> laterChunk)
                 .orElse(null);
         if (usageChunk == null) {
-            return new DeckChatEvent(event.text(), null, false);
+            return new DeckChatEvent(event.text(), Kind.CHUNK, null);
         }
         final var usage = usageChunk.path("usage");
-        return new DeckChatEvent(event.text(), new ChatUsage(JsonFields.number(usage.path("prompt_tokens")),
-                JsonFields.number(usage.path("prompt_tokens_details").path("cached_tokens")), JsonFields.number(usage.path("completion_tokens"))),
-                // Nebius attaches usage to every chunk: only a usage-only chunk (no choices) is the one a client gets
-                // only when it asks for usage
-                usageChunk.path("choices").isEmpty());
+        // Nebius attaches usage to every chunk: only a usage-only chunk (no choices) is the one a client gets only
+        // when it asks for usage
+        return new DeckChatEvent(event.text(), usageChunk.path("choices").isEmpty() ? Kind.USAGE_ONLY : Kind.CHUNK,
+                new ChatUsage(JsonFields.number(usage.path("prompt_tokens")), JsonFields.number(usage.path("prompt_tokens_details").path("cached_tokens")),
+                        JsonFields.number(usage.path("completion_tokens"))));
     }
 
     @Override

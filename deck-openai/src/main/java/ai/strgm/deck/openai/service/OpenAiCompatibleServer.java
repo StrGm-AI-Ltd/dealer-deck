@@ -17,12 +17,15 @@ import ai.strgm.deck.model.OfferedProfile.Prices;
 import ai.strgm.deck.model.OfferedProfile.Quantization;
 import ai.strgm.deck.model.OfferedProfiles;
 import ai.strgm.deck.exception.ProviderCredentialMissingException;
+import ai.strgm.deck.exception.ProviderStreamFailedException;
+import ai.strgm.deck.mapper.DeckApiMapper;
 import ai.strgm.deck.model.ServerState;
 import ai.strgm.deck.exception.UnknownProfileException;
 import ai.strgm.deck.api.model.LeaseState;
 import ai.strgm.deck.api.model.Readiness;
 import ai.strgm.deck.openai.config.UpstreamProperties.UpstreamModel;
 import ai.strgm.deck.openai.model.ProviderChatEvent;
+import ai.strgm.deck.openai.model.ProviderChatEvent.Kind;
 import ai.strgm.types.ChatRequest;
 import ai.strgm.types.LeaseId;
 import ai.strgm.types.ModelName;
@@ -32,7 +35,6 @@ import ai.strgm.types.TokenPrices;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -127,9 +129,13 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
         final var upstreamModel = upstreamModelFor(leaseRecord.profileId());
         final var providerEvents = providerClient.openChatStream(providerAuthorization, upstreamModel.model(), chatRequest);
         final var promptTokens = TokenEstimates.fromChars(chatRequest.promptChars());
+        // A provider stream that breaks off, or ends before the completion does, is a 502 before DECK has sent an
+        // event; after that, the status is sent, so it becomes an error event, and the stream ends without [DONE] (#116)
         final ChatStream chatStream = out -> {
             boolean sawUsage = false;
             long completionChars = 0;
+            boolean sentEvent = false;
+            boolean completionEnded = false;
             try (providerEvents) {
                 ProviderChatEvent event;
                 while ((event = providerEvents.nextEvent()) != null) {
@@ -140,12 +146,26 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
                     completionChars += event.contentChars();
                     out.write(event.text().getBytes(UTF_8));
                     out.flush();
+                    sentEvent = true;
+                    if (event.kind() != Kind.CHUNK) {
+                        completionEnded = true;
+                    }
                 }
+                if (!completionEnded) {
+                    throw new ProviderStreamFailedException("Provider " + upstreamProperties.provider() + "'s stream ended before the completion did");
+                }
+            } catch (ProviderStreamFailedException exception) {
+                if (!sentEvent) {
+                    throw exception;
+                }
+                out.write(DeckApiMapper.errorEvent(mapper, exception.getMessage(), "upstream_error").getBytes(UTF_8));
+                out.flush();
             } finally {
+                // no flush here: each event is flushed as it's written, and a flush with nothing sent would commit an
+                // empty 200 before a failure's 502 could replace it
                 if (!sawUsage) {
                     addUsage(leaseRecord, promptTokens, 0, TokenEstimates.fromChars(completionChars), true);
                 }
-                out.flush();
             }
         };
         return chatStream;

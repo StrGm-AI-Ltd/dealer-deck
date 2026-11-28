@@ -18,10 +18,12 @@ import ai.strgm.deck.exception.LeaseConflictException;
 import ai.strgm.deck.exception.LeaseInactiveException;
 import ai.strgm.deck.exception.ProviderCredentialMissingException;
 import ai.strgm.deck.exception.ProviderErrorException;
+import ai.strgm.deck.exception.ProviderStreamFailedException;
 import ai.strgm.deck.exception.ProviderUnreachableException;
 import ai.strgm.deck.exception.UnknownLeaseException;
 import ai.strgm.deck.exception.UnknownProfileException;
 import ai.strgm.deck.mapper.DeckApiMapper;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.jspecify.annotations.Nullable;
@@ -101,6 +103,15 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return errorResponse(GATEWAY_TIMEOUT, "upstream_error", message(exception), null);
     }
 
+    /**
+     * The provider's stream broke off, or ended before the completion did, before DECK sent any event (#116). Spring
+     * clears the stream's unsent content type and buffer itself, so the 502 is plain JSON.
+     */
+    @ExceptionHandler(ProviderStreamFailedException.class)
+    public ResponseEntity<Object> handle(final ProviderStreamFailedException exception) {
+        return errorResponse(BAD_GATEWAY, "upstream_error", message(exception), null);
+    }
+
     /** The provider's own error, passed on with its body and any Retry-After, under the status its reason maps to. */
     @ExceptionHandler(ProviderErrorException.class)
     public ResponseEntity<Object> handle(final ProviderErrorException exception) {
@@ -135,9 +146,16 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 mapNullable(firstPropertyPath, propertyPath -> propertyPath.substring(propertyPath.lastIndexOf('.') + 1)));
     }
 
-    /** Anything else: a 500, without the exception's details, which are logged. */
+    /**
+     * Anything else: a 500, without the exception's details, which are logged. A response already committed, such as
+     * a stream under way, has sent its status and part of its body, so no error body can follow it (#116).
+     */
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<Object> handle(final Exception exception) {
+    public @Nullable ResponseEntity<Object> handle(final Exception exception, final HttpServletResponse response) {
+        if (response.isCommitted()) {
+            log.warn("Error after the response was committed", exception);
+            return null;
+        }
         log.error("Unhandled error", exception);
         return errorResponse(INTERNAL_SERVER_ERROR, "server_error", "Internal server error", null);
     }
