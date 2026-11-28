@@ -107,11 +107,14 @@ class DeckRegistryTest {
         registry.refreshProfiles();
         assertThat(output.getOut()).doesNotContain("is reachable again");
         DECK.stubFor(get("/model-profiles").willReturn(serverError()));
+        final var unreachableLine = "DECK server stub can't be reached; keeping the profiles it last offered";
         registry.refreshProfiles();
+        // logged with the first failed refresh, and not again while the server stays out of reach
+        assertThat(occurrences(output, unreachableLine)).isEqualTo(1);
         registry.refreshProfiles();
         assertThat(registry.profiles()).hasSize(1);
         assertThat(registry.reachable(new ServerName("stub"))).isFalse();
-        assertThat(occurrences(output, "DECK server stub can't be reached; keeping the profiles it last offered")).isEqualTo(1);
+        assertThat(occurrences(output, unreachableLine)).isEqualTo(1);
         assertThat(output.getOut()).contains("DeckResponseException: DECK error 500");
         DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
         registry.refreshProfiles();

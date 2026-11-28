@@ -73,6 +73,8 @@ class ChatRelayTest {
     /** The profile the response's headers would name: the relay's, when its stream starts. */
     private final AtomicReference<ProfileId> startedOn = new AtomicReference<>();
     private final AtomicInteger starts = new AtomicInteger();
+    /** How many bytes had been written when the hook ran: none, or the headers would come too late. */
+    private final AtomicInteger writtenAtStart = new AtomicInteger(-1);
 
     private ChatRelay relay(final boolean includeUsage) {
         return new ChatRelay(placement, ChatRequest.parse("{\"stream\": true, \"stream_options\": {\"include_usage\": " + includeUsage + "}, \"messages\": []}", JSON),
@@ -89,6 +91,7 @@ class ChatRelayTest {
         chatRelay.relayTo(out, this::errorEventOf, () -> {
             startedOn.set(chatRelay.profileId());
             starts.incrementAndGet();
+            writtenAtStart.set(out.size());
         });
         return out.toString(UTF_8);
     }
@@ -126,8 +129,9 @@ class ChatRelayTest {
         });
         final var relayed = relayTo(relay(false));
         assertThat(relayed).startsWith(KEEP_ALIVE + KEEP_ALIVE).endsWith(CHUNK + DONE);
-        // the first keep-alive starts the stream: the headers are set then, and only then
+        // the first keep-alive starts the stream: the headers are set just before it, and only then
         assertThat(starts).hasValue(1);
+        assertThat(writtenAtStart).hasValue(0);
         assertThat(startedOn.get()).isEqualTo(SMALL_A.profile().id());
     }
 
