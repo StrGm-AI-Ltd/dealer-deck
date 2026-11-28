@@ -125,16 +125,26 @@ java -jar dealer/build/libs/dealer.jar                                  # :8080 
 | `deck-openai` | The DECK server backed by an OpenAI-compatible provider: Nebius by default, or a local server such as oMLX |
 | `deck-stub` | The simulated local DECK server |
 | `dealer-ui` | The DEALER UI (Vaadin 25) |
+| `functional-tests` | End-to-end tests of DEALER and both DECK servers, run from their boot jars in containers |
 
 ## Tests
 
 ```bash
 ./gradlew build             # the unit and integration tests, and each module's coverage gate
 ./gradlew pitest            # mutation testing: each module's tests must kill at least 80% of PIT's mutants
+./gradlew functionalTest    # end-to-end: DEALER and both DECK servers in containers (needs Docker)
 ```
 
 `build` fails when a module's tests cover less than 90% of its lines or 80% of its branches (JaCoCo). Generated
 code and the application classes are left out.
+
+The functional tests run the boot jars with Testcontainers on one Docker network. WireMock stands in for the
+provider, and Toxiproxy breaks connections. They check what only the whole system shows:
+- events stream as they're produced;
+- DEALER keeps a silent stream alive;
+- a client that leaves frees its lease;
+- usage, leases and evictions;
+- the errors before and during a stream.
 
 ## Configuration
 
