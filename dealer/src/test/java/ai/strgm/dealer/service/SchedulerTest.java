@@ -178,7 +178,7 @@ class SchedulerTest {
     @Test
     void aHigherPriorityClientEvictsALeaseOnceItsRequestsEnd() throws Exception {
         when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
-        final var victimPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
+        final var victimRequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
         when(decks.acquireLease(LARGE, ref(VIP, "v-1")))
                 .thenThrow(new LeaseBlockedException(List.of(new LeaseId("lease-1"))))
                 .thenReturn(ready("lease-9"));
@@ -187,7 +187,7 @@ class SchedulerTest {
             await().atMost(WAIT).untilAsserted(() -> assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(SessionLeaseState.EVICTING));
             assertThat(scheduler.queuedLeaseRequests().getFirst().reservedProfile()).isEqualTo("stub/large");
             verify(decks, never()).evictLease(any(), any());
-            scheduler.endRequest(victimPlacement, 10, 0, 5);
+            scheduler.endRequest(victimRequestPlacement, 10, 0, 5);
             verify(decks).evictLease(STUB, new LeaseId("lease-1"));
             assertThat(vip.get(5, SECONDS).leaseId()).isEqualTo(new LeaseId("lease-9"));
         }
@@ -275,7 +275,7 @@ class SchedulerTest {
     @Test
     void aReservationHoldsBackOnlyItsProfileAndEndsWithItsRequest() throws Exception {
         when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
-        final var victimPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
+        final var victimRequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
         final var victimEnded = new AtomicBoolean();
         when(decks.acquireLease(LARGE, ref(VIP, "v-1"))).thenAnswer(invocation -> {
             if (!victimEnded.get()) {
@@ -293,7 +293,7 @@ class SchedulerTest {
             assertThat(scheduler.queuedLeaseRequests()).extracting(LeaseRequestSnapshot::reservedProfile).containsExactlyInAnyOrder("stub/large", null);
             assertThat(placeRequest(AGENT_A, "s-3", new ModelName("nebius/Qwen3")).leaseId()).isEqualTo(new LeaseId("lease-7"));
             victimEnded.set(true);
-            scheduler.endRequest(victimPlacement, 0, 0, 0);
+            scheduler.endRequest(victimRequestPlacement, 0, 0, 0);
             assertThat(vip.get(5, SECONDS).leaseId()).isEqualTo(new LeaseId("lease-9"));
             assertThat(neighbour.get(5, SECONDS).leaseId()).isEqualTo(new LeaseId("lease-5"));
             assertThat(scheduler.queuedLeaseRequests()).isEmpty();
@@ -304,7 +304,7 @@ class SchedulerTest {
     @Test
     void aReservedProfilesNeighboursAreLeftForTheWaitingRequest() throws Exception {
         when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
-        final var victimPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
+        final var victimRequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
         when(decks.acquireLease(LARGE, ref(VIP, "v-1"))).thenThrow(new LeaseBlockedException(List.of(new LeaseId("lease-1"))));
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             executor.submit(() -> placeRequest(VIP, "v-1", LARGE_MODEL));
@@ -312,13 +312,13 @@ class SchedulerTest {
             executor.submit(() -> placeRequest(AGENT_B, "s-2", new ModelName("small-b")));
             await().atMost(WAIT).untilAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(2));
             verify(decks, never()).acquireLease(eq(SMALL_B), any());
-            scheduler.endRequest(victimPlacement, 0, 0, 0);
+            scheduler.endRequest(victimRequestPlacement, 0, 0, 0);
             executor.shutdownNow();
         }
     }
 
-    private static LeaseLostException lost(final RequestPlacement lostPlacement) {
-        return new LeaseLostException(lostPlacement.profileRef().serverRef().name(), lostPlacement.leaseId(), new IllegalStateException("DECK error 409"));
+    private static LeaseLostException lost(final RequestPlacement lostRequestPlacement) {
+        return new LeaseLostException(lostRequestPlacement.profileRef().serverRef().name(), lostRequestPlacement.leaseId(), new IllegalStateException("DECK error 409"));
     }
 
     /**
@@ -328,12 +328,12 @@ class SchedulerTest {
     @Test
     void aLostLeasesRequestIsPlacedOnANewLease() throws LeaseBlockedException {
         when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"), ready("lease-2"));
-        final var lostPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
-        final var newPlacement = scheduler.replaceLostLease(lostPlacement, lost(lostPlacement), SMALL_A_MODEL, Priority.DEFAULT_REQUEST);
-        assertThat(newPlacement.leaseId()).isEqualTo(new LeaseId("lease-2"));
+        final var lostRequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
+        final var newRequestPlacement = scheduler.replaceLostLease(lostRequestPlacement, lost(lostRequestPlacement), SMALL_A_MODEL, Priority.DEFAULT_REQUEST);
+        assertThat(newRequestPlacement.leaseId()).isEqualTo(new LeaseId("lease-2"));
         assertThat(session(AGENT_A, "s-1").inFlight()).isEqualTo(2);
         assertThat(session(AGENT_A, "s-1").requests()).isEqualTo(1);
-        scheduler.endRequest(lostPlacement, 0, 0, 0);
+        scheduler.endRequest(lostRequestPlacement, 0, 0, 0);
         final var lostAndReplaced = session(AGENT_A, "s-1");
         assertThat(lostAndReplaced.inFlight()).isEqualTo(1);
         assertThat(lostAndReplaced.leaseId()).isEqualTo(new LeaseId("lease-2"));
@@ -367,9 +367,9 @@ class SchedulerTest {
     @Test
     void aSessionWhoseLostLeasesRequestWaitsReportsTheLeaseLost(final CapturedOutput output) throws Exception {
         when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1")).thenThrow(new LeaseBlockedException(List.of(new LeaseId("lease-0"))));
-        final var lostPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
+        final var lostRequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            executor.submit(() -> scheduler.replaceLostLease(lostPlacement, new LeaseLostException(STUB.name(), lostPlacement.leaseId()), SMALL_A_MODEL,
+            executor.submit(() -> scheduler.replaceLostLease(lostRequestPlacement, new LeaseLostException(STUB.name(), lostRequestPlacement.leaseId()), SMALL_A_MODEL,
                     Priority.DEFAULT_REQUEST));
             await().atMost(WAIT).untilAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(1));
             final var waiting = session(AGENT_A, "s-1");
@@ -396,24 +396,24 @@ class SchedulerTest {
         scheduler = scheduler(30, 10, 1);
         when(decks.acquireLease(LARGE, ref(AGENT_A, "s-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), LeaseState.LOADING, null));
         when(decks.lease(STUB, new LeaseId("lease-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), LeaseState.EVICTED, null));
-        final var placement = placeRequest(AGENT_A, "s-1", LARGE_MODEL);
-        assertThatThrownBy(() -> scheduler.awaitReady(placement))
+        final var requestPlacement = placeRequest(AGENT_A, "s-1", LARGE_MODEL);
+        assertThatThrownBy(() -> scheduler.awaitReady(requestPlacement))
                 .isInstanceOf(LeaseLostException.class)
                 .hasMessage("DECK server stub no longer has lease lease-1");
         when(decks.lease(STUB, new LeaseId("lease-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), LeaseState.RELEASED, null));
-        assertThatThrownBy(() -> scheduler.awaitReady(placement)).isInstanceOf(LeaseLostException.class);
+        assertThatThrownBy(() -> scheduler.awaitReady(requestPlacement)).isInstanceOf(LeaseLostException.class);
     }
 
     @Test
     void aRequestWaitsForItsLeaseToBeReadyAskingDeck() throws LeaseBlockedException {
         when(decks.acquireLease(LARGE, ref(AGENT_A, "s-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), LeaseState.LOADING, null));
         when(decks.lease(STUB, new LeaseId("lease-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), LeaseState.LOADING, null), ready("lease-1"));
-        final var placement = placeRequest(AGENT_A, "s-1", LARGE_MODEL);
+        final var requestPlacement = placeRequest(AGENT_A, "s-1", LARGE_MODEL);
         assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(SessionLeaseState.LOADING);
-        scheduler.awaitReady(placement);
+        scheduler.awaitReady(requestPlacement);
         assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(SessionLeaseState.READY);
         verify(decks, times(2)).lease(STUB, new LeaseId("lease-1"));
-        scheduler.awaitReady(placement);
+        scheduler.awaitReady(requestPlacement);
         verify(decks, times(2)).lease(STUB, new LeaseId("lease-1"));
     }
 
@@ -422,15 +422,15 @@ class SchedulerTest {
     void aLeaseThatNeverBecomesReadyOrAnInterruptedWaitEndsTheWait() throws Exception {
         when(decks.acquireLease(LARGE, ref(AGENT_A, "s-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), LeaseState.LOADING, null));
         when(decks.lease(STUB, new LeaseId("lease-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), LeaseState.LOADING, null));
-        final var placement = placeRequest(AGENT_A, "s-1", LARGE_MODEL);
-        assertThatThrownBy(() -> scheduler.awaitReady(placement))
+        final var requestPlacement = placeRequest(AGENT_A, "s-1", LARGE_MODEL);
+        assertThatThrownBy(() -> scheduler.awaitReady(requestPlacement))
                 .isInstanceOf(LeaseUnavailableException.class)
                 .hasMessage("Lease lease-1 never became ready");
         // a one-second timeout at one poll per 5 ms is about 200 polls; without the pause, it would be many thousands
         verify(decks, atMost(MAX_POLLS_IN_A_SECOND)).lease(STUB, new LeaseId("lease-1"));
         currentThread().interrupt();
         try {
-            assertThatThrownBy(() -> scheduler.awaitReady(placement))
+            assertThatThrownBy(() -> scheduler.awaitReady(requestPlacement))
                     .isInstanceOf(LeaseUnavailableException.class)
                     .hasMessage("Stopped waiting for lease lease-1: interrupted");
         } finally {
@@ -444,11 +444,11 @@ class SchedulerTest {
         scheduler = scheduler(30, 10, 1);
         when(decks.acquireLease(LARGE, ref(AGENT_A, "s-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), LeaseState.LOADING, null));
         when(decks.lease(STUB, new LeaseId("lease-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), LeaseState.LOADING, null));
-        final var placement = placeRequest(AGENT_A, "s-1", LARGE_MODEL);
+        final var requestPlacement = placeRequest(AGENT_A, "s-1", LARGE_MODEL);
         final var outcome = new AtomicReference<Throwable>();
         final var waiting = Thread.ofVirtual().start(() -> {
             try {
-                scheduler.awaitReady(placement);
+                scheduler.awaitReady(requestPlacement);
             } catch (RuntimeException exception) {
                 outcome.set(exception);
             }
@@ -590,10 +590,10 @@ class SchedulerTest {
         final var idleScheduler = new Scheduler(decks, new DealerProperties("metrics-key", new Timers(10, 0, 1, 5, 500, 1000, 5), new Timeouts(5, 10, 5, 5),
                 10, List.of(AGENT_A), List.of()));
         when(decks.acquireLease(QWEN, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
-        final var placement = idleScheduler.placeRequest(AGENT_A, new SessionId("s-1"), new ModelName("nebius/Qwen3"), Priority.DEFAULT_REQUEST);
+        final var requestPlacement = idleScheduler.placeRequest(AGENT_A, new SessionId("s-1"), new ModelName("nebius/Qwen3"), Priority.DEFAULT_REQUEST);
         idleScheduler.tick();
         verify(decks, never()).releaseLease(any(), any());
-        idleScheduler.endRequest(placement, 1000, 200, 500);
+        idleScheduler.endRequest(requestPlacement, 1000, 200, 500);
         final var snapshot = idleScheduler.sessions().getFirst();
         assertThat(snapshot.promptTokens()).isEqualTo(1000);
         assertThat(snapshot.costUsd()).isEqualTo(PRICES.costUsd(1000, 200, 500));

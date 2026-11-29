@@ -67,8 +67,8 @@ class SessionTest {
         session.recordRequest();
         final var readyAt = Instant.now().minusSeconds(5);
         session.queue(leaseRequest(SMALL_MODEL));
-        final var placement = placeOnReadyLease(readyAt);
-        assertThat(placement).isEqualTo(new RequestPlacement(session, SMALL_A, LEASE_ID));
+        final var requestPlacement = placeOnReadyLease(readyAt);
+        assertThat(requestPlacement).isEqualTo(new RequestPlacement(session, SMALL_A, LEASE_ID));
         assertThat(session.pendingLeaseRequest()).isNull();
         assertThat(session.isReady()).isTrue();
         assertThat(session.inFlight()).isEqualTo(1);
@@ -113,8 +113,8 @@ class SessionTest {
 
     @Test
     void anEndedRequestAddsItsUsageAndCostAndNeverCountsBelowZero() {
-        final var placement = session.placeOnLease(leaseRequest(new ModelName("nebius/Qwen3")), QWEN, new DeckLease(LEASE_ID, LeaseState.READY, Instant.now()));
-        session.endRequest(1000, 200, 500, placement.profileRef().profile().prices());
+        final var requestPlacement = session.placeOnLease(leaseRequest(new ModelName("nebius/Qwen3")), QWEN, new DeckLease(LEASE_ID, LeaseState.READY, Instant.now()));
+        session.endRequest(1000, 200, 500, requestPlacement.profileRef().profile().prices());
         session.endRequest(10, 0, 5, PRICES);
         assertThat(session.inFlight()).isZero();
         final var snapshot = session.snapshot(Instant.now());

@@ -54,15 +54,15 @@ public final class ChatRelay {
     private final Scheduler scheduler;
     private final DeckRegistry decks;
     private final Duration keepAliveInterval;
-    /** Guards {@link #placement} and {@link #ended}: the reader moves the request to a new lease, or the relay ends it, never both. */
+    /** Guards {@link #requestPlacement} and {@link #ended}: the reader moves the request to a new lease, or the relay ends it, never both. */
     private final Object placementLock = new Object();
     /** The lease the request is on: the first placement's, or the one it was placed on again after a loss. */
-    private volatile RequestPlacement placement;
+    private volatile RequestPlacement requestPlacement;
     private boolean ended;
 
-    ChatRelay(final RequestPlacement placement, final ChatRequest chatRequest, final ModelName modelName, final Priority requestPriority,
+    ChatRelay(final RequestPlacement requestPlacement, final ChatRequest chatRequest, final ModelName modelName, final Priority requestPriority,
             final Scheduler scheduler, final DeckRegistry decks, final Duration keepAliveInterval) {
-        this.placement = placement;
+        this.requestPlacement = requestPlacement;
         this.chatRequest = chatRequest;
         this.modelName = modelName;
         this.requestPriority = requestPriority;
@@ -73,12 +73,12 @@ public final class ChatRelay {
 
     /** The DECK server serving the completion. */
     public ServerName serverName() {
-        return placement.profileRef().serverRef().name();
+        return requestPlacement.profileRef().serverRef().name();
     }
 
     /** The model profile serving the completion. */
     public ProfileId profileId() {
-        return placement.profileRef().profile().id();
+        return requestPlacement.profileRef().profile().id();
     }
 
     /**
@@ -90,7 +90,7 @@ public final class ChatRelay {
     public void relayTo(final OutputStream out, final Function<RuntimeException, byte[]> errorEventOf, final Runnable beforeFirstWrite)
             throws IOException {
         final BlockingQueue<DeckOutcome> deckOutcomes = new ArrayBlockingQueue<>(QUEUED_EVENTS);
-        final var reader = Thread.ofVirtual().name("deck-reader-" + placement.leaseId()).start(() -> readDeck(deckOutcomes));
+        final var reader = Thread.ofVirtual().name("deck-reader-" + requestPlacement.leaseId()).start(() -> readDeck(deckOutcomes));
         long promptTokens = 0;
         long cachedTokens = 0;
         long completionTokens = 0;
@@ -143,13 +143,13 @@ public final class ChatRelay {
             currentThread().interrupt();
         } finally {
             reader.interrupt();
-            final RequestPlacement endedPlacement;
+            final RequestPlacement endedRequestPlacement;
             synchronized (placementLock) {
                 ended = true;
-                endedPlacement = placement;
+                endedRequestPlacement = requestPlacement;
             }
             // TODO(#114): log the request's usage whether or not the client asked for it, for metrics and possibly routing decisions
-            scheduler.endRequest(endedPlacement, promptTokens, cachedTokens, completionTokens);
+            scheduler.endRequest(endedRequestPlacement, promptTokens, cachedTokens, completionTokens);
         }
     }
 
@@ -207,48 +207,48 @@ public final class ChatRelay {
      * Null when the relay ended while the request was placed again.
      */
     private @Nullable DeckChatStream openCompletion() {
-        final var firstPlacement = placement;
+        final var firstRequestPlacement = requestPlacement;
         try {
-            return openCompletionOn(firstPlacement);
+            return openCompletionOn(firstRequestPlacement);
         } catch (LeaseLostException exception) {
-            final var newPlacement = scheduler.replaceLostLease(firstPlacement, exception, modelName, requestPriority);
-            if (!moveTo(newPlacement)) {
+            final var newRequestPlacement = scheduler.replaceLostLease(firstRequestPlacement, exception, modelName, requestPriority);
+            if (!moveTo(newRequestPlacement)) {
                 return null;
             }
             try {
-                return openCompletionOn(newPlacement);
+                return openCompletionOn(newRequestPlacement);
             } catch (LeaseLostException again) {
-                throw new LeaseUnavailableException("DECK server " + newPlacement.profileRef().serverRef().name() + " lost lease "
-                        + newPlacement.leaseId() + " too: try again later", again);
+                throw new LeaseUnavailableException("DECK server " + newRequestPlacement.profileRef().serverRef().name() + " lost lease "
+                        + newRequestPlacement.leaseId() + " too: try again later", again);
             }
         }
     }
 
-    private DeckChatStream openCompletionOn(final RequestPlacement onPlacement) {
-        scheduler.awaitReady(onPlacement);
-        return decks.openChatStream(onPlacement.profileRef().serverRef(), onPlacement.leaseId(), onPlacement.profileRef().profile().modelName(),
+    private DeckChatStream openCompletionOn(final RequestPlacement targetRequestPlacement) {
+        scheduler.awaitReady(targetRequestPlacement);
+        return decks.openChatStream(targetRequestPlacement.profileRef().serverRef(), targetRequestPlacement.leaseId(), targetRequestPlacement.profileRef().profile().modelName(),
                 chatRequest);
     }
 
     /**
-     * Moves the request to {@code newPlacement}, and ends it on the lost lease, unless the relay has ended meanwhile: then
+     * Moves the request to {@code newRequestPlacement}, and ends it on the lost lease, unless the relay has ended meanwhile: then
      * the new placement is ended instead, as the relay ended the lost one. Whether the request moved.
      */
-    private boolean moveTo(final RequestPlacement newPlacement) {
-        final @Nullable RequestPlacement lostPlacement;
+    private boolean moveTo(final RequestPlacement newRequestPlacement) {
+        final @Nullable RequestPlacement lostRequestPlacement;
         synchronized (placementLock) {
             if (ended) {
-                lostPlacement = null;
+                lostRequestPlacement = null;
             } else {
-                lostPlacement = placement;
-                placement = newPlacement;
+                lostRequestPlacement = requestPlacement;
+                requestPlacement = newRequestPlacement;
             }
         }
-        if (lostPlacement == null) {
-            scheduler.endRequest(newPlacement, 0, 0, 0);
+        if (lostRequestPlacement == null) {
+            scheduler.endRequest(newRequestPlacement, 0, 0, 0);
             return false;
         }
-        scheduler.endRequest(lostPlacement, 0, 0, 0);
+        scheduler.endRequest(lostRequestPlacement, 0, 0, 0);
         return true;
     }
 

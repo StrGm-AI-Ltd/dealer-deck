@@ -37,7 +37,7 @@ public class ChatService {
             throw new ModelNotFoundException("No DECK profile serves \"" + modelName + "\" for client " + clientConfig.name()
                     + (clientConfig.externalRouting() ? "" : " (external routing is off for this client)"));
         }
-        final var placement = scheduler.placeRequest(clientConfig, sessionId, modelName, priority);
-        return new ChatRelay(placement, chatRequest, modelName, priority, scheduler, decks, keepAliveInterval);
+        final var requestPlacement = scheduler.placeRequest(clientConfig, sessionId, modelName, priority);
+        return new ChatRelay(requestPlacement, chatRequest, modelName, priority, scheduler, decks, keepAliveInterval);
     }
 }
