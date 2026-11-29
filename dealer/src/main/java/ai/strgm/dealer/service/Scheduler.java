@@ -155,12 +155,13 @@ public class Scheduler {
             session = sessions.computeIfAbsent(sessionKey(clientConfig, sessionId), sessionRef -> new Session(clientConfig, sessionId));
             session.recordRequest();
         }
-        return place(session, modelName, requestPriority);
+        return placeRequest(session, modelName, requestPriority);
     }
 
     /**
      * DECK no longer has the lease {@code lostPlacement} is on (#118), as {@code loss} says: the session forgets it, if it
-     * still holds it, and the request is placed again, as {@link #placeRequest} places one, without being counted again.
+     * still holds it, and the request is placed again, as
+     * {@link #placeRequest(ClientConfig, SessionId, ModelName, Priority)} places one, without being counted again.
      * Another request that found the same loss may have placed the session on a new lease already: this one then uses
      * it. The new placement is counted in flight, beside the lost one, which its caller ends with {@link #endRequest}.
      */
@@ -172,7 +173,7 @@ public class Scheduler {
                 log.warn("{} ({}): placing {}'s requests again", loss.getMessage(), lossDetail(loss), lostPlacement.session().ref());
             }
         }
-        return place(lostPlacement.session(), modelName, requestPriority);
+        return placeRequest(lostPlacement.session(), modelName, requestPriority);
     }
 
     /** What DECK said about a lost lease: its answer, or that it reports the lease as ended. */
@@ -181,8 +182,11 @@ public class Scheduler {
         return deckAnswer == null ? "DECK reports it as ended" : requireNonNullElse(deckAnswer.getMessage(), deckAnswer.getClass().getSimpleName());
     }
 
-    /** Places a request the session has counted: on its lease, or on a new one it queues for. See {@link #placeRequest}. */
-    private RequestPlacement place(final Session session, final ModelName modelName, final Priority requestPriority) {
+    /**
+     * Places a request the session has counted: on its lease, or on a new one it queues for. See
+     * {@link #placeRequest(ClientConfig, SessionId, ModelName, Priority)}.
+     */
+    private RequestPlacement placeRequest(final Session session, final ModelName modelName, final Priority requestPriority) {
         while (true) {
             final LeaseRequest leaseRequest;
             // The choice below is made under the lock, so two requests can't both queue a lease request. The waiting
