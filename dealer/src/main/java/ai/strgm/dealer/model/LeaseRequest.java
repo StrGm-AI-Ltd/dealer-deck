@@ -10,7 +10,8 @@ import java.util.concurrent.CompletableFuture;
  * other requests wait for its {@code placement} (#64).
  *
  * @param arrivalOrder orders lease requests of equal priority by arrival
- * @param placement completed when dispatch places the request, or exceptionally when it's cancelled
+ * @param placement completed with the request's placement when dispatch places it, or cancelled when the request's own
+ *     thread gives up on it (its client has gone)
  */
 public record LeaseRequest(Session session, ModelName modelName, Priority requestPriority, Instant enqueuedAt, long arrivalOrder,
         CompletableFuture<RequestPlacement> placement) {
