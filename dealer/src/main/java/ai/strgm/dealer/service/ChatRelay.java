@@ -183,7 +183,8 @@ public final class ChatRelay {
                 }
             }
         } catch (InterruptedException exception) {
-            // the relay has ended: nothing waits for the rest
+            // the relay has ended: nothing waits for the rest. Nothing reads the flag after this either, as the thread ends;
+            // it's restored so that code added later can't lose the interrupt
             currentThread().interrupt();
             return;
         } catch (IOException exception) {
@@ -194,7 +195,8 @@ public final class ChatRelay {
         try {
             deckOutcomes.put(streamEnd);
         } catch (InterruptedException exception) {
-            // the relay has ended
+            // the relay has ended. Nothing reads the flag after this, as the thread ends; it's restored so that code added
+            // later can't lose the interrupt
             currentThread().interrupt();
         }
     }
