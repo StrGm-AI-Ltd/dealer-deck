@@ -40,7 +40,10 @@ public class DeckApiController implements ModelProfilesApi, LeasesApi, MetricsAp
     }
 
     @Override
-    public ResponseEntity<Leases> listLeases(final @Nullable ProfileId profileId, final @Nullable SessionRef sessionRef) {
+    public ResponseEntity<Leases> listLeases(
+            final @Nullable ProfileId profileId,
+            final @Nullable SessionRef sessionRef
+    ) {
         final var leases = server.leases(profileId, sessionRef).stream()
                 .map(DeckApiMapper::lease)
                 .toList();

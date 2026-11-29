@@ -102,7 +102,10 @@ public class Scheduler {
     /** The profiles a request may use, in preference order. */
     // TODO(#62): limit them to the DECK servers and model profiles in the client's stored configuration, instead of
     // every profile, with external servers only behind the client's external-routing flag
-    List<ModelProfileRef> candidateProfiles(final ClientConfig clientConfig, final ModelName modelName) {
+    List<ModelProfileRef> candidateProfiles(
+            final ClientConfig clientConfig,
+            final ModelName modelName
+    ) {
         final var allProfileRefs = decks.profiles();
         final var virtualModelContextWindow = virtualModelContextWindow(modelName);
         if (virtualModelContextWindow.isPresent()) {
@@ -149,7 +152,12 @@ public class Scheduler {
      * counts the request in flight; {@link #endRequest} ends it, also when it's never served, so the lease can still
      * idle out or be evicted, and a retry can use it (#101). The lease may still be loading: see {@link #awaitReady}.
      */
-    public RequestPlacement placeRequest(final ClientConfig clientConfig, final SessionId sessionId, final ModelName modelName, final Priority requestPriority) {
+    public RequestPlacement placeRequest(
+            final ClientConfig clientConfig,
+            final SessionId sessionId,
+            final ModelName modelName,
+            final Priority requestPriority
+    ) {
         final Session session;
         synchronized (lock) {
             session = sessions.computeIfAbsent(sessionKey(clientConfig, sessionId), sessionRef -> new Session(clientConfig, sessionId));
@@ -165,8 +173,12 @@ public class Scheduler {
      * Another request that found the same loss may have placed the session on a new lease already: this one then uses
      * it. The new placement is counted in flight, beside the lost one, which its caller ends with {@link #endRequest}.
      */
-    public RequestPlacement replaceLostLease(final RequestPlacement lostRequestPlacement, final LeaseLostException loss, final ModelName modelName,
-            final Priority requestPriority) {
+    public RequestPlacement replaceLostLease(
+            final RequestPlacement lostRequestPlacement,
+            final LeaseLostException loss,
+            final ModelName modelName,
+            final Priority requestPriority
+    ) {
         synchronized (lock) {
             if (lostRequestPlacement.session().clearLostLease(lostRequestPlacement.leaseId()) != null) {
                 // once per lost lease, not per request on it; a DECK restart loses every session's, so no stack trace
@@ -186,7 +198,11 @@ public class Scheduler {
      * Places a request the session has counted: on its lease, or on a new one it queues for. See
      * {@link #placeRequest(ClientConfig, SessionId, ModelName, Priority)}.
      */
-    private RequestPlacement placeRequest(final Session session, final ModelName modelName, final Priority requestPriority) {
+    private RequestPlacement placeRequest(
+            final Session session,
+            final ModelName modelName,
+            final Priority requestPriority
+    ) {
         while (true) {
             final LeaseRequest leaseRequest;
             // The choice below is made under the lock, so two requests can't both queue a lease request. The waiting
@@ -220,7 +236,10 @@ public class Scheduler {
      * A session's key: the reference DECK knows it by. Session ids are scoped to their client, and two clients can
      * both have a session {@code s-1}, so the key holds both.
      */
-    private static SessionRef sessionKey(final ClientConfig clientConfig, final SessionId sessionId) {
+    private static SessionRef sessionKey(
+            final ClientConfig clientConfig,
+            final SessionId sessionId
+    ) {
         return SessionRef.of(clientConfig.name(), sessionId);
     }
 
@@ -301,7 +320,12 @@ public class Scheduler {
     }
 
     /** Called when a request's stream ends: accounts usage and applies a pending eviction. */
-    public void endRequest(final RequestPlacement requestPlacement, final long promptTokens, final long cachedTokens, final long completionTokens) {
+    public void endRequest(
+            final RequestPlacement requestPlacement,
+            final long promptTokens,
+            final long cachedTokens,
+            final long completionTokens
+    ) {
         synchronized (lock) {
             requestPlacement.session().endRequest(promptTokens, cachedTokens, completionTokens, requestPlacement.profileRef().profile().prices());
             if (requestPlacement.session().evictionDue()) {
@@ -319,7 +343,10 @@ public class Scheduler {
         }
     }
 
-    private boolean reservedForOther(final ModelProfileRef candidate, final LeaseRequest leaseRequest) {
+    private boolean reservedForOther(
+            final ModelProfileRef candidate,
+            final LeaseRequest leaseRequest
+    ) {
         return reservations.entrySet().stream()
                 .filter(reservation -> reservation.getValue() != leaseRequest)
                 .flatMap(reservation -> profileRefFor(reservation.getKey()).stream())
@@ -387,7 +414,11 @@ public class Scheduler {
         }
     }
 
-    private void considerEviction(final LeaseRequest leaseRequest, final ModelProfileRef target, final List<LeaseId> blockers) {
+    private void considerEviction(
+            final LeaseRequest leaseRequest,
+            final ModelProfileRef target,
+            final List<LeaseId> blockers
+    ) {
         final var victims = blockers.stream()
                 .flatMap(leaseId -> leaseHolderOf(leaseId, target.serverRef()).stream())
                 .filter(leaseHolder -> outranks(leaseRequest, leaseHolder))

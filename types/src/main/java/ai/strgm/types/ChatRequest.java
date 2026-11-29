@@ -16,7 +16,14 @@ import tools.jackson.databind.ObjectMapper;
  * <li>{@code promptChars}: the characters of its messages' content, for a token estimate.</li>
  * </ul>
  */
-public record ChatRequest(String json, @Nullable ModelName model, boolean stream, boolean includeUsage, long maxTokens, long promptChars) {
+public record ChatRequest(
+        String json,
+        @Nullable ModelName model,
+        boolean stream,
+        boolean includeUsage,
+        long maxTokens,
+        long promptChars
+) {
 
     /** Reads a request from its JSON. Throws {@link JacksonException} when the JSON isn't valid. */
     public static ChatRequest parse(final String json, final ObjectMapper mapper) {

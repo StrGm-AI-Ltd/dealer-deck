@@ -106,7 +106,10 @@ class LeasesTest extends FunctionalTest {
         assertTheSessionHoldsANewLease(sessionId, lostLeaseId);
     }
 
-    private static void assertTheSessionHoldsANewLease(final String sessionId, final String lostLeaseId) {
+    private static void assertTheSessionHoldsANewLease(
+            final String sessionId,
+            final String lostLeaseId
+    ) {
         await().atMost(Duration.ofSeconds(2)).untilAsserted(() -> {
             final var session = DealerState.session(AGENT_A, sessionId);
             assertThat(session.path("lease_id").asString()).isNotEqualTo(lostLeaseId);

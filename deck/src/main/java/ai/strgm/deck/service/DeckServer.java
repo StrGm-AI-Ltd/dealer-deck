@@ -40,5 +40,9 @@ public interface DeckServer {
      * Opens the completion on lease {@code leaseId}, with the provider credential to forward, if the server needs one.
      * Throws before streaming starts if the lease isn't active or the provider refuses the request.
      */
-    ChatStream openChatStream(LeaseId leaseId, @Nullable String providerAuthorization, ChatRequest chatRequest);
+    ChatStream openChatStream(
+            LeaseId leaseId,
+            @Nullable String providerAuthorization,
+            ChatRequest chatRequest
+    );
 }

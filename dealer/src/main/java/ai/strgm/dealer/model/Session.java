@@ -112,7 +112,11 @@ public final class Session {
     }
 
     /** Places the session's queued lease request on a lease DECK has just granted. */
-    public RequestPlacement placeOnLease(final LeaseRequest leaseRequest, final ModelProfileRef profileRef, final DeckLease grantedLease) {
+    public RequestPlacement placeOnLease(
+            final LeaseRequest leaseRequest,
+            final ModelProfileRef profileRef,
+            final DeckLease grantedLease
+    ) {
         modelName = leaseRequest.modelName();
         heldLease = new HeldLease(profileRef, grantedLease.id());
         if (grantedLease.state() == LeaseState.READY) {
@@ -135,7 +139,12 @@ public final class Session {
     }
 
     /** Ends a request on the session's lease: undoes its in-flight count and adds its usage. */
-    public void endRequest(final long promptTokens, final long cachedTokens, final long completionTokens, final TokenPrices prices) {
+    public void endRequest(
+            final long promptTokens,
+            final long cachedTokens,
+            final long completionTokens,
+            final TokenPrices prices
+    ) {
         inFlight = max(0, inFlight - 1);
         lastActivity = now();
         this.promptTokens += promptTokens;

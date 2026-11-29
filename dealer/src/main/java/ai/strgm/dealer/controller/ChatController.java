@@ -33,17 +33,24 @@ public class ChatController {
     private final ChatErrorEvents chatErrorEvents;
     private final ObjectMapper mapper;
 
-    public ChatController(final ChatService chatService, final ChatErrorEvents chatErrorEvents, final ObjectMapper mapper) {
+    public ChatController(
+            final ChatService chatService,
+            final ChatErrorEvents chatErrorEvents,
+            final ObjectMapper mapper
+    ) {
         this.chatService = chatService;
         this.chatErrorEvents = chatErrorEvents;
         this.mapper = mapper;
     }
 
     @PostMapping("/v1/chat/completions")
-    public ResponseEntity<StreamingResponseBody> chat(@RequestBody final String rawBody,
+    public ResponseEntity<StreamingResponseBody> chat(
+            @RequestBody final String rawBody,
             @RequestHeader(value = "X-Session-Id", required = false) final @Nullable String sessionIdHeader,
             @RequestHeader(value = "X-Request-Priority", required = false) final @Nullable Integer requestPriority,
-            final HttpServletRequest servletRequest, final HttpServletResponse servletResponse) {
+            final HttpServletRequest servletRequest,
+            final HttpServletResponse servletResponse
+    ) {
         final var clientConfig = (ClientConfig) servletRequest.getAttribute(AuthFilter.CLIENT_CONFIG_ATTRIBUTE);
         if (clientConfig == null) {
             throw new ApiException(UNAUTHORIZED, "authentication_error", "A client API key is required");

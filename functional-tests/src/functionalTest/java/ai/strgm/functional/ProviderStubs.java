@@ -35,7 +35,12 @@ final class ProviderStubs {
     }
 
     /** The model answers with an error status. */
-    static void answersWith(final String model, final int status, final String body, final @Nullable String retryAfter) {
+    static void answersWith(
+            final String model,
+            final int status,
+            final String body,
+            final @Nullable String retryAfter
+    ) {
         final var response = aResponse().withStatus(status).withHeader("Content-Type", "application/json").withBody(body);
         register(model, retryAfter == null ? response : response.withHeader("Retry-After", retryAfter));
     }

@@ -25,7 +25,11 @@ public final class ProviderChatStream implements AutoCloseable {
     /** Names the provider in errors, e.g. "Provider nebius". */
     private final String providerLabel;
 
-    ProviderChatStream(final InputStream events, final ObjectMapper mapper, final String providerLabel) {
+    ProviderChatStream(
+            final InputStream events,
+            final ObjectMapper mapper,
+            final String providerLabel
+    ) {
         this.events = new ServerSentEventReader(events);
         this.mapper = mapper;
         this.providerLabel = providerLabel;

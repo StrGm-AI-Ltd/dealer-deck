@@ -83,7 +83,11 @@ class SchedulerTest {
         when(decks.profiles()).thenReturn(List.of(SMALL_A, SMALL_B, LARGE, QWEN));
     }
 
-    private Scheduler scheduler(final int readinessTimeoutSeconds, final int minLeaseSeconds, final int evictionHistory) {
+    private Scheduler scheduler(
+            final int readinessTimeoutSeconds,
+            final int minLeaseSeconds,
+            final int evictionHistory
+    ) {
         return new Scheduler(decks, new DealerProperties("metrics-key", new Timers(minLeaseSeconds, 10, readinessTimeoutSeconds, 5, 500, 1000, 5),
                 new Timeouts(5, 10, 5, 5), evictionHistory, List.of(AGENT_A, AGENT_B, VIP), List.of()));
     }
@@ -96,7 +100,11 @@ class SchedulerTest {
         return SessionRef.of(clientConfig.name(), new SessionId(sessionId));
     }
 
-    private RequestPlacement placeRequest(final ClientConfig clientConfig, final String sessionId, final ModelName modelName) {
+    private RequestPlacement placeRequest(
+            final ClientConfig clientConfig,
+            final String sessionId,
+            final ModelName modelName
+    ) {
         return scheduler.placeRequest(clientConfig, new SessionId(sessionId), modelName, Priority.DEFAULT_REQUEST);
     }
 
@@ -347,7 +355,9 @@ class SchedulerTest {
      * one. The loss is logged once, with what DECK said.
      */
     @Test
-    void twoRequestsOnALostLeaseShareTheNewOne(final CapturedOutput output) throws LeaseBlockedException {
+    void twoRequestsOnALostLeaseShareTheNewOne(
+            final CapturedOutput output
+    ) throws LeaseBlockedException {
         when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"), ready("lease-2"));
         final var first = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
         final var second = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
@@ -366,7 +376,9 @@ class SchedulerTest {
      * DECK reports as ended is logged as such.
      */
     @Test
-    void aSessionWhoseLostLeasesRequestWaitsReportsTheLeaseLost(final CapturedOutput output) throws Exception {
+    void aSessionWhoseLostLeasesRequestWaitsReportsTheLeaseLost(
+            final CapturedOutput output
+    ) throws Exception {
         when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1")).thenThrow(new LeaseBlockedException(List.of(new LeaseId("lease-0"))));
         final var lostRequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {

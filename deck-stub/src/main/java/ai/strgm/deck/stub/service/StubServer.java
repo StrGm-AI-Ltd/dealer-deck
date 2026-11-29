@@ -53,8 +53,17 @@ public class StubServer extends AbstractDeckServer {
 
     record Speed(int contextTokens, double prefillTps, double decodeTps) {}
 
-    record ProfileDef(ProfileId id, ModelName model, int contextWindow, List<String> workers, long loadMs, long ttftMs,
-            List<Speed> speeds, String quantization, double bitsPerWeight) {}
+    record ProfileDef(
+            ProfileId id,
+            ModelName model,
+            int contextWindow,
+            List<String> workers,
+            long loadMs,
+            long ttftMs,
+            List<Speed> speeds,
+            String quantization,
+            double bitsPerWeight
+    ) {}
 
     /** The simulated hardware is the operator's own: its tokens cost nothing. */
     private static final Prices FREE = new Prices(0, 0, 0);
@@ -87,11 +96,20 @@ public class StubServer extends AbstractDeckServer {
     private final Map<String, String> loaded = new LinkedHashMap<>();
 
     @Autowired
-    public StubServer(final DeckProperties properties, final StubProperties stubProperties, final ObjectMapper mapper) {
+    public StubServer(
+            final DeckProperties properties,
+            final StubProperties stubProperties,
+            final ObjectMapper mapper
+    ) {
         this(properties, stubProperties, mapper, StubServer::sleep);
     }
 
-    StubServer(final DeckProperties properties, final StubProperties stubProperties, final ObjectMapper mapper, final LongConsumer sleeper) {
+    StubServer(
+            final DeckProperties properties,
+            final StubProperties stubProperties,
+            final ObjectMapper mapper,
+            final LongConsumer sleeper
+    ) {
         super(properties, mapper);
         this.stubProperties = stubProperties;
         this.sleeper = sleeper;
@@ -112,7 +130,11 @@ public class StubServer extends AbstractDeckServer {
      * The time to the first token: the profile's fixed latency, then the prompt's prefill at the profile's speed for its
      * size, both scaled by the time factor.
      */
-    private long timeToFirstTokenMillis(final ProfileDef profileDef, final long promptTokens, final Speed speed) {
+    private long timeToFirstTokenMillis(
+            final ProfileDef profileDef,
+            final long promptTokens,
+            final Speed speed
+    ) {
         return scaled(profileDef.ttftMs()) + round(promptTokens * MILLIS_PER_SECOND / speed.prefillTps() * stubProperties.timeFactor());
     }
 
@@ -229,7 +251,11 @@ public class StubServer extends AbstractDeckServer {
     }
 
     @Override
-    public ChatStream openChatStream(final LeaseId leaseId, final @Nullable String providerAuthorization, final ChatRequest chatRequest) {
+    public ChatStream openChatStream(
+            final LeaseId leaseId,
+            final @Nullable String providerAuthorization,
+            final ChatRequest chatRequest
+    ) {
         final var leaseRecord = activeLeaseRecord(leaseId);
         final var profileDef = profileDefFor(leaseRecord.profileId());
         final var completionTokens = completionTokens(chatRequest);

@@ -12,9 +12,20 @@ import org.jspecify.annotations.Nullable;
  * {@code leaseReductions}: what a lease on it takes from the server's other profiles; {@code maxLeases}: its lease
  * budget (null = unbounded); {@code speeds}: its prefill and decode speeds by context size, for a simulated server.
  */
-public record OfferedProfile(ProfileId id, ModelName modelName, @Nullable String provider, int contextWindow,
-        @Nullable Quantization quantization, Readiness readiness, @Nullable Integer loadingTimeMs, List<LeaseReduction> leaseReductions,
-        Prices prices, @Nullable Integer maxLeases, int activeLeases, List<SpeedPoint> speeds) {
+public record OfferedProfile(
+        ProfileId id,
+        ModelName modelName,
+        @Nullable String provider,
+        int contextWindow,
+        @Nullable Quantization quantization,
+        Readiness readiness,
+        @Nullable Integer loadingTimeMs,
+        List<LeaseReduction> leaseReductions,
+        Prices prices,
+        @Nullable Integer maxLeases,
+        int activeLeases,
+        List<SpeedPoint> speeds
+) {
 
     /** How the weights are stored, e.g. {@code q4_k_m}, and their bits per weight, if known. */
     public record Quantization(String format, @Nullable Double bitsPerWeight) {}
@@ -27,5 +38,9 @@ public record OfferedProfile(ProfileId id, ModelName modelName, @Nullable String
     public record Prices(double inputPerMTok, double cachedInputPerMTok, double outputPerMTok) {}
 
     /** The prefill and decode speeds at a context size. */
-    public record SpeedPoint(int contextTokens, double prefillTokensPerSecond, double decodeTokensPerSecond) {}
+    public record SpeedPoint(
+            int contextTokens,
+            double prefillTokensPerSecond,
+            double decodeTokensPerSecond
+    ) {}
 }

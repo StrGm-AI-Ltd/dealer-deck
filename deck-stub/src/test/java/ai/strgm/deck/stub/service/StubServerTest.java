@@ -57,12 +57,20 @@ class StubServerTest {
                 JSON, pauses::add);
     }
 
-    private static ChatRequest chatRequest(final int promptChars, final int maxTokens, final boolean includeUsage) {
+    private static ChatRequest chatRequest(
+            final int promptChars,
+            final int maxTokens,
+            final boolean includeUsage
+    ) {
         return ChatRequest.parse("{\"stream\": true, \"max_tokens\": " + maxTokens + ", \"stream_options\": {\"include_usage\": " + includeUsage
                 + "}, \"messages\": [{\"role\": \"user\", \"content\": \"" + "x".repeat(promptChars) + "\"}]}", JSON);
     }
 
-    private String complete(final StubServer stub, final LeaseId leaseId, final ChatRequest chatRequest) throws IOException {
+    private String complete(
+            final StubServer stub,
+            final LeaseId leaseId,
+            final ChatRequest chatRequest
+    ) throws IOException {
         final var out = new ByteArrayOutputStream();
         stub.openChatStream(leaseId, null, chatRequest).writeTo(out);
         return out.toString(UTF_8);

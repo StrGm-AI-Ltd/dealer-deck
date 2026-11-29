@@ -26,7 +26,11 @@ final class OpenedChat implements AutoCloseable {
     private final BufferedReader body;
     private final long sentAtNanos;
 
-    OpenedChat(final HttpClient httpClient, final HttpResponse<InputStream> response, final long sentAtNanos) {
+    OpenedChat(
+            final HttpClient httpClient,
+            final HttpResponse<InputStream> response,
+            final long sentAtNanos
+    ) {
         this.httpClient = httpClient;
         this.response = response;
         this.body = new BufferedReader(new InputStreamReader(response.body(), UTF_8));

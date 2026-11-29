@@ -55,7 +55,11 @@ public class DashboardView extends VerticalLayout {
     private final Map<String, Grid<DeckWorker>> workerGrids = new LinkedHashMap<>();
     private final Map<String, Span> deckStatus = new LinkedHashMap<>();
 
-    public DashboardView(final DealerClient dealerClient, final DeckClients deckClients, final UiProperties properties) {
+    public DashboardView(
+            final DealerClient dealerClient,
+            final DeckClients deckClients,
+            final UiProperties properties
+    ) {
         this.dealerClient = dealerClient;
         this.deckClients = deckClients;
         this.refreshMillis = properties.refreshMillis();
@@ -134,8 +138,12 @@ public class DashboardView extends VerticalLayout {
      * What one refresh read: DEALER's state, or why it couldn't be read, and each DECK server's state, or null with why
      * it couldn't be read.
      */
-    private record RefreshedMetrics(@Nullable DealerSnapshot dealer, @Nullable String dealerError, Map<String, @Nullable DeckServerState> decks,
-            Map<String, String> deckErrors) {}
+    private record RefreshedMetrics(
+            @Nullable DealerSnapshot dealer,
+            @Nullable String dealerError,
+            Map<String, @Nullable DeckServerState> decks,
+            Map<String, String> deckErrors
+    ) {}
 
     @Override
     protected void onAttach(final AttachEvent event) {

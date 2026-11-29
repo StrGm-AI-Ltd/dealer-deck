@@ -51,8 +51,12 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
     private final UpstreamProperties upstreamProperties;
     private final String prefix;
 
-    public OpenAiCompatibleServer(final DeckProperties properties, final UpstreamProperties upstreamProperties,
-            final ProviderClient providerClient, final ObjectMapper mapper) {
+    public OpenAiCompatibleServer(
+            final DeckProperties properties,
+            final UpstreamProperties upstreamProperties,
+            final ProviderClient providerClient,
+            final ObjectMapper mapper
+    ) {
         super(properties, mapper);
         this.upstreamProperties = upstreamProperties;
         this.providerClient = providerClient;
@@ -99,7 +103,10 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
     }
 
     /** Whether {@code upstreamModel}'s lease budget, if it has one, is used up by {@code activeLeases}. */
-    private static boolean leaseBudgetInUse(final UpstreamModel upstreamModel, final int activeLeases) {
+    private static boolean leaseBudgetInUse(
+            final UpstreamModel upstreamModel,
+            final int activeLeases
+    ) {
         return upstreamModel.maxLeases() != null && activeLeases >= upstreamModel.maxLeases();
     }
 
@@ -121,7 +128,11 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
     }
 
     @Override
-    public ChatStream openChatStream(final LeaseId leaseId, final @Nullable String providerAuthorization, final ChatRequest chatRequest) {
+    public ChatStream openChatStream(
+            final LeaseId leaseId,
+            final @Nullable String providerAuthorization,
+            final ChatRequest chatRequest
+    ) {
         if (providerAuthorization == null || providerAuthorization.isBlank()) {
             throw new ProviderCredentialMissingException();
         }

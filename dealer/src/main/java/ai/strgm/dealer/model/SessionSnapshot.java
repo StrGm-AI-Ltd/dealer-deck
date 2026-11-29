@@ -17,7 +17,22 @@ import org.jspecify.annotations.Nullable;
  * been ready, and {@code idle} how long it has had no request in flight.
  */
 // TODO(#104): costUsd becomes a money amount with its currency, instead of a bare double whose currency only its name gives
-public record SessionSnapshot(ClientName clientName, SessionId sessionId, @Nullable ModelName modelName, @Nullable ServerName deckServer,
-        @Nullable ServerType serverType, @Nullable ProfileId profileId, @Nullable LeaseId leaseId, SessionLeaseState leaseState,
-        @Nullable Duration leaseAge, Duration idle, int inFlight, boolean evictPending, int requests, long promptTokens, long cachedTokens,
-        long completionTokens, double costUsd) {}
+public record SessionSnapshot(
+        ClientName clientName,
+        SessionId sessionId,
+        @Nullable ModelName modelName,
+        @Nullable ServerName deckServer,
+        @Nullable ServerType serverType,
+        @Nullable ProfileId profileId,
+        @Nullable LeaseId leaseId,
+        SessionLeaseState leaseState,
+        @Nullable Duration leaseAge,
+        Duration idle,
+        int inFlight,
+        boolean evictPending,
+        int requests,
+        long promptTokens,
+        long cachedTokens,
+        long completionTokens,
+        double costUsd
+) {}

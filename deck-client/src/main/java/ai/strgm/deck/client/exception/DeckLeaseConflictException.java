@@ -7,7 +7,11 @@ import java.util.List;
 public class DeckLeaseConflictException extends DeckResponseException {
     private final List<LeaseId> blockers;
 
-    public DeckLeaseConflictException(final int status, final String body, final List<LeaseId> blockers) {
+    public DeckLeaseConflictException(
+            final int status,
+            final String body,
+            final List<LeaseId> blockers
+    ) {
         super(status, body);
         this.blockers = blockers;
     }

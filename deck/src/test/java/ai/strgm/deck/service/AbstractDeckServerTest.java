@@ -148,7 +148,11 @@ class AbstractDeckServerTest {
         }
 
         @Override
-        public ChatStream openChatStream(final LeaseId leaseId, final @Nullable String providerAuthorization, final ChatRequest chatRequest) {
+        public ChatStream openChatStream(
+                final LeaseId leaseId,
+                final @Nullable String providerAuthorization,
+                final ChatRequest chatRequest
+        ) {
             throw new UnsupportedOperationException();
         }
     }

@@ -30,8 +30,11 @@ public class AuthFilter extends OncePerRequestFilter {
     }
 
     @Override
-    protected void doFilterInternal(final HttpServletRequest request, final HttpServletResponse response,
-            final FilterChain chain) throws ServletException, IOException {
+    protected void doFilterInternal(
+            final HttpServletRequest request,
+            final HttpServletResponse response,
+            final FilterChain chain
+    ) throws ServletException, IOException {
         final var apiKey = AuthorizationHeaders.apiKeyIn(request.getHeader("Authorization"));
         final var clientConfig = properties.clients().stream()
                 .filter(candidate -> candidate.key().equals(apiKey))

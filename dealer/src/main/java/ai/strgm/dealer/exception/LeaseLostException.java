@@ -11,7 +11,11 @@ public class LeaseLostException extends RuntimeException {
     }
 
     /** {@code cause}: the client's exception for the server's answer, e.g. a 404 for a lease it doesn't know. */
-    public LeaseLostException(final ServerName serverName, final LeaseId leaseId, final Throwable cause) {
+    public LeaseLostException(
+            final ServerName serverName,
+            final LeaseId leaseId,
+            final Throwable cause
+    ) {
         super(message(serverName, leaseId), cause);
     }
 

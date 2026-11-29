@@ -9,5 +9,10 @@ import org.jspecify.annotations.Nullable;
  * server without workers has none).
  */
 // TODO(#104): money amounts with their currency, instead of a bare double in an implied currency
-public record DeckServerState(Implementation implementation, @Nullable String provider, double spendUsd, List<DeckProfileState> profiles,
-        List<DeckWorker> workers) {}
+public record DeckServerState(
+        Implementation implementation,
+        @Nullable String provider,
+        double spendUsd,
+        List<DeckProfileState> profiles,
+        List<DeckWorker> workers
+) {}

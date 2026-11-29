@@ -12,7 +12,11 @@ public class DeckErrorException extends RuntimeException {
     }
 
     /** {@code cause}: the client's exception for DECK's answer. */
-    public DeckErrorException(final int deckErrorStatus, final String deckErrorBody, final @Nullable Throwable cause) {
+    public DeckErrorException(
+            final int deckErrorStatus,
+            final String deckErrorBody,
+            final @Nullable Throwable cause
+    ) {
         super("DECK error " + deckErrorStatus, cause);
         this.deckErrorStatus = deckErrorStatus;
         this.deckErrorBody = deckErrorBody;

@@ -109,7 +109,10 @@ public class DeckRegistry {
         return reachable.getOrDefault(serverName, false);
     }
 
-    public DeckLease acquireLease(final ModelProfileRef profileRef, final SessionRef sessionRef) throws LeaseBlockedException {
+    public DeckLease acquireLease(
+            final ModelProfileRef profileRef,
+            final SessionRef sessionRef
+    ) throws LeaseBlockedException {
         try {
             return clientOf(profileRef.serverRef()).acquireLease(profileRef.profile().id(), sessionRef);
         } catch (DeckLeaseConflictException exception) {
@@ -143,7 +146,12 @@ public class DeckRegistry {
      * {@link LeaseLostException} when the server no longer has the lease, {@link DeckUnreachableException} when it can't
      * be reached, and {@link DeckErrorException} when it refuses the request otherwise.
      */
-    public DeckChatStream openChatStream(final DeckServerRef serverRef, final LeaseId leaseId, final ModelName modelName, final ChatRequest chatRequest) {
+    public DeckChatStream openChatStream(
+            final DeckServerRef serverRef,
+            final LeaseId leaseId,
+            final ModelName modelName,
+            final ChatRequest chatRequest
+    ) {
         try {
             return clientOf(serverRef).openChatStream(leaseId, modelName, chatRequest);
         } catch (DeckLeaseGoneException exception) {
@@ -203,7 +211,11 @@ public class DeckRegistry {
         }
     }
 
-    private static void logUnconfirmed(final LeaseEnd leaseEnd, final boolean firstAttempt, final RuntimeException failure) {
+    private static void logUnconfirmed(
+            final LeaseEnd leaseEnd,
+            final boolean firstAttempt,
+            final RuntimeException failure
+    ) {
         if (firstAttempt) {
             log.warn("DECK server {} couldn't {} lease {}, which it keeps holding; retrying", leaseEnd.serverRef().name(), leaseEnd.kind().verb,
                     leaseEnd.leaseId(), failure);

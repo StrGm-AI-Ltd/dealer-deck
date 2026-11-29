@@ -60,8 +60,15 @@ public final class ChatRelay {
     private volatile RequestPlacement requestPlacement;
     private boolean ended;
 
-    ChatRelay(final RequestPlacement requestPlacement, final ChatRequest chatRequest, final ModelName modelName, final Priority requestPriority,
-            final Scheduler scheduler, final DeckRegistry decks, final Duration keepAliveInterval) {
+    ChatRelay(
+            final RequestPlacement requestPlacement,
+            final ChatRequest chatRequest,
+            final ModelName modelName,
+            final Priority requestPriority,
+            final Scheduler scheduler,
+            final DeckRegistry decks,
+            final Duration keepAliveInterval
+    ) {
         this.requestPlacement = requestPlacement;
         this.chatRequest = chatRequest;
         this.modelName = modelName;
@@ -87,8 +94,11 @@ public final class ChatRelay {
      * headers can name it. {@code errorEventOf} writes a failure as the error event that's sent once the stream has
      * started.
      */
-    public void relayTo(final OutputStream out, final Function<RuntimeException, byte[]> errorEventOf, final Runnable beforeFirstWrite)
-            throws IOException {
+    public void relayTo(
+            final OutputStream out,
+            final Function<RuntimeException, byte[]> errorEventOf,
+            final Runnable beforeFirstWrite
+    ) throws IOException {
         final BlockingQueue<DeckOutcome> deckOutcomes = new ArrayBlockingQueue<>(QUEUED_EVENTS);
         final var reader = Thread.ofVirtual().name("deck-reader-" + requestPlacement.leaseId()).start(() -> readDeck(deckOutcomes));
         long promptTokens = 0;
@@ -154,8 +164,12 @@ public final class ChatRelay {
     }
 
     /** A failure before anything was written is thrown, so the client gets an error status; after that, it's an error event. */
-    private static void fail(final OutputStream out, final Function<RuntimeException, byte[]> errorEventOf, final boolean started,
-            final RuntimeException failure) throws IOException {
+    private static void fail(
+            final OutputStream out,
+            final Function<RuntimeException, byte[]> errorEventOf,
+            final boolean started,
+            final RuntimeException failure
+    ) throws IOException {
         if (!started) {
             throw failure;
         }

@@ -29,8 +29,12 @@ class DeckStubIntegrationTest {
     @LocalServerPort
     private int port;
 
-    private HttpResponse<String> send(final String method, final String path, final @Nullable String body, final String... headers)
-            throws IOException, InterruptedException {
+    private HttpResponse<String> send(
+            final String method,
+            final String path,
+            final @Nullable String body,
+            final String... headers
+    ) throws IOException, InterruptedException {
         final var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body))
                 .header("Authorization", "Bearer " + DECK_KEY);

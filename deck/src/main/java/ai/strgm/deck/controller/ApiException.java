@@ -13,7 +13,12 @@ public class ApiException extends RuntimeException {
     }
 
     /** {@code cause}: the exception that showed the request is at fault, e.g. the parser's. */
-    public ApiException(final HttpStatus status, final String type, final String message, final @Nullable Throwable cause) {
+    public ApiException(
+            final HttpStatus status,
+            final String type,
+            final String message,
+            final @Nullable Throwable cause
+    ) {
         super(message, cause);
         this.status = status;
         this.type = type;

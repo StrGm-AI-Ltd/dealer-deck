@@ -11,5 +11,12 @@ import org.jspecify.annotations.Nullable;
  * A queued lease request at one moment: whose it is, what it asks for, how long it has waited, and the profile being
  * drained for it ({@code server/profile}), if any.
  */
-public record LeaseRequestSnapshot(ClientName clientName, SessionId sessionId, ModelName modelName, Priority clientPriority,
-        Priority requestPriority, Duration waiting, @Nullable String reservedProfile) {}
+public record LeaseRequestSnapshot(
+        ClientName clientName,
+        SessionId sessionId,
+        ModelName modelName,
+        Priority clientPriority,
+        Priority requestPriority,
+        Duration waiting,
+        @Nullable String reservedProfile
+) {}

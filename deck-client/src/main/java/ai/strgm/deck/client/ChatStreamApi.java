@@ -19,7 +19,9 @@ import org.springframework.web.service.annotation.PostExchange;
 interface ChatStreamApi {
     @PostExchange(url = "/v1/chat/completions", contentType = APPLICATION_JSON_VALUE, accept = {APPLICATION_JSON_VALUE, TEXT_EVENT_STREAM_VALUE})
     // null when DECK's response has no body: RestClient's answer to an empty body
-    @Nullable InputStream openChatStream(@RequestHeader("X-Lease-Id") LeaseId leaseId,
+    @Nullable InputStream openChatStream(
+            @RequestHeader("X-Lease-Id") LeaseId leaseId,
             @RequestHeader(value = "X-Provider-Authorization", required = false) @Nullable String providerAuthorization,
-            @RequestBody String chatRequest);
+            @RequestBody String chatRequest
+    );
 }

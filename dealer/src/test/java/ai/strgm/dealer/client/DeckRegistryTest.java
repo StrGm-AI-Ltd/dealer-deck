@@ -162,7 +162,9 @@ class DeckRegistryTest {
      * with its cause, and the end retried until DECK confirms it; then it's logged again, and not retried any more.
      */
     @Test
-    void aReleaseOrEvictionDeckFailsIsLoggedAndRetriedUntilDeckConfirmsIt(final CapturedOutput output) {
+    void aReleaseOrEvictionDeckFailsIsLoggedAndRetriedUntilDeckConfirmsIt(
+            final CapturedOutput output
+    ) {
         DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
         DECK.stubFor(delete("/leases/lease-1").inScenario("release").whenScenarioStateIs(STARTED).willReturn(serverError()).willSetStateTo("up"));
         DECK.stubFor(delete("/leases/lease-1").inScenario("release").whenScenarioStateIs("up").willReturn(aResponse().withStatus(204)));

@@ -29,8 +29,11 @@ public class AuthFilter extends OncePerRequestFilter {
     }
 
     @Override
-    protected void doFilterInternal(final HttpServletRequest request, final HttpServletResponse response,
-            final FilterChain chain) throws ServletException, IOException {
+    protected void doFilterInternal(
+            final HttpServletRequest request,
+            final HttpServletResponse response,
+            final FilterChain chain
+    ) throws ServletException, IOException {
         if (!properties.apiKey().equals(AuthorizationHeaders.apiKeyIn(request.getHeader("Authorization")))) {
             response.setStatus(UNAUTHORIZED.value());
             response.setContentType("application/json");

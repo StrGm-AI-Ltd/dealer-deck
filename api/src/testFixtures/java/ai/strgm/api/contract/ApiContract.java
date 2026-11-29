@@ -78,7 +78,12 @@ public final class ApiContract {
     }
 
     /** Fails when the document doesn't allow the request. */
-    public void assertRequest(final String method, final String path, final Map<String, String> headers, final @Nullable String body) {
+    public void assertRequest(
+            final String method,
+            final String path,
+            final Map<String, String> headers,
+            final @Nullable String body
+    ) {
         final var request = new SimpleRequest.Builder(Method.valueOf(method), pathOnly(path));
         queryOf(path).forEach(request::withQueryParam);
         headers.forEach(request::withHeader);
@@ -89,8 +94,13 @@ public final class ApiContract {
     }
 
     /** Fails when the document doesn't allow the response to the request. */
-    public void assertResponse(final String method, final String path, final int status, final @Nullable String contentType,
-            final @Nullable String body) {
+    public void assertResponse(
+            final String method,
+            final String path,
+            final int status,
+            final @Nullable String contentType,
+            final @Nullable String body
+    ) {
         if (contentType != null && contentType.startsWith(EVENT_STREAM)) {
             assertStream(method, path, status, body == null ? "" : body);
             return;
@@ -103,7 +113,12 @@ public final class ApiContract {
      * A stream of events: each chunk matches the stream's documented schema, an error event carries the documented error
      * body, and the stream ends with {@code [DONE]} or an error event, as the documents promise.
      */
-    private void assertStream(final String method, final String path, final int status, final String stream) {
+    private void assertStream(
+            final String method,
+            final String path,
+            final int status,
+            final String stream
+    ) {
         final var events = eventData(stream);
         final var what = "stream of the response to " + method + " " + path;
         if (events.isEmpty() || !(events.getLast().equals(DONE) || isError(events.getLast()))) {
@@ -125,7 +140,11 @@ public final class ApiContract {
         return eventData.matches("(?s)\\{\\s*\"error\"\\s*:.*");
     }
 
-    private static SimpleResponse response(final int status, final @Nullable String contentType, final @Nullable String body) {
+    private static SimpleResponse response(
+            final int status,
+            final @Nullable String contentType,
+            final @Nullable String body
+    ) {
         final var response = SimpleResponse.Builder.status(status);
         if (contentType != null) {
             response.withContentType(contentType);

@@ -74,7 +74,11 @@ class DealerClientTest {
         return properties(dealerUrl, decks, TIMEOUT_SECONDS);
     }
 
-    private static UiProperties properties(final String dealerUrl, final List<Endpoint> decks, final int timeoutSeconds) {
+    private static UiProperties properties(
+            final String dealerUrl,
+            final List<Endpoint> decks,
+            final int timeoutSeconds
+    ) {
         return new UiProperties(new Endpoint("dealer", dealerUrl, METRICS_KEY), decks, 1000, timeoutSeconds, timeoutSeconds);
     }
 

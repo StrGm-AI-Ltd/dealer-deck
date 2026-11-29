@@ -15,6 +15,19 @@ import org.jspecify.annotations.Nullable;
  * age, how long the session has been idle, and its requests, tokens and cost.
  */
 // TODO(#104): money amounts with their currency, instead of a bare double in an implied currency
-public record SessionSnapshot(ClientName client, SessionId sessionId, @Nullable ModelName model, @Nullable ServerName deckServer,
-        @Nullable ServerType serverType, @Nullable ProfileId profileId, SessionLeaseState leaseState, @Nullable Duration leaseAge, Duration idle,
-        int requests, long promptTokens, long cachedTokens, long completionTokens, double costUsd) {}
+public record SessionSnapshot(
+        ClientName client,
+        SessionId sessionId,
+        @Nullable ModelName model,
+        @Nullable ServerName deckServer,
+        @Nullable ServerType serverType,
+        @Nullable ProfileId profileId,
+        SessionLeaseState leaseState,
+        @Nullable Duration leaseAge,
+        Duration idle,
+        int requests,
+        long promptTokens,
+        long cachedTokens,
+        long completionTokens,
+        double costUsd
+) {}

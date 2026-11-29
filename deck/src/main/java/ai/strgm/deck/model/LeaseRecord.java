@@ -31,7 +31,11 @@ public final class LeaseRecord {
     private long completionTokens;
     private boolean estimated;
 
-    public LeaseRecord(final ProfileId profileId, final SessionRef sessionRef, final LeaseState state) {
+    public LeaseRecord(
+            final ProfileId profileId,
+            final SessionRef sessionRef,
+            final LeaseState state
+    ) {
         this.profileId = profileId;
         this.sessionRef = sessionRef;
         this.state = state;
@@ -75,7 +79,12 @@ public final class LeaseRecord {
         }
     }
 
-    public void addUsage(final long promptTokens, final long cachedTokens, final long completionTokens, final boolean usageEstimated) {
+    public void addUsage(
+            final long promptTokens,
+            final long cachedTokens,
+            final long completionTokens,
+            final boolean usageEstimated
+    ) {
         this.promptTokens += promptTokens;
         this.cachedTokens += cachedTokens;
         this.completionTokens += completionTokens;

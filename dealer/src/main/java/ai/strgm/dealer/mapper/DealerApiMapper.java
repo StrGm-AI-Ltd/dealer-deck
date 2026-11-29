@@ -30,7 +30,10 @@ public final class DealerApiMapper {
     }
 
     /** {@code createdAt}: every model's {@code created}. */
-    public static ModelList modelList(final List<ListedModel> listedModels, final Instant createdAt) {
+    public static ModelList modelList(
+            final List<ListedModel> listedModels,
+            final Instant createdAt
+    ) {
         final var models = listedModels.stream()
                 .map(listedModel -> new Model(listedModel.modelName(), "model", createdAt.getEpochSecond(), listedModel.ownedBy(),
                         listedModel.deckServer(), listedModel.serverType(), listedModel.contextWindow(), listedModel.virtual()))
@@ -58,7 +61,11 @@ public final class DealerApiMapper {
     }
 
     /** The documented error body; {@code param} names the offending field or header, if any. */
-    public static ErrorResponse errorResponse(final String message, final String type, final @Nullable String param) {
+    public static ErrorResponse errorResponse(
+            final String message,
+            final String type,
+            final @Nullable String param
+    ) {
         return new ErrorResponse(new ErrorBody(message, type).param(param));
     }
 

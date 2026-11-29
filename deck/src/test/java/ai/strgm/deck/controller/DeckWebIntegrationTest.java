@@ -82,7 +82,12 @@ class DeckWebIntegrationTest {
     @MockitoBean
     private DeckServer server;
 
-    private record Response(int status, @Nullable String contentType, String body, HttpHeaders headers) {
+    private record Response(
+            int status,
+            @Nullable String contentType,
+            String body,
+            HttpHeaders headers
+    ) {
         JsonNode json() {
             return JSON.readTree(body);
         }
@@ -93,15 +98,25 @@ class DeckWebIntegrationTest {
     }
 
     /** Sends a request, and checks DECK's response against the document. */
-    private Response send(final String method, final String path, final @Nullable String key, final @Nullable String body, final String... headers)
-            throws IOException, InterruptedException {
+    private Response send(
+            final String method,
+            final String path,
+            final @Nullable String key,
+            final @Nullable String body,
+            final String... headers
+    ) throws IOException, InterruptedException {
         final var response = sendOutsideTheApi(method, path, key, body, headers);
         ApiContract.DECK.assertResponse(method, path, response.status(), response.contentType(), response.body().isEmpty() ? null : response.body());
         return response;
     }
 
-    private Response sendOutsideTheApi(final String method, final String path, final @Nullable String key, final @Nullable String body,
-            final String... headers) throws IOException, InterruptedException {
+    private Response sendOutsideTheApi(
+            final String method,
+            final String path,
+            final @Nullable String key,
+            final @Nullable String body,
+            final String... headers
+    ) throws IOException, InterruptedException {
         final var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body));
         if (key != null) {

@@ -68,7 +68,12 @@ class DeckOpenAiIntegrationTest {
 
     private String leaseId = "";
 
-    private record Response(int status, @Nullable String contentType, String body, HttpHeaders headers) {
+    private record Response(
+            int status,
+            @Nullable String contentType,
+            String body,
+            HttpHeaders headers
+    ) {
         JsonNode json() {
             return JSON.readTree(body);
         }
@@ -78,7 +83,12 @@ class DeckOpenAiIntegrationTest {
         }
     }
 
-    private Response send(final String method, final String path, final @Nullable String body, final String... headers) throws IOException, InterruptedException {
+    private Response send(
+            final String method,
+            final String path,
+            final @Nullable String body,
+            final String... headers
+    ) throws IOException, InterruptedException {
         final var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body))
                 .header("Authorization", "Bearer " + DECK_KEY);

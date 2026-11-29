@@ -15,5 +15,8 @@ import org.springframework.web.service.annotation.PostExchange;
 interface ProviderChatApi {
     @PostExchange(url = "chat/completions", contentType = APPLICATION_JSON_VALUE, accept = TEXT_EVENT_STREAM_VALUE)
     // null when the provider's response has no body: RestClient's answer to an empty body
-    @Nullable InputStream openChatStream(@RequestHeader("Authorization") String providerAuthorization, @RequestBody String chatRequest);
+    @Nullable InputStream openChatStream(
+            @RequestHeader("Authorization") String providerAuthorization,
+            @RequestBody String chatRequest
+    );
 }

@@ -77,7 +77,11 @@ public final class DeckClient {
     private final @Nullable String providerAuthorization;
     private final ObjectMapper mapper;
 
-    public DeckClient(final DeckEndpoint endpoint, final DeckTimeouts timeouts, final ObjectMapper mapper) {
+    public DeckClient(
+            final DeckEndpoint endpoint,
+            final DeckTimeouts timeouts,
+            final ObjectMapper mapper
+    ) {
         this.baseUrl = endpoint.baseUrl();
         final var requests = new SimpleClientHttpRequestFactory();
         requests.setConnectTimeout(timeouts.connect());
@@ -94,7 +98,10 @@ public final class DeckClient {
         this.mapper = mapper;
     }
 
-    private static HttpServiceProxyFactory proxyFactory(final DeckEndpoint endpoint, final ClientHttpRequestFactory requestFactory) {
+    private static HttpServiceProxyFactory proxyFactory(
+            final DeckEndpoint endpoint,
+            final ClientHttpRequestFactory requestFactory
+    ) {
         final var restClient = RestClient.builder().requestFactory(requestFactory).baseUrl(endpoint.baseUrl())
                 .defaultHeader("Authorization", AuthorizationHeaders.forApiKey(endpoint.apiKey())).build();
         return HttpServiceProxyFactory.builderFor(RestClientAdapter.create(restClient)).build();
@@ -179,7 +186,11 @@ public final class DeckClient {
      * Opens a streamed chat completion of {@code modelName} on lease {@code leaseId}. It asks DECK to report the tokens
      * used, which the events carry. Close the stream once it's read.
      */
-    public DeckChatStream openChatStream(final LeaseId leaseId, final ModelName modelName, final ChatRequest chatRequest) {
+    public DeckChatStream openChatStream(
+            final LeaseId leaseId,
+            final ModelName modelName,
+            final ChatRequest chatRequest
+    ) {
         final var deckRequest = (ObjectNode) mapper.readTree(chatRequest.json());
         deckRequest.put("model", modelName.value());
         deckRequest.putObject("stream_options").put("include_usage", true);

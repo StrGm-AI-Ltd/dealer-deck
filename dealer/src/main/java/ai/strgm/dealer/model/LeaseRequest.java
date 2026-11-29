@@ -15,10 +15,21 @@ import java.util.concurrent.CompletableFuture;
  * @param requestPlacement completed with the request's placement when dispatch places it, or cancelled when the request's own
  *     thread gives up on it (its client has gone)
  */
-public record LeaseRequest(Session session, ModelName modelName, Priority requestPriority, Instant enqueuedAt, long arrivalOrder,
-        CompletableFuture<RequestPlacement> requestPlacement) {
+public record LeaseRequest(
+        Session session,
+        ModelName modelName,
+        Priority requestPriority,
+        Instant enqueuedAt,
+        long arrivalOrder,
+        CompletableFuture<RequestPlacement> requestPlacement
+) {
 
-    public LeaseRequest(final Session session, final ModelName modelName, final Priority requestPriority, final long arrivalOrder) {
+    public LeaseRequest(
+            final Session session,
+            final ModelName modelName,
+            final Priority requestPriority,
+            final long arrivalOrder
+    ) {
         this(session, modelName, requestPriority, now(), arrivalOrder, new CompletableFuture<>());
     }
 }
