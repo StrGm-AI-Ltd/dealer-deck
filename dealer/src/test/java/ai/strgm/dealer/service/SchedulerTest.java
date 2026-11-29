@@ -10,6 +10,7 @@ import static ai.strgm.dealer.DealerFixtures.SMALL_B;
 import static ai.strgm.dealer.DealerFixtures.STUB;
 import static ai.strgm.dealer.DealerFixtures.VIP;
 import static java.lang.Thread.currentThread;
+import static java.time.Instant.now;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -70,7 +71,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 class SchedulerTest {
     private static final ModelName SMALL_A_MODEL = new ModelName("small-a");
     private static final ModelName LARGE_MODEL = new ModelName("large");
-    private static final Instant LONG_AGO = Instant.now().minusSeconds(3600);
+    private static final Instant LONG_AGO = now().minusSeconds(3600);
     private static final Duration WAIT = Duration.ofSeconds(5);
     /** Twice the polls a one-second readiness timeout allows at the test's 5 ms interval. */
     private static final int MAX_POLLS_IN_A_SECOND = 400;
@@ -226,7 +227,7 @@ class SchedulerTest {
     @Test
     void anEqualPriorityOrAFreshLeaseIsNeverEvicted() throws Exception {
         scheduler = scheduler(1, 3600, 10);
-        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), LeaseState.READY, Instant.now()));
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), LeaseState.READY, now()));
         scheduler.endRequest(placeRequest(AGENT_A, "s-1", SMALL_A_MODEL), 0, 0, 0);
         when(decks.acquireLease(eq(SMALL_A), any(SessionRef.class))).thenThrow(new LeaseBlockedException(List.of(new LeaseId("lease-1"))));
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {

@@ -2,6 +2,7 @@ package ai.strgm.dealer.model;
 
 import static ai.strgm.util.Nulls.mapNullable;
 import static java.lang.Math.max;
+import static java.time.Instant.now;
 import static java.util.Objects.requireNonNull;
 
 import ai.strgm.dealer.config.DealerProperties.ClientConfig;
@@ -34,7 +35,7 @@ public final class Session {
     private SessionLeaseState leaseState = SessionLeaseState.NONE;
     /** When the session's lease, or its last one, became ready; null until a lease of the session first is. */
     private @Nullable Instant leaseReadyAt;
-    private Instant lastActivity = Instant.now();
+    private Instant lastActivity = now();
     private int inFlight;
     private boolean evictPending;
     private @Nullable LeaseRequest pendingLeaseRequest;
@@ -66,7 +67,7 @@ public final class Session {
     /** Counts a new request, and restarts the session's idle time. */
     public void recordRequest() {
         requests++;
-        lastActivity = Instant.now();
+        lastActivity = now();
     }
 
     /** The session's queued lease request, if any. */
@@ -130,13 +131,13 @@ public final class Session {
 
     public void markReady(final DeckLease readyLease) {
         leaseState = SessionLeaseState.READY;
-        leaseReadyAt = readyLease.readyAt() == null ? Instant.now() : readyLease.readyAt();
+        leaseReadyAt = readyLease.readyAt() == null ? now() : readyLease.readyAt();
     }
 
     /** Ends a request on the session's lease: undoes its in-flight count and adds its usage. */
     public void endRequest(final long promptTokens, final long cachedTokens, final long completionTokens, final TokenPrices prices) {
         inFlight = max(0, inFlight - 1);
-        lastActivity = Instant.now();
+        lastActivity = now();
         this.promptTokens += promptTokens;
         this.cachedTokens += cachedTokens;
         this.completionTokens += completionTokens;

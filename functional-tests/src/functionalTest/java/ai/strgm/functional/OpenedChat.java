@@ -1,5 +1,6 @@
 package ai.strgm.functional;
 
+import static java.lang.System.nanoTime;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.BufferedReader;
@@ -99,7 +100,7 @@ final class OpenedChat implements AutoCloseable {
     }
 
     private ArrivedEvent arrived(final List<String> data) {
-        return new ArrivedEvent(String.join("\n", data), data.isEmpty(), Duration.ofNanos(System.nanoTime() - sentAtNanos));
+        return new ArrivedEvent(String.join("\n", data), data.isEmpty(), Duration.ofNanos(nanoTime() - sentAtNanos));
     }
 
     /** Drops the connection, as a client that goes away does. */

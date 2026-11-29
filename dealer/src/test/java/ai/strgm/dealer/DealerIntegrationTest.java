@@ -12,6 +12,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
+import static java.lang.System.nanoTime;
 import static java.net.http.HttpClient.Version.HTTP_1_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -141,7 +142,7 @@ class DealerIntegrationTest {
     }
 
     private static String newSessionId() {
-        return "s-" + System.nanoTime();
+        return "s-" + nanoTime();
     }
 
     private Response chat(final String body, final String... headers) throws IOException, InterruptedException {

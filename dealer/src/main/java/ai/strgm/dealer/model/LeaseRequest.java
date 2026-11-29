@@ -1,5 +1,7 @@
 package ai.strgm.dealer.model;
 
+import static java.time.Instant.now;
+
 import ai.strgm.types.ModelName;
 import ai.strgm.types.Priority;
 import java.time.Instant;
@@ -17,6 +19,6 @@ public record LeaseRequest(Session session, ModelName modelName, Priority reques
         CompletableFuture<RequestPlacement> requestPlacement) {
 
     public LeaseRequest(final Session session, final ModelName modelName, final Priority requestPriority, final long arrivalOrder) {
-        this(session, modelName, requestPriority, Instant.now(), arrivalOrder, new CompletableFuture<>());
+        this(session, modelName, requestPriority, now(), arrivalOrder, new CompletableFuture<>());
     }
 }

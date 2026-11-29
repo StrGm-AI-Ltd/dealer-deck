@@ -3,6 +3,7 @@ package ai.strgm.dealer.service;
 import static ai.strgm.dealer.DealerFixtures.AGENT_A;
 import static ai.strgm.dealer.DealerFixtures.SMALL_A;
 import static ai.strgm.dealer.DealerFixtures.SMALL_B;
+import static java.lang.Thread.currentThread;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -162,7 +163,7 @@ class ChatRelayTest {
             } catch (IOException exception) {
                 throw new UncheckedIOException(exception);
             }
-            stillInterrupted.set(Thread.currentThread().isInterrupted());
+            stillInterrupted.set(currentThread().isInterrupted());
         });
         verify(decks, timeout(WAIT_MILLIS)).openChatStream(any(), any(), any(), any());
         relaying.interrupt();

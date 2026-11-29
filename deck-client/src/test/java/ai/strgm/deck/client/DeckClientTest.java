@@ -13,6 +13,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static java.lang.System.nanoTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -235,11 +236,11 @@ class DeckClientTest {
         DECK.stubFor(get("/leases/lease-1").willReturn(okJson(LEASE)));
         deckClient.lease(LEASE_ID);
         final var nowhere = new DeckClient(new DeckEndpoint(UNROUTABLE_URL, DECK_KEY, null), new DeckTimeouts(SHORT, TIMEOUT, SHORT, TIMEOUT), JSON);
-        final var started = System.nanoTime();
+        final var started = nanoTime();
         assertThatThrownBy(nowhere::modelProfiles).isInstanceOf(DeckConnectionException.class);
         assertThatThrownBy(() -> nowhere.openChatStream(LEASE_ID, new ModelName("stub/small-a"), ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON)))
                 .isInstanceOf(DeckConnectionException.class);
-        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(TIMEOUT);
+        assertThat(Duration.ofNanos(nanoTime() - started)).isLessThan(TIMEOUT);
     }
 
     @Test

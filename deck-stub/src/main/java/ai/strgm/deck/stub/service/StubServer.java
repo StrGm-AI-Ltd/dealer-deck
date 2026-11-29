@@ -4,6 +4,7 @@ import static java.lang.Math.max;
 import static java.lang.Math.min;
 import static java.lang.Math.round;
 import static java.lang.Thread.currentThread;
+import static java.time.Instant.now;
 
 import ai.strgm.deck.service.AbstractDeckServer;
 import ai.strgm.deck.service.ChatStream;
@@ -32,7 +33,6 @@ import ai.strgm.types.ModelName;
 import ai.strgm.types.ProfileId;
 import ai.strgm.types.SessionRef;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -237,12 +237,12 @@ public class StubServer extends AbstractDeckServer {
         final var promptTokens = TokenEstimates.fromChars(chatRequest.promptChars());
         final var speed = speedAt(profileDef, promptTokens);
         final ChatStream chatStream = out -> {
-            final var deadline = Instant.now().plus(Duration.ofSeconds(stubProperties.loadingWaitSeconds()));
-            while (isLoading(leaseRecord) && Instant.now().isBefore(deadline)) {
+            final var deadline = now().plus(Duration.ofSeconds(stubProperties.loadingWaitSeconds()));
+            while (isLoading(leaseRecord) && now().isBefore(deadline)) {
                 sleeper.accept(stubProperties.loadingPollMillis());
             }
             sleeper.accept(timeToFirstTokenMillis(profileDef, promptTokens, speed));
-            final var chunks = new ChatChunkWriter(out, mapper, "chatcmpl-" + leaseRecord.id(), Instant.now(), profileDef.model());
+            final var chunks = new ChatChunkWriter(out, mapper, "chatcmpl-" + leaseRecord.id(), now(), profileDef.model());
             for (int tokenIndex = 0; tokenIndex < completionTokens; tokenIndex++) {
                 chunks.writeContent(WORDS[tokenIndex] + " ", tokenIndex == 0);
                 sleeper.accept(millisPerToken(speed));

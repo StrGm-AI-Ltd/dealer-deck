@@ -1,5 +1,6 @@
 package ai.strgm.dealer.ui.view;
 
+import static java.time.Instant.now;
 import static java.util.Objects.requireNonNull;
 import static java.util.Objects.requireNonNullElse;
 import static java.util.stream.Collectors.joining;
@@ -28,7 +29,6 @@ import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
@@ -187,7 +187,7 @@ public class DashboardView extends VerticalLayout {
             evictions.setItems(dealerSnapshot.evictions().reversed());
             clientGrid.setItems(dealerSnapshot.clients());
             dealerStatus.setText("DEALER: " + dealerSnapshot.sessions().size() + " sessions, " + dealerSnapshot.queue().size() + " queued, "
-                    + dealerSnapshot.evictions().size() + " evictions · " + TIME.format(Instant.now()));
+                    + dealerSnapshot.evictions().size() + " evictions · " + TIME.format(now()));
         } else {
             dealerStatus.setText("DEALER unreachable: " + refreshedMetrics.dealerError());
         }

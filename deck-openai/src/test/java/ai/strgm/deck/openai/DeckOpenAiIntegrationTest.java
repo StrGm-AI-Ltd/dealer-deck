@@ -7,6 +7,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static java.lang.System.nanoTime;
 import static java.net.http.HttpClient.Version.HTTP_1_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -109,7 +110,7 @@ class DeckOpenAiIntegrationTest {
 
     @BeforeEach
     void aSessionHoldsALease() throws Exception {
-        final var lease = send("POST", "/leases", "{\"profileId\": \"nebius/Qwen3-30B\", \"sessionRef\": \"agent-a/s-" + System.nanoTime() + "\"}");
+        final var lease = send("POST", "/leases", "{\"profileId\": \"nebius/Qwen3-30B\", \"sessionRef\": \"agent-a/s-" + nanoTime() + "\"}");
         assertThat(lease.status()).isEqualTo(201);
         leaseId = lease.json().path("id").asString();
     }

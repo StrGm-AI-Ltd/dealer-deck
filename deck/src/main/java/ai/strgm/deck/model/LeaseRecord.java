@@ -1,5 +1,6 @@
 package ai.strgm.deck.model;
 
+import static java.time.Instant.now;
 import static java.util.UUID.randomUUID;
 
 import ai.strgm.deck.model.LeaseSnapshot.TokenUsage;
@@ -22,7 +23,7 @@ public final class LeaseRecord {
     private final LeaseId id = new LeaseId("lease-" + randomUUID().toString().substring(0, ID_LENGTH));
     private final ProfileId profileId;
     private final SessionRef sessionRef;
-    private final Instant createdAt = Instant.now();
+    private final Instant createdAt = now();
     private LeaseState state;
     private @Nullable Instant readyAt;
     private long promptTokens;
@@ -62,7 +63,7 @@ public final class LeaseRecord {
     /** A loading lease becomes ready; a lease released or evicted while it loaded stays so. */
     public void markReady() {
         if (state == LeaseState.LOADING) {
-            readyAt = Instant.now();
+            readyAt = now();
             state = LeaseState.READY;
         }
     }

@@ -1,5 +1,6 @@
 package ai.strgm.functional;
 
+import static java.lang.System.nanoTime;
 import static java.net.http.HttpClient.Version.HTTP_1_1;
 
 import java.io.IOException;
@@ -50,7 +51,7 @@ final class Chats {
             // the wire format this test checks
             request.header("Authorization", "Bearer " + clientKey);
         }
-        final var sentAtNanos = System.nanoTime();
+        final var sentAtNanos = nanoTime();
         return new OpenedChat(httpClient, httpClient.send(request.build(), BodyHandlers.ofInputStream()), sentAtNanos);
     }
 }

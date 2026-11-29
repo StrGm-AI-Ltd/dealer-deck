@@ -7,6 +7,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static java.lang.System.nanoTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -142,9 +143,9 @@ class DealerClientTest {
         warmUp();
         DEALER.stubFor(get("/metrics/state").willReturn(okJson(STATE).withFixedDelay(SLOW_ANSWER_MILLIS)));
         final var impatient = new DealerClient(properties(DEALER.baseUrl(), List.of(), SHORT_TIMEOUT_SECONDS));
-        final var started = System.nanoTime();
+        final var started = nanoTime();
         assertThatThrownBy(impatient::state).isInstanceOf(ResourceAccessException.class);
-        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(SLOW_ANSWER_MILLIS));
+        assertThat(Duration.ofNanos(nanoTime() - started)).isLessThan(Duration.ofMillis(SLOW_ANSWER_MILLIS));
     }
 
     /** The connect timeout gives up long before the system's own, which takes a minute or more. */
@@ -152,8 +153,8 @@ class DealerClientTest {
     void aDealerThatNeverAcceptsTheConnectionTimesOut() {
         warmUp();
         final var impatient = new DealerClient(properties(UNROUTABLE_URL, List.of(), SHORT_TIMEOUT_SECONDS));
-        final var started = System.nanoTime();
+        final var started = nanoTime();
         assertThatThrownBy(impatient::state).isInstanceOf(ResourceAccessException.class);
-        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(TIMEOUT_SECONDS));
+        assertThat(Duration.ofNanos(nanoTime() - started)).isLessThan(Duration.ofSeconds(TIMEOUT_SECONDS));
     }
 }

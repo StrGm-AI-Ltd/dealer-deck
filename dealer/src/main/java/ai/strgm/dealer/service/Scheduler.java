@@ -3,6 +3,7 @@ package ai.strgm.dealer.service;
 import static ai.strgm.util.Nulls.mapNullable;
 import static java.lang.Integer.parseInt;
 import static java.lang.Thread.currentThread;
+import static java.time.Instant.now;
 import static java.util.Comparator.comparing;
 import static java.util.Comparator.comparingInt;
 import static java.util.Comparator.reverseOrder;
@@ -30,7 +31,6 @@ import ai.strgm.types.Priority;
 import ai.strgm.types.SessionId;
 import ai.strgm.types.SessionRef;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -275,8 +275,8 @@ public class Scheduler {
      * (#118): it ended it, or doesn't know it.
      */
     public void awaitReady(final RequestPlacement requestPlacement) {
-        final var deadline = Instant.now().plus(Duration.ofSeconds(properties.timers().readinessTimeoutSeconds()));
-        while (Instant.now().isBefore(deadline)) {
+        final var deadline = now().plus(Duration.ofSeconds(properties.timers().readinessTimeoutSeconds()));
+        while (now().isBefore(deadline)) {
             if (currentThread().isInterrupted()) {
                 throw new LeaseUnavailableException("Stopped waiting for lease " + requestPlacement.leaseId() + ": interrupted");
             }
@@ -397,7 +397,7 @@ public class Scheduler {
             return;
         }
         reservations.putIfAbsent(target.key(), leaseRequest);
-        final var now = Instant.now();
+        final var now = now();
         final var minLease = Duration.ofSeconds(properties.timers().minLeaseSeconds());
         victims.forEach(victim -> {
             if (victim.markEvicting(now, minLease)) {
@@ -433,7 +433,7 @@ public class Scheduler {
     public void tick() {
         synchronized (lock) {
             final var idle = Duration.ofSeconds(properties.timers().idleSeconds());
-            final var now = Instant.now();
+            final var now = now();
             // TODO(#99): close the sessions abandoned for longer than a configurable time: no lease, and no request in flight or queued
             sessions.values().forEach(session -> {
                 final var releasedLease = session.clearLeaseIfIdle(now, idle);
@@ -448,7 +448,7 @@ public class Scheduler {
 
     public List<LeaseRequestSnapshot> queuedLeaseRequests() {
         synchronized (lock) {
-            final var now = Instant.now();
+            final var now = now();
             return leaseRequests.stream()
                     .map(leaseRequest -> new LeaseRequestSnapshot(leaseRequest.session().clientConfig().name(), leaseRequest.session().id(),
                             leaseRequest.modelName(), leaseRequest.session().clientConfig().priority(), leaseRequest.requestPriority(),
@@ -468,7 +468,7 @@ public class Scheduler {
 
     public List<SessionSnapshot> sessions() {
         synchronized (lock) {
-            final var now = Instant.now();
+            final var now = now();
             return sessions.values().stream()
                     .map(session -> session.snapshot(now))
                     .toList();
