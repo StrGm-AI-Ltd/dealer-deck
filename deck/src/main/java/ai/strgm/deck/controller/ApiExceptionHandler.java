@@ -57,12 +57,21 @@ import tools.jackson.core.exc.StreamReadException;
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
-    static ResponseEntity<Object> errorResponse(final HttpStatusCode status, final String type, final String message, final @Nullable String param) {
+    static ResponseEntity<Object> errorResponse(
+            final HttpStatusCode status,
+            final String type,
+            final String message,
+            final @Nullable String param
+    ) {
         return ResponseEntity.status(status).contentType(APPLICATION_JSON)
                 .body(DeckApiMapper.errorResponse(message, type, param));
     }
 
-    private static ResponseEntity<Object> invalidRequest(final HttpStatusCode status, final String message, final @Nullable String param) {
+    private static ResponseEntity<Object> invalidRequest(
+            final HttpStatusCode status,
+            final String message,
+            final @Nullable String param
+    ) {
         return errorResponse(status, "invalid_request_error", message, param);
     }
 
@@ -151,7 +160,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
      * a stream under way, has sent its status and part of its body, so no error body can follow it (#116).
      */
     @ExceptionHandler(Exception.class)
-    public @Nullable ResponseEntity<Object> handle(final Exception exception, final HttpServletResponse response) {
+    public @Nullable ResponseEntity<Object> handle(
+            final Exception exception,
+            final HttpServletResponse response
+    ) {
         if (response.isCommitted()) {
             log.warn("Error after the response was committed", exception);
             return null;
@@ -161,8 +173,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     @Override
-    protected ResponseEntity<Object> handleHttpMessageNotReadable(final HttpMessageNotReadableException exception,
-            final HttpHeaders headers, final HttpStatusCode status, final WebRequest request) {
+    protected ResponseEntity<Object> handleHttpMessageNotReadable(
+            final HttpMessageNotReadableException exception,
+            final HttpHeaders headers,
+            final HttpStatusCode status,
+            final WebRequest request
+    ) {
         final var cause = exception.getMostSpecificCause();
         if (cause instanceof StreamReadException) {
             return invalidRequest(status, "The request body isn't valid JSON", null);
@@ -189,8 +205,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     @Override
-    protected ResponseEntity<Object> handleMethodArgumentNotValid(final MethodArgumentNotValidException exception,
-            final HttpHeaders headers, final HttpStatusCode status, final WebRequest request) {
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(
+            final MethodArgumentNotValidException exception,
+            final HttpHeaders headers,
+            final HttpStatusCode status,
+            final WebRequest request
+    ) {
         final var errors = exception.getBindingResult().getFieldErrors().stream()
                 .sorted(comparing(FieldError::getField))
                 .toList();
@@ -201,22 +221,34 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     @Override
-    protected ResponseEntity<Object> handleTypeMismatch(final TypeMismatchException exception, final HttpHeaders headers,
-            final HttpStatusCode status, final WebRequest request) {
+    protected ResponseEntity<Object> handleTypeMismatch(
+            final TypeMismatchException exception,
+            final HttpHeaders headers,
+            final HttpStatusCode status,
+            final WebRequest request
+    ) {
         final var parameterName = exception instanceof MethodArgumentTypeMismatchException mismatch ? mismatch.getName()
                 : exception.getPropertyName();
         return invalidRequest(status, "Invalid value for " + parameterName + ": " + exception.getValue(), parameterName);
     }
 
     @Override
-    protected ResponseEntity<Object> handleMissingServletRequestParameter(final MissingServletRequestParameterException exception,
-            final HttpHeaders headers, final HttpStatusCode status, final WebRequest request) {
+    protected ResponseEntity<Object> handleMissingServletRequestParameter(
+            final MissingServletRequestParameterException exception,
+            final HttpHeaders headers,
+            final HttpStatusCode status,
+            final WebRequest request
+    ) {
         return invalidRequest(status, "Missing required parameter " + exception.getParameterName(), exception.getParameterName());
     }
 
     @Override
-    protected ResponseEntity<Object> handleServletRequestBindingException(final ServletRequestBindingException exception,
-            final HttpHeaders headers, final HttpStatusCode status, final WebRequest request) {
+    protected ResponseEntity<Object> handleServletRequestBindingException(
+            final ServletRequestBindingException exception,
+            final HttpHeaders headers,
+            final HttpStatusCode status,
+            final WebRequest request
+    ) {
         if (exception instanceof MissingRequestHeaderException missingHeader) {
             return invalidRequest(status, "Missing required header " + missingHeader.getHeaderName(), missingHeader.getHeaderName());
         }
@@ -225,8 +257,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     /** Every other exception Spring MVC raises, e.g. an unknown path (404) or a wrong method (405). */
     @Override
-    protected ResponseEntity<Object> handleExceptionInternal(final Exception exception, final @Nullable Object body,
-            final HttpHeaders headers, final HttpStatusCode status, final WebRequest request) {
+    protected ResponseEntity<Object> handleExceptionInternal(
+            final Exception exception,
+            final @Nullable Object body,
+            final HttpHeaders headers,
+            final HttpStatusCode status,
+            final WebRequest request
+    ) {
         final var type = status.isSameCodeAs(NOT_FOUND) ? "not_found" : status.is4xxClientError() ? "invalid_request_error" : "server_error";
         final var detail = exception instanceof NoResourceFoundException noResource ? "Unknown path: /" + noResource.getResourcePath()
                 : exception instanceof ErrorResponse errorResponse ? errorResponse.getBody().getDetail() : null;

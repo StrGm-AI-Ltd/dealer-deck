@@ -61,7 +61,11 @@ public class ProviderClient {
      * Opens a streamed chat completion of {@code upstreamModel} with the credential DEALER forwarded. It asks the
      * provider to report the tokens used, which the events carry. Close the stream once it's read.
      */
-    public ProviderChatStream openChatStream(final String providerAuthorization, final ModelName upstreamModel, final ChatRequest chatRequest) {
+    public ProviderChatStream openChatStream(
+            final String providerAuthorization,
+            final ModelName upstreamModel,
+            final ChatRequest chatRequest
+    ) {
         final var providerRequest = (ObjectNode) mapper.readTree(chatRequest.json());
         providerRequest.put("model", upstreamModel.value());
         providerRequest.put("stream", true);
@@ -79,7 +83,9 @@ public class ProviderClient {
     }
 
     /** The provider's error response as an exception: what its status means, and its body and Retry-After, as it sent them. */
-    private ProviderErrorException providerError(final ClientHttpResponse providerResponse) throws IOException {
+    private ProviderErrorException providerError(
+            final ClientHttpResponse providerResponse
+    ) throws IOException {
         final var providerStatus = providerResponse.getStatusCode().value();
         final var message = providerLabel + " error " + providerStatus;
         final String providerErrorBody;

@@ -20,8 +20,13 @@ public final class ChatChunkWriter {
     private final Instant createdAt;
     private final ModelName model;
 
-    public ChatChunkWriter(final OutputStream out, final ObjectMapper mapper, final String completionId, final Instant createdAt,
-            final ModelName model) {
+    public ChatChunkWriter(
+            final OutputStream out,
+            final ObjectMapper mapper,
+            final String completionId,
+            final Instant createdAt,
+            final ModelName model
+    ) {
         this.out = out;
         this.mapper = mapper;
         this.completionId = completionId;
@@ -54,7 +59,11 @@ public final class ChatChunkWriter {
     }
 
     /** The usage-only chunk, which a client gets when it asks for usage. */
-    public void writeUsage(final long promptTokens, final long cachedTokens, final long completionTokens) throws IOException {
+    public void writeUsage(
+            final long promptTokens,
+            final long cachedTokens,
+            final long completionTokens
+    ) throws IOException {
         final var chunk = newChunk();
         chunk.putArray("choices");
         final var usage = chunk.putObject("usage");

@@ -66,7 +66,10 @@ class OpenAiCompatibleServerTest {
     }
 
     /** The provider sends {@code providerEvents}, and the completion is written to a buffer. */
-    private String relay(final LeaseId leaseId, final ProviderChatStream providerEvents) throws IOException {
+    private String relay(
+            final LeaseId leaseId,
+            final ProviderChatStream providerEvents
+    ) throws IOException {
         when(providerClient.openChatStream(eq(CREDENTIAL), any(), any())).thenReturn(providerEvents);
         final var out = new ByteArrayOutputStream();
         server.openChatStream(leaseId, CREDENTIAL, CHAT_REQUEST).writeTo(out);

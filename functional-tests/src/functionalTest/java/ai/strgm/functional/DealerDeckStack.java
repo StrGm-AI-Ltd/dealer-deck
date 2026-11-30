@@ -70,8 +70,14 @@ final class DealerDeckStack {
     private final Proxy providerProxy;
     private final Proxy deckOpenAiProxy;
 
-    private DealerDeckStack(final GenericContainer<?> dealer, final GenericContainer<?> deckStub, final GenericContainer<?> deckOpenAi,
-            final WireMock provider, final Proxy providerProxy, final Proxy deckOpenAiProxy) {
+    private DealerDeckStack(
+            final GenericContainer<?> dealer,
+            final GenericContainer<?> deckStub,
+            final GenericContainer<?> deckOpenAi,
+            final WireMock provider,
+            final Proxy providerProxy,
+            final Proxy deckOpenAiProxy
+    ) {
         this.dealer = dealer;
         this.deckStub = deckStub;
         this.deckOpenAi = deckOpenAi;
@@ -95,6 +101,12 @@ final class DealerDeckStack {
 
     URI deckOpenAi() {
         return baseUri(deckOpenAi);
+    }
+
+    /** Restarts the OpenAI-compatible DECK, which loses the leases it keeps in memory (#103), as a deploy or a crash would. */
+    void restartDeckOpenAi() {
+        deckOpenAi.stop();
+        deckOpenAi.start();
     }
 
     /** The provider behind the OpenAI-compatible DECK. */
@@ -168,7 +180,10 @@ final class DealerDeckStack {
     }
 
     /** A boot jar in the Java runtime's image, with its configuration as command-line arguments. */
-    private static GenericContainer<?> application(final String application, final List<String> arguments) {
+    private static GenericContainer<?> application(
+            final String application,
+            final List<String> arguments
+    ) {
         final var command = Stream.concat(Stream.of("java", HEAP_LIMIT, "-jar", "/app.jar", "--server.port=" + APPLICATION_PORT), arguments.stream())
                 .toArray(String[]::new);
         return new GenericContainer<>(JAVA_IMAGE)
@@ -183,7 +198,11 @@ final class DealerDeckStack {
     }
 
     /** The OpenAI-compatible DECK's configuration of one of its provider's models. */
-    private static List<String> upstreamModel(final int index, final String model, final @Nullable Integer maxLeases) {
+    private static List<String> upstreamModel(
+            final int index,
+            final String model,
+            final @Nullable Integer maxLeases
+    ) {
         final var prefix = "--deck.upstream.models[" + index + "].";
         final var settings = Stream.of(
                 prefix + "model=" + model,

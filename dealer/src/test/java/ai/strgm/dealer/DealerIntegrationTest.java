@@ -11,6 +11,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
+import static java.lang.System.nanoTime;
 import static java.net.http.HttpClient.Version.HTTP_1_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
@@ -49,6 +52,9 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(classes = DealerApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "dealer.timers.keep-alive-seconds=1", "dealer.timers.tick-millis=100", "dealer.timers.deck-refresh-millis=200",
         "dealer.timers.min-lease-seconds=1", "dealer.timers.idle-seconds=60"})
+// the context's DEALER keeps refreshing its DECK servers on a timer: closed after the class, it can't call the WireMock
+// that stops with it, or log into the next test class's output
+@DirtiesContext
 class DealerIntegrationTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().version(HTTP_1_1).build();
@@ -81,7 +87,12 @@ class DealerIntegrationTest {
     @LocalServerPort
     private int port;
 
-    private record Response(int status, @Nullable String contentType, String body, HttpHeaders headers) {
+    private record Response(
+            int status,
+            @Nullable String contentType,
+            String body,
+            HttpHeaders headers
+    ) {
         JsonNode json() {
             return JSON.readTree(body);
         }
@@ -113,8 +124,13 @@ class DealerIntegrationTest {
         });
     }
 
-    private Response send(final String method, final String path, final @Nullable String key, final @Nullable String body, final String... headers)
-            throws IOException, InterruptedException {
+    private Response send(
+            final String method,
+            final String path,
+            final @Nullable String key,
+            final @Nullable String body,
+            final String... headers
+    ) throws IOException, InterruptedException {
         final var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body));
         if (key != null) {
@@ -136,10 +152,13 @@ class DealerIntegrationTest {
     }
 
     private static String newSessionId() {
-        return "s-" + System.nanoTime();
+        return "s-" + nanoTime();
     }
 
-    private Response chat(final String body, final String... headers) throws IOException, InterruptedException {
+    private Response chat(
+            final String body,
+            final String... headers
+    ) throws IOException, InterruptedException {
         return send("POST", "/v1/chat/completions", AGENT_A_KEY, body, headers);
     }
 
@@ -203,6 +222,45 @@ class DealerIntegrationTest {
                 .withHeader("X-Lease-Id", equalTo("lease-1"))
                 .withRequestBody(matchingJsonPath("$.model", equalTo("stub/small-a")))
                 .withRequestBody(matchingJsonPath("$.stream_options.include_usage", equalTo("true"))));
+    }
+
+    /**
+     * DECK no longer has the session's lease (#118): DEALER places the request again on a new lease, and the client gets
+     * the completion from it, with headers naming where it ran, and no sign of the lost lease.
+     */
+    @Test
+    void aLostLeasesRequestIsPlacedAgainWithoutTheClientNoticing() throws Exception {
+        DECK.stubFor(post("/leases").inScenario("lost").whenScenarioStateIs(STARTED)
+                .willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json").withBody(LEASE)).willSetStateTo("placed"));
+        DECK.stubFor(post("/leases").inScenario("lost").whenScenarioStateIs("placed")
+                .willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json").withBody(LEASE.replace("lease-1", "lease-2"))));
+        DECK.stubFor(post("/v1/chat/completions").withHeader("X-Lease-Id", equalTo("lease-1")).willReturn(aResponse().withStatus(409)
+                .withHeader("Content-Type", "application/json")
+                .withBody("{\"error\": {\"message\": \"Lease lease-1 is released\", \"type\": \"lease_inactive\", \"code\": null, \"param\": null}}")));
+        DECK.stubFor(post("/v1/chat/completions").withHeader("X-Lease-Id", equalTo("lease-2")).willReturn(events(CHUNK + DONE)));
+        final var sessionId = newSessionId();
+        final var response = chat("{\"model\": \"small-a\", \"stream\": true, \"messages\": []}", "X-Session-Id", sessionId);
+        assertThat(response.status()).isEqualTo(200);
+        assertThat(response.headers().firstValue("X-Dealer-Server")).hasValue("stub");
+        assertThat(response.headers().firstValue("X-Dealer-Profile")).hasValue("small-a");
+        assertThat(response.body()).isEqualTo(CHUNK + DONE);
+        // the request ends on its lease just after its last bytes are written
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            final var session = sessionState(sessionId);
+            assertThat(session.path("lease_id").asString()).isEqualTo("lease-2");
+            assertThat(session.path("lease_state").asString()).isEqualTo("ready");
+            assertThat(session.path("requests").asInt()).isEqualTo(1);
+            assertThat(session.path("in_flight").asInt()).isZero();
+        });
+        DECK.verify(2, postRequestedFor(urlEqualTo("/leases")));
+    }
+
+    /** A session in DEALER's state report. */
+    private JsonNode sessionState(final String sessionId) throws IOException, InterruptedException {
+        return JSON.readTree(send("GET", "/metrics/state", METRICS_KEY, null).body()).path("sessions").valueStream()
+                .filter(candidate -> candidate.path("session_id").asString().equals(sessionId))
+                .findFirst()
+                .orElseThrow();
     }
 
     @Test

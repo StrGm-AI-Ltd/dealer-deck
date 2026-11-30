@@ -31,9 +31,11 @@ public class ChatController {
     }
 
     @PostMapping("/v1/chat/completions")
-    public ResponseEntity<StreamingResponseBody> chat(@RequestHeader(value = "X-Lease-Id", required = false) final @Nullable String leaseId,
+    public ResponseEntity<StreamingResponseBody> chat(
+            @RequestHeader(value = "X-Lease-Id", required = false) final @Nullable String leaseId,
             @RequestHeader(value = "X-Provider-Authorization", required = false) final @Nullable String providerAuthorization,
-            @RequestBody final String rawBody) {
+            @RequestBody final String rawBody
+    ) {
         if (leaseId == null || leaseId.isBlank()) {
             throw new ApiException(BAD_REQUEST, "invalid_request_error", "Missing required header X-Lease-Id");
         }

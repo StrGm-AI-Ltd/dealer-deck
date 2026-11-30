@@ -46,8 +46,12 @@ class MicroTypeEqualityTest {
                 samples("Priority", Priority::new, PRIORITY_VALUE, OTHER_PRIORITY_VALUE));
     }
 
-    private static <T> Named<Samples> samples(final String typeName, final Function<T, MicroType<T>> constructor, final T value,
-            final T otherValue) {
+    private static <T> Named<Samples> samples(
+            final String typeName,
+            final Function<T, MicroType<T>> constructor,
+            final T value,
+            final T otherValue
+    ) {
         return Named.of(typeName, new Samples(constructor.apply(value), constructor.apply(value), constructor.apply(otherValue)));
     }
 

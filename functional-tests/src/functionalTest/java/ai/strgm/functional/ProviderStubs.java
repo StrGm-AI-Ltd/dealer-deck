@@ -5,10 +5,10 @@ import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static java.util.stream.Collectors.joining;
 
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import java.time.Duration;
-import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 
@@ -35,7 +35,12 @@ final class ProviderStubs {
     }
 
     /** The model answers with an error status. */
-    static void answersWith(final String model, final int status, final String body, final @Nullable String retryAfter) {
+    static void answersWith(
+            final String model,
+            final int status,
+            final String body,
+            final @Nullable String retryAfter
+    ) {
         final var response = aResponse().withStatus(status).withHeader("Content-Type", "application/json").withBody(body);
         register(model, retryAfter == null ? response : response.withHeader("Retry-After", retryAfter));
     }
@@ -58,7 +63,7 @@ final class ProviderStubs {
         final var contentEvents = IntStream.range(0, contentChunks)
                 .mapToObj(chunkIndex -> event("{\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"t"
                         + chunkIndex + " \"},\"finish_reason\":null}]}"))
-                .collect(Collectors.joining());
+                .collect(joining());
         final var finish = event("{\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}");
         final var usage = event("{\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"choices\":[],\"usage\":{\"prompt_tokens\":" + PROMPT_TOKENS
                 + ",\"completion_tokens\":" + COMPLETION_TOKENS + ",\"total_tokens\":" + (PROMPT_TOKENS + COMPLETION_TOKENS)

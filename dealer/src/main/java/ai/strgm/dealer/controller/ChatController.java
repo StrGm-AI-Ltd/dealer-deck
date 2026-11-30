@@ -11,6 +11,7 @@ import ai.strgm.types.ChatRequest;
 import ai.strgm.types.Priority;
 import ai.strgm.types.SessionId;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,17 +33,24 @@ public class ChatController {
     private final ChatErrorEvents chatErrorEvents;
     private final ObjectMapper mapper;
 
-    public ChatController(final ChatService chatService, final ChatErrorEvents chatErrorEvents, final ObjectMapper mapper) {
+    public ChatController(
+            final ChatService chatService,
+            final ChatErrorEvents chatErrorEvents,
+            final ObjectMapper mapper
+    ) {
         this.chatService = chatService;
         this.chatErrorEvents = chatErrorEvents;
         this.mapper = mapper;
     }
 
     @PostMapping("/v1/chat/completions")
-    public ResponseEntity<StreamingResponseBody> chat(@RequestBody final String rawBody,
+    public ResponseEntity<StreamingResponseBody> chat(
+            @RequestBody final String rawBody,
             @RequestHeader(value = "X-Session-Id", required = false) final @Nullable String sessionIdHeader,
             @RequestHeader(value = "X-Request-Priority", required = false) final @Nullable Integer requestPriority,
-            final HttpServletRequest servletRequest) {
+            final HttpServletRequest servletRequest,
+            final HttpServletResponse servletResponse
+    ) {
         final var clientConfig = (ClientConfig) servletRequest.getAttribute(AuthFilter.CLIENT_CONFIG_ATTRIBUTE);
         if (clientConfig == null) {
             throw new ApiException(UNAUTHORIZED, "authentication_error", "A client API key is required");
@@ -78,11 +86,13 @@ public class ChatController {
             throw new ApiException(BAD_REQUEST, "invalid_request_error", "Missing \"model\"");
         }
         final var chatRelay = chatService.openChatStream(clientConfig, sessionId, requestedModel, priority, chatRequest);
-        final StreamingResponseBody responseBody = out -> chatRelay.relayTo(out, chatErrorEvents::errorEvent);
-        return ResponseEntity.ok().contentType(TEXT_EVENT_STREAM)
-                .header("X-Dealer-Server", chatRelay.serverName().value())
-                .header("X-Dealer-Profile", chatRelay.profileId().value())
-                .body(responseBody);
+        // the headers are set as the stream starts, so they name the lease the completion runs on, also when a lost lease's
+        // request was placed again on another one (#118)
+        final StreamingResponseBody responseBody = out -> chatRelay.relayTo(out, chatErrorEvents::errorEvent, () -> {
+            servletResponse.setHeader("X-Dealer-Server", chatRelay.serverName().value());
+            servletResponse.setHeader("X-Dealer-Profile", chatRelay.profileId().value());
+        });
+        return ResponseEntity.ok().contentType(TEXT_EVENT_STREAM).body(responseBody);
     }
 
     /** {@code cause}: why the header isn't a valid session id, or null when it's missing. */

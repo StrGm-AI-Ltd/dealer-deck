@@ -39,7 +39,11 @@ public final class DeckApiMapper {
     }
 
     /** The documented error body; {@code param} names the offending field or header, if any. */
-    public static ErrorResponse errorResponse(final String message, final String type, final @Nullable String param) {
+    public static ErrorResponse errorResponse(
+            final String message,
+            final String type,
+            final @Nullable String param
+    ) {
         return new ErrorResponse(new ErrorBody(message, type).param(param));
     }
 
@@ -47,12 +51,20 @@ public final class DeckApiMapper {
      * An error as a server-sent event, for a stream already under way (#116): the documented error body, as the event's
      * data. OpenAI's SDKs raise an error on such an event.
      */
-    public static String errorEvent(final ObjectMapper mapper, final String message, final String type) {
+    public static String errorEvent(
+            final ObjectMapper mapper,
+            final String message,
+            final String type
+    ) {
         return "data: " + mapper.writeValueAsString(errorResponse(message, type, null)) + "\n\n";
     }
 
     /** A lease conflict's body: the error, and the leases that block the request. */
-    public static LeaseConflict leaseConflict(final String message, final String type, final List<LeaseId> blockers) {
+    public static LeaseConflict leaseConflict(
+            final String message,
+            final String type,
+            final List<LeaseId> blockers
+    ) {
         return new LeaseConflict(new ErrorBody(message, type), blockers);
     }
 

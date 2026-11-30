@@ -79,7 +79,11 @@ public abstract class AbstractDeckServer implements DeckServer {
     }
 
     /** Stores a new lease. For {@link #grantLease}, which runs under the lock. */
-    protected LeaseRecord registerLease(final ProfileId profileId, final SessionRef sessionRef, final LeaseState state) {
+    protected LeaseRecord registerLease(
+            final ProfileId profileId,
+            final SessionRef sessionRef,
+            final LeaseState state
+    ) {
         synchronized (lock) {
             final var leaseRecord = new LeaseRecord(profileId, sessionRef, state);
             leases.put(leaseRecord.id(), leaseRecord);
@@ -101,8 +105,13 @@ public abstract class AbstractDeckServer implements DeckServer {
     }
 
     /** Adds a completion's tokens to its lease; {@code estimated} when the provider sent no usage. */
-    protected void addUsage(final LeaseRecord leaseRecord, final long promptTokens, final long cachedTokens, final long completionTokens,
-            final boolean estimated) {
+    protected void addUsage(
+            final LeaseRecord leaseRecord,
+            final long promptTokens,
+            final long cachedTokens,
+            final long completionTokens,
+            final boolean estimated
+    ) {
         synchronized (lock) {
             leaseRecord.addUsage(promptTokens, cachedTokens, completionTokens, estimated);
         }
@@ -129,7 +138,10 @@ public abstract class AbstractDeckServer implements DeckServer {
      * would ever release (#65).
      */
     @Override
-    public final LeaseAcquisition acquireLease(final ProfileId profileId, final SessionRef sessionRef) {
+    public final LeaseAcquisition acquireLease(
+            final ProfileId profileId,
+            final SessionRef sessionRef
+    ) {
         synchronized (lock) {
             final var heldLeaseRecord = leases.values().stream()
                     .filter(leaseRecord -> leaseRecord.active() && leaseRecord.profileId().equals(profileId)
@@ -154,7 +166,10 @@ public abstract class AbstractDeckServer implements DeckServer {
     }
 
     @Override
-    public List<LeaseSnapshot> leases(final @Nullable ProfileId profileId, final @Nullable SessionRef sessionRef) {
+    public List<LeaseSnapshot> leases(
+            final @Nullable ProfileId profileId,
+            final @Nullable SessionRef sessionRef
+    ) {
         synchronized (lock) {
             return leases.values().stream()
                     .filter(LeaseRecord::active)

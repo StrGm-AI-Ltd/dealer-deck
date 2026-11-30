@@ -13,7 +13,11 @@ public class StateService {
     private final Scheduler scheduler;
     private final DealerProperties properties;
 
-    public StateService(final DeckRegistry decks, final Scheduler scheduler, final DealerProperties properties) {
+    public StateService(
+            final DeckRegistry decks,
+            final Scheduler scheduler,
+            final DealerProperties properties
+    ) {
         this.decks = decks;
         this.scheduler = scheduler;
         this.properties = properties;

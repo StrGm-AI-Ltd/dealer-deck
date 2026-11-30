@@ -14,8 +14,15 @@ import org.jspecify.annotations.Nullable;
  * <li>{@code reductions}: what a lease on it takes from the other profiles' budgets.</li>
  * </ul>
  */
-public record DeckProfileState(ProfileId id, int contextWindow, Readiness readiness, @Nullable Duration loadingTime, int activeLeases,
-        @Nullable Integer maxLeases, List<Reduction> reductions) {
+public record DeckProfileState(
+        ProfileId id,
+        int contextWindow,
+        Readiness readiness,
+        @Nullable Duration loadingTime,
+        int activeLeases,
+        @Nullable Integer maxLeases,
+        List<Reduction> reductions
+) {
 
     /** A lease on the profile reduces {@code profileId}'s budget by {@code leases}. */
     public record Reduction(ProfileId profileId, int leases) {}

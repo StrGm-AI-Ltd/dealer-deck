@@ -1,5 +1,7 @@
 package ai.strgm.deck.stub.service;
 
+import static java.lang.Math.round;
+import static java.lang.Thread.currentThread;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -55,12 +57,20 @@ class StubServerTest {
                 JSON, pauses::add);
     }
 
-    private static ChatRequest chatRequest(final int promptChars, final int maxTokens, final boolean includeUsage) {
+    private static ChatRequest chatRequest(
+            final int promptChars,
+            final int maxTokens,
+            final boolean includeUsage
+    ) {
         return ChatRequest.parse("{\"stream\": true, \"max_tokens\": " + maxTokens + ", \"stream_options\": {\"include_usage\": " + includeUsage
                 + "}, \"messages\": [{\"role\": \"user\", \"content\": \"" + "x".repeat(promptChars) + "\"}]}", JSON);
     }
 
-    private String complete(final StubServer stub, final LeaseId leaseId, final ChatRequest chatRequest) throws IOException {
+    private String complete(
+            final StubServer stub,
+            final LeaseId leaseId,
+            final ChatRequest chatRequest
+    ) throws IOException {
         final var out = new ByteArrayOutputStream();
         stub.openChatStream(leaseId, null, chatRequest).writeTo(out);
         return out.toString(UTF_8);
@@ -223,18 +233,18 @@ class StubServerTest {
         pauses.clear();
         complete(server, leaseId, chatRequest(4 * 10240, 1, false));
         // 10240 tokens, halfway between 4096 (800, 40) and 16384 (600, 34): 700 and 37 tokens/s
-        assertThat(pauses).containsExactly(500L + Math.round(10240 * 1000.0 / 700), Math.round(1000.0 / 37));
+        assertThat(pauses).containsExactly(500L + round(10240 * 1000.0 / 700), round(1000.0 / 37));
         pauses.clear();
         complete(server, leaseId, chatRequest(4 * 40000, 1, false));
         // 40000 tokens, above the last point (450, 28)
-        assertThat(pauses).containsExactly(500L + Math.round(40000 * 1000.0 / 450), Math.round(1000.0 / 28));
+        assertThat(pauses).containsExactly(500L + round(40000 * 1000.0 / 450), round(1000.0 / 28));
     }
 
     private static void awaitQuietly(final CountDownLatch latch) {
         try {
             latch.await();
         } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
+            currentThread().interrupt();
         }
     }
 
@@ -242,7 +252,7 @@ class StubServerTest {
         try {
             Thread.sleep(millis);
         } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
+            currentThread().interrupt();
         }
     }
 }

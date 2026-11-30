@@ -1,7 +1,8 @@
 package ai.strgm.functional;
 
+import static java.util.UUID.randomUUID;
+
 import java.io.IOException;
-import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 
 /** Every functional test runs against one stack, started with the first test; each test starts from a clean provider. */
@@ -18,6 +19,6 @@ abstract class FunctionalTest {
 
     /** A session id no other test uses, so tests don't share leases. */
     static String newSessionId() {
-        return "s-" + UUID.randomUUID();
+        return "s-" + randomUUID();
     }
 }

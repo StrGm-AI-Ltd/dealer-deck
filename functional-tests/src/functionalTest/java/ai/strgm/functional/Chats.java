@@ -1,5 +1,6 @@
 package ai.strgm.functional;
 
+import static java.lang.System.nanoTime;
 import static java.net.http.HttpClient.Version.HTTP_1_1;
 
 import java.io.IOException;
@@ -26,8 +27,13 @@ final class Chats {
     private Chats() {}
 
     /** A streamed chat completion of {@code model}, with a short prompt. */
-    static OpenedChat open(final String clientKey, final String sessionId, final String model, final boolean includeUsage, final int maxTokens)
-            throws IOException, InterruptedException {
+    static OpenedChat open(
+            final String clientKey,
+            final String sessionId,
+            final String model,
+            final boolean includeUsage,
+            final int maxTokens
+    ) throws IOException, InterruptedException {
         final var chatRequest = JSON.createObjectNode()
                 .put("model", model)
                 .put("stream", true)
@@ -38,8 +44,12 @@ final class Chats {
     }
 
     /** A chat completion request with any body, to DEALER's chat endpoint; a null key sends no Authorization header. */
-    static OpenedChat send(final URI chatEndpoint, final @Nullable String clientKey, final String sessionId, final String body)
-            throws IOException, InterruptedException {
+    static OpenedChat send(
+            final URI chatEndpoint,
+            final @Nullable String clientKey,
+            final String sessionId,
+            final String body
+    ) throws IOException, InterruptedException {
         final var httpClient = HttpClient.newBuilder().version(HTTP_1_1).connectTimeout(CONNECT_TIMEOUT).build();
         final var request = HttpRequest.newBuilder(chatEndpoint)
                 .header("X-Session-Id", sessionId)
@@ -50,7 +60,7 @@ final class Chats {
             // the wire format this test checks
             request.header("Authorization", "Bearer " + clientKey);
         }
-        final var sentAtNanos = System.nanoTime();
+        final var sentAtNanos = nanoTime();
         return new OpenedChat(httpClient, httpClient.send(request.build(), BodyHandlers.ofInputStream()), sentAtNanos);
     }
 }

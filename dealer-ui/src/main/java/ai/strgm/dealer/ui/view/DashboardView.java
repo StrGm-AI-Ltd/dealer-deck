@@ -1,5 +1,6 @@
 package ai.strgm.dealer.ui.view;
 
+import static java.time.Instant.now;
 import static java.util.Objects.requireNonNull;
 import static java.util.Objects.requireNonNullElse;
 import static java.util.stream.Collectors.joining;
@@ -28,7 +29,6 @@ import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
@@ -55,7 +55,11 @@ public class DashboardView extends VerticalLayout {
     private final Map<String, Grid<DeckWorker>> workerGrids = new LinkedHashMap<>();
     private final Map<String, Span> deckStatus = new LinkedHashMap<>();
 
-    public DashboardView(final DealerClient dealerClient, final DeckClients deckClients, final UiProperties properties) {
+    public DashboardView(
+            final DealerClient dealerClient,
+            final DeckClients deckClients,
+            final UiProperties properties
+    ) {
         this.dealerClient = dealerClient;
         this.deckClients = deckClients;
         this.refreshMillis = properties.refreshMillis();
@@ -134,8 +138,12 @@ public class DashboardView extends VerticalLayout {
      * What one refresh read: DEALER's state, or why it couldn't be read, and each DECK server's state, or null with why
      * it couldn't be read.
      */
-    private record RefreshedMetrics(@Nullable DealerSnapshot dealer, @Nullable String dealerError, Map<String, @Nullable DeckServerState> decks,
-            Map<String, String> deckErrors) {}
+    private record RefreshedMetrics(
+            @Nullable DealerSnapshot dealer,
+            @Nullable String dealerError,
+            Map<String, @Nullable DeckServerState> decks,
+            Map<String, String> deckErrors
+    ) {}
 
     @Override
     protected void onAttach(final AttachEvent event) {
@@ -187,7 +195,7 @@ public class DashboardView extends VerticalLayout {
             evictions.setItems(dealerSnapshot.evictions().reversed());
             clientGrid.setItems(dealerSnapshot.clients());
             dealerStatus.setText("DEALER: " + dealerSnapshot.sessions().size() + " sessions, " + dealerSnapshot.queue().size() + " queued, "
-                    + dealerSnapshot.evictions().size() + " evictions · " + TIME.format(Instant.now()));
+                    + dealerSnapshot.evictions().size() + " evictions · " + TIME.format(now()));
         } else {
             dealerStatus.setText("DEALER unreachable: " + refreshedMetrics.dealerError());
         }

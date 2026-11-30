@@ -11,8 +11,15 @@ import org.jspecify.annotations.Nullable;
  * what its leases have cost. {@code provider}: the provider behind it, for a provider-backed server.
  */
 // TODO(#104): spendUsd becomes a money amount with its currency, instead of a bare double whose currency only its name gives
-public record ServerState(ServerName serverName, Implementation implementation, @Nullable String provider, List<OfferedProfile> profiles,
-        List<LeaseSnapshot> leases, List<Worker> workers, double spendUsd) {
+public record ServerState(
+        ServerName serverName,
+        Implementation implementation,
+        @Nullable String provider,
+        List<OfferedProfile> profiles,
+        List<LeaseSnapshot> leases,
+        List<Worker> workers,
+        double spendUsd
+) {
 
     /** A simulated worker: the profile loaded on it, or {@code loading <profile id>}, and whether it's leased. */
     public record Worker(String id, String loadedProfile, WorkerState state) {}

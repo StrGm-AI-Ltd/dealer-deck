@@ -12,7 +12,12 @@ import org.jspecify.annotations.Nullable;
  * reports no usage.</li>
  * </ul>
  */
-public record ProviderChatEvent(String text, Kind kind, @Nullable ProviderUsage usage, long contentChars) {
+public record ProviderChatEvent(
+        String text,
+        Kind kind,
+        @Nullable ProviderUsage usage,
+        long contentChars
+) {
 
     /** What an event of the provider's completion is. */
     public enum Kind {

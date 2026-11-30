@@ -18,7 +18,11 @@ public class ChatService {
     private final DeckRegistry decks;
     private final Duration keepAliveInterval;
 
-    public ChatService(final Scheduler scheduler, final DeckRegistry decks, final DealerProperties properties) {
+    public ChatService(
+            final Scheduler scheduler,
+            final DeckRegistry decks,
+            final DealerProperties properties
+    ) {
         this.scheduler = scheduler;
         this.decks = decks;
         this.keepAliveInterval = Duration.ofSeconds(properties.timers().keepAliveSeconds());
@@ -30,14 +34,19 @@ public class ChatService {
      * {@link ModelNotFoundException} when no profile serves the model for the client, and the scheduler's exceptions
      * while the request is queued.
      */
-    public ChatRelay openChatStream(final ClientConfig clientConfig, final SessionId sessionId, final ModelName modelName, final Priority priority,
-            final ChatRequest chatRequest) {
+    public ChatRelay openChatStream(
+            final ClientConfig clientConfig,
+            final SessionId sessionId,
+            final ModelName modelName,
+            final Priority priority,
+            final ChatRequest chatRequest
+    ) {
         // TODO(#62): say which DECK servers and model profiles the client may use, instead of its external-routing flag
         if (scheduler.candidateProfiles(clientConfig, modelName).isEmpty()) {
             throw new ModelNotFoundException("No DECK profile serves \"" + modelName + "\" for client " + clientConfig.name()
                     + (clientConfig.externalRouting() ? "" : " (external routing is off for this client)"));
         }
-        final var placement = scheduler.placeRequest(clientConfig, sessionId, modelName, priority);
-        return new ChatRelay(placement, chatRequest, scheduler, decks, keepAliveInterval);
+        final var requestPlacement = scheduler.placeRequest(clientConfig, sessionId, modelName, priority);
+        return new ChatRelay(requestPlacement, chatRequest, modelName, priority, scheduler, decks, keepAliveInterval);
     }
 }

@@ -1,5 +1,7 @@
 package ai.strgm.dealer.controller;
 
+import static java.time.Instant.now;
+
 import ai.strgm.dealer.api.model.DealerState;
 import ai.strgm.dealer.api.model.ModelList;
 import ai.strgm.dealer.api.server.MetricsApi;
@@ -18,7 +20,7 @@ public class DealerApiController implements ModelsApi, MetricsApi {
     private final StateService stateService;
     // every model's `created`: DEALER's start time (this controller is created once, at startup), as no model has
     // a creation date of its own
-    private final Instant startedAt = Instant.now();
+    private final Instant startedAt = now();
 
     public DealerApiController(final ModelService modelService, final StateService stateService) {
         this.modelService = modelService;

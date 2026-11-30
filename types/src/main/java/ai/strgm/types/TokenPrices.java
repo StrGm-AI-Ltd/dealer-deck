@@ -14,7 +14,11 @@ public record TokenPrices(double inputPerMTok, double cachedInputPerMTok, double
      * What a completion's tokens cost: the prompt tokens not cached at the input price, the cached ones at the cached
      * input price, and the completion tokens at the output price.
      */
-    public double costUsd(final long promptTokens, final long cachedTokens, final long completionTokens) {
+    public double costUsd(
+            final long promptTokens,
+            final long cachedTokens,
+            final long completionTokens
+    ) {
         return ((promptTokens - cachedTokens) * inputPerMTok + cachedTokens * cachedInputPerMTok + completionTokens * outputPerMTok)
                 / TOKENS_PER_MILLION;
     }

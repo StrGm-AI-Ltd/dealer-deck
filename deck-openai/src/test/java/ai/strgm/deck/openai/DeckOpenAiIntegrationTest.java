@@ -7,6 +7,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static java.lang.System.nanoTime;
 import static java.net.http.HttpClient.Version.HTTP_1_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -67,7 +68,12 @@ class DeckOpenAiIntegrationTest {
 
     private String leaseId = "";
 
-    private record Response(int status, @Nullable String contentType, String body, HttpHeaders headers) {
+    private record Response(
+            int status,
+            @Nullable String contentType,
+            String body,
+            HttpHeaders headers
+    ) {
         JsonNode json() {
             return JSON.readTree(body);
         }
@@ -77,7 +83,12 @@ class DeckOpenAiIntegrationTest {
         }
     }
 
-    private Response send(final String method, final String path, final @Nullable String body, final String... headers) throws IOException, InterruptedException {
+    private Response send(
+            final String method,
+            final String path,
+            final @Nullable String body,
+            final String... headers
+    ) throws IOException, InterruptedException {
         final var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body))
                 .header("Authorization", "Bearer " + DECK_KEY);
@@ -109,7 +120,7 @@ class DeckOpenAiIntegrationTest {
 
     @BeforeEach
     void aSessionHoldsALease() throws Exception {
-        final var lease = send("POST", "/leases", "{\"profileId\": \"nebius/Qwen3-30B\", \"sessionRef\": \"agent-a/s-" + System.nanoTime() + "\"}");
+        final var lease = send("POST", "/leases", "{\"profileId\": \"nebius/Qwen3-30B\", \"sessionRef\": \"agent-a/s-" + nanoTime() + "\"}");
         assertThat(lease.status()).isEqualTo(201);
         leaseId = lease.json().path("id").asString();
     }
