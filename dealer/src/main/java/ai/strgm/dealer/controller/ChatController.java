@@ -4,7 +4,7 @@ import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 import static org.springframework.http.MediaType.TEXT_EVENT_STREAM;
 
-import ai.strgm.dealer.config.DealerProperties.ClientConfig;
+import ai.strgm.dealer.model.Client;
 import ai.strgm.dealer.security.AuthFilter;
 import ai.strgm.dealer.service.ChatService;
 import ai.strgm.types.ChatRequest;
@@ -51,8 +51,8 @@ public class ChatController {
             final HttpServletRequest servletRequest,
             final HttpServletResponse servletResponse
     ) {
-        final var clientConfig = (ClientConfig) servletRequest.getAttribute(AuthFilter.CLIENT_CONFIG_ATTRIBUTE);
-        if (clientConfig == null) {
+        final var client = (Client) servletRequest.getAttribute(AuthFilter.CLIENT_ATTRIBUTE);
+        if (client == null) {
             throw new ApiException(UNAUTHORIZED, "authentication_error", "A client API key is required");
         }
         final ChatRequest chatRequest;
@@ -85,7 +85,7 @@ public class ChatController {
         if (requestedModel == null) {
             throw new ApiException(BAD_REQUEST, "invalid_request_error", "Missing \"model\"");
         }
-        final var chatRelay = chatService.openChatStream(clientConfig, sessionId, requestedModel, priority, chatRequest);
+        final var chatRelay = chatService.openChatStream(client, sessionId, requestedModel, priority, chatRequest);
         // the headers are set as the stream starts, so they name the lease the completion runs on, also when a lost lease's
         // request was placed again on another one (#118)
         final StreamingResponseBody responseBody = out -> chatRelay.relayTo(out, chatErrorEvents::errorEvent, () -> {

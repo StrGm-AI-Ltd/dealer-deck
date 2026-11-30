@@ -28,12 +28,12 @@ import static org.mockito.Mockito.when;
 import ai.strgm.dealer.api.model.SessionLeaseState;
 import ai.strgm.dealer.client.DeckRegistry;
 import ai.strgm.dealer.config.DealerProperties;
-import ai.strgm.dealer.config.DealerProperties.ClientConfig;
 import ai.strgm.dealer.config.DealerProperties.Timeouts;
 import ai.strgm.dealer.config.DealerProperties.Timers;
 import ai.strgm.dealer.exception.LeaseBlockedException;
 import ai.strgm.dealer.exception.LeaseLostException;
 import ai.strgm.dealer.exception.LeaseUnavailableException;
+import ai.strgm.dealer.model.Client;
 import ai.strgm.dealer.model.Eviction;
 import ai.strgm.dealer.model.LeaseRequestSnapshot;
 import ai.strgm.dealer.model.ModelProfileRef;
@@ -89,28 +89,28 @@ class SchedulerTest {
             final int evictionHistory
     ) {
         return new Scheduler(decks, new DealerProperties("metrics-key", new Timers(minLeaseSeconds, 10, readinessTimeoutSeconds, 5, 500, 1000, 5),
-                new Timeouts(5, 10, 5, 5), evictionHistory, List.of(AGENT_A, AGENT_B, VIP), List.of()));
+                new Timeouts(5, 10, 5, 5), evictionHistory, List.of(), List.of()));
     }
 
     private static DeckLease ready(final String leaseId) {
         return new DeckLease(new LeaseId(leaseId), LeaseState.READY, LONG_AGO);
     }
 
-    private static SessionRef ref(final ClientConfig clientConfig, final String sessionId) {
-        return SessionRef.of(clientConfig.name(), new SessionId(sessionId));
+    private static SessionRef ref(final Client client, final String sessionId) {
+        return SessionRef.of(client.name(), new SessionId(sessionId));
     }
 
     private RequestPlacement placeRequest(
-            final ClientConfig clientConfig,
+            final Client client,
             final String sessionId,
             final ModelName modelName
     ) {
-        return scheduler.placeRequest(clientConfig, new SessionId(sessionId), modelName, Priority.DEFAULT_REQUEST);
+        return scheduler.placeRequest(client, new SessionId(sessionId), modelName, Priority.DEFAULT_REQUEST);
     }
 
-    private SessionSnapshot session(final ClientConfig clientConfig, final String sessionId) {
+    private SessionSnapshot session(final Client client, final String sessionId) {
         return scheduler.sessions().stream()
-                .filter(session -> session.clientName().equals(clientConfig.name()) && session.sessionId().value().equals(sessionId))
+                .filter(session -> session.clientName().equals(client.name()) && session.sessionId().value().equals(sessionId))
                 .findFirst()
                 .orElseThrow();
     }
@@ -601,7 +601,7 @@ class SchedulerTest {
     @Test
     void aTickReleasesIdleLeasesAndAnEndedRequestCountsItsUsage() throws LeaseBlockedException {
         final var idleScheduler = new Scheduler(decks, new DealerProperties("metrics-key", new Timers(10, 0, 1, 5, 500, 1000, 5), new Timeouts(5, 10, 5, 5),
-                10, List.of(AGENT_A), List.of()));
+                10, List.of(), List.of()));
         when(decks.acquireLease(QWEN, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
         final var requestPlacement = idleScheduler.placeRequest(AGENT_A, new SessionId("s-1"), new ModelName("nebius/Qwen3"), Priority.DEFAULT_REQUEST);
         idleScheduler.tick();

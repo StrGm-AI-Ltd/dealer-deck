@@ -1,6 +1,7 @@
 package ai.strgm.dealer.config;
 
 import ai.strgm.dealer.api.model.ServerType;
+import ai.strgm.dealer.model.Client;
 import ai.strgm.types.ClientName;
 import ai.strgm.types.Priority;
 import ai.strgm.types.ServerName;
@@ -27,6 +28,11 @@ public record DealerProperties(
             Priority priority,
             boolean externalRouting
     ) {
+
+        /** The client this entry configures, without its key. */
+        public Client client() {
+            return new Client(name, priority, externalRouting);
+        }
     }
 
     /**

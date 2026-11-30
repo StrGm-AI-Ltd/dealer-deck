@@ -11,11 +11,11 @@ import static java.util.Objects.requireNonNullElse;
 
 import ai.strgm.dealer.client.DeckRegistry;
 import ai.strgm.dealer.config.DealerProperties;
-import ai.strgm.dealer.config.DealerProperties.ClientConfig;
 import ai.strgm.dealer.exception.LeaseBlockedException;
 import ai.strgm.dealer.exception.LeaseLostException;
 import ai.strgm.dealer.exception.LeaseUnavailableException;
 import ai.strgm.dealer.model.AutoTier;
+import ai.strgm.dealer.model.Client;
 import ai.strgm.dealer.model.DeckServerRef;
 import ai.strgm.dealer.model.Eviction;
 import ai.strgm.dealer.model.LeaseRequest;
@@ -74,7 +74,7 @@ public class Scheduler {
     /** An {@code auto-<N>k} model that isn't one of the {@link AutoTier}s needs N thousand tokens. */
     private static final int TOKENS_PER_K = 1000;
     /** The order dispatch places lease requests in: higher client priority first, then higher request priority, then first come. */
-    private static final Comparator<LeaseRequest> DISPATCH_ORDER = comparing((LeaseRequest queued) -> queued.session().clientConfig().priority(), reverseOrder())
+    private static final Comparator<LeaseRequest> DISPATCH_ORDER = comparing((LeaseRequest queued) -> queued.session().client().priority(), reverseOrder())
             .thenComparing(LeaseRequest::requestPriority, reverseOrder())
             .thenComparingLong(LeaseRequest::arrivalOrder);
 
@@ -102,10 +102,7 @@ public class Scheduler {
     /** The profiles a request may use, in preference order. */
     // TODO(#62): limit them to the DECK servers and model profiles in the client's stored configuration, instead of
     // every profile, with external servers only behind the client's external-routing flag
-    List<ModelProfileRef> candidateProfiles(
-            final ClientConfig clientConfig,
-            final ModelName modelName
-    ) {
+    List<ModelProfileRef> candidateProfiles(final Client client, final ModelName modelName) {
         final var allProfileRefs = decks.profiles();
         final var virtualModelContextWindow = virtualModelContextWindow(modelName);
         if (virtualModelContextWindow.isPresent()) {
@@ -114,7 +111,7 @@ public class Scheduler {
                     .filter(profileRef -> !profileRef.external() && profileRef.profile().fitsContext(minContextWindow))
                     .sorted(comparingInt(profileRef -> profileRef.profile().contextWindow()))
                     .toList();
-            final var externalProfileRefs = clientConfig.externalRouting()
+            final var externalProfileRefs = client.externalRouting()
                     ? allProfileRefs.stream()
                             .filter(profileRef -> profileRef.external() && profileRef.profile().fitsContext(minContextWindow))
                             .toList()
@@ -125,7 +122,7 @@ public class Scheduler {
         // a client may name a profile by its id as well as by its model
         return allProfileRefs.stream()
                 .filter(profileRef -> profileRef.profile().id().value().equals(modelName.value()) || profileRef.profile().modelName().equals(modelName))
-                .filter(profileRef -> !profileRef.external() || clientConfig.externalRouting())
+                .filter(profileRef -> !profileRef.external() || client.externalRouting())
                 .toList();
     }
 
@@ -153,14 +150,14 @@ public class Scheduler {
      * idle out or be evicted, and a retry can use it (#101). The lease may still be loading: see {@link #awaitReady}.
      */
     public RequestPlacement placeRequest(
-            final ClientConfig clientConfig,
+            final Client client,
             final SessionId sessionId,
             final ModelName modelName,
             final Priority requestPriority
     ) {
         final Session session;
         synchronized (lock) {
-            session = sessions.computeIfAbsent(sessionKey(clientConfig, sessionId), sessionRef -> new Session(clientConfig, sessionId));
+            session = sessions.computeIfAbsent(sessionKey(client, sessionId), sessionRef -> new Session(client, sessionId));
             session.recordRequest();
         }
         return placeRequest(session, modelName, requestPriority);
@@ -169,7 +166,7 @@ public class Scheduler {
     /**
      * DECK no longer has the lease {@code lostRequestPlacement} is on (#118), as {@code loss} says: the session forgets it, if it
      * still holds it, and the request is placed again, as
-     * {@link #placeRequest(ClientConfig, SessionId, ModelName, Priority)} places one, without being counted again.
+     * {@link #placeRequest(Client, SessionId, ModelName, Priority)} places one, without being counted again.
      * Another request that found the same loss may have placed the session on a new lease already: this one then uses
      * it. The new placement is counted in flight, beside the lost one, which its caller ends with {@link #endRequest}.
      */
@@ -196,7 +193,7 @@ public class Scheduler {
 
     /**
      * Places a request the session has counted: on its lease, or on a new one it queues for. See
-     * {@link #placeRequest(ClientConfig, SessionId, ModelName, Priority)}.
+     * {@link #placeRequest(Client, SessionId, ModelName, Priority)}.
      */
     private RequestPlacement placeRequest(
             final Session session,
@@ -236,11 +233,8 @@ public class Scheduler {
      * A session's key: the reference DECK knows it by. Session ids are scoped to their client, and two clients can
      * both have a session {@code s-1}, so the key holds both.
      */
-    private static SessionRef sessionKey(
-            final ClientConfig clientConfig,
-            final SessionId sessionId
-    ) {
-        return SessionRef.of(clientConfig.name(), sessionId);
+    private static SessionRef sessionKey(final Client client, final SessionId sessionId) {
+        return SessionRef.of(client.name(), sessionId);
     }
 
     /**
@@ -385,7 +379,7 @@ public class Scheduler {
                 ModelProfileRef firstBlocked = null;
                 List<LeaseId> firstBlockers = null;
                 boolean placed = false;
-                for (final var candidate : candidateProfiles(session.clientConfig(), leaseRequest.modelName())) {
+                for (final var candidate : candidateProfiles(session.client(), leaseRequest.modelName())) {
                     if (reservedForOther(candidate, leaseRequest)) {
                         continue;
                     }
@@ -432,10 +426,10 @@ public class Scheduler {
         final var minLease = Duration.ofSeconds(properties.timers().minLeaseSeconds());
         victims.forEach(victim -> {
             if (victim.markEvicting(now, minLease)) {
-                evictions.addLast(new Eviction(now, victim.clientConfig().name(), victim.id(), target.serverRef().name(),
+                evictions.addLast(new Eviction(now, victim.client().name(), victim.id(), target.serverRef().name(),
                         mapNullable(victim.heldLease(), victimLease -> victimLease.profileRef().profile().id()),
-                        leaseRequest.session().clientConfig().name(),
-                        "priority " + leaseRequest.session().clientConfig().priority() + " > " + victim.clientConfig().priority() + " needs " + target.profile().id()));
+                        leaseRequest.session().client().name(),
+                        "priority " + leaseRequest.session().client().priority() + " > " + victim.client().priority() + " needs " + target.profile().id()));
                 while (evictions.size() > properties.evictionHistory()) {
                     evictions.removeFirst();
                 }
@@ -449,7 +443,7 @@ public class Scheduler {
 
     /** Whether {@code leaseRequest}'s client outranks {@code leaseHolder}'s: only a higher client priority evicts (D59). */
     private static boolean outranks(final LeaseRequest leaseRequest, final Session leaseHolder) {
-        return leaseRequest.session().clientConfig().priority().compareTo(leaseHolder.clientConfig().priority()) > 0;
+        return leaseRequest.session().client().priority().compareTo(leaseHolder.client().priority()) > 0;
     }
 
     /** The session holding {@code leaseId} on {@code serverRef}, if any. */
@@ -481,8 +475,8 @@ public class Scheduler {
         synchronized (lock) {
             final var now = now();
             return leaseRequests.stream()
-                    .map(leaseRequest -> new LeaseRequestSnapshot(leaseRequest.session().clientConfig().name(), leaseRequest.session().id(),
-                            leaseRequest.modelName(), leaseRequest.session().clientConfig().priority(), leaseRequest.requestPriority(),
+                    .map(leaseRequest -> new LeaseRequestSnapshot(leaseRequest.session().client().name(), leaseRequest.session().id(),
+                            leaseRequest.modelName(), leaseRequest.session().client().priority(), leaseRequest.requestPriority(),
                             Duration.between(leaseRequest.enqueuedAt(), now), reservedProfile(leaseRequest)))
                     .toList();
         }

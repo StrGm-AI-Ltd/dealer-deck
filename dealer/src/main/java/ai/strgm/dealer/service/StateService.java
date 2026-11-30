@@ -2,6 +2,7 @@ package ai.strgm.dealer.service;
 
 import ai.strgm.dealer.client.DeckRegistry;
 import ai.strgm.dealer.config.DealerProperties;
+import ai.strgm.dealer.config.DealerProperties.ClientConfig;
 import ai.strgm.dealer.model.DealerSnapshot;
 import ai.strgm.dealer.model.DealerSnapshot.ServerStatus;
 import org.springframework.stereotype.Service;
@@ -30,6 +31,9 @@ public class StateService {
                                 .filter(profileRef -> profileRef.serverRef() == serverRef)
                                 .count()))
                 .toList();
-        return new DealerSnapshot(properties.clients(), servers, scheduler.queuedLeaseRequests(), scheduler.sessions(), scheduler.evictions());
+        final var clients = properties.clients().stream()
+                .map(ClientConfig::client)
+                .toList();
+        return new DealerSnapshot(clients, servers, scheduler.queuedLeaseRequests(), scheduler.sessions(), scheduler.evictions());
     }
 }

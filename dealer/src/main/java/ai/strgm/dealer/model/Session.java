@@ -5,7 +5,6 @@ import static java.lang.Math.max;
 import static java.time.Instant.now;
 import static java.util.Objects.requireNonNull;
 
-import ai.strgm.dealer.config.DealerProperties.ClientConfig;
 import ai.strgm.dealer.api.model.SessionLeaseState;
 import ai.strgm.deck.api.model.LeaseState;
 import ai.strgm.deck.client.model.DeckLease;
@@ -27,7 +26,7 @@ public final class Session {
     /** The lease a session holds; its profile and id are set and cleared together. */
     public record HeldLease(ModelProfileRef profileRef, LeaseId id) {}
 
-    private final ClientConfig clientConfig;
+    private final Client client;
     private final SessionId id;
     /** The model of the session's lease, or of its last one. */
     private @Nullable ModelName modelName;
@@ -46,13 +45,13 @@ public final class Session {
     // TODO(#104): a money amount with its currency, instead of a bare double whose currency only its name gives
     private double costUsd;
 
-    public Session(final ClientConfig clientConfig, final SessionId id) {
-        this.clientConfig = clientConfig;
+    public Session(final Client client, final SessionId id) {
+        this.client = client;
         this.id = id;
     }
 
-    public ClientConfig clientConfig() {
-        return clientConfig;
+    public Client client() {
+        return client;
     }
 
     public SessionId id() {
@@ -61,7 +60,7 @@ public final class Session {
 
     /** The reference DECK knows the session by. */
     public SessionRef ref() {
-        return SessionRef.of(clientConfig.name(), id);
+        return SessionRef.of(client.name(), id);
     }
 
     /** Counts a new request, and restarts the session's idle time. */
@@ -228,7 +227,7 @@ public final class Session {
 
     /** The session's state at {@code now}, for the scheduler's report. */
     public SessionSnapshot snapshot(final Instant now) {
-        return new SessionSnapshot(clientConfig.name(), id, modelName,
+        return new SessionSnapshot(client.name(), id, modelName,
                 mapNullable(heldLease, currentLease -> currentLease.profileRef().serverRef().name()),
                 mapNullable(heldLease, currentLease -> currentLease.profileRef().serverRef().config().egress()),
                 mapNullable(heldLease, currentLease -> currentLease.profileRef().profile().id()),

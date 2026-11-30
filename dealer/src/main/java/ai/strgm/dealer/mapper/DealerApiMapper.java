@@ -2,7 +2,7 @@ package ai.strgm.dealer.mapper;
 
 import static ai.strgm.util.Nulls.mapNullable;
 
-import ai.strgm.dealer.config.DealerProperties.ClientConfig;
+import ai.strgm.dealer.model.Client;
 import ai.strgm.dealer.model.DealerSnapshot;
 import ai.strgm.dealer.model.DealerSnapshot.ServerStatus;
 import ai.strgm.dealer.api.model.ClientInfo;
@@ -70,8 +70,8 @@ public final class DealerApiMapper {
     }
 
     // TODO(#62): report each client's DECK servers and model profiles instead of its external-routing flag
-    private static ClientInfo clientInfo(final ClientConfig clientConfig) {
-        return new ClientInfo(clientConfig.name(), clientConfig.priority(), clientConfig.externalRouting());
+    private static ClientInfo clientInfo(final Client client) {
+        return new ClientInfo(client.name(), client.priority(), client.externalRouting());
     }
 
     private static ServerInfo serverInfo(final ServerStatus serverStatus) {
