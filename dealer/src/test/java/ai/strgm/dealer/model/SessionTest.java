@@ -56,21 +56,21 @@ class SessionTest {
     @Test
     void aSessionQueuesOneLeaseRequestAndForgetsOnlyThatOne() {
         final var first = leaseRequest(SMALL_MODEL);
-        session.queue(first);
-        session.dequeue(leaseRequest(SMALL_MODEL));
-        assertThat(session.pendingLeaseRequest()).isSameAs(first);
-        session.dequeue(first);
-        assertThat(session.pendingLeaseRequest()).isNull();
+        session.queueLeaseRequest(first);
+        session.forgetQueuedLeaseRequest(leaseRequest(SMALL_MODEL));
+        assertThat(session.queuedLeaseRequest()).isSameAs(first);
+        session.forgetQueuedLeaseRequest(first);
+        assertThat(session.queuedLeaseRequest()).isNull();
     }
 
     @Test
     void aRequestPlacedOnAReadyLeaseIsInFlightAndTheSessionReportsTheLease() {
         session.recordRequest();
         final var readyAt = now().minusSeconds(5);
-        session.queue(leaseRequest(SMALL_MODEL));
+        session.queueLeaseRequest(leaseRequest(SMALL_MODEL));
         final var requestPlacement = placeOnReadyLease(readyAt);
         assertThat(requestPlacement).isEqualTo(new RequestPlacement(session, SMALL_A, LEASE_ID));
-        assertThat(session.pendingLeaseRequest()).isNull();
+        assertThat(session.queuedLeaseRequest()).isNull();
         assertThat(session.isReady()).isTrue();
         assertThat(session.inFlight()).isEqualTo(1);
         assertThat(session.holds(LEASE_ID, STUB)).isTrue();

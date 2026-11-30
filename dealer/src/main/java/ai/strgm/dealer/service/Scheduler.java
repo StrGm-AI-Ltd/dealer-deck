@@ -212,15 +212,15 @@ public class Scheduler {
             // only the owner cancels it. A request queued behind another's waits for it to settle, then tries again.
             final boolean queuedAhead;
             synchronized (lock) {
-                if (session.pendingLeaseRequest() != null) {
-                    leaseRequest = session.pendingLeaseRequest();
+                if (session.queuedLeaseRequest() != null) {
+                    leaseRequest = session.queuedLeaseRequest();
                     queuedAhead = true;
                 } else if (session.canReuseLease(modelName)) {
                     return session.reuseLease();
                 } else {
                     leaseRequest = new LeaseRequest(session, modelName, requestPriority, nextArrivalOrder++);
                     leaseRequests.add(leaseRequest);
-                    session.queue(leaseRequest);
+                    session.queueLeaseRequest(leaseRequest);
                     queuedAhead = false;
                 }
             }
@@ -280,7 +280,7 @@ public class Scheduler {
         synchronized (lock) {
             leaseRequests.remove(leaseRequest);
             reservations.values().removeIf(reservingLeaseRequest -> reservingLeaseRequest == leaseRequest);
-            leaseRequest.session().dequeue(leaseRequest);
+            leaseRequest.session().forgetQueuedLeaseRequest(leaseRequest);
             // wakes the requests waiting for it; a placement made just before the cancel is undone
             if (!leaseRequest.requestPlacement().cancel(false)) {
                 endRequest(leaseRequest.requestPlacement().join(), 0, 0, 0);
