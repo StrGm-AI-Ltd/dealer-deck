@@ -18,6 +18,7 @@ import ai.strgm.dealer.exception.DeckStreamFailedException;
 import ai.strgm.dealer.exception.DeckUnreachableException;
 import ai.strgm.dealer.exception.LeaseUnavailableException;
 import ai.strgm.dealer.exception.ModelNotFoundException;
+import ai.strgm.types.ClientName;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Path;
@@ -58,6 +59,8 @@ class ApiExceptionHandlerTest {
     private record Bounded(@Min(1) int leases) {}
 
     private record Items(List<Integer> values) {}
+
+    private record Named(ClientName name) {}
 
     @SuppressWarnings("unused")
     private void handlerMethod(final String sessionId) {
@@ -195,6 +198,14 @@ class ApiExceptionHandlerTest {
         assertThat(errorBody(missing).getError().getMessage()).isEqualTo("The request body is missing or unreadable");
     }
 
+    /** A microtype that refuses a value (a client name out of its bounds) names the field and says why. */
+    @Test
+    void aValueItsTypeRefusesSaysWhyAndNamesItsField() {
+        final var refused = notReadable(readFailure("{\"name\": \"Agent C\"}", Named.class));
+        assertThat(errorBody(refused).getError().getParam()).isEqualTo("name");
+        assertThat(errorBody(refused).getError().getMessage()).isEqualTo("A client name is 1 to 64 lowercase letters, digits and hyphens: Agent C");
+    }
+
     @Test
     void anotherSpringErrorKeepsItsDetailOrItsReason() {
         final var withDetail = handler.handleExceptionInternal(new HttpMediaTypeNotSupportedException(TEXT_PLAIN, List.of(APPLICATION_JSON)), null,
@@ -211,8 +222,12 @@ class ApiExceptionHandlerTest {
     }
 
     private static JacksonException readFailure(final String json) {
+        return readFailure(json, Items.class);
+    }
+
+    private static JacksonException readFailure(final String json, final Class<?> type) {
         try {
-            JSON.readValue(json, Items.class);
+            JSON.readValue(json, type);
         } catch (JacksonException exception) {
             return exception;
         }
