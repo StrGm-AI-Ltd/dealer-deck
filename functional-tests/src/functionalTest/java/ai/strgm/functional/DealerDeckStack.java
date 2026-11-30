@@ -56,6 +56,8 @@ final class DealerDeckStack {
     static final String DECK_STUB_KEY = "deck-key-stub";
     static final String DECK_OPENAI_KEY = "deck-key-fake";
     static final String METRICS_KEY = "metrics-key";
+    /** DEALER's admin key, for its client management API. */
+    static final String ADMIN_KEY = "admin-key";
     /** The provider credential DEALER holds for the OpenAI-compatible DECK, which forwards it to the provider. */
     static final String PROVIDER_CREDENTIAL = "provider-secret";
     /** The OpenAI-compatible DECK server's name, and its provider's: its profiles are {@code fake/<model>}. */
@@ -189,7 +191,8 @@ final class DealerDeckStack {
                 .withEnv("FAKE_PROVIDER_KEY", PROVIDER_CREDENTIAL)
                 .withEnv("DEALER_DB_URL", "jdbc:postgresql://" + DATABASE_HOST + ":" + PostgreSQLContainer.POSTGRESQL_PORT + "/" + DATABASE)
                 .withEnv("DEALER_DB_USERNAME", DATABASE)
-                .withEnv("DEALER_DB_PASSWORD", DATABASE_PASSWORD);
+                .withEnv("DEALER_DB_PASSWORD", DATABASE_PASSWORD)
+                .withEnv("DEALER_ADMIN_KEY", ADMIN_KEY);
         dealer.start();
         final var provider = new WireMock(wiremock.getHost(), wiremock.getMappedPort(APPLICATION_PORT));
         return new DealerDeckStack(dealer, deckStub, deckOpenAi, provider, providerProxy, deckOpenAiProxy);
