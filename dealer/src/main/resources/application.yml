@@ -15,6 +15,10 @@ spring:
     url: ${DEALER_DB_URL:jdbc:postgresql://localhost:5432/dealer}
     username: ${DEALER_DB_USERNAME:dealer}
     password: ${DEALER_DB_PASSWORD:}
+  # Flyway keeps its history in `public`, whichever schema a connection starts in: PostgreSQL's search path
+  # ("$user", public) puts DEALER's own schema first for the user `dealer` once the first migration has created it.
+  flyway:
+    default-schema: public
   jooq:
     sql-dialect: postgres
 springdoc:
