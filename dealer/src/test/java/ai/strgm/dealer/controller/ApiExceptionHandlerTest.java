@@ -3,6 +3,7 @@ package ai.strgm.dealer.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.HttpStatus.BAD_GATEWAY;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
+import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
@@ -13,11 +14,13 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import ai.strgm.dealer.api.model.ErrorResponse;
+import ai.strgm.dealer.exception.ClientNameTakenException;
 import ai.strgm.dealer.exception.DeckErrorException;
 import ai.strgm.dealer.exception.DeckStreamFailedException;
 import ai.strgm.dealer.exception.DeckUnreachableException;
 import ai.strgm.dealer.exception.LeaseUnavailableException;
 import ai.strgm.dealer.exception.ModelNotFoundException;
+import ai.strgm.dealer.exception.UnknownClientException;
 import ai.strgm.types.ClientName;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.ConstraintViolation;
@@ -92,6 +95,19 @@ class ApiExceptionHandlerTest {
         final var notFound = handler.handle(new ModelNotFoundException("No DECK profile serves \"x\" for client agent-a"));
         assertThat(notFound.getStatusCode()).isEqualTo(NOT_FOUND);
         assertThat(errorBody(notFound).getError().getType()).isEqualTo("model_not_found");
+    }
+
+    @Test
+    void anUnknownClientIsNotFoundAndATakenNameAConflictBothNamingTheName() {
+        final var unknown = handler.handle(new UnknownClientException(new ClientName("agent-z")));
+        assertThat(unknown.getStatusCode()).isEqualTo(NOT_FOUND);
+        assertThat(errorBody(unknown).getError().getType()).isEqualTo("not_found_error");
+        assertThat(errorBody(unknown).getError().getMessage()).isEqualTo("Unknown client: agent-z");
+        assertThat(errorBody(unknown).getError().getParam()).isEqualTo("name");
+        final var taken = handler.handle(new ClientNameTakenException(new ClientName("agent-a")));
+        assertThat(taken.getStatusCode()).isEqualTo(CONFLICT);
+        assertThat(errorBody(taken).getError().getType()).isEqualTo("invalid_request_error");
+        assertThat(errorBody(taken).getError().getParam()).isEqualTo("name");
     }
 
     @Test

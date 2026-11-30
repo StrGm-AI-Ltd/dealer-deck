@@ -34,7 +34,7 @@ class ClientImportTest {
     private final ClientRepository clientRepository = mock(ClientRepository.class);
 
     private ClientImport clientImport(final List<ClientConfig> clientConfigs) {
-        return new ClientImport(clientRepository, new DealerProperties("metrics-key", new Timers(15, 10, 90, 150, 500, 1000, 5),
+        return new ClientImport(clientRepository, new DealerProperties("metrics-key", "", new Timers(15, 10, 90, 150, 500, 1000, 5),
                 new Timeouts(2, 10, 5, 5), 50, clientConfigs, List.of()));
     }
 

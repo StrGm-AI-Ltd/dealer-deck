@@ -88,7 +88,7 @@ class SchedulerTest {
             final int minLeaseSeconds,
             final int evictionHistory
     ) {
-        return new Scheduler(decks, new DealerProperties("metrics-key", new Timers(minLeaseSeconds, 10, readinessTimeoutSeconds, 5, 500, 1000, 5),
+        return new Scheduler(decks, new DealerProperties("metrics-key", "", new Timers(minLeaseSeconds, 10, readinessTimeoutSeconds, 5, 500, 1000, 5),
                 new Timeouts(5, 10, 5, 5), evictionHistory, List.of(), List.of()));
     }
 
@@ -600,7 +600,7 @@ class SchedulerTest {
 
     @Test
     void aTickReleasesIdleLeasesAndAnEndedRequestCountsItsUsage() throws LeaseBlockedException {
-        final var idleScheduler = new Scheduler(decks, new DealerProperties("metrics-key", new Timers(10, 0, 1, 5, 500, 1000, 5), new Timeouts(5, 10, 5, 5),
+        final var idleScheduler = new Scheduler(decks, new DealerProperties("metrics-key", "", new Timers(10, 0, 1, 5, 500, 1000, 5), new Timeouts(5, 10, 5, 5),
                 10, List.of(), List.of()));
         when(decks.acquireLease(QWEN, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
         final var requestPlacement = idleScheduler.placeRequest(AGENT_A, new SessionId("s-1"), new ModelName("nebius/Qwen3"), Priority.DEFAULT_REQUEST);

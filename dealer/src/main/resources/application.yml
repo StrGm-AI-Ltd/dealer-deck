@@ -27,6 +27,8 @@ management:
         include: health
 dealer:
   metrics-key: ${DEALER_METRICS_KEY:metrics-key}
+  # the client management API's key (/admin/*): no default, so without DEALER_ADMIN_KEY the API refuses everyone
+  admin-key: ${DEALER_ADMIN_KEY:}
   timers:
     min-lease-seconds: 15
     idle-seconds: 10

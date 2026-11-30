@@ -240,6 +240,8 @@ paths:
               examples:
                 active:
                   $ref: '#/components/examples/ClientAccountAgentA'
+        '400':
+          $ref: '#/components/responses/InvalidClientName'
         '401':
           $ref: '#/components/responses/AdminUnauthorized'
         '403':
@@ -279,8 +281,8 @@ paths:
                   $ref: '#/components/examples/ClientAccountDisabled'
         '400':
           description: >-
-            The body is missing or isn't valid JSON, or has a value of the wrong type or out of its bounds; `param`
-            names the field
+            The name isn't a client name, or the body is missing or isn't valid JSON, or has a value of the wrong type
+            or out of its bounds; `param` names the parameter or the field
           content:
             application/json:
               schema:
@@ -319,6 +321,8 @@ paths:
               examples:
                 issued:
                   $ref: '#/components/examples/IssuedApiKeyAgentC'
+        '400':
+          $ref: '#/components/responses/InvalidClientName'
         '401':
           $ref: '#/components/responses/AdminUnauthorized'
         '403':
@@ -365,6 +369,14 @@ components:
             $ref: 'common.yaml#/components/schemas/ErrorResponse'
           example:
             error: {message: This key can't manage clients, type: permission_error, code: null, param: null}
+    InvalidClientName:
+      description: The name in the path isn't a client name; `param` names it
+      content:
+        application/json:
+          schema:
+            $ref: 'common.yaml#/components/schemas/ErrorResponse'
+          example:
+            error: {message: 'Invalid value for name: Agent_C', type: invalid_request_error, code: null, param: name}
     UnknownClient:
       description: No client has this name
       content:

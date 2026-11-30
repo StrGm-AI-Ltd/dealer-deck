@@ -9,10 +9,14 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-/** DEALER's configuration; {@code evictionHistory} is how many eviction events {@code /metrics/state} keeps. */
+/**
+ * DEALER's configuration. {@code adminKey} is the client management API's key, and a blank one turns the API off;
+ * {@code evictionHistory} is how many eviction events {@code /metrics/state} keeps.
+ */
 @ConfigurationProperties("dealer")
 public record DealerProperties(
         String metricsKey,
+        String adminKey,
         Timers timers,
         Timeouts timeouts,
         int evictionHistory,
