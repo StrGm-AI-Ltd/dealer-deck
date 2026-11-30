@@ -36,12 +36,10 @@ public final class TestDatabase {
                 .stream()
                 .flatMap(schema -> schema.getTables().stream())
                 .toList();
-        if (!tables.isEmpty()) {
-            dslContext.truncate(tables)
-                    .restartIdentity()
-                    .cascade()
-                    .execute();
-        }
+        dslContext.truncate(tables)
+                .restartIdentity()
+                .cascade()
+                .execute();
     }
 
     /** The shared container, for Spring's service connection. */

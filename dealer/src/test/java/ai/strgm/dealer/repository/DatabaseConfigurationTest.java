@@ -28,7 +28,7 @@ class DatabaseConfigurationTest {
 
     @Test
     void flywayHasMigratedTheDatabaseAtStartup() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("1");
+        assertThat(flyway.info().applied()).hasSameSizeAs(flyway.info().all());
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(dslContext.meta().getSchemas(SCHEMA)).hasSize(1);
     }
