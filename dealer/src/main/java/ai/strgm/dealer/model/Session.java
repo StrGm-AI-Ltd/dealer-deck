@@ -38,7 +38,7 @@ public final class Session {
     private Instant lastActivity = now();
     private int inFlight;
     private boolean evictPending;
-    private @Nullable LeaseRequest pendingLeaseRequest;
+    private @Nullable LeaseRequest queuedLeaseRequest;
     private int requests;
     private long promptTokens;
     private long cachedTokens;
@@ -71,18 +71,18 @@ public final class Session {
     }
 
     /** The session's queued lease request, if any. */
-    public @Nullable LeaseRequest pendingLeaseRequest() {
-        return pendingLeaseRequest;
+    public @Nullable LeaseRequest queuedLeaseRequest() {
+        return queuedLeaseRequest;
     }
 
-    public void queue(final LeaseRequest leaseRequest) {
-        pendingLeaseRequest = leaseRequest;
+    public void queueLeaseRequest(final LeaseRequest leaseRequest) {
+        queuedLeaseRequest = leaseRequest;
     }
 
     /** Forgets a queued lease request that was cancelled; a newer one stays. */
-    public void dequeue(final LeaseRequest leaseRequest) {
-        if (pendingLeaseRequest == leaseRequest) {
-            pendingLeaseRequest = null;
+    public void forgetQueuedLeaseRequest(final LeaseRequest leaseRequest) {
+        if (queuedLeaseRequest == leaseRequest) {
+            queuedLeaseRequest = null;
         }
     }
 
@@ -125,7 +125,7 @@ public final class Session {
             leaseState = SessionLeaseState.fromValue(grantedLease.state().getValue());
         }
         inFlight++;
-        pendingLeaseRequest = null;
+        queuedLeaseRequest = null;
         return new RequestPlacement(this, profileRef, grantedLease.id());
     }
 
