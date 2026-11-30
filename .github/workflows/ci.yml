@@ -74,6 +74,15 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6.4.1
+      # PIT's history: a run reuses the result of each mutant whose class and covering tests haven't changed. A pull
+      # request restores its own latest history, or else main's; each run saves its own (#130)
+      - uses: actions/cache@v6.1.0
+        with:
+          path: '**/build/pitHistory.txt'
+          key: pit-history-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            pit-history-${{ github.head_ref || github.ref_name }}-
+            pit-history-main-
       - run: ./gradlew pitest
       - name: Keep PIT's reports
         if: ${{ !cancelled() }}

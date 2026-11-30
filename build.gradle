@@ -75,6 +75,8 @@ configure(subprojects.findAll { !(it.name in ['api', 'functional-tests']) }) {
             testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
             // WireMock stands in for the remote services a module calls; the shaded jar keeps its Jetty apart
             testImplementation 'org.wiremock:wiremock-standalone:3.13.2'
+            // PIT's incremental analysis: since PIT 1.23 a plugin of its own (hcoles/pitest#1455), by PIT's author
+            pitest 'org.pitest:pitest-history-plugin:0.0.1'
         }
         // springdoc (Swagger UI) brings swagger-core 3, built on Jackson 3, which breaks the contract tests' validator
         // (swagger-core 2); the code never uses springdoc, and the end-to-end tests check Swagger UI
@@ -124,6 +126,9 @@ configure(subprojects.findAll { !(it.name in ['api', 'functional-tests']) }) {
             outputFormats = ['HTML', 'XML']
             timestampedReports = false
             threads = Runtime.runtime.availableProcessors()
+            // incremental analysis: PIT keeps each mutant's result in build/pitHistory.txt, and reuses it while neither
+            // the mutated class nor the tests that cover it have changed
+            enableDefaultIncrementalAnalysis = true
         }
     }
 }
