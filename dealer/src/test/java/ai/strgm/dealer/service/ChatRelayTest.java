@@ -52,14 +52,18 @@ import tools.jackson.databind.json.JsonMapper;
  * How DEALER relays a completion: DECK's events as they come, keep-alive comments while DECK is silent, a failure as
  * an error status before anything is sent and as an error event after (#116), and the request's end on its lease.
  */
-@Timeout(30)
+// 3 s: ten times the slowest test, and under PIT's own timeout for a test (1.25 times its normal time plus 4 s). A
+// relay a mutant starves, its reader never delivering DECK's stream, writes keep-alives until this interrupt ends it,
+// and its test fails, instead of PIT timing the mutant out and starting a new JVM for the next one
+@Timeout(3)
 class ChatRelayTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration KEEP_ALIVE_INTERVAL = Duration.ofMillis(100);
     private static final LeaseId LEASE_ID = new LeaseId("lease-1");
     private static final ModelName MODEL_NAME = new ModelName("small-a");
     private static final LeaseId NEW_LEASE_ID = new LeaseId("lease-2");
-    private static final long WAIT_MILLIS = 5000;
+    /** How long a test waits for what normally takes milliseconds: under the class's timeout, so a failing wait ends the test. */
+    private static final long WAIT_MILLIS = 2000;
     private static final String KEEP_ALIVE = ": keep-alive\n\n";
     private static final String CHUNK = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"}}]}\n\n";
     private static final String USAGE = "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3,\"prompt_tokens_details\":{\"cached_tokens\":4}}}\n\n";
@@ -333,6 +337,6 @@ class ChatRelayTest {
         };
         assertThatThrownBy(() -> relay(false).relayTo(goneClient, this::errorEventOf, () -> {})).isInstanceOf(IOException.class).hasMessage("Broken pipe");
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
-        await().atMost(Duration.ofSeconds(5)).untilTrue(closed);
+        await().atMost(Duration.ofMillis(WAIT_MILLIS)).untilTrue(closed);
     }
 }
