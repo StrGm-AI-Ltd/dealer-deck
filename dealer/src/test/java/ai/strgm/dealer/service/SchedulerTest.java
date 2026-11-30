@@ -25,15 +25,18 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ai.strgm.dealer.api.model.ServerType;
 import ai.strgm.dealer.api.model.SessionLeaseState;
 import ai.strgm.dealer.client.DeckRegistry;
 import ai.strgm.dealer.config.DealerProperties;
 import ai.strgm.dealer.config.DealerProperties.ClientConfig;
+import ai.strgm.dealer.config.DealerProperties.DeckServerConfig;
 import ai.strgm.dealer.config.DealerProperties.Timeouts;
 import ai.strgm.dealer.config.DealerProperties.Timers;
 import ai.strgm.dealer.exception.LeaseBlockedException;
 import ai.strgm.dealer.exception.LeaseLostException;
 import ai.strgm.dealer.exception.LeaseUnavailableException;
+import ai.strgm.dealer.model.DeckServerRef;
 import ai.strgm.dealer.model.Eviction;
 import ai.strgm.dealer.model.LeaseRequestSnapshot;
 import ai.strgm.dealer.model.ModelProfileRef;
@@ -46,6 +49,7 @@ import ai.strgm.types.LeaseId;
 import ai.strgm.types.ModelName;
 import ai.strgm.types.Priority;
 import ai.strgm.types.ProfileId;
+import ai.strgm.types.ServerName;
 import ai.strgm.types.SessionId;
 import ai.strgm.types.SessionRef;
 import ai.strgm.types.TokenPrices;
@@ -332,11 +336,16 @@ class SchedulerTest {
     }
 
     /**
-     * A reservation holds back only its profile and those sharing its capacity: a profile elsewhere is still placed, the
-     * queue shows the reservation on its own request only, and it's cleared once that request is placed.
+     * A reservation holds back only its profile and those sharing its capacity on its server: a profile elsewhere is
+     * still placed, even one whose id it shares capacity with on its own server. The queue shows the reservation on its
+     * own request only, and it's cleared once that request is placed.
      */
     @Test
     void aReservationHoldsBackOnlyItsProfileAndEndsWithItsRequest() throws Exception {
+        final var otherStub = new DeckServerRef(new DeckServerConfig(new ServerName("stub-2"), "http://stub-2", ServerType.LOCAL, "deck-key", null));
+        final var smallBElsewhere = new ModelProfileRef(otherStub, new DeckProfile(new ProfileId("small-b"), new ModelName("stub-2/small-b"), 32_768,
+                TokenPrices.NONE, List.of(new ProfileId("large"))));
+        when(decks.profiles()).thenReturn(List.of(SMALL_A, SMALL_B, LARGE, QWEN, smallBElsewhere));
         when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
         final var victimRequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
         final var victimEnded = new AtomicBoolean();
@@ -348,6 +357,7 @@ class SchedulerTest {
         });
         when(decks.acquireLease(SMALL_B, ref(AGENT_B, "s-2"))).thenReturn(ready("lease-5"));
         when(decks.acquireLease(QWEN, ref(AGENT_A, "s-3"))).thenReturn(ready("lease-7"));
+        when(decks.acquireLease(smallBElsewhere, ref(AGENT_A, "s-4"))).thenReturn(ready("lease-6"));
         try (var executor = new InterruptingExecutor()) {
             final var vip = executor.submit(() -> placeRequest(VIP, "v-1", LARGE_MODEL));
             awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(1));
@@ -355,6 +365,7 @@ class SchedulerTest {
             awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(2));
             assertThat(scheduler.queuedLeaseRequests()).extracting(LeaseRequestSnapshot::reservedProfile).containsExactlyInAnyOrder("stub/large", null);
             assertThat(placeRequest(AGENT_A, "s-3", new ModelName("nebius/Qwen3")).leaseId()).isEqualTo(new LeaseId("lease-7"));
+            assertThat(placeRequest(AGENT_A, "s-4", new ModelName("stub-2/small-b")).leaseId()).isEqualTo(new LeaseId("lease-6"));
             victimEnded.set(true);
             scheduler.endRequest(victimRequestPlacement, 0, 0, 0);
             assertThat(vip.get(WAIT.toSeconds(), SECONDS).leaseId()).isEqualTo(new LeaseId("lease-9"));
@@ -376,6 +387,66 @@ class SchedulerTest {
             awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(2));
             verify(decks, never()).acquireLease(eq(SMALL_B), any());
             scheduler.endRequest(victimRequestPlacement, 0, 0, 0);
+        }
+    }
+
+    /**
+     * agent-a's request is in flight on small-a and agent-b's on small-b, and VIP's lease requests for them wait for
+     * those requests to end, each profile reserved for its own: v-2's for small-b, queued first, then v-1's for small-a,
+     * which gets its lease once {@code smallAFree} is set.
+     */
+    private ReservedRequests vipWaitsForBothSmallProfiles(
+            final InterruptingExecutor executor,
+            final AtomicBoolean smallAFree
+    ) throws LeaseBlockedException {
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
+        when(decks.acquireLease(SMALL_B, ref(AGENT_B, "s-2"))).thenReturn(ready("lease-2"));
+        final var agentARequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
+        placeRequest(AGENT_B, "s-2", new ModelName("small-b"));
+        when(decks.acquireLease(SMALL_B, ref(VIP, "v-2"))).thenThrow(new LeaseBlockedException(List.of(new LeaseId("lease-2"))));
+        when(decks.acquireLease(SMALL_A, ref(VIP, "v-1"))).thenAnswer(invocation -> {
+            if (!smallAFree.get()) {
+                throw new LeaseBlockedException(List.of(new LeaseId("lease-1")));
+            }
+            return ready("lease-8");
+        });
+        executor.submit(() -> placeRequest(VIP, "v-2", new ModelName("small-b")));
+        awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(1));
+        final var smallARequest = executor.submit(() -> placeRequest(VIP, "v-1", SMALL_A_MODEL));
+        awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests())
+                .extracting(LeaseRequestSnapshot::reservedProfile)
+                .containsExactly("stub/small-b", "stub/small-a"));
+        return new ReservedRequests(agentARequestPlacement, smallARequest);
+    }
+
+    /** What {@link #vipWaitsForBothSmallProfiles} sets up: agent-a's placement, and VIP's request for small-a, waiting for it to end. */
+    private record ReservedRequests(RequestPlacement agentARequestPlacement, Future<RequestPlacement> smallARequest) {
+    }
+
+    /**
+     * Placing a request ends its own reservation and leaves the others'. v-2 comes first in the queue, so it's still
+     * waiting when v-1 is placed. A reservation on small-a doesn't hold back small-b: the two share no capacity.
+     */
+    @Test
+    void placingAReservedRequestLeavesTheOtherReservationInPlace() throws Exception {
+        final var smallAFree = new AtomicBoolean();
+        try (var executor = new InterruptingExecutor()) {
+            final var reservedRequests = vipWaitsForBothSmallProfiles(executor, smallAFree);
+            smallAFree.set(true);
+            scheduler.endRequest(reservedRequests.agentARequestPlacement(), 0, 0, 0);
+            assertThat(scheduler.queuedLeaseRequests()).extracting(LeaseRequestSnapshot::reservedProfile).containsExactly("stub/small-b");
+            assertThat(reservedRequests.smallARequest().get(WAIT.toSeconds(), SECONDS).leaseId()).isEqualTo(new LeaseId("lease-8"));
+        }
+    }
+
+    /** A request that's called off (its client has gone) gives up its own reservation, and leaves the others'. */
+    @Test
+    void aCalledOffRequestGivesUpOnlyItsOwnReservation() throws Exception {
+        try (var executor = new InterruptingExecutor()) {
+            final var reservedRequests = vipWaitsForBothSmallProfiles(executor, new AtomicBoolean());
+            reservedRequests.smallARequest().cancel(true);
+            awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(1));
+            assertThat(scheduler.queuedLeaseRequests()).extracting(LeaseRequestSnapshot::reservedProfile).containsExactly("stub/small-b");
         }
     }
 
