@@ -5,7 +5,11 @@ plugins {
     id 'org.openapi.generator' version '7.27.0' apply false
     id 'net.ltgt.errorprone' version '5.2.0' apply false
     id 'info.solidsoft.pitest' version '1.19.0' apply false
+    id 'dev.monosoul.jooq-docker' version '9.0.12' apply false
 }
+
+// DEALER's database. One tag for jOOQ's code generation, the tests and the functional tests; compose.yaml repeats it.
+ext.postgresImage = 'postgres:18.7'
 
 subprojects {
     group = 'ai.strgm'
@@ -52,8 +56,9 @@ configure(subprojects.findAll { it.name != 'api' }) {
 }
 
 // Tests and coverage: every hand-written module runs its JUnit Jupiter tests, JaCoCo measures them,
-// and `check` fails below 90% of lines and 80% of branches. Only an application's main class is left out; the generated
-// code lives in `api`, which isn't measured. The end-to-end tests run apart: `./gradlew functionalTest`.
+// and `check` fails below 90% of lines and 80% of branches. Only an application's main class and jOOQ's generated
+// classes (a module's `jooq` package) are left out; the OpenAPI code lives in `api`, which isn't measured. The end-to-end
+// tests run apart: `./gradlew functionalTest`.
 def coverageGate = [line: 0.90, branch: 0.80]
 configure(subprojects.findAll { !(it.name in ['api', 'functional-tests']) }) {
     apply plugin: 'jacoco'
@@ -77,7 +82,7 @@ configure(subprojects.findAll { !(it.name in ['api', 'functional-tests']) }) {
             exclude group: 'org.springdoc'
         }
         def measuredClasses = {
-            files(sourceSets.main.output.classesDirs.collect { classesDir -> fileTree(classesDir) { exclude '**/*Application.class' } })
+            files(sourceSets.main.output.classesDirs.collect { classesDir -> fileTree(classesDir) { exclude '**/*Application.class', 'ai/strgm/*/jooq/**' } })
         }
         tasks.named('test') {
             useJUnitPlatform()
@@ -114,7 +119,7 @@ configure(subprojects.findAll { !(it.name in ['api', 'functional-tests']) }) {
             pitestVersion = '1.30.2'
             junit5PluginVersion = '1.2.3'
             targetClasses = ['ai.strgm.*']
-            excludedClasses = ['*Application']
+            excludedClasses = ['*Application', 'ai.strgm.*.jooq.*']
             mutationThreshold = 80
             outputFormats = ['HTML', 'XML']
             timestampedReports = false

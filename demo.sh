@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# One command for the v0.5 demo: build, start both DECK servers (stub + Nebius), DEALER and the DEALER UI,
+# One command for the v0.5 demo: build, start DEALER's database, both DECK servers (stub + Nebius), DEALER and the DEALER UI,
 # run the scenario, then keep everything running for questions. Ctrl-C stops it all.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 if [ -z "${NEBIUS_API_KEY:-}" ]; then
   echo "Set NEBIUS_API_KEY first. DEALER holds it and forwards it to the Nebius DECK server (D104). Never commit it." >&2
+  exit 1
+fi
+if [ -z "${DEALER_DB_PASSWORD:-}" ]; then
+  echo "Set DEALER_DB_PASSWORD first: the password of DEALER's database (compose.yaml). Never commit it." >&2
   exit 1
 fi
 JAVA="${JAVA_HOME:+$JAVA_HOME/bin/}java"
@@ -16,13 +20,14 @@ fi
 
 mkdir -p demo-logs
 : > demo-logs/pids
-cleanup() { kill $(cat demo-logs/pids) 2>/dev/null || true; pkill -f DealerUiApplication 2>/dev/null || true; }
+cleanup() { kill $(cat demo-logs/pids) 2>/dev/null || true; pkill -f DealerUiApplication 2>/dev/null || true; docker compose stop dealer-db >/dev/null 2>&1 || true; }
 trap cleanup EXIT INT TERM
 start() { local name=$1; shift; "$@" > "demo-logs/$name.log" 2>&1 & echo $! >> demo-logs/pids; }
 wait_for() { for _ in $(seq 1 120); do curl -sf -o /dev/null "$1" && return 0; sleep 1; done; echo "Timed out waiting for $1" >&2; exit 1; }
 
 echo "Building..."
 ./gradlew -q :deck-stub:bootJar :deck-openai:bootJar :dealer:bootJar
+docker compose up -d --wait dealer-db
 start deck-stub "$JAVA" -jar deck-stub/build/libs/deck-stub.jar --deck.time-factor="${TIME_FACTOR:-0.5}"
 start deck-nebius "$JAVA" -jar deck-openai/build/libs/deck-openai.jar
 start dealer "$JAVA" -jar dealer/build/libs/dealer.jar

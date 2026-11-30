@@ -9,6 +9,14 @@ spring:
   mvc:
     async:
       request-timeout: 10m
+  # DEALER's database: PostgreSQL, migrated by Flyway at startup (db/migration) and read through jOOQ.
+  # The password has no default: set DEALER_DB_PASSWORD, which compose.yaml's database uses too.
+  datasource:
+    url: ${DEALER_DB_URL:jdbc:postgresql://localhost:5432/dealer}
+    username: ${DEALER_DB_USERNAME:dealer}
+    password: ${DEALER_DB_PASSWORD:}
+  jooq:
+    sql-dialect: postgres
 springdoc:
   swagger-ui:
     url: /openapi/dealer.yaml
