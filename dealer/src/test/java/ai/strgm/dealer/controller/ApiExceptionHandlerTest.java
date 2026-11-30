@@ -3,6 +3,7 @@ package ai.strgm.dealer.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.HttpStatus.BAD_GATEWAY;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
+import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
@@ -13,11 +14,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import ai.strgm.dealer.api.model.ErrorResponse;
+import ai.strgm.dealer.exception.ClientNameTakenException;
 import ai.strgm.dealer.exception.DeckErrorException;
 import ai.strgm.dealer.exception.DeckStreamFailedException;
 import ai.strgm.dealer.exception.DeckUnreachableException;
 import ai.strgm.dealer.exception.LeaseUnavailableException;
 import ai.strgm.dealer.exception.ModelNotFoundException;
+import ai.strgm.dealer.exception.UnknownClientException;
+import ai.strgm.types.ClientName;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Path;
@@ -59,6 +63,8 @@ class ApiExceptionHandlerTest {
 
     private record Items(List<Integer> values) {}
 
+    private record Named(ClientName name) {}
+
     @SuppressWarnings("unused")
     private void handlerMethod(final String sessionId) {
     }
@@ -89,6 +95,19 @@ class ApiExceptionHandlerTest {
         final var notFound = handler.handle(new ModelNotFoundException("No DECK profile serves \"x\" for client agent-a"));
         assertThat(notFound.getStatusCode()).isEqualTo(NOT_FOUND);
         assertThat(errorBody(notFound).getError().getType()).isEqualTo("model_not_found");
+    }
+
+    @Test
+    void anUnknownClientIsNotFoundAndATakenNameAConflictBothNamingTheName() {
+        final var unknown = handler.handle(new UnknownClientException(new ClientName("agent-z")));
+        assertThat(unknown.getStatusCode()).isEqualTo(NOT_FOUND);
+        assertThat(errorBody(unknown).getError().getType()).isEqualTo("not_found_error");
+        assertThat(errorBody(unknown).getError().getMessage()).isEqualTo("Unknown client: agent-z");
+        assertThat(errorBody(unknown).getError().getParam()).isEqualTo("name");
+        final var taken = handler.handle(new ClientNameTakenException(new ClientName("agent-a")));
+        assertThat(taken.getStatusCode()).isEqualTo(CONFLICT);
+        assertThat(errorBody(taken).getError().getType()).isEqualTo("invalid_request_error");
+        assertThat(errorBody(taken).getError().getParam()).isEqualTo("name");
     }
 
     @Test
@@ -195,6 +214,14 @@ class ApiExceptionHandlerTest {
         assertThat(errorBody(missing).getError().getMessage()).isEqualTo("The request body is missing or unreadable");
     }
 
+    /** A microtype that refuses a value (a client name out of its bounds) names the field and says why. */
+    @Test
+    void aValueItsTypeRefusesSaysWhyAndNamesItsField() {
+        final var refused = notReadable(readFailure("{\"name\": \"Agent C\"}", Named.class));
+        assertThat(errorBody(refused).getError().getParam()).isEqualTo("name");
+        assertThat(errorBody(refused).getError().getMessage()).isEqualTo("A client name is 1 to 64 lowercase letters, digits and hyphens: Agent C");
+    }
+
     @Test
     void anotherSpringErrorKeepsItsDetailOrItsReason() {
         final var withDetail = handler.handleExceptionInternal(new HttpMediaTypeNotSupportedException(TEXT_PLAIN, List.of(APPLICATION_JSON)), null,
@@ -211,8 +238,12 @@ class ApiExceptionHandlerTest {
     }
 
     private static JacksonException readFailure(final String json) {
+        return readFailure(json, Items.class);
+    }
+
+    private static JacksonException readFailure(final String json, final Class<?> type) {
         try {
-            JSON.readValue(json, Items.class);
+            JSON.readValue(json, type);
         } catch (JacksonException exception) {
             return exception;
         }

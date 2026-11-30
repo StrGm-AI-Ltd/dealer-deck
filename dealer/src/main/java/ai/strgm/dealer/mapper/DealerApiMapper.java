@@ -2,22 +2,27 @@ package ai.strgm.dealer.mapper;
 
 import static ai.strgm.util.Nulls.mapNullable;
 
-import ai.strgm.dealer.config.DealerProperties.ClientConfig;
-import ai.strgm.dealer.model.DealerSnapshot;
-import ai.strgm.dealer.model.DealerSnapshot.ServerStatus;
+import ai.strgm.dealer.api.model.ClientAccount;
+import ai.strgm.dealer.api.model.ClientAccountList;
 import ai.strgm.dealer.api.model.ClientInfo;
 import ai.strgm.dealer.api.model.DealerState;
 import ai.strgm.dealer.api.model.ErrorBody;
 import ai.strgm.dealer.api.model.ErrorResponse;
 import ai.strgm.dealer.api.model.EvictionEvent;
+import ai.strgm.dealer.api.model.IssuedApiKey;
 import ai.strgm.dealer.api.model.Model;
 import ai.strgm.dealer.api.model.ModelList;
 import ai.strgm.dealer.api.model.QueuedRequest;
 import ai.strgm.dealer.api.model.ServerInfo;
 import ai.strgm.dealer.api.model.SessionInfo;
+import ai.strgm.dealer.model.Client;
+import ai.strgm.dealer.model.DealerSnapshot;
+import ai.strgm.dealer.model.DealerSnapshot.ServerStatus;
 import ai.strgm.dealer.model.Eviction;
+import ai.strgm.dealer.model.IssuedKey;
 import ai.strgm.dealer.model.LeaseRequestSnapshot;
 import ai.strgm.dealer.model.ListedModel;
+import ai.strgm.dealer.model.ManagedClient;
 import ai.strgm.dealer.model.SessionSnapshot;
 import java.time.Duration;
 import java.time.Instant;
@@ -70,8 +75,8 @@ public final class DealerApiMapper {
     }
 
     // TODO(#62): report each client's DECK servers and model profiles instead of its external-routing flag
-    private static ClientInfo clientInfo(final ClientConfig clientConfig) {
-        return new ClientInfo(clientConfig.name(), clientConfig.priority(), clientConfig.externalRouting());
+    private static ClientInfo clientInfo(final Client client) {
+        return new ClientInfo(client.name(), client.priority(), client.externalRouting());
     }
 
     private static ServerInfo serverInfo(final ServerStatus serverStatus) {
@@ -93,5 +98,23 @@ public final class DealerApiMapper {
     private static EvictionEvent evictionEvent(final Eviction eviction) {
         return new EvictionEvent(eviction.createdAt().getEpochSecond(), eviction.victimClient(), eviction.victimSession(), eviction.deckServer(),
                 eviction.profileId(), eviction.byClient(), eviction.reason());
+    }
+
+    public static ClientAccount clientAccount(final ManagedClient managedClient) {
+        final var client = managedClient.client();
+        return new ClientAccount(client.name(), client.priority(), client.externalRouting(), managedClient.state(),
+                managedClient.createdAt().getEpochSecond(), managedClient.updatedAt().getEpochSecond());
+    }
+
+    public static ClientAccountList clientAccountList(final List<ManagedClient> managedClients) {
+        final var clientAccounts = managedClients.stream()
+                .map(DealerApiMapper::clientAccount)
+                .toList();
+        return new ClientAccountList(clientAccounts);
+    }
+
+    /** The client, with the key just issued to it: the only response that carries a key. */
+    public static IssuedApiKey issuedApiKey(final IssuedKey issuedKey) {
+        return new IssuedApiKey(clientAccount(issuedKey.managedClient()), issuedKey.apiKey());
     }
 }

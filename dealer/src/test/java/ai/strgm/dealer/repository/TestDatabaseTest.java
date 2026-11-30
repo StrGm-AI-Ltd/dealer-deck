@@ -35,11 +35,4 @@ class TestDatabaseTest {
             dslContext.execute("drop table " + PROBE_TABLE);
         }
     }
-
-    @Test
-    void resetLeavesASchemaWithoutTablesAsItIs() {
-        TestDatabase.reset();
-
-        assertThat(TestDatabase.dslContext().meta().getSchemas(SCHEMA).getFirst().getTables()).isEmpty();
-    }
 }

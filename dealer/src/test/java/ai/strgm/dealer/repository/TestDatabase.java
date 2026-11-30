@@ -18,6 +18,12 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 public final class TestDatabase {
     /** DEALER's schema, which its first migration creates. */
     static final String SCHEMA = "dealer";
+    /**
+     * The user DEALER logs in as by default (application.yml), and compose.yaml's database has: PostgreSQL's search path
+     * starts with the user's own schema ({@code "$user", public}), so once the first migration has created DEALER's
+     * schema, it's the one a new connection is in.
+     */
+    private static final String USER = "dealer";
     private static final PostgreSQLContainer CONTAINER = startedAndMigrated();
 
     private TestDatabase() {
@@ -36,12 +42,10 @@ public final class TestDatabase {
                 .stream()
                 .flatMap(schema -> schema.getTables().stream())
                 .toList();
-        if (!tables.isEmpty()) {
-            dslContext.truncate(tables)
-                    .restartIdentity()
-                    .cascade()
-                    .execute();
-        }
+        dslContext.truncate(tables)
+                .restartIdentity()
+                .cascade()
+                .execute();
     }
 
     /** The shared container, for Spring's service connection. */
@@ -52,7 +56,7 @@ public final class TestDatabase {
     private static PostgreSQLContainer startedAndMigrated() {
         final var image = requireNonNull(System.getProperty("dealer.test.postgres-image"),
                 "the build sets dealer.test.postgres-image: run the tests through Gradle");
-        final var container = new PostgreSQLContainer(image);
+        final var container = new PostgreSQLContainer(image).withUsername(USER);
         container.start();
         Flyway.configure()
                 .dataSource(container.getJdbcUrl(), container.getUsername(), container.getPassword())

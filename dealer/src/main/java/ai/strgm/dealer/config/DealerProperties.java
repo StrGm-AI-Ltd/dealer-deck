@@ -1,6 +1,7 @@
 package ai.strgm.dealer.config;
 
 import ai.strgm.dealer.api.model.ServerType;
+import ai.strgm.dealer.model.Client;
 import ai.strgm.types.ClientName;
 import ai.strgm.types.Priority;
 import ai.strgm.types.ServerName;
@@ -8,10 +9,14 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-/** DEALER's configuration; {@code evictionHistory} is how many eviction events {@code /metrics/state} keeps. */
+/**
+ * DEALER's configuration. {@code adminKey} is the client management API's key, and a blank one turns the API off;
+ * {@code evictionHistory} is how many eviction events {@code /metrics/state} keeps.
+ */
 @ConfigurationProperties("dealer")
 public record DealerProperties(
         String metricsKey,
+        String adminKey,
         Timers timers,
         Timeouts timeouts,
         int evictionHistory,
@@ -19,14 +24,22 @@ public record DealerProperties(
         List<DeckServerConfig> servers
 ) {
 
-    /** A client: its API key, priority (1–100; only this can evict) and whether it may use external servers (D79). */
-    // TODO(#62): clients move to the database, and their DECK servers and model profiles replace externalRouting
+    /**
+     * A client DEALER starts with: its API key, priority (1–100; only this can evict) and whether it may use external
+     * servers (D79). DEALER imports it into its database at startup, unless the database has a client of its name.
+     */
+    // TODO(#62): a client's DECK servers and model profiles replace externalRouting
     public record ClientConfig(
             ClientName name,
             String key,
             Priority priority,
             boolean externalRouting
     ) {
+
+        /** The client this entry configures, without its key. */
+        public Client client() {
+            return new Client(name, priority, externalRouting);
+        }
     }
 
     /**

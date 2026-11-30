@@ -106,6 +106,24 @@ curl -N http://localhost:8080/v1/chat/completions \
 Any OpenAI SDK works the same way: set the base URL to `http://localhost:8080/v1`, the API key to a
 client key, and send the `X-Session-Id` header.
 
+**Clients.** DEALER keeps its clients in its database: each one's name, priority, external-routing policy and state
+(active or disabled), and only the SHA-256 hash of its API key. At startup, it imports the clients `application.yml`
+lists (the demo's `agent-a`, `agent-b` and `vip`) and leaves a client the database has already as it is, so what the
+client management API changes outlasts a restart. The API (`/admin/clients`, in Swagger UI) takes DEALER's admin
+key, `DEALER_ADMIN_KEY`, which has no default: without it, the API refuses everyone. Set it before `./demo.sh`, then:
+
+```bash
+ADMIN="Authorization: Bearer $DEALER_ADMIN_KEY"
+curl -s -X POST http://localhost:8080/admin/clients -H "$ADMIN" -H 'Content-Type: application/json' \
+  -d '{"name":"agent-c","priority":40,"external_routing":false}'   # 201: the client, and its key, shown this once
+curl -s http://localhost:8080/admin/clients -H "$ADMIN"             # every client, by name
+curl -s -X PATCH http://localhost:8080/admin/clients/agent-c -H "$ADMIN" -H 'Content-Type: application/json' \
+  -d '{"state":"disabled"}'                                        # its key is refused from its next request on
+curl -s -X POST http://localhost:8080/admin/clients/agent-c/api-key -H "$ADMIN"   # a new key; the old one stops working
+```
+
+A client's key and the metrics key get `403` there.
+
 ## Build and run each service
 
 ```bash
@@ -163,8 +181,11 @@ or changed lines are less than 90% covered.
 ## Configuration
 
 - **DEALER** (`dealer/src/main/resources/application.yml`):
-  - `dealer.clients`: name, API key, priority (1–100; only client priority evicts) and
-    `external-routing` (off by default: may this client's sessions run on external servers?);
+  - `dealer.clients`: the clients DEALER imports into its database at startup, each with its name (1 to 64
+    lowercase letters, digits and hyphens), API key, priority (1–100; only client priority evicts) and
+    `external-routing` (off by default: may this client's sessions run on external servers?). A client the
+    database has already is left as it is;
+  - `dealer.admin-key`: the client management API's key, from `DEALER_ADMIN_KEY`, which has no default;
   - `dealer.servers`: each DECK server's URL, egress class (`local` or `external`, set by the operator,
     not by the server), DECK key and, for external servers, the environment variable holding the
     provider credential;
@@ -182,7 +203,8 @@ or changed lines are less than 90% covered.
   - `spring.datasource`: DEALER's PostgreSQL, from `DEALER_DB_URL` (default
     `jdbc:postgresql://localhost:5432/dealer`), `DEALER_DB_USERNAME` (default `dealer`) and `DEALER_DB_PASSWORD`,
     which has no default. Flyway applies the migrations in `dealer/src/main/resources/db/migration` at startup, and
-    the build generates jOOQ's classes from them, against a PostgreSQL container.
+    the build generates jOOQ's classes from them, against a PostgreSQL container. The `dealer.clients` table holds
+    the clients.
 - **DECK** (`application.yml` in `deck-stub` and `deck-openai`, and the shared `deck-defaults.yml`):
   - the DECK key;
   - how many recent leases `/metrics/state` reports;
@@ -205,8 +227,10 @@ Every timeout, interval and limit has its default in these files, and can be ove
 e.g. `--dealer.timers.readiness-timeout-seconds=120`, without a rebuild.
 
 All keys in the configuration files are demo values. Override them with environment variables
-(`DECK_STUB_KEY`, `DECK_NEBIUS_KEY`, `DEALER_METRICS_KEY`) outside a demo. The database password has no default:
-set `DEALER_DB_PASSWORD`.
+(`DECK_STUB_KEY`, `DECK_NEBIUS_KEY`, `DEALER_METRICS_KEY`) outside a demo. The demo clients' keys reach the database
+at DEALER's first start: outside a demo, create clients through the management API, which issues random keys, and
+disable the demo ones. The database password and the admin key have no default: set `DEALER_DB_PASSWORD`, and
+`DEALER_ADMIN_KEY` to manage clients.
 
 ## What the stub simulates
 
@@ -227,8 +251,8 @@ own hardware, and a per-client policy deciding who may overflow to the cloud.
 ## Status and next steps
 
 - **v0.5 (this release):** everything above.
-- **v1:** the real local DECK server on BC-250 boards and a Mac, OAuth2 and a client database, full lease
-  rules, load shedding, a quality-aware `auto` rule using ACE results.
+- **v1:** the real local DECK server on BC-250 boards and a Mac, OAuth2, full lease rules, load shedding, a
+  quality-aware `auto` rule using ACE results.
 - **v2:** provider credentials locked inside DECK, mid-session switching, mid-stream eviction.
 
 The full design, with its decision record, is in the

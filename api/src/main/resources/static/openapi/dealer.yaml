@@ -1,11 +1,12 @@
 openapi: 3.0.3
 info:
   title: DEALER API
-  version: 0.7.0
+  version: 0.8.0
   description: >-
     DEALER is the router for agent fleets: one OpenAI-compatible endpoint that routes agent sessions
     across a DECK of local and cloud LLM servers by client priority, availability and cost.
-    Agents and OpenAI SDKs use it by changing their base URL. Clients authenticate with their API key.
+    Agents and OpenAI SDKs use it by changing their base URL. Clients authenticate with their API key; the
+    operator manages clients with DEALER's admin key.
 servers:
   - url: http://localhost:8080
     description: DEALER
@@ -18,6 +19,8 @@ tags:
     description: The models DEALER can route to, including virtual models
   - name: Metrics
     description: Metrics and observability (read by the DEALER UI)
+  - name: Clients
+    description: The client management API, for DEALER's operator, with the admin key
 paths:
   /v1/chat/completions:
     post:
@@ -131,12 +134,215 @@ paths:
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/InternalError'
+  /admin/clients:
+    get:
+      tags: [Clients]
+      operationId: listClients
+      summary: Every client, by name
+      security:
+        - adminKey: []
+      responses:
+        '200':
+          description: The clients, active and disabled, sorted by name
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientAccountList'
+              examples:
+                clients:
+                  $ref: '#/components/examples/ClientAccounts'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Clients]
+      operationId: createClient
+      summary: Create a client, and issue its API key
+      description: >-
+        The response carries the client's API key, the only time it's shown: DEALER keeps only its SHA-256 hash. A
+        lost key can't be recovered; issue a new one with `POST /admin/clients/{name}/api-key`.
+      security:
+        - adminKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewClient'
+            examples:
+              agent:
+                $ref: '#/components/examples/NewClientAgentC'
+      responses:
+        '201':
+          description: The new client, active, and its API key
+          headers:
+            Location:
+              description: The new client's URL
+              schema:
+                type: string
+              example: /admin/clients/agent-c
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedApiKey'
+              examples:
+                issued:
+                  $ref: '#/components/examples/IssuedApiKeyAgentC'
+        '400':
+          description: >-
+            The body is missing or isn't valid JSON, lacks `name` or `priority`, or has a value of the wrong type or
+            out of its bounds; `param` names the field
+          content:
+            application/json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/ErrorResponse'
+              examples:
+                invalidName:
+                  $ref: '#/components/examples/InvalidClientName'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '409':
+          description: A client with this name exists already, active or disabled
+          content:
+            application/json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/ErrorResponse'
+              examples:
+                taken:
+                  $ref: '#/components/examples/ClientNameTaken'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/clients/{name}:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          $ref: 'common.yaml#/components/schemas/ClientName'
+    get:
+      tags: [Clients]
+      operationId: getClient
+      summary: A client
+      security:
+        - adminKey: []
+      responses:
+        '200':
+          description: The client
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientAccount'
+              examples:
+                active:
+                  $ref: '#/components/examples/ClientAccountAgentA'
+        '400':
+          $ref: '#/components/responses/InvalidClientName'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '404':
+          $ref: '#/components/responses/UnknownClient'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [Clients]
+      operationId: updateClient
+      summary: Change a client's priority, external routing or state
+      description: >-
+        Changes the fields the body sets, and leaves the others as they are. A client set to `disabled` is refused
+        (`401`) from its next request on; its requests in flight run to their end. Setting it back to `active`
+        lets its key in again.
+      security:
+        - adminKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientChanges'
+            examples:
+              disable:
+                $ref: '#/components/examples/DisableClient'
+      responses:
+        '200':
+          description: The client, as changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientAccount'
+              examples:
+                disabled:
+                  $ref: '#/components/examples/ClientAccountDisabled'
+        '400':
+          description: >-
+            The name isn't a client name, or the body is missing or isn't valid JSON, or has a value of the wrong type
+            or out of its bounds; `param` names the parameter or the field
+          content:
+            application/json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '404':
+          $ref: '#/components/responses/UnknownClient'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/clients/{name}/api-key:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          $ref: 'common.yaml#/components/schemas/ClientName'
+    post:
+      tags: [Clients]
+      operationId: issueApiKey
+      summary: Issue a client a new API key, which replaces its old one
+      description: >-
+        The old key stops working at once. The new key is in the response, the only time it's shown. Issuing a key
+        doesn't change the client's state: a disabled client stays disabled.
+      security:
+        - adminKey: []
+      responses:
+        '200':
+          description: The client, and its new API key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedApiKey'
+              examples:
+                issued:
+                  $ref: '#/components/examples/IssuedApiKeyAgentC'
+        '400':
+          $ref: '#/components/responses/InvalidClientName'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '404':
+          $ref: '#/components/responses/UnknownClient'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       description: A client API key (or the metrics key, for /metrics only)
+    adminKey:
+      type: http
+      scheme: bearer
+      description: >-
+        DEALER's admin key, for the client management API (`/admin/*`) only. DEALER reads it from `DEALER_ADMIN_KEY`,
+        which has no default: without it, the admin API refuses every request.
   responses:
     InternalError:
       description: >-
@@ -147,6 +353,38 @@ components:
             $ref: 'common.yaml#/components/schemas/ErrorResponse'
           example:
             error: {message: Internal server error, type: server_error, code: null, param: null}
+    AdminUnauthorized:
+      description: No key, or a key DEALER doesn't know; or DEALER has no admin key configured
+      content:
+        application/json:
+          schema:
+            $ref: 'common.yaml#/components/schemas/ErrorResponse'
+          example:
+            error: {message: Invalid API key, type: authentication_error, code: null, param: null}
+    AdminForbidden:
+      description: A client's key or the metrics key, which can't manage clients
+      content:
+        application/json:
+          schema:
+            $ref: 'common.yaml#/components/schemas/ErrorResponse'
+          example:
+            error: {message: This key can't manage clients, type: permission_error, code: null, param: null}
+    InvalidClientName:
+      description: The name in the path isn't a client name; `param` names it
+      content:
+        application/json:
+          schema:
+            $ref: 'common.yaml#/components/schemas/ErrorResponse'
+          example:
+            error: {message: 'Invalid value for name: Agent_C', type: invalid_request_error, code: null, param: name}
+    UnknownClient:
+      description: No client has this name
+      content:
+        application/json:
+          schema:
+            $ref: 'common.yaml#/components/schemas/ErrorResponse'
+          example:
+            error: {message: 'Unknown client: agent-z', type: not_found_error, code: null, param: name}
     Error:
       description: OpenAI-style error
       content:
@@ -352,6 +590,79 @@ components:
           type: boolean
         profiles:
           type: integer
+    ClientState:
+      type: string
+      description: >-
+        Whether a client's key gets in: `active`, or `disabled` by the operator. A disabled client keeps its name,
+        so its sessions, usage and evictions still refer to it.
+      enum: [active, disabled]
+      example: active
+    ClientAccount:
+      type: object
+      description: A client, as the client management API reports it. Its API key is never part of it.
+      required: [name, priority, external_routing, state, created_at, updated_at]
+      properties:
+        name:
+          $ref: 'common.yaml#/components/schemas/ClientName'
+        priority:
+          $ref: 'common.yaml#/components/schemas/Priority'
+        external_routing:
+          type: boolean
+          description: Whether the client's sessions may run on `external` DECK servers
+        state:
+          $ref: '#/components/schemas/ClientState'
+        created_at:
+          type: integer
+          format: int64
+          description: When the client was created, in Unix seconds
+          example: 1795553400
+        updated_at:
+          type: integer
+          format: int64
+          description: When the client, or its API key, last changed, in Unix seconds
+          example: 1795553400
+    ClientAccountList:
+      type: object
+      required: [clients]
+      properties:
+        clients:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClientAccount'
+    NewClient:
+      type: object
+      required: [name, priority]
+      properties:
+        name:
+          $ref: 'common.yaml#/components/schemas/ClientName'
+        priority:
+          $ref: 'common.yaml#/components/schemas/Priority'
+        external_routing:
+          type: boolean
+          default: false
+          description: Whether the client's sessions may run on `external` DECK servers
+    ClientChanges:
+      type: object
+      description: The fields to change; a field the body leaves out stays as it is
+      properties:
+        priority:
+          $ref: 'common.yaml#/components/schemas/Priority'
+        external_routing:
+          type: boolean
+        state:
+          $ref: '#/components/schemas/ClientState'
+    IssuedApiKey:
+      type: object
+      required: [client, api_key]
+      properties:
+        client:
+          $ref: '#/components/schemas/ClientAccount'
+        api_key:
+          type: string
+          description: >-
+            The client's API key, shown only in this response: DEALER keeps only its SHA-256 hash. `dk_` and 32
+            random bytes, in base64url.
+          example: dk_0f4Xq7nB2vWm9yK1tR8sLpZ3cH6dJ5eA4uG2iO7wQkE
     DealerState:
       type: object
       required: [clients, servers, queue, sessions, evictions]
@@ -376,3 +687,36 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/EvictionEvent'
+  examples:
+    ClientAccountAgentA:
+      summary: An active client
+      value: {name: agent-a, priority: 50, external_routing: true, state: active, created_at: 1795553400, updated_at: 1795553400}
+    ClientAccountDisabled:
+      summary: A client the operator has disabled
+      value: {name: agent-c, priority: 60, external_routing: false, state: disabled, created_at: 1795553400, updated_at: 1795557000}
+    ClientAccounts:
+      summary: The demo's clients, imported from application.yml
+      value:
+        clients:
+          - {name: agent-a, priority: 50, external_routing: true, state: active, created_at: 1795553400, updated_at: 1795553400}
+          - {name: agent-b, priority: 50, external_routing: false, state: active, created_at: 1795553400, updated_at: 1795553400}
+          - {name: vip, priority: 80, external_routing: false, state: active, created_at: 1795553400, updated_at: 1795553400}
+    NewClientAgentC:
+      summary: A new agent client, local servers only
+      value: {name: agent-c, priority: 60}
+    IssuedApiKeyAgentC:
+      summary: The client, and its API key
+      value:
+        client: {name: agent-c, priority: 60, external_routing: false, state: active, created_at: 1795553400, updated_at: 1795553400}
+        api_key: dk_0f4Xq7nB2vWm9yK1tR8sLpZ3cH6dJ5eA4uG2iO7wQkE
+    DisableClient:
+      summary: Disable a client
+      value: {state: disabled}
+    InvalidClientName:
+      summary: A name with characters a client name can't have
+      value:
+        error: {message: 'A client name is 1 to 64 lowercase letters, digits and hyphens: Agent C', type: invalid_request_error, code: null, param: name}
+    ClientNameTaken:
+      summary: The name is taken
+      value:
+        error: {message: 'A client named agent-c exists already', type: invalid_request_error, code: null, param: name}

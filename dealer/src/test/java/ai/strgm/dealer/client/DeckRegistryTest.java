@@ -69,7 +69,7 @@ class DeckRegistryTest {
         final var servers = List.of(
                 new DeckServerConfig(new ServerName("stub"), DECK.baseUrl(), ServerType.LOCAL, "deck-key", providerCredentialEnv),
                 new DeckServerConfig(new ServerName("gone"), "http://127.0.0.1:1", ServerType.EXTERNAL, "deck-key", null));
-        return new DeckRegistry(new DealerProperties("metrics-key", new Timers(10, 10, 5, 5, 500, 1000, 5), new Timeouts(1, 2, 1, 1), 10, List.of(), servers), JSON);
+        return new DeckRegistry(new DealerProperties("metrics-key", "", new Timers(10, 10, 5, 5, 500, 1000, 5), new Timeouts(1, 2, 1, 1), 10, List.of(), servers), JSON);
     }
 
     private ModelProfileRef smallA(final DeckRegistry registry) {

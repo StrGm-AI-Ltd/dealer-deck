@@ -2,8 +2,8 @@ package ai.strgm.dealer.service;
 
 import ai.strgm.dealer.client.DeckRegistry;
 import ai.strgm.dealer.config.DealerProperties;
-import ai.strgm.dealer.config.DealerProperties.ClientConfig;
 import ai.strgm.dealer.exception.ModelNotFoundException;
+import ai.strgm.dealer.model.Client;
 import ai.strgm.types.ChatRequest;
 import ai.strgm.types.ModelName;
 import ai.strgm.types.Priority;
@@ -35,18 +35,18 @@ public class ChatService {
      * while the request is queued.
      */
     public ChatRelay openChatStream(
-            final ClientConfig clientConfig,
+            final Client client,
             final SessionId sessionId,
             final ModelName modelName,
             final Priority priority,
             final ChatRequest chatRequest
     ) {
         // TODO(#62): say which DECK servers and model profiles the client may use, instead of its external-routing flag
-        if (scheduler.candidateProfiles(clientConfig, modelName).isEmpty()) {
-            throw new ModelNotFoundException("No DECK profile serves \"" + modelName + "\" for client " + clientConfig.name()
-                    + (clientConfig.externalRouting() ? "" : " (external routing is off for this client)"));
+        if (scheduler.candidateProfiles(client, modelName).isEmpty()) {
+            throw new ModelNotFoundException("No DECK profile serves \"" + modelName + "\" for client " + client.name()
+                    + (client.externalRouting() ? "" : " (external routing is off for this client)"));
         }
-        final var requestPlacement = scheduler.placeRequest(clientConfig, sessionId, modelName, priority);
+        final var requestPlacement = scheduler.placeRequest(client, sessionId, modelName, priority);
         return new ChatRelay(requestPlacement, chatRequest, modelName, priority, scheduler, decks, keepAliveInterval);
     }
 }

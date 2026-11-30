@@ -28,9 +28,21 @@ class DatabaseConfigurationTest {
 
     @Test
     void flywayHasMigratedTheDatabaseAtStartup() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("1");
+        assertThat(flyway.info().applied()).hasSameSizeAs(flyway.info().all());
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(dslContext.meta().getSchemas(SCHEMA)).hasSize(1);
+    }
+
+    /**
+     * {@link TestDatabase} migrated the database before this context's Flyway ran, as DEALER's previous start would
+     * have: DEALER starts again on a database it has migrated, although its own schema now comes first in the search
+     * path, and keeps Flyway's history in {@code public}.
+     */
+    @Test
+    void aRestartFindsTheMigrationsAppliedAndRunsNone() {
+        assertThat(flyway.migrate().migrationsExecuted).isZero();
+        assertThat(dslContext.fetchValue("select count(*) from public.flyway_schema_history where success"))
+                .isEqualTo((long) flyway.info().all().length);
     }
 
     @Test

@@ -34,7 +34,7 @@ class ChatControllerTest {
     void aRejectedRequestKeepsWhyAsItsCause() {
         final var controller = new ChatController(mock(ChatService.class), new ChatErrorEvents(JSON), JSON);
         final var request = new MockHttpServletRequest();
-        request.setAttribute(AuthFilter.CLIENT_CONFIG_ATTRIBUTE, AGENT_A);
+        request.setAttribute(AuthFilter.CLIENT_ATTRIBUTE, AGENT_A);
         final var chatRequest = "{\"model\": \"small-a\", \"stream\": true, \"messages\": []}";
         assertThatThrownBy(() -> controller.chat("{not json", "s-1", null, request, new MockHttpServletResponse()))
                 .hasMessage("The request body isn't valid JSON")

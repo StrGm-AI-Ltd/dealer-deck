@@ -35,7 +35,7 @@ class ChatServiceTest {
 
     private final Scheduler scheduler = mock(Scheduler.class);
     private final DeckRegistry decks = mock(DeckRegistry.class);
-    private final ChatService chatService = new ChatService(scheduler, decks, new DealerProperties("metrics-key",
+    private final ChatService chatService = new ChatService(scheduler, decks, new DealerProperties("metrics-key", "",
             new Timers(10, 10, 5, 5, 500, 1000, 5), new Timeouts(5, 10, 5, 5), 10, List.of(), List.of()));
 
     @Test

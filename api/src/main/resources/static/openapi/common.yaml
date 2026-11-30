@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Shared OpenAI-compatible schemas for DEALER and DECK
-  version: 0.5.0
+  version: 0.6.0
   description: >-
     The subset of the OpenAI chat completions API that DEALER and DECK use. Both API documents
     reference these schemas, so they are defined once (D102).
@@ -36,7 +36,12 @@ components:
       example: auto-32k
     ClientName:
       type: string
-      description: A DEALER client's name, from DEALER's configuration
+      description: >-
+        A DEALER client's name: 1 to 64 lowercase letters, digits and hyphens, starting with a letter or a digit. It's
+        part of a session's `SessionRef` (`agent-a/a-1`), so it never holds a `/`.
+      minLength: 1
+      maxLength: 64
+      pattern: '^[a-z0-9][a-z0-9-]*$'
       example: agent-a
     ServerName:
       type: string

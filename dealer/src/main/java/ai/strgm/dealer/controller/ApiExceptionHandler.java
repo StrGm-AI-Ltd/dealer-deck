@@ -5,19 +5,24 @@ import static java.util.Comparator.comparing;
 import static java.util.stream.Collectors.joining;
 import static org.springframework.http.HttpStatus.BAD_GATEWAY;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
+import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
+import ai.strgm.dealer.exception.ClientNameTakenException;
 import ai.strgm.dealer.exception.DeckErrorException;
 import ai.strgm.dealer.exception.DeckStreamFailedException;
 import ai.strgm.dealer.exception.DeckUnreachableException;
 import ai.strgm.dealer.exception.LeaseUnavailableException;
 import ai.strgm.dealer.exception.ModelNotFoundException;
+import ai.strgm.dealer.exception.UnknownClientException;
 import ai.strgm.dealer.mapper.DealerApiMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ConstraintViolationException;
+import java.util.Objects;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
@@ -88,6 +93,16 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<Object> handle(final ApiException exception) {
         return errorResponse(exception.status, exception.type, message(exception), exception.param);
+    }
+
+    @ExceptionHandler(UnknownClientException.class)
+    public ResponseEntity<Object> handle(final UnknownClientException exception) {
+        return errorResponse(NOT_FOUND, "not_found_error", message(exception), "name");
+    }
+
+    @ExceptionHandler(ClientNameTakenException.class)
+    public ResponseEntity<Object> handle(final ClientNameTakenException exception) {
+        return invalidRequest(CONFLICT, message(exception), "name");
     }
 
     @ExceptionHandler(ModelNotFoundException.class)
@@ -168,12 +183,29 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         if (cause instanceof StreamReadException) {
             return invalidRequest(status, "The request body isn't valid JSON", null);
         }
-        if (cause instanceof JacksonException mismatch) {
+        final var mismatch = jacksonExceptionIn(exception);
+        if (mismatch != null) {
             final var fieldPath = fieldPathOf(mismatch);
+            if (cause instanceof IllegalArgumentException refused) {
+                // a value its type refuses, such as a microtype outside its bounds, says why
+                return invalidRequest(status, message(refused), fieldPath);
+            }
             return invalidRequest(status, fieldPath == null ? "The request body doesn't match the expected schema"
                     : "The request body doesn't match the expected schema at " + fieldPath, fieldPath);
         }
         return invalidRequest(status, "The request body is missing or unreadable", null);
+    }
+
+    /**
+     * The first of an exception's causes that Jackson threw, which knows where in the body it failed. A value its type
+     * refuses comes wrapped in one, with the type's own exception as its cause.
+     */
+    private static @Nullable JacksonException jacksonExceptionIn(final Throwable exception) {
+        return Stream.iterate(exception.getCause(), Objects::nonNull, Throwable::getCause)
+                .filter(JacksonException.class::isInstance)
+                .map(JacksonException.class::cast)
+                .findFirst()
+                .orElse(null);
     }
 
     /** Where in the body the value Jackson couldn't read is, e.g. {@code messages[0].role}; null if Jackson didn't say. */

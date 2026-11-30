@@ -53,7 +53,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest(classes = DealerApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "dealer.timers.keep-alive-seconds=1", "dealer.timers.tick-millis=100", "dealer.timers.deck-refresh-millis=200",
-        "dealer.timers.min-lease-seconds=1", "dealer.timers.idle-seconds=60"})
+        "dealer.timers.min-lease-seconds=1", "dealer.timers.idle-seconds=60", "dealer.admin-key=" + DealerIntegrationTest.ADMIN_KEY})
 @Import(TestDatabaseConfiguration.class)
 // the context's DEALER keeps refreshing its DECK servers on a timer: closed after the class, it can't call the WireMock
 // that stops with it, or log into the next test class's output
@@ -63,6 +63,7 @@ class DealerIntegrationTest {
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().version(HTTP_1_1).build();
     private static final String AGENT_A_KEY = "key-agent-a";
     private static final String METRICS_KEY = "metrics-key";
+    static final String ADMIN_KEY = "admin-key";
     private static final String DECK_KEY = "deck-key";
     private static final String PROFILES = """
             {"server": "stub", "implementation": "stub", "profiles": [
@@ -148,7 +149,7 @@ class DealerIntegrationTest {
         final var httpResponse = HTTP_CLIENT.send(request.build(), BodyHandlers.ofString(UTF_8));
         final var response = new Response(httpResponse.statusCode(), httpResponse.headers().firstValue("Content-Type").orElse(null), httpResponse.body(),
                 httpResponse.headers());
-        if (path.startsWith("/v1/") || path.startsWith("/metrics/")) {
+        if (path.startsWith("/v1/") || path.startsWith("/metrics/") || path.startsWith("/admin/")) {
             ApiContract.DEALER.assertResponse(method, path, response.status(), response.contentType(), response.body().isEmpty() ? null : response.body());
         }
         return response;
@@ -208,6 +209,62 @@ class DealerIntegrationTest {
         for (final var path : List.of("/openapi/dealer.yaml", "/swagger-ui/index.html", "/v3/api-docs", "/error", "/favicon.ico")) {
             assertThat(send("GET", path, null, null).status()).as(path).isNotEqualTo(401);
         }
+    }
+
+    /**
+     * The operator, with the admin key, creates a client, whose key then gets in until the client is disabled, and issues
+     * it a new key; every answer is checked against the document.
+     */
+    @Test
+    void theOperatorManagesClientsWithTheAdminKey() throws Exception {
+        final var name = "agent-" + nanoTime();
+        final var created = send("POST", "/admin/clients", ADMIN_KEY, "{\"name\":\"" + name + "\",\"priority\":60}");
+        assertThat(created.status()).isEqualTo(201);
+        assertThat(created.headers().firstValue("Location")).contains("/admin/clients/" + name);
+        assertThat(created.json().path("client").path("state").asString()).isEqualTo("active");
+        assertThat(created.json().path("client").path("external_routing").asBoolean()).isFalse();
+        final var apiKey = created.json().path("api_key").asString();
+        assertThat(apiKey).startsWith("dk_");
+        assertThat(send("GET", "/v1/models", apiKey, null).status()).isEqualTo(200);
+
+        final var names = send("GET", "/admin/clients", ADMIN_KEY, null).json().path("clients").valueStream()
+                .map(clientAccount -> clientAccount.path("name").asString())
+                .toList();
+        assertThat(names).contains("agent-a", name);
+        assertThat(send("GET", "/admin/clients/" + name, ADMIN_KEY, null).json().path("priority").asInt()).isEqualTo(60);
+
+        final var disabled = send("PATCH", "/admin/clients/" + name, ADMIN_KEY, "{\"state\":\"disabled\"}");
+        assertThat(disabled.status()).isEqualTo(200);
+        assertThat(disabled.json().path("state").asString()).isEqualTo("disabled");
+        assertThat(send("GET", "/v1/models", apiKey, null).status()).isEqualTo(401);
+
+        send("PATCH", "/admin/clients/" + name, ADMIN_KEY, "{\"state\":\"active\"}");
+        final var newKey = send("POST", "/admin/clients/" + name + "/api-key", ADMIN_KEY, null);
+        assertThat(newKey.status()).isEqualTo(200);
+        assertThat(send("GET", "/v1/models", newKey.json().path("api_key").asString(), null).status()).isEqualTo(200);
+        assertThat(send("GET", "/v1/models", apiKey, null).status()).as("the old key").isEqualTo(401);
+    }
+
+    @Test
+    void theClientManagementApiAnswersWhatItRefusesAsDocumented() throws Exception {
+        assertThat(send("GET", "/admin/clients", AGENT_A_KEY, null).status()).as("a client's key").isEqualTo(403);
+        assertThat(send("GET", "/admin/clients", METRICS_KEY, null).status()).as("the metrics key").isEqualTo(403);
+        assertThat(send("GET", "/admin/clients", null, null).status()).as("no key").isEqualTo(401);
+        final var taken = send("POST", "/admin/clients", ADMIN_KEY, "{\"name\":\"agent-a\",\"priority\":50}");
+        assertThat(taken.status()).isEqualTo(409);
+        assertThat(taken.error().path("param").asString()).isEqualTo("name");
+        final var invalidName = send("POST", "/admin/clients", ADMIN_KEY, "{\"name\":\"Agent C\",\"priority\":50}");
+        assertThat(invalidName.status()).isEqualTo(400);
+        assertThat(invalidName.error().path("param").asString()).isEqualTo("name");
+        assertThat(send("POST", "/admin/clients", ADMIN_KEY, "{\"name\":\"agent-x\",\"priority\":101}").status()).isEqualTo(400);
+        final var invalidPath = send("GET", "/admin/clients/Agent_C", ADMIN_KEY, null);
+        assertThat(invalidPath.status()).isEqualTo(400);
+        assertThat(invalidPath.error().path("param").asString()).isEqualTo("name");
+        final var unknown = send("GET", "/admin/clients/agent-z", ADMIN_KEY, null);
+        assertThat(unknown.status()).isEqualTo(404);
+        assertThat(unknown.error().path("type").asString()).isEqualTo("not_found_error");
+        assertThat(send("PATCH", "/admin/clients/agent-z", ADMIN_KEY, "{\"priority\":70}").status()).isEqualTo(404);
+        assertThat(send("POST", "/admin/clients/agent-z/api-key", ADMIN_KEY, null).status()).isEqualTo(404);
     }
 
     @Test

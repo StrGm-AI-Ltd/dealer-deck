@@ -1,13 +1,12 @@
 package ai.strgm.dealer.model;
 
-import ai.strgm.dealer.config.DealerProperties.ClientConfig;
 import ai.strgm.dealer.api.model.ServerType;
 import ai.strgm.types.ServerName;
 import java.util.List;
 
 /** DEALER's state at one moment: its clients, its DECK servers, the queue, the sessions and the recent evictions. */
 public record DealerSnapshot(
-        List<ClientConfig> clients,
+        List<Client> clients,
         List<ServerStatus> servers,
         List<LeaseRequestSnapshot> queue,
         List<SessionSnapshot> sessions,

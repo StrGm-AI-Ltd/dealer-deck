@@ -1,8 +1,8 @@
 package ai.strgm.dealer;
 
 import ai.strgm.dealer.api.model.ServerType;
-import ai.strgm.dealer.config.DealerProperties.ClientConfig;
 import ai.strgm.dealer.config.DealerProperties.DeckServerConfig;
+import ai.strgm.dealer.model.Client;
 import ai.strgm.dealer.model.DeckServerRef;
 import ai.strgm.dealer.model.ModelProfileRef;
 import ai.strgm.deck.client.model.DeckProfile;
@@ -16,9 +16,9 @@ import java.util.List;
 
 /** The clients, DECK servers and profiles DEALER's unit tests share. */
 public final class DealerFixtures {
-    public static final ClientConfig AGENT_A = new ClientConfig(new ClientName("agent-a"), "key-agent-a", new Priority(50), true);
-    public static final ClientConfig AGENT_B = new ClientConfig(new ClientName("agent-b"), "key-agent-b", new Priority(50), false);
-    public static final ClientConfig VIP = new ClientConfig(new ClientName("vip"), "key-vip", new Priority(80), false);
+    public static final Client AGENT_A = new Client(new ClientName("agent-a"), new Priority(50), true);
+    public static final Client AGENT_B = new Client(new ClientName("agent-b"), new Priority(50), false);
+    public static final Client VIP = new Client(new ClientName("vip"), new Priority(80), false);
     public static final DeckServerRef STUB = new DeckServerRef(new DeckServerConfig(new ServerName("stub"), "http://stub", ServerType.LOCAL, "deck-key", null));
     public static final DeckServerRef NEBIUS = new DeckServerRef(new DeckServerConfig(new ServerName("nebius"), "http://nebius", ServerType.EXTERNAL,
             "deck-key", "NEBIUS_API_KEY"));
