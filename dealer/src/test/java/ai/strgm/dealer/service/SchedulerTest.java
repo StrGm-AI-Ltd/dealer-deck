@@ -57,6 +57,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import org.awaitility.core.ThrowingRunnable;
@@ -180,7 +181,10 @@ class SchedulerTest {
         assertThat(placeRequest(AGENT_B, "s-1", new ModelName("auto-32k")).profileRef()).isEqualTo(LARGE);
     }
 
-    /** Nothing placeable, and no client to outrank: the request waits in the queue until a dispatch can place it. */
+    /**
+     * Nothing placeable, and no client to outrank: the request waits in the queue until a dispatch can place it. The
+     * scheduler's tick dispatches, so the request is placed without another one arriving or ending.
+     */
     @Test
     void aRequestThatCantBePlacedWaitsInTheQueueUntilItCan() throws Exception {
         when(decks.acquireLease(SMALL_A, ref(AGENT_B, "s-1")))
@@ -194,11 +198,42 @@ class SchedulerTest {
             assertThat(queuedRequest.modelName()).isEqualTo(SMALL_A_MODEL);
             assertThat(queuedRequest.reservedProfile()).isNull();
             assertThat(queued.isDone()).isFalse();
-            scheduler.dispatch();
-            assertThat(queued.get(WAIT.toSeconds(), SECONDS).leaseId()).isEqualTo(new LeaseId("lease-3"));
+            scheduler.tick();
             assertThat(scheduler.queuedLeaseRequests()).isEmpty();
+            assertThat(queued.get(WAIT.toSeconds(), SECONDS).leaseId()).isEqualTo(new LeaseId("lease-3"));
         }
         assertThat(scheduler.evictions()).isEmpty();
+    }
+
+    /**
+     * Dispatch places the queue by client priority, then in the order the requests arrived: a higher priority that
+     * arrives later goes first, and of two equal ones, the one that arrived first.
+     */
+    @Test
+    void theQueueIsPlacedByClientPriorityThenByArrival() throws Exception {
+        final var freeLeases = new AtomicInteger();
+        when(decks.acquireLease(eq(SMALL_A), any(SessionRef.class))).thenAnswer(invocation -> {
+            if (freeLeases.getAndDecrement() <= 0) {
+                throw new LeaseBlockedException(List.of(new LeaseId("lease-0")));
+            }
+            return ready("lease-1");
+        });
+        try (var executor = new InterruptingExecutor()) {
+            final var agentA = executor.submit(() -> placeRequest(AGENT_A, "s-1", SMALL_A_MODEL));
+            awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(1));
+            executor.submit(() -> placeRequest(AGENT_B, "s-2", SMALL_A_MODEL));
+            awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(2));
+            final var vip = executor.submit(() -> placeRequest(VIP, "v-1", SMALL_A_MODEL));
+            awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(3));
+            freeLeases.set(1);
+            scheduler.dispatch();
+            assertThat(scheduler.queuedLeaseRequests()).extracting(LeaseRequestSnapshot::clientName).containsExactly(AGENT_A.name(), AGENT_B.name());
+            freeLeases.set(1);
+            scheduler.dispatch();
+            assertThat(scheduler.queuedLeaseRequests()).extracting(LeaseRequestSnapshot::clientName).containsExactly(AGENT_B.name());
+            assertThat(vip.get(WAIT.toSeconds(), SECONDS).leaseId()).isEqualTo(new LeaseId("lease-1"));
+            assertThat(agentA.get(WAIT.toSeconds(), SECONDS).leaseId()).isEqualTo(new LeaseId("lease-1"));
+        }
     }
 
     /**
