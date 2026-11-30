@@ -3,7 +3,7 @@ package ai.strgm.dealer.security;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 import ai.strgm.dealer.config.DealerProperties;
-import ai.strgm.dealer.config.DealerProperties.ClientConfig;
+import ai.strgm.dealer.service.ClientService;
 import ai.strgm.util.AuthorizationHeaders;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -13,14 +13,19 @@ import java.io.IOException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** Clients authenticate with their API key (D85). The metrics key may read /metrics only. */
+/**
+ * Clients authenticate with their API key (D85), which {@link ClientService} looks up in DEALER's database: only an
+ * active client gets in. The metrics key may read /metrics only.
+ */
 @Component
 public class AuthFilter extends OncePerRequestFilter {
     public static final String CLIENT_ATTRIBUTE = "dealer.client";
     private final DealerProperties properties;
+    private final ClientService clientService;
 
-    public AuthFilter(final DealerProperties properties) {
+    public AuthFilter(final DealerProperties properties, final ClientService clientService) {
         this.properties = properties;
+        this.clientService = clientService;
     }
 
     @Override
@@ -37,10 +42,7 @@ public class AuthFilter extends OncePerRequestFilter {
             final FilterChain chain
     ) throws ServletException, IOException {
         final var apiKey = AuthorizationHeaders.apiKeyIn(request.getHeader("Authorization"));
-        final var client = properties.clients().stream()
-                .filter(candidate -> candidate.key().equals(apiKey))
-                .map(ClientConfig::client)
-                .findFirst();
+        final var client = clientService.authenticate(apiKey);
         if (client.isPresent()) {
             request.setAttribute(CLIENT_ATTRIBUTE, client.get());
             chain.doFilter(request, response);

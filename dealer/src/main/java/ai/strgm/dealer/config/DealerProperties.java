@@ -20,8 +20,11 @@ public record DealerProperties(
         List<DeckServerConfig> servers
 ) {
 
-    /** A client: its API key, priority (1–100; only this can evict) and whether it may use external servers (D79). */
-    // TODO(#62): clients move to the database, and their DECK servers and model profiles replace externalRouting
+    /**
+     * A client DEALER starts with: its API key, priority (1–100; only this can evict) and whether it may use external
+     * servers (D79). DEALER imports it into its database at startup, unless the database has a client of its name.
+     */
+    // TODO(#62): a client's DECK servers and model profiles replace externalRouting
     public record ClientConfig(
             ClientName name,
             String key,

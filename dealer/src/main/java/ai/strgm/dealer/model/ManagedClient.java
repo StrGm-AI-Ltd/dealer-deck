@@ -8,4 +8,9 @@ import java.time.Instant;
  * changed, its key included. Its API key isn't part of it.
  */
 public record ManagedClient(Client client, ClientState state, Instant createdAt, Instant updatedAt) {
+
+    /** Whether the client's key gets in. */
+    public boolean active() {
+        return state == ClientState.ACTIVE;
+    }
 }
