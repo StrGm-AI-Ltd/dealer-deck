@@ -19,6 +19,7 @@ import org.testcontainers.containers.output.Slf4jLogConsumer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.lifecycle.Startables;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.toxiproxy.ToxiproxyContainer;
 import org.testcontainers.utility.MountableFile;
 
@@ -29,7 +30,8 @@ import org.testcontainers.utility.MountableFile;
  * <li>{@code deck-stub}: the stub DECK, which simulates its models;</li>
  * <li>{@code deck-openai}: an OpenAI-compatible DECK, whose provider is WireMock, reached through Toxiproxy;</li>
  * <li>{@code dealer}: DEALER, with both DECK servers. It reaches the OpenAI-compatible one through Toxiproxy too, so a
- * test can break either connection.</li>
+ * test can break either connection;</li>
+ * <li>{@code dealer-db}: DEALER's PostgreSQL, in the image the build pins.</li>
  * </ul>
  * Ryuk, Testcontainers' reaper, removes the containers when the JVM exits.
  */
@@ -45,6 +47,11 @@ final class DealerDeckStack {
     private static final int DECK_OPENAI_PROXY_PORT = 8667;
     private static final Duration STARTUP_TIMEOUT = Duration.ofMinutes(2);
     private static final String HEAP_LIMIT = "-Xmx256m";
+
+    /** DEALER's database: its host on the network, and the database and user DEALER logs in with. */
+    private static final String DATABASE_HOST = "dealer-db";
+    private static final String DATABASE = "dealer";
+    private static final String DATABASE_PASSWORD = "dealer-db-password";
 
     static final String DECK_STUB_KEY = "deck-key-stub";
     static final String DECK_OPENAI_KEY = "deck-key-fake";
@@ -141,7 +148,13 @@ final class DealerDeckStack {
         final var toxiproxy = new ToxiproxyContainer(TOXIPROXY_IMAGE)
                 .withNetwork(NETWORK)
                 .withNetworkAliases("toxiproxy");
-        Startables.deepStart(wiremock, toxiproxy).join();
+        final var database = new PostgreSQLContainer(postgresImage())
+                .withNetwork(NETWORK)
+                .withNetworkAliases(DATABASE_HOST)
+                .withDatabaseName(DATABASE)
+                .withUsername(DATABASE)
+                .withPassword(DATABASE_PASSWORD);
+        Startables.deepStart(wiremock, toxiproxy, database).join();
         final var toxiproxyClient = new ToxiproxyClient(toxiproxy.getHost(), toxiproxy.getControlPort());
         final Proxy providerProxy;
         final Proxy deckOpenAiProxy;
@@ -173,7 +186,10 @@ final class DealerDeckStack {
                 .withEnv("DEALER_SERVERS_1_EGRESS", "local")
                 .withEnv("DEALER_SERVERS_1_KEY", DECK_OPENAI_KEY)
                 .withEnv("DEALER_SERVERS_1_PROVIDERCREDENTIALENV", "FAKE_PROVIDER_KEY")
-                .withEnv("FAKE_PROVIDER_KEY", PROVIDER_CREDENTIAL);
+                .withEnv("FAKE_PROVIDER_KEY", PROVIDER_CREDENTIAL)
+                .withEnv("DEALER_DB_URL", "jdbc:postgresql://" + DATABASE_HOST + ":" + PostgreSQLContainer.POSTGRESQL_PORT + "/" + DATABASE)
+                .withEnv("DEALER_DB_USERNAME", DATABASE)
+                .withEnv("DEALER_DB_PASSWORD", DATABASE_PASSWORD);
         dealer.start();
         final var provider = new WireMock(wiremock.getHost(), wiremock.getMappedPort(APPLICATION_PORT));
         return new DealerDeckStack(dealer, deckStub, deckOpenAi, provider, providerProxy, deckOpenAiProxy);
@@ -211,6 +227,11 @@ final class DealerDeckStack {
                 prefix + "cached-input-per-m-tok=0.05",
                 prefix + "output-per-m-tok=0.3");
         return Stream.concat(settings, maxLeases == null ? Stream.empty() : Stream.of(prefix + "max-leases=" + maxLeases)).toList();
+    }
+
+    private static String postgresImage() {
+        return requireNonNull(System.getProperty("functional.postgres-image"),
+                "Run the functional tests through Gradle (./gradlew functionalTest), which pins DEALER's PostgreSQL image");
     }
 
     private static Path bootJar(final String application) {

@@ -2,6 +2,7 @@ plugins {
     id 'java'
     id 'org.springframework.boot'
     id 'io.spring.dependency-management'
+    id 'dev.monosoul.jooq-docker'
 }
 
 dependencies {
@@ -10,6 +11,44 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
+    implementation 'org.springframework.boot:spring-boot-starter-jooq'
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    runtimeOnly 'org.flywaydb:flyway-database-postgresql'
+    runtimeOnly 'org.postgresql:postgresql'
+    // jOOQ's code generator, and the Flyway and driver it migrates its PostgreSQL container with: the application's versions
+    jooqCodegen 'org.jooq:jooq-codegen'
+    jooqCodegen 'org.flywaydb:flyway-core'
+    jooqCodegen 'org.flywaydb:flyway-database-postgresql'
+    jooqCodegen 'org.postgresql:postgresql'
     testImplementation testFixtures(project(':api'))
+    testImplementation 'org.springframework.boot:spring-boot-starter-jooq-test'
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    testImplementation 'org.postgresql:postgresql'
+    testImplementation 'com.tngtech.archunit:archunit:1.5.1'
+}
+
+// jOOQ's classes are generated from the migrations: the task starts a PostgreSQL container, migrates it with Flyway,
+// and generates the classes of the `dealer` schema into build/, in their own package.
+// (A local variable: the plugin evaluates its block later, against its own objects, where no project property is visible.)
+def postgresImage = rootProject.postgresImage
+jooq {
+    withContainer {
+        image {
+            name = postgresImage
+        }
+    }
+}
+tasks.named('generateJooqClasses') {
+    schemas.set(['dealer'])
+    basePackageName.set('ai.strgm.dealer.jooq')
+}
+
+// the database tests' PostgreSQL image, for Gradle's test JVM and for the JVMs PIT runs the tests in
+tasks.named('test') {
+    systemProperty 'dealer.test.postgres-image', postgresImage
+}
+pitest {
+    jvmArgs = ["-Ddealer.test.postgres-image=${postgresImage}".toString()]
 }
 bootJar { archiveFileName = 'dealer.jar' }

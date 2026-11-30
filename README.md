@@ -74,15 +74,16 @@ Both APIs are defined in OpenAPI 3.0 before any code, in one place: the `api` mo
 
 ## Quick start
 
-Requirements: Java 21+, and a Nebius Token Factory API key.
+Requirements: Java 21+, Docker, and a Nebius Token Factory API key.
 
 ```bash
-export NEBIUS_API_KEY=...     # never commit it
+export NEBIUS_API_KEY=...       # never commit it
+export DEALER_DB_PASSWORD=...   # any password for DEALER's local database; never commit it
 ./demo.sh
 ```
 
-`demo.sh` builds the project, starts the stub DECK, the Nebius DECK, DEALER and the DEALER UI, and runs
-the scenario. Open <http://localhost:8090> to watch it. The services keep running afterwards; Ctrl-C
+`demo.sh` builds the project, starts DEALER's database (`compose.yaml`), the stub DECK, the Nebius DECK, DEALER and
+the DEALER UI, and runs the scenario. Open <http://localhost:8090> to watch it. The services keep running afterwards; Ctrl-C
 stops them.
 
 **The scenario** (about 80 seconds, `scripts/scenario.sh`):
@@ -108,7 +109,8 @@ client key, and send the `X-Session-Id` header.
 ## Build and run each service
 
 ```bash
-./gradlew build                                   # validates the OpenAPI documents, generates code, builds everything
+./gradlew build                                   # validates the OpenAPI documents, generates code, builds everything (needs Docker)
+docker compose up -d --wait                       # DEALER's PostgreSQL, on localhost:5432 (needs DEALER_DB_PASSWORD)
 java -jar deck-stub/build/libs/deck-stub.jar                            # :8081
 java -jar deck-openai/build/libs/deck-openai.jar                        # :8082
 java -jar dealer/build/libs/dealer.jar                                  # :8080 (needs NEBIUS_API_KEY for the Nebius path)
@@ -120,7 +122,7 @@ java -jar dealer/build/libs/dealer.jar                                  # :8080 
 | `types` | The microtypes (identifiers, names and bounded values) and small utilities DEALER and DECK share (`ai.strgm.util`) |
 | `api` | The OpenAPI documents (the single source of truth) and the code generated from them |
 | `deck-client` | DECK's client (`ai.strgm.deck.client`): one `DeckClient` per DECK server, used by DEALER and the DEALER UI |
-| `dealer` | The router (Spring Boot 4, Java 21) |
+| `dealer` | The router (Spring Boot 4, Java 21), with its PostgreSQL database: Flyway migrations, and jOOQ in its `repository` package |
 | `deck` | What every DECK server shares (`ai.strgm.deck`): the DECK API's web layer, the `DeckServer` interface and the lease store |
 | `deck-openai` | The DECK server backed by an OpenAI-compatible provider: Nebius by default, or a local server such as oMLX |
 | `deck-stub` | The simulated local DECK server |
@@ -130,13 +132,18 @@ java -jar dealer/build/libs/dealer.jar                                  # :8080 
 ## Tests
 
 ```bash
-./gradlew build             # the unit and integration tests, and each module's coverage gate
+./gradlew build             # the unit and integration tests, and each module's coverage gate (needs Docker)
 ./gradlew pitest            # mutation testing: each module's tests must kill at least 80% of PIT's mutants
 ./gradlew functionalTest    # end-to-end: DEALER and both DECK servers in containers (needs Docker)
 ```
 
 `build` fails when a module's tests cover less than 90% of its lines or 80% of its branches (JaCoCo). Generated
 code and the application classes are left out.
+
+DEALER's database tests run on a real PostgreSQL in a container (Testcontainers), in the image the build pins, with
+DEALER's own migrations applied: one container serves the whole test run. A repository's tests use `TestDatabase`,
+without a Spring context; a Spring test imports `TestDatabaseConfiguration`. `DatabaseAccessTest` (ArchUnit) fails
+the build when a class outside the `repository` package uses jOOQ.
 
 The functional tests run the boot jars with Testcontainers on one Docker network. WireMock stands in for the
 provider, and Toxiproxy breaks connections. They check what only the whole system shows:
@@ -167,7 +174,11 @@ or changed lines are less than 90% covered.
       also how DEALER notices that a client has gone, and frees its lease;
   - `dealer.timeouts`: the connect and read timeouts of DEALER's calls to DECK, and of a forwarded chat
     request, whose time limit covers its whole stream;
-  - `dealer.eviction-history`: how many eviction events `/metrics/state` keeps.
+  - `dealer.eviction-history`: how many eviction events `/metrics/state` keeps;
+  - `spring.datasource`: DEALER's PostgreSQL, from `DEALER_DB_URL` (default
+    `jdbc:postgresql://localhost:5432/dealer`), `DEALER_DB_USERNAME` (default `dealer`) and `DEALER_DB_PASSWORD`,
+    which has no default. Flyway applies the migrations in `dealer/src/main/resources/db/migration` at startup, and
+    the build generates jOOQ's classes from them, against a PostgreSQL container.
 - **DECK** (`application.yml` in `deck-stub` and `deck-openai`, and the shared `deck-defaults.yml`):
   - the DECK key;
   - how many recent leases `/metrics/state` reports;
@@ -190,7 +201,8 @@ Every timeout, interval and limit has its default in these files, and can be ove
 e.g. `--dealer.timers.readiness-timeout-seconds=120`, without a rebuild.
 
 All keys in the configuration files are demo values. Override them with environment variables
-(`DECK_STUB_KEY`, `DECK_NEBIUS_KEY`, `DEALER_METRICS_KEY`) outside a demo.
+(`DECK_STUB_KEY`, `DECK_NEBIUS_KEY`, `DEALER_METRICS_KEY`) outside a demo. The database password has no default:
+set `DEALER_DB_PASSWORD`.
 
 ## What the stub simulates
 

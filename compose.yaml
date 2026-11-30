@@ -1,0 +1,22 @@
+# DEALER's database for local runs: `docker compose up -d --wait`. DEALER logs in with the same DEALER_DB_PASSWORD.
+services:
+  dealer-db:
+    # the tag the build pins in build.gradle (postgresImage): keep the two the same
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: dealer
+      POSTGRES_USER: dealer
+      POSTGRES_PASSWORD: ${DEALER_DB_PASSWORD:?Set DEALER_DB_PASSWORD first. Never commit it.}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # since PostgreSQL 18, the image keeps its data under /var/lib/postgresql/18/docker
+      - dealer-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dealer -d dealer"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  dealer-db:
