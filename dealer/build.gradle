@@ -22,7 +22,6 @@ dependencies {
     jooqCodegen 'org.postgresql:postgresql'
     testImplementation testFixtures(project(':api'))
     testImplementation 'org.springframework.boot:spring-boot-starter-jooq-test'
-    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
     testImplementation 'org.testcontainers:testcontainers-postgresql'
     testImplementation 'org.postgresql:postgresql'
     testImplementation 'com.tngtech.archunit:archunit:1.5.1'
