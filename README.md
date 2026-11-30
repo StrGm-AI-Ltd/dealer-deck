@@ -145,6 +145,10 @@ DEALER's own migrations applied: one container serves the whole test run. A repo
 without a Spring context; a Spring test imports `TestDatabaseConfiguration`. `DatabaseAccessTest` (ArchUnit) fails
 the build when a class outside the `repository` package uses jOOQ.
 
+PIT keeps each module's results in `build/pitHistory.txt` (PIT's history plugin), and reuses a mutant's result
+while neither its class nor the tests that cover it have changed: a rerun with nothing changed takes seconds, not
+minutes. `./gradlew clean` starts it afresh. CI keeps the history between runs.
+
 The functional tests run the boot jars with Testcontainers on one Docker network. WireMock stands in for the
 provider, and Toxiproxy breaks connections. They check what only the whole system shows:
 - events stream as they're produced;
