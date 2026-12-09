@@ -1,0 +1,49 @@
+# Security checks that run on every change: CodeQL scans the code of each pull request and of main, and again every
+# week; and main's Gradle dependencies are sent to GitHub's dependency graph, so Dependabot can alert on known
+# vulnerabilities in them and propose fixes. GitHub's secret scanning, with push protection, runs outside CI.
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # every Monday at 06:00 UTC, so a vulnerability found after the code last changed is still reported
+    - cron: '0 6 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  codeql:
+    name: CodeQL
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: github/codeql-action/init@v4.39.5
+        with:
+          languages: java-kotlin
+          # CodeQL reads the Java sources without building them, so it needs neither Docker nor the generated classes
+          build-mode: none
+      - uses: github/codeql-action/analyze@v4.39.5
+
+  dependency-graph:
+    name: Dependency graph
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-java@v6.2.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/dependency-submission@v6.4.1
