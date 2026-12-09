@@ -48,10 +48,11 @@ def common = [
 def generated = []
 // The documents' identifier, name and priority schemas become the microtypes in the types module, in models and
 // interfaces alike
-def microtypes = ['LeaseId', 'ProfileId', 'SessionRef', 'SessionId', 'ModelName', 'ClientName', 'ServerName', 'Priority']
+def microtypes = ['LeaseId', 'ProfileId', 'SessionRef', 'SessionId', 'ModelName', 'ClientName', 'ServerName', 'Priority',
+                  'InstanceId', 'WorkerModelName']
         .collectEntries { [(it): "ai.strgm.types.$it".toString()] }
 
-['deck', 'dealer'].each { name ->
+['deck', 'dealer', 'worker'].each { name ->
     ['server', 'client'].each { kind ->
         def taskName = "generate${name.capitalize()}${kind.capitalize()}"
         def out = layout.buildDirectory.dir("generated/$taskName").get().asFile

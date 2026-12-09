@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Named;
@@ -28,6 +29,8 @@ class MicroTypeEqualityTest {
     private static final String OTHER_VALUE = "other-value";
     private static final int PRIORITY_VALUE = 50;
     private static final int OTHER_PRIORITY_VALUE = 80;
+    private static final UUID UUID_VALUE = UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10");
+    private static final UUID OTHER_UUID_VALUE = UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d11");
     private static final String MAPPED = "mapped";
 
     /** Two instances of one microtype that hold the same value, and one that holds another. */
@@ -43,7 +46,9 @@ class MicroTypeEqualityTest {
                 samples("ModelName", ModelName::new, VALUE, OTHER_VALUE),
                 samples("ClientName", ClientName::new, VALUE, OTHER_VALUE),
                 samples("ServerName", ServerName::new, VALUE, OTHER_VALUE),
-                samples("Priority", Priority::new, PRIORITY_VALUE, OTHER_PRIORITY_VALUE));
+                samples("Priority", Priority::new, PRIORITY_VALUE, OTHER_PRIORITY_VALUE),
+                samples("InstanceId", InstanceId::new, UUID_VALUE, OTHER_UUID_VALUE),
+                samples("WorkerModelName", WorkerModelName::new, VALUE, OTHER_VALUE));
     }
 
     private static <T> Named<Samples> samples(
