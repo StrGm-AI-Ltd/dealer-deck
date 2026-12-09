@@ -9,7 +9,7 @@ info:
     DECK decides which models run on which workers. A request names a model from the worker's own configuration, which
     holds the command that runs it, so nobody can run anything else through this API.
 
-    Each worker reports its GPU, its links and its storage, so DECK can choose which workers run a model, and how to
+    Each worker reports its GPU, the link it uses for inference and its storage, so DECK can choose which workers run a model, and how to
     split it.
 
     To split a model across several workers, DECK gives each part its share of the model. It starts a `helper` on all
@@ -30,7 +30,7 @@ paths:
     get:
       tags: [Status]
       operationId: getWorkerStatus
-      summary: This worker's GPU, links and storage
+      summary: This worker's GPU, inference link and storage
       description: >-
         The free GPU memory is current. The speeds come from the worker's configuration, measured beforehand, so they
         don't change while it runs.
@@ -319,9 +319,7 @@ components:
       summary: A board with 15,540 MiB of GPU memory, linked to another board
       value:
         gpu: {memoryBytes: 16294871040, freeMemoryBytes: 15728640000, memoryBandwidthBytesPerSecond: 448000000000, fp16Teraflops: 14.0}
-        links:
-          - {address: 192.0.2.11, bytesPerSecond: 662500000}
-          - {address: 198.51.100.21, bytesPerSecond: 117500000}
+        link: {address: 192.0.2.11, bytesPerSecond: 662500000}
         storage: {readBytesPerSecond: 1500000000}
     NoInstances:
       summary: Nothing runs
@@ -446,15 +444,12 @@ components:
     WorkerStatus:
       type: object
       description: What this worker has to offer
-      required: [gpu, links, storage]
+      required: [gpu, link, storage]
       properties:
         gpu:
           $ref: '#/components/schemas/GpuStatus'
-        links:
-          type: array
-          description: Its network links, the fastest first
-          items:
-            $ref: '#/components/schemas/NetworkLink'
+        link:
+          $ref: '#/components/schemas/NetworkLink'
         storage:
           $ref: '#/components/schemas/StorageStatus'
     GpuStatus:
@@ -483,6 +478,9 @@ components:
           example: 14.0
     NetworkLink:
       type: object
+      description: >-
+        The link the worker uses for inference, which its configuration sets to the fastest it has. A split model's
+        parts reach each other on it.
       required: [address, bytesPerSecond]
       properties:
         address:
