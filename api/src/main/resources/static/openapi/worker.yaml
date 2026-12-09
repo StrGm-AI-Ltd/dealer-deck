@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: DECK worker API
-  version: 0.1.0
+  version: 0.2.0
   description: >-
     The program on each worker, such as a BC-250 board, that runs models when its DECK server asks. Only that server
     calls it, with the worker's own key.
@@ -9,17 +9,45 @@ info:
     DECK decides which models run on which workers. A request names a model from the worker's own configuration, which
     holds the command that runs it, so nobody can run anything else through this API.
 
-    To split a model across several workers, DECK starts a `helper` on all but one of them, waits until each is
-    `running`, then starts the `main` one on the last, with the helpers' addresses. It stops the `main` one first.
+    Each worker reports its GPU, the link it uses for inference and its storage, so DECK can choose which workers run a model, and how to
+    split it.
+
+    To split a model across several workers, DECK gives each part its share of the model. It starts a `helper` on all
+    but one of them, waits until each is `running`, then starts the `main` one on the last, with the helpers'
+    addresses and shares. It stops the `main` one first.
 servers:
   - url: http://localhost:8083
     description: A worker
 security:
   - bearerAuth: []
 tags:
+  - name: Status
+    description: What this worker has to offer
   - name: Instances
     description: The models running on this worker
 paths:
+  /status:
+    get:
+      tags: [Status]
+      operationId: getWorkerStatus
+      summary: This worker's GPU, inference link and storage
+      description: >-
+        The free GPU memory is current. The speeds come from the worker's configuration, measured beforehand, so they
+        don't change while it runs.
+      responses:
+        '200':
+          description: The worker's status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerStatus'
+              examples:
+                board:
+                  $ref: '#/components/examples/BoardStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /instances:
     get:
       tags: [Instances]
@@ -78,7 +106,7 @@ paths:
       summary: Start a model
       description: >-
         DECK makes the id, so it can safely repeat a request whose response it never received: if the instance exists
-        and was started the same way, nothing changes and the response is `200`. The response doesn't wait for the
+        and was started the same way, with the same share, nothing changes and the response is `200`. The response doesn't wait for the
         model to load.
       requestBody:
         required: true
@@ -227,16 +255,17 @@ components:
       value: {role: main, model: qwen3-8b, contextWindow: 32768}
     StartHelper:
       summary: A split model, on a worker that lends its memory
-      value: {role: helper, model: qwen4-35b-a3b}
+      value: {role: helper, model: qwen4-35b-a3b, share: 0.45}
     StartSplitModel:
       summary: A split model, on the worker that answers
-      value: {role: main, model: qwen4-35b-a3b, contextWindow: 65536, helperAddresses: ['192.0.2.12:50052']}
+      value: {role: main, model: qwen4-35b-a3b, contextWindow: 65536, share: 0.55, helpers: [{address: '192.0.2.12:50052', share: 0.45}]}
     StartingMain:
       summary: The model is loading
       value:
         id: 019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10
         role: main
         model: qwen4-35b-a3b
+        share: 0.55
         state: starting
         address: null
         failure: null
@@ -247,6 +276,7 @@ components:
         id: 019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10
         role: main
         model: qwen4-35b-a3b
+        share: 0.55
         state: running
         address: 192.0.2.11:8100
         failure: null
@@ -257,6 +287,7 @@ components:
         id: 019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10
         role: main
         model: qwen4-35b-a3b
+        share: 0.55
         state: stopping
         address: null
         failure: null
@@ -267,6 +298,7 @@ components:
         id: 019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10
         role: main
         model: qwen4-35b-a3b
+        share: 0.55
         state: failed
         address: null
         failure: The inference server stopped with exit code 137
@@ -278,10 +310,17 @@ components:
           - id: 019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10
             role: main
             model: qwen4-35b-a3b
+            share: 0.55
             state: running
             address: 192.0.2.11:8100
             failure: null
             createdAtMs: 1796774400000
+    BoardStatus:
+      summary: A board with 15,540 MiB of GPU memory, linked to another board
+      value:
+        gpu: {memoryBytes: 16294871040, freeMemoryBytes: 15728640000, memoryBandwidthBytesPerSecond: 448000000000, fp16Teraflops: 14.0}
+        link: {address: 192.0.2.11, bytesPerSecond: 662500000}
+        storage: {readBytesPerSecond: 1500000000}
     NoInstances:
       summary: Nothing runs
       value: {instances: []}
@@ -334,16 +373,28 @@ components:
           minimum: 1
           description: The most tokens the model can hold, prompt and answer together. `main` needs it; `helper` ignores it.
           example: 65536
-        helperAddresses:
+        share:
+          type: number
+          format: double
+          exclusiveMinimum: true
+          minimum: 0
+          maximum: 1
+          default: 1
+          description: >-
+            This part's share of the model: the fraction of its layers it holds. A split model's shares add up to 1;
+            a model on one worker has all of it.
+          example: 0.55
+        helpers:
           type: array
-          description: For the `main` instance of a split model, the addresses of its helpers, which must be `running`
+          description: >-
+            For the `main` instance of a split model, its helpers, which must be `running`: each one's address and
+            share
           items:
-            type: string
-          example: ['192.0.2.12:50052']
+            $ref: '#/components/schemas/InstanceHelper'
     Instance:
       type: object
       description: A model, or a split model's part, on this worker
-      required: [id, role, model, state, address, failure, createdAtMs]
+      required: [id, role, model, share, state, address, failure, createdAtMs]
       properties:
         id:
           $ref: '#/components/schemas/InstanceId'
@@ -351,6 +402,11 @@ components:
           $ref: '#/components/schemas/InstanceRole'
         model:
           $ref: '#/components/schemas/WorkerModelName'
+        share:
+          type: number
+          format: double
+          description: Its share of the model, as DECK started it
+          example: 0.55
         state:
           $ref: '#/components/schemas/InstanceState'
         address:
@@ -368,6 +424,83 @@ components:
           format: int64
           description: When DECK started it, in Unix milliseconds
           example: 1796774400000
+    InstanceHelper:
+      type: object
+      description: A helper that a split model's `main` instance uses
+      required: [address, share]
+      properties:
+        address:
+          type: string
+          description: The helper's host and port, as it reports them
+          example: 192.0.2.12:50052
+        share:
+          type: number
+          format: double
+          exclusiveMinimum: true
+          minimum: 0
+          maximum: 1
+          description: The helper's share of the model
+          example: 0.45
+    WorkerStatus:
+      type: object
+      description: What this worker has to offer
+      required: [gpu, link, storage]
+      properties:
+        gpu:
+          $ref: '#/components/schemas/GpuStatus'
+        link:
+          $ref: '#/components/schemas/NetworkLink'
+        storage:
+          $ref: '#/components/schemas/StorageStatus'
+    GpuStatus:
+      type: object
+      required: [memoryBytes, freeMemoryBytes, memoryBandwidthBytesPerSecond, fp16Teraflops]
+      properties:
+        memoryBytes:
+          type: integer
+          format: int64
+          description: The GPU memory models can use
+          example: 16294871040
+        freeMemoryBytes:
+          type: integer
+          format: int64
+          description: The GPU memory no instance uses now
+          example: 15728640000
+        memoryBandwidthBytesPerSecond:
+          type: integer
+          format: int64
+          description: How fast the GPU reads its memory
+          example: 448000000000
+        fp16Teraflops:
+          type: number
+          format: double
+          description: The GPU's performance, in trillions of 16-bit floating-point operations a second
+          example: 14.0
+    NetworkLink:
+      type: object
+      description: >-
+        The link the worker uses for inference, which its configuration sets to the fastest it has. A split model's
+        parts reach each other on it.
+      required: [address, bytesPerSecond]
+      properties:
+        address:
+          type: string
+          description: The worker's address on this link
+          example: 192.0.2.11
+        bytesPerSecond:
+          type: integer
+          format: int64
+          description: How fast the link carries data, each way
+          example: 662500000
+    StorageStatus:
+      type: object
+      required: [readBytesPerSecond]
+      properties:
+        readBytesPerSecond:
+          type: integer
+          format: int64
+          description: How fast the drive that holds the models reads them
+          example: 1500000000
     Instances:
       type: object
       required: [instances]
