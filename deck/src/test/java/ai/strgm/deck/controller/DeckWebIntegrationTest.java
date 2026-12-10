@@ -31,6 +31,7 @@ import ai.strgm.deck.model.OfferedProfile;
 import ai.strgm.deck.model.OfferedProfile.Prices;
 import ai.strgm.deck.model.OfferedProfiles;
 import ai.strgm.deck.model.ServerState;
+import ai.strgm.deck.repository.TestDatabaseConfiguration;
 import ai.strgm.deck.service.DeckServer;
 import ai.strgm.types.LeaseId;
 import ai.strgm.types.ModelName;
@@ -49,6 +50,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.JsonNode;
@@ -60,7 +62,9 @@ import tools.jackson.databind.json.JsonMapper;
  * against the DECK document, the contract between DECK and its clients.
  */
 @SpringBootTest(classes = DeckWebTestApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "spring.config.import=classpath:deck-defaults.yml", "deck.server-name=test", "deck.api-key=" + DeckWebIntegrationTest.DECK_KEY})
+        "spring.config.import=classpath:deck-defaults.yml", "deck.server-name=test", "deck.api-key=" + DeckWebIntegrationTest.DECK_KEY,
+        "deck.deployment-migrations.locations=classpath:db/test-deployment"})
+@Import(TestDatabaseConfiguration.class)
 class DeckWebIntegrationTest {
     static final String DECK_KEY = "deck-key";
     private static final JsonMapper JSON = JsonMapper.builder().build();

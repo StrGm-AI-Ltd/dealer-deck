@@ -1,6 +1,8 @@
 plugins {
     id 'java-library'
+    id 'java-test-fixtures'
     id 'io.spring.dependency-management'
+    id 'dev.monosoul.jooq-docker'
 }
 
 dependencyManagement {
@@ -18,5 +20,50 @@ dependencies {
     // validates requests against the constraints the generated server interfaces carry (e.g. POST /leases)
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
+    // Each DECK server's own database: PostgreSQL, migrated by Flyway at startup and read through jOOQ
+    api 'org.springframework.boot:spring-boot-starter-jooq'
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    runtimeOnly 'org.flywaydb:flyway-database-postgresql'
+    runtimeOnly 'org.postgresql:postgresql'
+    // jOOQ's code generator, and the Flyway and driver it migrates its PostgreSQL container with: the application's versions
+    jooqCodegen 'org.jooq:jooq-codegen'
+    jooqCodegen 'org.flywaydb:flyway-core'
+    jooqCodegen 'org.flywaydb:flyway-database-postgresql'
+    jooqCodegen 'org.postgresql:postgresql'
+    // the database tests' PostgreSQL, which the DECK servers' own tests use too
+    testFixturesApi 'org.testcontainers:testcontainers-postgresql'
+    testFixturesApi 'org.jooq:jooq'
+    testFixturesImplementation 'org.springframework.boot:spring-boot-test'
+    testFixturesImplementation 'org.springframework.boot:spring-boot-jdbc'
+    testFixturesImplementation 'org.flywaydb:flyway-core'
+    testFixturesImplementation 'org.flywaydb:flyway-database-postgresql'
+    testFixturesImplementation 'org.postgresql:postgresql'
+    testFixturesImplementation 'org.jspecify:jspecify'
     testImplementation testFixtures(project(':api'))
+    testImplementation 'org.springframework.boot:spring-boot-starter-jooq-test'
+    testImplementation 'com.tngtech.archunit:archunit:1.5.1'
+}
+
+// jOOQ's classes are generated from the migrations: the task starts a PostgreSQL container, migrates it with Flyway,
+// and generates the classes of the `deck` schema into build/, in their own package.
+// (A local variable: the plugin evaluates its block later, against its own objects, where no project property is visible.)
+def postgresImage = rootProject.postgresImage
+jooq {
+    withContainer {
+        image {
+            name = postgresImage
+        }
+    }
+}
+tasks.named('generateJooqClasses') {
+    schemas.set(['deck'])
+    basePackageName.set('ai.strgm.deck.jooq')
+}
+
+// the database tests' PostgreSQL image, for Gradle's test JVM and for the JVMs PIT runs the tests in
+tasks.named('test') {
+    systemProperty 'deck.test.postgres-image', postgresImage
+}
+pitest {
+    jvmArgs = ["-Ddeck.test.postgres-image=${postgresImage}".toString()]
 }

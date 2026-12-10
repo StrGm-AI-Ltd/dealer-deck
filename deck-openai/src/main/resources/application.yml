@@ -3,6 +3,9 @@ spring:
     name: deck-openai
   config:
     import: classpath:deck-defaults.yml
+  # its own database, beside the stub's on 5433 (compose.yaml)
+  datasource:
+    url: ${DECK_DB_URL:jdbc:postgresql://localhost:5434/deck}
 server:
   port: 8082
 deck:

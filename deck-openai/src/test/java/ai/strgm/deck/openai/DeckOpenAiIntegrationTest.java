@@ -1,5 +1,7 @@
 package ai.strgm.deck.openai;
 
+import ai.strgm.deck.repository.TestDatabaseConfiguration;
+import org.springframework.context.annotation.Import;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
@@ -39,11 +41,12 @@ import tools.jackson.databind.json.JsonMapper;
  * how it relays the provider's stream, and how each of the provider's failures reaches DEALER. Every response DECK
  * gives is checked against the DECK document.
  */
-@SpringBootTest(classes = DeckOpenAiApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+@SpringBootTest(classes = DeckOpenAiApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"deck.deployment-migrations.locations=classpath:db/test-deployment", 
         "deck.server-name=nebius", "deck.api-key=" + DeckOpenAiIntegrationTest.DECK_KEY, "deck.upstream.provider=nebius",
         "deck.upstream.models[0].model=Qwen3-30B", "deck.upstream.models[0].context-window=262144", "deck.upstream.models[0].input-per-m-tok=0.1",
         "deck.upstream.models[0].cached-input-per-m-tok=0.05", "deck.upstream.models[0].output-per-m-tok=0.3",
         "deck.upstream.models[0].quantization=fp8", "deck.upstream.models[0].bits-per-weight=8"})
+@Import(TestDatabaseConfiguration.class)
 class DeckOpenAiIntegrationTest {
     static final String DECK_KEY = "deck-key";
     private static final JsonMapper JSON = JsonMapper.builder().build();
