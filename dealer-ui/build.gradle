@@ -17,6 +17,13 @@ dependencies {
 dependencyManagement {
     imports {
         mavenBom 'com.vaadin:vaadin-bom:25.2.8'
+        // Spring Boot's versions win where the two overlap, such as Jackson and Tomcat, so the UI gets the same
+        // security fixes as DEALER and DECK (#186)
+        mavenBom 'org.springframework.boot:spring-boot-dependencies:4.1.3'
+    }
+    dependencies {
+        // Vaadin's 1.23.1 has a known vulnerability (#186)
+        dependency 'org.jsoup:jsoup:1.23.2'
     }
 }
 
