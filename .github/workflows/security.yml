@@ -47,3 +47,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/dependency-submission@v6.4.1
+        with:
+          # Spring's dependency-management plugin resolves detached configurations of its own, only to work out Maven
+          # exclusions, without the build's version rules. They aren't what anything runs with, and reported the
+          # versions the build replaces as vulnerable (#186).
+          dependency-graph-exclude-configurations: 'detachedConfiguration.*'
