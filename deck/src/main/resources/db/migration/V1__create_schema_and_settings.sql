@@ -14,7 +14,9 @@ CREATE TABLE deck.deck_settings (
     lease_list_version bigint,
     upstream_provider  text,
     upstream_base_url  text,
-    CHECK (server_type = 'EXTERNAL' OR (upstream_provider IS NULL AND upstream_base_url IS NULL))
+    -- an EXTERNAL server has a provider and its address; a LOCAL one has neither
+    CHECK ((server_type = 'EXTERNAL' AND upstream_provider IS NOT NULL AND upstream_base_url IS NOT NULL)
+        OR (server_type = 'LOCAL' AND upstream_provider IS NULL AND upstream_base_url IS NULL))
 );
 
 CREATE FUNCTION deck.keep_settings_fixed() RETURNS trigger LANGUAGE plpgsql AS $$

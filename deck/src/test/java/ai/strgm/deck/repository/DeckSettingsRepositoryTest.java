@@ -78,6 +78,18 @@ class DeckSettingsRepositoryTest {
     }
 
     @Test
+    void anExternalServerHasItsProviderAndItsAddress() {
+        assertThatThrownBy(() -> insert("EXTERNAL", "USD")).isInstanceOf(IntegrityConstraintViolationException.class);
+        assertThatThrownBy(() -> TestDatabase.dslContext()
+                .insertInto(DECK_SETTINGS)
+                .set(DECK_SETTINGS.SERVER_TYPE, "EXTERNAL")
+                .set(DECK_SETTINGS.CURRENCY, "USD")
+                .set(DECK_SETTINGS.UPSTREAM_PROVIDER, "nebius")
+                .execute())
+                .isInstanceOf(IntegrityConstraintViolationException.class);
+    }
+
+    @Test
     void aServersTypeAndCurrencyNeverChange() {
         insertLocal("USD");
 
