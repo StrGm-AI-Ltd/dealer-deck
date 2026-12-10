@@ -1,5 +1,18 @@
+// The build's own tools (the plugins below) pull in libraries with known vulnerabilities. They only run at build time,
+// on this repository's own files, but the fixed versions cost nothing (#186).
+buildscript {
+    dependencies {
+        classpath(platform('com.fasterxml.jackson:jackson-bom:2.22.3'))
+        constraints {
+            classpath('com.google.guava:guava:33.7.2-jre')
+            classpath('org.jsoup:jsoup:1.23.2')
+            classpath('com.github.jknack:handlebars:4.5.2')
+        }
+    }
+}
+
 plugins {
-    id 'org.springframework.boot' version '4.1.1' apply false
+    id 'org.springframework.boot' version '4.1.3' apply false
     id 'io.spring.dependency-management' version '1.1.7' apply false
     id 'com.vaadin' version '25.2.8' apply false
     id 'org.openapi.generator' version '7.27.0' apply false
@@ -17,6 +30,15 @@ subprojects {
 
     repositories {
         mavenCentral()
+    }
+
+    // The tests' and PIT's libraries pull in an older Guava with a known vulnerability (#186)
+    configurations.configureEach {
+        resolutionStrategy.eachDependency { details ->
+            if (details.requested.group == 'com.google.guava' && details.requested.name == 'guava') {
+                details.useVersion('33.7.2-jre')
+            }
+        }
     }
 
     plugins.withType(JavaPlugin).configureEach {
