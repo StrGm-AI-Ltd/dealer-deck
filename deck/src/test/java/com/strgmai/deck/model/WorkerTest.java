@@ -31,9 +31,9 @@ class WorkerTest {
     }
 
     @Test
-    void anInstancePartHasMemory() {
-        assertThat(new InstancePart(BOARD_1, InstanceRole.MAIN, 1, Share.WHOLE).memoryBytes()).isEqualTo(1);
-        assertThatThrownBy(() -> new InstancePart(BOARD_1, InstanceRole.MAIN, 0, Share.WHOLE)).isInstanceOf(IllegalArgumentException.class);
+    void aModelInstancePartHasMemory() {
+        assertThat(new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 1, Share.WHOLE).memoryBytes()).isEqualTo(1);
+        assertThatThrownBy(() -> new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 0, Share.WHOLE)).isInstanceOf(IllegalArgumentException.class);
     }
 
     private static Worker worker(

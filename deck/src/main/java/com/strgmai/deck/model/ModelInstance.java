@@ -22,7 +22,7 @@ public record ModelInstance(
         Instant createdAt,
         @Nullable Instant lastUsedAt,
         @Nullable Instant stoppedAt,
-        List<InstancePart> parts
+        List<ModelInstancePart> parts
 ) {
     public ModelInstance {
         parts = List.copyOf(parts);

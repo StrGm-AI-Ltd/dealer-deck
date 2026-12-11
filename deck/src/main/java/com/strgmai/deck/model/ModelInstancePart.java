@@ -9,10 +9,15 @@ import com.strgmai.worker.api.model.InstanceRole;
  * address; each HELPER lends its worker's memory to it (D402). An instance on one worker has one MAIN part, with all of
  * the model.
  */
-public record InstancePart(WorkerId workerId, InstanceRole role, long memoryBytes, Share share) {
-    public InstancePart {
+public record ModelInstancePart(
+        WorkerId workerId,
+        InstanceRole role,
+        long memoryBytes,
+        Share share
+) {
+    public ModelInstancePart {
         if (memoryBytes <= 0) {
-            throw new IllegalArgumentException("An instance part's memory must be positive, not " + memoryBytes);
+            throw new IllegalArgumentException("A model instance part's memory must be positive, not " + memoryBytes);
         }
     }
 }

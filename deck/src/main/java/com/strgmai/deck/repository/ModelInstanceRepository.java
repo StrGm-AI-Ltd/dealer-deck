@@ -9,7 +9,7 @@ import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.val;
 
-import com.strgmai.deck.model.InstancePart;
+import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.WorkerId;
@@ -54,7 +54,7 @@ public class ModelInstanceRepository {
      */
     public ModelInstance plan(
             final ProfileId profileId,
-            final List<InstancePart> parts,
+            final List<ModelInstancePart> parts,
             final Instant at
     ) {
         final var instanceId = dslContext.transactionResult(configuration -> {
@@ -103,8 +103,8 @@ public class ModelInstanceRepository {
                 .where(MODEL_INSTANCE_WORKER.MODEL_INSTANCE_ID.eq(MODEL_INSTANCE.ID))
                 // the MAIN part first, then the helpers, the largest share first
                 .orderBy(MODEL_INSTANCE_WORKER.ROLE.desc(), MODEL_INSTANCE_WORKER.SHARE.desc(), MODEL_INSTANCE_WORKER.WORKER_ID))
-                .convertFrom(partRows -> partRows.map(partRow -> new InstancePart(new WorkerId(partRow.value1()), InstanceRole.valueOf(partRow.value2()),
-                        partRow.value3(), new Share(partRow.value4().doubleValue()))));
+                .convertFrom(partRows -> partRows.map(partRow -> new ModelInstancePart(new WorkerId(partRow.value1()),
+                        InstanceRole.valueOf(partRow.value2()), partRow.value3(), new Share(partRow.value4().doubleValue()))));
         return dslContext.select(MODEL_INSTANCE.ID, MODEL_PROFILE.NAME, MODEL_INSTANCE.STATE, MODEL_INSTANCE.ADDRESS, MODEL_INSTANCE.CREATED_AT,
                         MODEL_INSTANCE.LAST_USED_AT, MODEL_INSTANCE.STOPPED_AT, parts)
                 .from(MODEL_INSTANCE)

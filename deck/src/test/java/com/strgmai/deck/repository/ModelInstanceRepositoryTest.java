@@ -8,7 +8,7 @@ import static com.strgmai.deck.jooq.Tables.WORKER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.strgmai.deck.model.InstancePart;
+import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.WorkerId;
@@ -35,9 +35,9 @@ class ModelInstanceRepositoryTest {
     private static final WorkerId BOARD_2 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2"));
     private static final InstanceId UNKNOWN = new InstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d11"));
     private static final long GIB = 1L << 30;
-    private static final List<InstancePart> ON_BOARD_1 = List.of(new InstancePart(BOARD_1, InstanceRole.MAIN, 12 * GIB, Share.WHOLE));
-    private static final List<InstancePart> SPLIT = List.of(new InstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.55)),
-            new InstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, new Share(0.45)));
+    private static final List<ModelInstancePart> ON_BOARD_1 = List.of(new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 12 * GIB, Share.WHOLE));
+    private static final List<ModelInstancePart> SPLIT = List.of(new ModelInstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.55)),
+            new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, new Share(0.45)));
     private static final InferenceServerAddress ADDRESS = new InferenceServerAddress("192.0.2.11:20000");
 
     private final ModelInstanceRepository repository = new ModelInstanceRepository(TestDatabase.dslContext());
@@ -88,8 +88,8 @@ class ModelInstanceRepositoryTest {
 
     @Test
     void anInstanceWhoseSharesDontAddUpTo1IsntRecorded() {
-        final var tooLittle = List.of(new InstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, new Share(0.45)),
-                new InstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.5)));
+        final var tooLittle = List.of(new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, new Share(0.45)),
+                new ModelInstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.5)));
 
         assertThatThrownBy(() -> repository.plan(BOARDS_QWEN, tooLittle, NOW))
                 .isInstanceOf(DataAccessException.class)
@@ -110,10 +110,10 @@ class ModelInstanceRepositoryTest {
 
     @Test
     void anInstanceHasExactlyOneMainPart() {
-        final var noMain = List.of(new InstancePart(BOARD_1, InstanceRole.HELPER, 10 * GIB, new Share(0.45)),
-                new InstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.55)));
-        final var twoMains = List.of(new InstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, new Share(0.45)),
-                new InstancePart(BOARD_2, InstanceRole.MAIN, 12 * GIB, new Share(0.55)));
+        final var noMain = List.of(new ModelInstancePart(BOARD_1, InstanceRole.HELPER, 10 * GIB, new Share(0.45)),
+                new ModelInstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.55)));
+        final var twoMains = List.of(new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, new Share(0.45)),
+                new ModelInstancePart(BOARD_2, InstanceRole.MAIN, 12 * GIB, new Share(0.55)));
 
         assertThatThrownBy(() -> repository.plan(BOARDS_QWEN, noMain, NOW)).rootCause().hasMessageContaining("has 0 main parts, not 1");
         assertThatThrownBy(() -> repository.plan(BOARDS_QWEN, twoMains, NOW)).rootCause().hasMessageContaining("has 2 main parts, not 1");
@@ -123,10 +123,11 @@ class ModelInstanceRepositoryTest {
     /** Inside a caller's transaction, the parts are still checked before plan returns, not when the caller commits. */
     @Test
     void thePartsAreCheckedBeforePlanReturnsInsideACallersTransaction() {
-        final var tooMuch = List.of(new InstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, Share.WHOLE),
-                new InstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.5)));
+        final var tooMuch = List.of(new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, Share.WHOLE),
+                new ModelInstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.5)));
 
-        TestDatabase.dslContext().transaction(callers -> assertThatThrownBy(() -> new ModelInstanceRepository(callers.dsl()).plan(BOARDS_QWEN, tooMuch, NOW))
+        TestDatabase.dslContext().transaction(callers -> assertThatThrownBy(() -> new ModelInstanceRepository(callers.dsl())
+                .plan(BOARDS_QWEN, tooMuch, NOW))
                 .isInstanceOf(DataAccessException.class));
         assertThat(repository.liveInstances()).isEmpty();
     }
