@@ -82,7 +82,7 @@ public final class WorkerClient {
     }
 
     /** What the worker has for models: its GPU memory and how much is free, its link to the other boards, and its storage. */
-    public WorkerResources resources() {
+    public WorkerResources workerResources() {
         return call(statusApi::getWorkerStatus, WorkerClient::workerResources);
     }
 
@@ -93,7 +93,7 @@ public final class WorkerClient {
     }
 
     /** Every inference server the worker runs, starting or stopping, each with the id of the model instance it's a part of. */
-    public List<InferenceServer> instances() {
+    public List<InferenceServer> inferenceServerInstances() {
         return call(instancesApi::listInstances, instances -> instances.getInstances().stream()
                 .map(WorkerClient::inferenceServer)
                 .toList());
@@ -103,7 +103,7 @@ public final class WorkerClient {
      * The inference server the worker runs for model instance {@code instanceId}. Throws
      * {@link UnknownInferenceServerException} if it runs none.
      */
-    public InferenceServer instance(final InstanceId instanceId) {
+    public InferenceServer inferenceServerInstance(final InstanceId instanceId) {
         return call(() -> instancesApi.getInstance(instanceId), WorkerClient::inferenceServer);
     }
 
@@ -112,9 +112,9 @@ public final class WorkerClient {
      * for its model to load; if the worker already runs one for it, started the same way, that one is returned
      * unchanged, so a start whose answer was lost can be repeated. Throws {@link InferenceServerConflictException} if it
      * was started differently. After a {@link WorkerConnectionException}, whether it started is unknown: repeat the
-     * start, or read it with {@link #instance}.
+     * start, or read it with {@link #inferenceServerInstance}.
      */
-    public InferenceServer startInstance(
+    public InferenceServer startInferenceServerInstance(
             final InstanceId instanceId,
             final InferenceServerStartRequest startRequest
     ) {
@@ -131,7 +131,7 @@ public final class WorkerClient {
      * {@link WorkerConnectionException}, whether it's stopping is unknown: repeat the stop, which changes nothing the
      * second time.
      */
-    public InferenceServer stopInstance(final InstanceId instanceId) {
+    public InferenceServer stopInferenceServerInstance(final InstanceId instanceId) {
         final var inferenceServer = call(() -> instancesApi.stopInstance(instanceId), WorkerClient::inferenceServer);
         log.debug("Worker {} is stopping its part of instance {}", endpoint, instanceId);
         return inferenceServer;
