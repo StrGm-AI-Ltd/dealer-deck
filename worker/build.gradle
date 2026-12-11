@@ -13,4 +13,12 @@ dependencies {
     testImplementation testFixtures(project(':api'))
 }
 
+// Two libraries the worker never uses, which would take a board's memory: the Log4j API, which commons-logging looks
+// for at startup and loads ~90 classes of (Logback does the logging), and Tomcat's WebSocket support. The tests run
+// without them too.
+configurations.matching { it.name in ['runtimeClasspath', 'testRuntimeClasspath'] }.configureEach {
+    exclude group: 'org.apache.logging.log4j'
+    exclude group: 'org.apache.tomcat.embed', module: 'tomcat-embed-websocket'
+}
+
 bootJar { archiveFileName = 'worker.jar' }

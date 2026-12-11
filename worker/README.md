@@ -74,16 +74,19 @@ The boards run Alpine Linux with OpenRC. This hasn't been tried on them yet.
    own log and the servers').
 3. **The jar:** `./gradlew :worker:bootJar` builds `worker/build/libs/worker.jar`. Copy it to `/opt/deck-worker/`. The
    boards have neither `scp` nor an SFTP server, so copy over `ssh`:
-   `ssh root@<board> 'cat > /opt/deck-worker/worker.jar' < worker/build/libs/worker.jar`.
+   `ssh root@<board> 'cat > /opt/deck-worker/worker.jar' < worker/build/libs/worker.jar`. Then extract it, so the JVM
+   can keep an archive of its classes, which a jar inside the jar prevents:
+   `cd /opt/deck-worker && java -Djarmode=tools -jar worker.jar extract --destination /opt/deck-worker/app`.
 4. **An OpenRC service** that runs it under `supervise-daemon`, as the boards' llama.cpp services do. The JVM's memory
-   is kept small, since it comes out of what the models can use (see "Its memory" below).
+   is kept small, since it comes out of what the models can use (see "Its memory" below): 98 MB on a board.
    ```sh
    #!/sbin/openrc-run
    supervisor=supervise-daemon
    command=/usr/bin/java
-   command_args="-Xms8m -Xmx48m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:+UseSerialGC
-     -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=16m -Xss256k -XX:MaxMetaspaceSize=96m
-     -jar /opt/deck-worker/worker.jar --spring.config.additional-location=/etc/deck-worker/"
+   command_args="-Xms8m -Xmx48m -Xmn3m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:+UseSerialGC
+     -XX:TieredStopAtLevel=1 -XX:CompileThresholdScaling=10 -XX:ReservedCodeCacheSize=16m -Xss256k -XX:MaxMetaspaceSize=96m
+     -XX:+AutoCreateSharedArchive -XX:SharedArchiveFile=/var/lib/deck-worker/worker.jsa
+     -jar /opt/deck-worker/app/worker.jar --spring.config.additional-location=/etc/deck-worker/"
    command_user="deck-worker:deck-worker"
    output_log=/var/log/deck-worker/worker.log
    error_log=/var/log/deck-worker/worker.log
@@ -93,7 +96,8 @@ The boards run Alpine Linux with OpenRC. This hasn't been tried on them yet.
    depend() { need net; after chronyd ntpd cyan-skillfish-governor-smu; }
    ```
    `supervise-daemon` signals only the worker's own process, so the inference servers outlive a restart of the
-   service. A `launch-prefix` such as `setsid` must replace itself with the server (`exec`), never fork it, or the
+   service. The JVM writes its class archive (`worker.jsa`) when the service stops, and uses it from the next start:
+   restart the service once after each deployment. A stale archive is rebuilt, and never stops the worker starting. A `launch-prefix` such as `setsid` must replace itself with the server (`exec`), never fork it, or the
    worker would watch a process that has already ended.
 5. **The models:** a split model needs its loading mode in `main-args`, e.g. Qwen4-35B-A3B's `-lm mmap`, without which
    llama.cpp copies its n-gram table into memory and the board runs out.
@@ -107,10 +111,14 @@ Measured on a board on 2026-12-11, after a few calls of each kind, with the JVM'
 | `-Xmx96m` alone (the first try) | 191 MB: the whole heap is committed at once, since the JVM's default starting heap is larger than the cap |
 | A heap that starts at 8 MiB, grows to 48 MiB at most and gives memory back; C1 only; a 16 MiB code cache; 256 KiB stacks | 137 MB |
 | The same, without a bean validator (the worker checks its few request fields itself) | 128 MB: 24 MB of heap, 33 MB of class metadata, 13 MB of symbols, 9 MB of code, and the JVM's shared classes |
+| The same, with a readiness probe on `HttpURLConnection` instead of the JDK's `HttpClient`, which loads the whole TLS stack, and without the Log4j API and Tomcat's WebSocket support | 118 MB |
+| The same, with a 3 MiB young generation, later JIT compilation (`CompileThresholdScaling=10`), and an archive of its classes in use (from the second start on) | **98 MB**, of which 74 MB anonymous: what competes with the models |
 
-Starting Spring's components lazily saved another 2 MB, within the noise, and would hide a bad configuration until the
-first call, so it isn't used. A native image (GraalVM) would bring it to an estimated 40–70 MB, at the cost of a
-native build (#203).
+Not used, after an expert's measurements: starting Spring's components lazily (2 MB, and a bad configuration would
+show only at the first call), `-Xint` (5 MB, at a slow start and much slower work), excluding Spring
+auto-configurations (1 MB, and an upgrade could break the start), JDK 25 or 26 (no better than JDK 21 with the
+archive), and another logger or configuration format (1–2 MB). A native image (GraalVM) would bring it to an estimated
+40–70 MB, at the cost of a native build (#203).
 
 A board runs as many servers as its memory allows (D298). The services that start llama.cpp at boot (`rpc-worker`,
 `rpc-coordinator`) hold the GPUs' memory and port 50052, so they must be stopped while the worker manages a board.

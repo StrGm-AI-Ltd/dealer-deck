@@ -6,10 +6,9 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URI;
-import java.net.http.HttpClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -28,7 +27,10 @@ public class InferenceServerProbe implements ReadinessProbe {
 
     public InferenceServerProbe(final WorkerProperties properties) {
         this.properties = properties;
-        final var requestFactory = new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(properties.probeTimeout()).build());
+        // HttpURLConnection, not the JDK's HttpClient, which loads the whole TLS stack and a thread of its own for a plain
+        // http:// call: about 7 MB of a board's memory
+        final var requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(properties.probeTimeout());
         requestFactory.setReadTimeout(properties.probeTimeout());
         this.restClient = RestClient.builder().requestFactory(requestFactory).build();
     }
