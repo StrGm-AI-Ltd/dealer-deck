@@ -46,13 +46,24 @@ worker:
       - /sys/class/drm/renderD128/device/mem_info_vram_used
       - /sys/class/drm/renderD128/device/mem_info_gtt_used
     mem-info-file: /proc/meminfo   # the CPU shares the memory: cap the free memory at what's available
+  llama-cpp:
+    llama-server: /usr/local/llama-rpc/bin/llama-server-rpc   # the boards' build, with RPC
   models:
     qwen4-35b-a3b:
       file: /models/Qwen4-35B-A3B-UD-Q4_K_M.gguf
       main-args: [--jinja, -lm, mmap]
+    "[qwen3.8-27b]":            # a name with a dot goes in brackets, or Spring reads the dot as a nested key
+      file: /models/Qwen3.8-27B-Q5_K_S.gguf
+      main-args: [-ctk, q8_0, -ctv, q8_0, -np, "1", -ctxcp, "32"]
+      helper-args: [-c]
 ```
 
 ## Installing it on a board
+
+**Checked on the boards on 2026-12-11:** Qwen3.8-27B split across both boards, with a helper on one over the SFP+ link
+and the main part on the other, loaded in 96 s and answered at the main part's address, with the inference key only
+(16 tokens a second). Its layers took 9.9 GiB of one board's GPU memory and 11.0 GiB of the other's, and `/status`
+reported what each board had left. Restarting the worker left the server running, and the worker listed it again.
 
 The boards run Alpine Linux with OpenRC. This hasn't been tried on them yet.
 
@@ -61,10 +72,12 @@ The boards run Alpine Linux with OpenRC. This hasn't been tried on them yet.
 2. **A user of its own,** `deck-worker`, in the `video` and `render` groups, which owns `/etc/deck-worker` (the keys
    and the configuration, readable only by it), `/var/lib/deck-worker` (its state) and `/var/log/deck-worker` (its
    own log and the servers').
-3. **The jar:** `./gradlew :worker:bootJar` builds `worker/build/libs/worker.jar`. Copy it to `/opt/deck-worker/`.
+3. **The jar:** `./gradlew :worker:bootJar` builds `worker/build/libs/worker.jar`. Copy it to `/opt/deck-worker/`. The
+   boards have neither `scp` nor an SFTP server, so copy over `ssh`:
+   `ssh root@<board> 'cat > /opt/deck-worker/worker.jar' < worker/build/libs/worker.jar`.
 4. **An OpenRC service** that runs it under `supervise-daemon`, as the boards' llama.cpp services do. The JVM's memory
-   is bounded, since it comes out of what the models can use; the figures below are a starting point, to be measured
-   on a board (D397).
+   is bounded, since it comes out of what the models can use. With the flags below it took about 185 MiB on each
+   board, measured on 2026-12-11 (D397).
    ```sh
    #!/sbin/openrc-run
    supervisor=supervise-daemon
