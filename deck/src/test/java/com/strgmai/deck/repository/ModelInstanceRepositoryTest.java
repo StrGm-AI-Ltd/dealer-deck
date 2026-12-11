@@ -126,10 +126,29 @@ class ModelInstanceRepositoryTest {
         final var tooMuch = List.of(new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, Share.WHOLE),
                 new ModelInstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.5)));
 
-        TestDatabase.dslContext().transaction(callers -> assertThatThrownBy(() -> new ModelInstanceRepository(callers.dsl())
-                .plan(BOARDS_QWEN, tooMuch, NOW))
-                .isInstanceOf(DataAccessException.class));
-        assertThat(repository.liveInstances()).isEmpty();
+        TestDatabase.dslContext().transaction(callers -> {
+            final var inCallersTransaction = new ModelInstanceRepository(callers.dsl());
+            assertThatThrownBy(() -> inCallersTransaction.plan(BOARDS_QWEN, tooMuch, NOW)).isInstanceOf(DataAccessException.class);
+            // the failed plan is rolled back alone, and leaves the caller's transaction able to plan another
+            inCallersTransaction.plan(BOARDS_QWEN, ON_BOARD_1, NOW);
+        });
+        assertThat(repository.liveInstances())
+                .extracting(ModelInstance::parts)
+                .containsExactly(ON_BOARD_1);
+    }
+
+    /** Checking one plan's parts at once leaves the next plan in the same transaction to add its parts before its check. */
+    @Test
+    void twoPlansInOneCallersTransactionAreBothRecorded() {
+        TestDatabase.dslContext().transaction(callers -> {
+            final var inCallersTransaction = new ModelInstanceRepository(callers.dsl());
+            inCallersTransaction.plan(BOARDS_QWEN, ON_BOARD_1, NOW);
+            inCallersTransaction.plan(BOARDS_QWEN, SPLIT, LATER);
+        });
+
+        assertThat(repository.liveInstances())
+                .extracting(ModelInstance::parts)
+                .containsExactly(ON_BOARD_1, List.of(SPLIT.get(1), SPLIT.get(0)));
     }
 
     @Test
