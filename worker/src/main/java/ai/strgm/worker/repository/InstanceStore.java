@@ -10,6 +10,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.util.List;
 import org.springframework.stereotype.Repository;
+import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
@@ -38,6 +39,8 @@ public class InstanceStore {
             return mapper.readValue(Files.readString(properties.stateFile()), INSTANCES);
         } catch (IOException exception) {
             throw new UncheckedIOException("The worker's instances can't be read from " + properties.stateFile(), exception);
+        } catch (JacksonException exception) {
+            throw new IllegalStateException("The worker's instances in " + properties.stateFile() + " aren't what it saved", exception);
         }
     }
 

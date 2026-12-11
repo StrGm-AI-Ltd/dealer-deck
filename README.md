@@ -129,6 +129,7 @@ java -jar dealer/build/libs/dealer.jar                                  # :8080 
 | `deck` | What every DECK server shares (`ai.strgm.deck`): the DECK API's web layer, the `DeckServer` interface, the lease store, and each server's own PostgreSQL database: Flyway migrations, and jOOQ in its `repository` package |
 | `deck-openai` | The DECK server backed by an OpenAI-compatible provider: Nebius by default, or a local server such as oMLX |
 | `deck-stub` | The simulated local DECK server |
+| `worker` | The program on each board that starts, lists and stops llama.cpp's inference servers when its DECK server asks (`worker.yaml`; see `worker/README.md`) |
 | `dealer-ui` | The DEALER UI (Vaadin 25) |
 | `functional-tests` | End-to-end tests of DEALER and both DECK servers, run from their boot jars in containers |
 

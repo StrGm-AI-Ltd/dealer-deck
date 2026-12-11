@@ -1,0 +1,48 @@
+package ai.strgm.worker.process;
+
+import static ai.strgm.worker.WorkerFixtures.QWEN_35B;
+import static ai.strgm.worker.WorkerFixtures.QWEN_8B;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ai.strgm.worker.WorkerFixtures;
+import ai.strgm.worker.api.model.InstanceRole;
+import ai.strgm.worker.model.HelperRef;
+import ai.strgm.worker.model.InstanceRequest;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** llama.cpp's commands: never a layer split (D398), and the RPC server only on the link between the workers. */
+class LlamaCppCommandsTest {
+    private static final Path DIRECTORY = Path.of("/var/lib/deck-worker");
+    private static final List<String> PLACEMENT_ARGS = List.of("-ngl", "--n-gpu-layers", "-ts", "--tensor-split", "--fit");
+
+    @Test
+    void aModelOnOneWorkerIsALlamaServerWithItsContextAndTheInferenceKey() {
+        final var request = new InstanceRequest(InstanceRole.MAIN, QWEN_8B, 32768, 1.0, List.of());
+
+        assertThat(LlamaCppCommands.command(WorkerFixtures.properties(DIRECTORY), request, 8100)).containsExactly(
+                "setsid", "/opt/llama/llama-server", "-m", "/models/qwen3-8b.gguf", "-c", "32768", "--host", "192.0.2.11", "--port", "8100",
+                "--api-key-file", "/var/lib/deck-worker/inference.key", "--jinja");
+    }
+
+    @Test
+    void aSplitModelsMainPartNamesItsHelpersButNeverTheShares() {
+        final var request = new InstanceRequest(InstanceRole.MAIN, QWEN_35B, 65536, 0.55,
+                List.of(new HelperRef("10.0.0.2:50052", 0.25), new HelperRef("10.0.0.3:50052", 0.2)));
+
+        final var command = LlamaCppCommands.command(WorkerFixtures.properties(DIRECTORY), request, 8101);
+
+        assertThat(command).containsSubsequence("--rpc", "10.0.0.2:50052,10.0.0.3:50052");
+        assertThat(command).doesNotContainAnyElementsOf(PLACEMENT_ARGS);
+        assertThat(String.join(" ", command)).doesNotContain("0.55").doesNotContain("0.25");
+    }
+
+    @Test
+    void aHelperIsAnRpcServerOnTheLink() {
+        final var request = new InstanceRequest(InstanceRole.HELPER, QWEN_35B, null, 0.45, List.of());
+
+        assertThat(LlamaCppCommands.command(WorkerFixtures.properties(DIRECTORY), request, 50052))
+                .containsExactly("setsid", "/opt/llama/rpc-server", "--host", "10.0.0.1", "--port", "50052", "--cache");
+    }
+}
