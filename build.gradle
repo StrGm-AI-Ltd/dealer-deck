@@ -25,7 +25,7 @@ plugins {
 ext.postgresImage = 'postgres:18.7'
 
 subprojects {
-    group = 'ai.strgm'
+    group = 'com.strgmai'
     version = '0.5.0'
 
     repositories {
@@ -106,7 +106,7 @@ configure(subprojects.findAll { !(it.name in ['api', 'functional-tests']) }) {
             exclude group: 'org.springdoc'
         }
         def measuredClasses = {
-            files(sourceSets.main.output.classesDirs.collect { classesDir -> fileTree(classesDir) { exclude '**/*Application.class', 'ai/strgm/*/jooq/**' } })
+            files(sourceSets.main.output.classesDirs.collect { classesDir -> fileTree(classesDir) { exclude '**/*Application.class', 'com/strgmai/*/jooq/**' } })
         }
         tasks.named('test') {
             useJUnitPlatform()
@@ -142,8 +142,8 @@ configure(subprojects.findAll { !(it.name in ['api', 'functional-tests']) }) {
         project.pitest {
             pitestVersion = '1.30.2'
             junit5PluginVersion = '1.2.3'
-            targetClasses = ['ai.strgm.*']
-            excludedClasses = ['*Application', 'ai.strgm.*.jooq.*']
+            targetClasses = ['com.strgmai.*']
+            excludedClasses = ['*Application', 'com.strgmai.*.jooq.*']
             mutationThreshold = 80
             outputFormats = ['HTML', 'XML']
             timestampedReports = false

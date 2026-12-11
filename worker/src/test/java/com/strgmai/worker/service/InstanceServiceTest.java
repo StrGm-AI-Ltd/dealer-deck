@@ -1,0 +1,379 @@
+package com.strgmai.worker.service;
+
+import static com.strgmai.worker.WorkerFixtures.FIRST_HELPER_PORT;
+import static com.strgmai.worker.WorkerFixtures.FIRST_MAIN_PORT;
+import static com.strgmai.worker.WorkerFixtures.QWEN_35B;
+import static com.strgmai.worker.WorkerFixtures.QWEN_8B;
+import static java.util.Objects.requireNonNull;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+
+import com.strgmai.types.InstanceId;
+import com.strgmai.types.WorkerModelName;
+import com.strgmai.worker.WorkerFixtures;
+import com.strgmai.worker.api.model.InstanceRole;
+import com.strgmai.worker.api.model.InstanceState;
+import com.strgmai.worker.client.ReadinessProbe;
+import com.strgmai.worker.config.WorkerProperties;
+import com.strgmai.worker.config.WorkerProperties.PortRange;
+import com.strgmai.worker.exception.InstanceConflictException;
+import com.strgmai.worker.exception.InvalidInstanceStartException;
+import com.strgmai.worker.exception.UnknownInstanceException;
+import com.strgmai.worker.model.HelperRef;
+import com.strgmai.worker.model.InstanceRequest;
+import com.strgmai.worker.model.StoredInstance;
+import com.strgmai.worker.process.InferenceServerLauncher;
+import com.strgmai.worker.process.InferenceServerProcess;
+import com.strgmai.worker.process.ProcessExit;
+import com.strgmai.worker.repository.InstanceStore;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The instances' lives: started, ready, failed, stopped, and found again after the worker restarts. The inference
+ * servers are fakes whose readiness and ends the tests decide.
+ */
+class InstanceServiceTest {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final Duration WAIT = Duration.ofSeconds(5);
+    private static final InstanceId FIRST = instanceId(1);
+    private static final InstanceId SECOND = instanceId(2);
+    private static final InstanceRequest SMALL_MODEL = new InstanceRequest(InstanceRole.MAIN, QWEN_8B, 32768, 1.0, List.of());
+    private static final InstanceRequest SPLIT_MAIN = new InstanceRequest(InstanceRole.MAIN, QWEN_35B, 65536, 0.55,
+            List.of(new HelperRef("10.0.0.2:50052", 0.45)));
+    private static final InstanceRequest HELPER = new InstanceRequest(InstanceRole.HELPER, QWEN_35B, null, 0.45, List.of());
+
+    @TempDir
+    private Path directory;
+
+    private final FakeLauncher launcher = new FakeLauncher();
+    private final AtomicBoolean ready = new AtomicBoolean();
+    private final ReadinessProbe readinessProbe = (role, host, port) -> ready.get();
+    private WorkerProperties properties;
+    private InstanceService service;
+
+    @BeforeEach
+    void startTheWorker() {
+        properties = WorkerFixtures.properties(directory);
+        service = restartedService();
+    }
+
+    private InstanceService restartedService() {
+        return new InstanceService(properties, launcher, readinessProbe, new InstanceStore(properties, JSON));
+    }
+
+    private static InstanceId instanceId(final int number) {
+        return new InstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d" + String.format("%02d", number)));
+    }
+
+    private void awaitState(final InstanceId instanceId, final InstanceState state) {
+        await().atMost(WAIT).untilAsserted(() -> assertThat(service.instance(instanceId).state()).isEqualTo(state));
+    }
+
+    private void awaitGone(final InstanceId instanceId) {
+        await().atMost(WAIT).untilAsserted(() -> assertThatThrownBy(() -> service.instance(instanceId)).isInstanceOf(UnknownInstanceException.class));
+    }
+
+    @Test
+    void aStartedInstanceRunsOnceItsServerAnswersAndThenHasAnAddress() {
+        final var started = service.start(FIRST, SMALL_MODEL);
+        assertThat(started.created()).isTrue();
+        assertThat(started.instance().state()).isEqualTo(InstanceState.STARTING);
+        assertThat(started.instance().address()).isNull();
+        assertThat(launcher.started).containsExactly(new Launch(FIRST, SMALL_MODEL, FIRST_MAIN_PORT));
+
+        ready.set(true);
+
+        awaitState(FIRST, InstanceState.RUNNING);
+        assertThat(service.instance(FIRST).address()).isEqualTo("192.0.2.11:" + FIRST_MAIN_PORT);
+        assertThat(service.instances()).extracting(snapshot -> snapshot.id()).containsExactly(FIRST);
+    }
+
+    @Test
+    void aHelperListensOnTheLinkFromTheHelpersPorts() {
+        ready.set(true);
+        service.start(FIRST, HELPER);
+
+        awaitState(FIRST, InstanceState.RUNNING);
+        assertThat(service.instance(FIRST).address()).isEqualTo("10.0.0.1:" + FIRST_HELPER_PORT);
+    }
+
+    @Test
+    void startingAnInstanceAgainTheSameWayChangesNothingButAnotherWayConflicts() {
+        service.start(FIRST, SPLIT_MAIN);
+
+        final var again = service.start(FIRST, SPLIT_MAIN);
+        assertThat(again.created()).isFalse();
+        assertThat(again.instance().request()).isEqualTo(SPLIT_MAIN);
+        assertThat(launcher.started).hasSize(1);
+        assertThatThrownBy(() -> service.start(FIRST, new InstanceRequest(InstanceRole.MAIN, QWEN_35B, 65536, 0.6, SPLIT_MAIN.helpers())))
+                .isInstanceOf(InstanceConflictException.class)
+                .hasMessage("Instance " + FIRST + " was started differently");
+    }
+
+    @Test
+    void aModelTheWorkerIsntConfiguredForOrAMainInstanceWithoutAContextIsRefused() {
+        assertThatThrownBy(() -> service.start(FIRST, new InstanceRequest(InstanceRole.MAIN, new WorkerModelName("qwen5"), 32768, 1.0, List.of())))
+                .isInstanceOfSatisfying(InvalidInstanceStartException.class, refusal -> assertThat(refusal.param()).isEqualTo("model"))
+                .hasMessage("This worker isn't configured to run qwen5");
+        assertThatThrownBy(() -> service.start(FIRST, new InstanceRequest(InstanceRole.MAIN, QWEN_8B, null, 1.0, List.of())))
+                .isInstanceOfSatisfying(InvalidInstanceStartException.class, refusal -> assertThat(refusal.param()).isEqualTo("contextWindow"));
+        assertThat(launcher.started).isEmpty();
+    }
+
+    @Test
+    void eachInstanceTakesTheLowestFreePortOfItsRoleAndAStoppedOneGivesItsBack() {
+        service.start(FIRST, SMALL_MODEL);
+        service.start(SECOND, SPLIT_MAIN);
+        service.start(instanceId(3), HELPER);
+        assertThat(launcher.started).extracting(Launch::port).containsExactly(FIRST_MAIN_PORT, FIRST_MAIN_PORT + 1, FIRST_HELPER_PORT);
+
+        service.stop(FIRST);
+        launcher.process(FIRST).end(0);
+        awaitGone(FIRST);
+        service.start(instanceId(4), SMALL_MODEL);
+
+        assertThat(launcher.started.getLast().port()).isEqualTo(FIRST_MAIN_PORT);
+    }
+
+    @Test
+    void whenEveryPortIsTakenAStartFails() {
+        properties = WorkerFixtures.properties(directory, new PortRange(FIRST_MAIN_PORT, FIRST_MAIN_PORT), Duration.ofMillis(20), Duration.ofMillis(200),
+                List.of());
+        service = restartedService();
+        service.start(FIRST, SMALL_MODEL);
+
+        assertThatThrownBy(() -> service.start(SECOND, SMALL_MODEL)).isInstanceOf(IllegalStateException.class).hasMessageContaining("in use");
+    }
+
+    @Test
+    void aServerThatEndsByItselfLeavesAFailedInstanceWithItsExitCode() {
+        service.start(FIRST, SMALL_MODEL);
+
+        launcher.process(FIRST).end(137);
+
+        awaitState(FIRST, InstanceState.FAILED);
+        assertThat(service.instance(FIRST).failure()).isEqualTo("The inference server stopped with exit code 137");
+        assertThat(service.instance(FIRST).address()).isNull();
+    }
+
+    @Test
+    void aServerThatCantBeStartedLeavesAFailedInstance() {
+        launcher.failNextStart = true;
+
+        final var started = service.start(FIRST, SMALL_MODEL);
+
+        assertThat(started.created()).isTrue();
+        assertThat(started.instance().state()).isEqualTo(InstanceState.FAILED);
+        assertThat(started.instance().failure()).isEqualTo("The inference server couldn't be started: no such file");
+    }
+
+    @Test
+    void aStoppedInstanceIsStoppingUntilItsServerEndsThenGone() {
+        ready.set(true);
+        service.start(FIRST, SMALL_MODEL);
+        awaitState(FIRST, InstanceState.RUNNING);
+
+        assertThat(service.stop(FIRST).state()).isEqualTo(InstanceState.STOPPING);
+        assertThat(launcher.process(FIRST).stopRequested).isTrue();
+        assertThat(service.stop(FIRST).state()).isEqualTo(InstanceState.STOPPING);
+        assertThat(service.instance(FIRST).address()).isNull();
+
+        launcher.process(FIRST).end(0);
+
+        awaitGone(FIRST);
+        assertThatThrownBy(() -> service.stop(FIRST)).isInstanceOf(UnknownInstanceException.class);
+    }
+
+    @Test
+    void aServerThatIgnoresTheStopIsKilledAfterTheGracePeriod() {
+        service.start(FIRST, SMALL_MODEL);
+        launcher.process(FIRST).ignoresStop = true;
+
+        service.stop(FIRST);
+
+        await().atMost(WAIT).until(() -> launcher.process(FIRST).killed);
+        awaitGone(FIRST);
+    }
+
+    @Test
+    void stoppingAFailedInstanceRemovesItAtOnce() {
+        service.start(FIRST, SMALL_MODEL);
+        launcher.process(FIRST).end(1);
+        awaitState(FIRST, InstanceState.FAILED);
+
+        assertThat(service.stop(FIRST).state()).isEqualTo(InstanceState.STOPPING);
+        assertThatThrownBy(() -> service.instance(FIRST)).isInstanceOf(UnknownInstanceException.class);
+    }
+
+    /** What the worker lists after it restarts: its instances whose servers still run, and why the others failed. */
+    @Test
+    void afterARestartTheWorkerFindsTheServersThatStillRunAndFailsTheOthers() {
+        ready.set(true);
+        service.start(FIRST, SMALL_MODEL);
+        service.start(SECOND, HELPER);
+        awaitState(FIRST, InstanceState.RUNNING);
+        awaitState(SECOND, InstanceState.RUNNING);
+        launcher.process(SECOND).alive = false;
+
+        service = restartedService();
+
+        assertThat(service.instance(FIRST).state()).isEqualTo(InstanceState.RUNNING);
+        assertThat(service.instance(FIRST).address()).isEqualTo("192.0.2.11:" + FIRST_MAIN_PORT);
+        assertThat(service.instance(SECOND).state()).isEqualTo(InstanceState.FAILED);
+        assertThat(service.instance(SECOND).failure()).isEqualTo("The inference server stopped while the worker wasn't running");
+        launcher.process(FIRST).end(9);
+        awaitState(FIRST, InstanceState.FAILED);
+    }
+
+    @Test
+    void afterARestartAStartingInstanceIsAskedAgainAndAStoppingOneIsStoppedAgain() {
+        service.start(FIRST, SMALL_MODEL);
+        service.start(SECOND, SPLIT_MAIN);
+        service.stop(SECOND);
+        launcher.process(SECOND).stopRequested = false;
+
+        service = restartedService();
+
+        assertThat(service.instance(FIRST).state()).isEqualTo(InstanceState.STARTING);
+        assertThat(launcher.process(SECOND).stopRequested).isTrue();
+        ready.set(true);
+        awaitState(FIRST, InstanceState.RUNNING);
+        launcher.process(SECOND).end(0);
+        awaitGone(SECOND);
+    }
+
+    @Test
+    void afterARestartAStoppingInstanceWhoseServerEndedMeanwhileIsGoneAndAFailedOneStaysFailed() {
+        service.start(FIRST, SMALL_MODEL);
+        launcher.process(FIRST).ignoresStop = true;
+        service.stop(FIRST);
+        launcher.process(FIRST).alive = false;
+        launcher.failNextStart = true;
+        service.start(SECOND, SMALL_MODEL);
+
+        service = restartedService();
+
+        assertThatThrownBy(() -> service.instance(FIRST)).isInstanceOf(UnknownInstanceException.class);
+        assertThat(service.instance(SECOND).state()).isEqualTo(InstanceState.FAILED);
+        assertThat(service.instance(SECOND).failure()).startsWith("The inference server couldn't be started");
+    }
+
+    @Test
+    void anEndThatComesAfterTheInstanceWasReplacedChangesNothing() {
+        service.start(FIRST, SMALL_MODEL);
+        final var firstProcess = launcher.process(FIRST);
+        service.stop(FIRST);
+        firstProcess.end(0);
+        awaitGone(FIRST);
+        service.start(FIRST, SMALL_MODEL);
+
+        firstProcess.end(1);
+
+        assertThat(service.instance(FIRST).state()).isEqualTo(InstanceState.STARTING);
+    }
+
+    private record Launch(InstanceId instanceId, InstanceRequest request, int port) {}
+
+    /** Starts fake servers, and finds those still alive by their id and start time, as the real launcher does. */
+    private static final class FakeLauncher implements InferenceServerLauncher {
+        final List<Launch> started = new CopyOnWriteArrayList<>();
+        final Map<Long, FakeProcess> processes = new ConcurrentHashMap<>();
+        final Map<InstanceId, FakeProcess> latestByInstance = new ConcurrentHashMap<>();
+        private final AtomicLong nextPid = new AtomicLong(1000);
+        volatile boolean failNextStart;
+
+        @Override
+        public InferenceServerProcess start(final InstanceId instanceId, final InstanceRequest request, final int port) throws IOException {
+            if (failNextStart) {
+                failNextStart = false;
+                throw new IOException("no such file");
+            }
+            started.add(new Launch(instanceId, request, port));
+            final var process = new FakeProcess(nextPid.getAndIncrement());
+            processes.put(process.pid(), process);
+            latestByInstance.put(instanceId, process);
+            return process;
+        }
+
+        @Override
+        public Optional<InferenceServerProcess> find(final long pid, final @Nullable Instant startedAt) {
+            return Optional.ofNullable(processes.get(pid))
+                    .filter(process -> process.alive && process.startedAt().equals(startedAt))
+                    .map(InferenceServerProcess.class::cast);
+        }
+
+        FakeProcess process(final InstanceId instanceId) {
+            return requireNonNull(latestByInstance.get(instanceId), "a started instance's process");
+        }
+    }
+
+    /** A server that ends when the test says, and when asked to stop unless it ignores that. */
+    private static final class FakeProcess implements InferenceServerProcess {
+        private final long pid;
+        private final Instant startedAt;
+        private final CompletableFuture<ProcessExit> exit = new CompletableFuture<>();
+        volatile boolean alive = true;
+        volatile boolean stopRequested;
+        volatile boolean ignoresStop;
+        volatile boolean killed;
+
+        FakeProcess(final long pid) {
+            this.pid = pid;
+            this.startedAt = Instant.parse("2026-12-11T06:00:00Z").plusSeconds(pid);
+        }
+
+        void end(final int exitCode) {
+            alive = false;
+            exit.complete(new ProcessExit(exitCode));
+        }
+
+        @Override
+        public long pid() {
+            return pid;
+        }
+
+        @Override
+        public Instant startedAt() {
+            return startedAt;
+        }
+
+        @Override
+        public boolean isAlive() {
+            return alive;
+        }
+
+        @Override
+        public void stop() {
+            stopRequested = true;
+        }
+
+        @Override
+        public void kill() {
+            killed = true;
+            end(137);
+        }
+
+        @Override
+        public CompletableFuture<ProcessExit> onExit() {
+            return exit;
+        }
+    }
+}

@@ -1,0 +1,305 @@
+package com.strgmai.dealer.client;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.delete;
+import static com.github.tomakehurst.wiremock.client.WireMock.deleteRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.serverError;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.strgmai.dealer.api.model.ServerType;
+import com.strgmai.dealer.config.DealerProperties;
+import com.strgmai.dealer.config.DealerProperties.DeckServerConfig;
+import com.strgmai.dealer.config.DealerProperties.Timeouts;
+import com.strgmai.dealer.config.DealerProperties.Timers;
+import com.strgmai.dealer.exception.DeckErrorException;
+import com.strgmai.dealer.exception.DeckUnreachableException;
+import com.strgmai.dealer.exception.LeaseBlockedException;
+import com.strgmai.dealer.exception.LeaseLostException;
+import com.strgmai.dealer.model.ModelProfileRef;
+import com.strgmai.deck.api.model.LeaseState;
+import com.strgmai.deck.client.exception.DeckConnectionException;
+import com.strgmai.deck.client.exception.DeckLeaseGoneException;
+import com.strgmai.deck.client.exception.DeckResponseException;
+import com.strgmai.types.ChatRequest;
+import com.strgmai.types.LeaseId;
+import com.strgmai.types.ModelName;
+import com.strgmai.types.ProfileId;
+import com.strgmai.types.ServerName;
+import com.strgmai.types.SessionRef;
+import com.github.tomakehurst.wiremock.http.Fault;
+import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import java.io.IOException;
+import java.util.List;
+import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import tools.jackson.databind.json.JsonMapper;
+
+/** The DECK servers DEALER is configured with, each behind its own client: profiles, leases and chats, and their failures as DEALER's own. */
+@ExtendWith(OutputCaptureExtension.class)
+class DeckRegistryTest {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final String PROFILES = """
+            {"server": "stub", "implementation": "stub", "profiles": [
+              {"id": "small-a", "model": "stub/small-a", "provider": null, "contextWindow": 32768, "quantization": null, "readiness": "loaded",
+               "loadingTimeMs": null, "limitations": {"leaseReductions": [{"profileId": "large", "leases": 1}]},
+               "prices": {"inputPerMTok": 0, "cachedInputPerMTok": 0, "outputPerMTok": 0}, "maxLeases": 1, "activeLeases": 0, "speeds": []}]}""";
+    private static final String LEASE = """
+            {"id": "lease-1", "profileId": "small-a", "sessionRef": "agent-a/s-1", "state": "ready", "createdAtMs": 1000, "readyAtMs": 2000,
+             "usage": {"promptTokens": 0, "cachedTokens": 0, "completionTokens": 0, "estimated": false}}""";
+    private static final SessionRef SESSION_REF = new SessionRef("agent-a/s-1");
+
+    @RegisterExtension
+    static final WireMockExtension DECK = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
+
+    private DeckRegistry registry(final @Nullable String providerCredentialEnv) {
+        final var servers = List.of(
+                new DeckServerConfig(new ServerName("stub"), DECK.baseUrl(), ServerType.LOCAL, "deck-key", providerCredentialEnv),
+                new DeckServerConfig(new ServerName("gone"), "http://127.0.0.1:1", ServerType.EXTERNAL, "deck-key", null));
+        return new DeckRegistry(new DealerProperties("metrics-key", new Timers(10, 10, 5, 5, 500, 1000, 5), new Timeouts(1, 2, 1, 1), 10, List.of(), servers), JSON);
+    }
+
+    private ModelProfileRef smallA(final DeckRegistry registry) {
+        return registry.profiles().getFirst();
+    }
+
+    @Test
+    void theProfilesAreEveryReachableServersAndAnUnreachableServerIsReportedSo() {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        final var registry = registry(null);
+        assertThat(registry.profiles()).singleElement().satisfies(profileRef -> {
+            assertThat(profileRef.serverRef().name()).isEqualTo(new ServerName("stub"));
+            assertThat(profileRef.profile().id()).isEqualTo(new ProfileId("small-a"));
+            assertThat(profileRef.key()).isEqualTo("stub/small-a");
+            assertThat(profileRef.external()).isFalse();
+        });
+        assertThat(registry.servers()).containsOnlyKeys(new ServerName("stub"), new ServerName("gone"));
+        assertThat(registry.servers().get(new ServerName("gone"))).isNotNull().satisfies(gone -> assertThat(gone.external()).isTrue());
+        assertThat(registry.reachable(new ServerName("stub"))).isTrue();
+        assertThat(registry.reachable(new ServerName("gone"))).isFalse();
+        assertThat(registry.reachable(new ServerName("unknown"))).isFalse();
+        // a refresh replaces the profiles; the unreachable server keeps only its own, so nothing doubles
+        registry.refreshProfiles();
+        assertThat(registry.profiles()).hasSize(1);
+    }
+
+    /**
+     * A server that stops answering keeps the profiles it last offered, so its sessions' leases can still be released.
+     * Its failure is logged once, with its cause, and so is its return.
+     */
+    @Test
+    void aServerThatStopsAnsweringKeepsItsLastProfiles(final CapturedOutput output) {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        final var registry = registry(null);
+        registry.refreshProfiles();
+        assertThat(output.getOut()).doesNotContain("is reachable again");
+        DECK.stubFor(get("/model-profiles").willReturn(serverError()));
+        final var unreachableLine = "DECK server stub can't be reached; keeping the profiles it last offered";
+        registry.refreshProfiles();
+        // logged with the first failed refresh, and not again while the server stays out of reach
+        assertThat(occurrences(output, unreachableLine)).isEqualTo(1);
+        registry.refreshProfiles();
+        assertThat(registry.profiles()).hasSize(1);
+        assertThat(registry.reachable(new ServerName("stub"))).isFalse();
+        assertThat(occurrences(output, unreachableLine)).isEqualTo(1);
+        assertThat(output.getOut()).contains("DeckResponseException: DECK error 500");
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        registry.refreshProfiles();
+        assertThat(registry.reachable(new ServerName("stub"))).isTrue();
+        assertThat(output.getOut()).contains("DECK server stub is reachable again");
+    }
+
+    private static int occurrences(final CapturedOutput output, final String text) {
+        return output.getOut().split(Pattern.quote(text), -1).length - 1;
+    }
+
+    @Test
+    void aLeaseIsAcquiredReadReleasedAndEvictedOnItsServer() throws LeaseBlockedException {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        DECK.stubFor(post("/leases").willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json").withBody(LEASE)));
+        DECK.stubFor(get("/leases/lease-1").willReturn(okJson(LEASE)));
+        DECK.stubFor(delete("/leases/lease-1").willReturn(aResponse().withStatus(204)));
+        DECK.stubFor(post("/leases/lease-1/evict").willReturn(okJson(LEASE.replace("\"ready\"", "\"evicted\""))));
+        final var registry = registry(null);
+        final var profileRef = smallA(registry);
+        assertThat(registry.acquireLease(profileRef, SESSION_REF).state()).isEqualTo(LeaseState.READY);
+        assertThat(registry.lease(profileRef.serverRef(), new LeaseId("lease-1")).id()).isEqualTo(new LeaseId("lease-1"));
+        registry.releaseLease(profileRef.serverRef(), new LeaseId("lease-1"));
+        registry.evictLease(profileRef.serverRef(), new LeaseId("lease-1"));
+        DECK.verify(deleteRequestedFor(urlEqualTo("/leases/lease-1")));
+        DECK.verify(postRequestedFor(urlEqualTo("/leases/lease-1/evict")));
+    }
+
+    /** DECK's 404 for a lease that's already gone confirms its end: there's nothing left to free, so nothing is retried. */
+    @Test
+    void releasingOrEvictingALeaseThatsGoneIsConfirmed(final CapturedOutput output) {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        final var registry = registry(null);
+        final var serverRef = smallA(registry).serverRef();
+        registry.releaseLease(serverRef, new LeaseId("lease-none"));
+        registry.evictLease(serverRef, new LeaseId("lease-none"));
+        registry.retryLeaseEnds();
+        DECK.verify(1, deleteRequestedFor(urlEqualTo("/leases/lease-none")));
+        DECK.verify(1, postRequestedFor(urlEqualTo("/leases/lease-none/evict")));
+        assertThat(output.getOut()).doesNotContain("couldn't");
+    }
+
+    /**
+     * A release or an eviction DECK fails leaves the lease held on DECK, which never expires it: the failure is logged
+     * with its cause, and the end retried until DECK confirms it; then it's logged again, and not retried any more.
+     */
+    @Test
+    void aReleaseOrEvictionDeckFailsIsLoggedAndRetriedUntilDeckConfirmsIt(
+            final CapturedOutput output
+    ) {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        DECK.stubFor(delete("/leases/lease-1").inScenario("release").whenScenarioStateIs(STARTED).willReturn(serverError()).willSetStateTo("up"));
+        DECK.stubFor(delete("/leases/lease-1").inScenario("release").whenScenarioStateIs("up").willReturn(aResponse().withStatus(204)));
+        DECK.stubFor(post("/leases/lease-2/evict").inScenario("evict").whenScenarioStateIs(STARTED).willReturn(serverError()).willSetStateTo("up"));
+        DECK.stubFor(post("/leases/lease-2/evict").inScenario("evict").whenScenarioStateIs("up")
+                .willReturn(okJson(LEASE.replace("lease-1", "lease-2").replace("\"ready\"", "\"evicted\""))));
+        final var registry = registry(null);
+        final var serverRef = smallA(registry).serverRef();
+        registry.releaseLease(serverRef, new LeaseId("lease-1"));
+        registry.evictLease(serverRef, new LeaseId("lease-2"));
+        assertThat(output.getOut())
+                .contains("DECK server stub couldn't release lease lease-1, which it keeps holding; retrying")
+                .contains("DECK server stub couldn't evict lease lease-2, which it keeps holding; retrying")
+                .contains("DeckResponseException: DECK error 500");
+        registry.retryLeaseEnds();
+        assertThat(output.getOut())
+                .contains("DECK server stub confirmed the release of lease lease-1 on a retry")
+                .contains("DECK server stub confirmed the eviction of lease lease-2 on a retry");
+        registry.retryLeaseEnds();
+        DECK.verify(2, deleteRequestedFor(urlEqualTo("/leases/lease-1")));
+        DECK.verify(2, postRequestedFor(urlEqualTo("/leases/lease-2/evict")));
+    }
+
+    /**
+     * A release DECK can't be reached for stays queued while DECK stays out of reach, and is retried until DECK confirms
+     * it; the warning is logged once, not on every retry.
+     */
+    @Test
+    void aReleaseDeckCantBeReachedForIsRetriedUntilDeckConfirmsIt(final CapturedOutput output) {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        DECK.stubFor(delete("/leases/lease-9").inScenario("reset").whenScenarioStateIs(STARTED)
+                .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)).willSetStateTo("still out of reach"));
+        DECK.stubFor(delete("/leases/lease-9").inScenario("reset").whenScenarioStateIs("still out of reach")
+                .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)).willSetStateTo("back"));
+        DECK.stubFor(delete("/leases/lease-9").inScenario("reset").whenScenarioStateIs("back").willReturn(aResponse().withStatus(204)));
+        final var registry = registry(null);
+        registry.releaseLease(smallA(registry).serverRef(), new LeaseId("lease-9"));
+        registry.retryLeaseEnds();
+        registry.retryLeaseEnds();
+        registry.retryLeaseEnds();
+        DECK.verify(3, deleteRequestedFor(urlEqualTo("/leases/lease-9")));
+        assertThat(occurrences(output, "DECK server stub couldn't release lease lease-9, which it keeps holding; retrying")).isEqualTo(1);
+        assertThat(output.getOut())
+                .contains("DeckConnectionException: DECK server at " + DECK.baseUrl() + " unreachable")
+                .contains("DECK server stub confirmed the release of lease lease-9 on a retry");
+    }
+
+    @Test
+    void aBlockedLeaseNamesItsBlockers() {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        DECK.stubFor(post("/leases").willReturn(aResponse().withStatus(409).withHeader("Content-Type", "application/json").withBody("""
+                {"error": {"message": "Profile small-a is blocked by active leases", "type": "lease_conflict", "code": null, "param": null},
+                 "blockers": ["lease-0"]}""")));
+        final var registry = registry(null);
+        assertThatThrownBy(() -> registry.acquireLease(smallA(registry), SESSION_REF))
+                .isInstanceOfSatisfying(LeaseBlockedException.class, blocked -> assertThat(blocked.blockers()).containsExactly(new LeaseId("lease-0")))
+                .hasMessage("blocked by [lease-0]");
+    }
+
+    /** The provider credential comes from the environment variable a server names, and DECK gets it as a bearer token. */
+    @Test
+    void aChatForwardsTheServersProviderCredential() throws IOException {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        DECK.stubFor(post("/v1/chat/completions").willReturn(aResponse().withStatus(200).withHeader("Content-Type", "text/event-stream")
+                .withBody("data: [DONE]\n\n")));
+        final var registry = registry("HOME");
+        try (var events = registry.openChatStream(smallA(registry).serverRef(), new LeaseId("lease-1"), new ModelName("stub/small-a"),
+                ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON))) {
+            assertThat(events.nextEvent()).isNotNull();
+        }
+        DECK.verify(postRequestedFor(urlEqualTo("/v1/chat/completions"))
+                .withHeader("X-Provider-Authorization", equalTo("Bearer " + System.getenv("HOME"))));
+    }
+
+    /** DECK refusing a chat because its lease is gone is a lost lease (#118), with the client's exception as its cause. */
+    @Test
+    void aChatOnALeaseDeckNoLongerHasIsALostLease() {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        DECK.stubFor(post("/v1/chat/completions").willReturn(aResponse().withStatus(409).withHeader("Content-Type", "application/json")
+                .withBody("{\"error\": {\"message\": \"Lease lease-1 is released\", \"type\": \"lease_inactive\", \"code\": null, \"param\": null}}")));
+        final var registry = registry(null);
+        final var chatRequest = ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON);
+        assertThatThrownBy(() -> registry.openChatStream(smallA(registry).serverRef(), new LeaseId("lease-1"), new ModelName("stub/small-a"), chatRequest))
+                .isInstanceOf(LeaseLostException.class)
+                .hasMessage("DECK server stub no longer has lease lease-1")
+                .hasCauseInstanceOf(DeckLeaseGoneException.class);
+    }
+
+    /**
+     * Reading a lease DECK doesn't know is a lost lease (#118); a server out of reach is unreachable, not an unhandled
+     * error; and any other refusal is DECK's, with the client's exception as its cause.
+     */
+    @Test
+    void readingALeaseMapsDecksAnswersToDealersExceptions() {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        DECK.stubFor(get("/leases/lease-1").willReturn(aResponse().withStatus(404).withHeader("Content-Type", "application/json")
+                .withBody("{\"error\": {\"message\": \"Unknown lease: lease-1\", \"type\": \"not_found\", \"code\": null, \"param\": null}}")));
+        DECK.stubFor(get("/leases/lease-2").willReturn(aResponse().withStatus(401).withHeader("Content-Type", "application/json")
+                .withBody("{\"error\": {\"message\": \"Missing or invalid API key\", \"type\": \"authentication_error\", \"code\": null, \"param\": null}}")));
+        final var registry = registry(null);
+        final var serverRef = smallA(registry).serverRef();
+        assertThatThrownBy(() -> registry.lease(serverRef, new LeaseId("lease-1")))
+                .isInstanceOf(LeaseLostException.class)
+                .hasMessage("DECK server stub no longer has lease lease-1")
+                .hasCauseInstanceOf(DeckLeaseGoneException.class);
+        assertThatThrownBy(() -> registry.lease(serverRef, new LeaseId("lease-2")))
+                .isInstanceOfSatisfying(DeckErrorException.class, error -> assertThat(error.deckErrorStatus()).isEqualTo(401))
+                .hasCauseInstanceOf(DeckResponseException.class);
+        final var gone = registry.servers().get(new ServerName("gone"));
+        assertThat(gone).isNotNull();
+        assertThatThrownBy(() -> registry.lease(gone, new LeaseId("lease-1")))
+                .isInstanceOf(DeckUnreachableException.class)
+                .hasMessage("DECK server gone unreachable")
+                .hasCauseInstanceOf(DeckConnectionException.class);
+    }
+
+    @Test
+    void aChatThatDeckRefusesOrCantTakeIsDealersOwnException() {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        final var deckErrorBody = "{\"error\": {\"message\": \"Provider nebius error 400\", \"type\": \"upstream_error\", \"code\": null, \"param\": null}}";
+        DECK.stubFor(post("/v1/chat/completions").willReturn(aResponse().withStatus(400).withHeader("Content-Type", "application/json").withBody(deckErrorBody)));
+        final var registry = registry("NO_SUCH_VARIABLE_IN_THE_ENVIRONMENT");
+        final var chatRequest = ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON);
+        assertThatThrownBy(() -> registry.openChatStream(smallA(registry).serverRef(), new LeaseId("lease-1"), new ModelName("stub/small-a"), chatRequest))
+                .isInstanceOfSatisfying(DeckErrorException.class, error -> {
+                    assertThat(error.deckErrorStatus()).isEqualTo(400);
+                    assertThat(error.deckErrorBody()).isEqualTo(deckErrorBody);
+                })
+                .hasCauseInstanceOf(DeckResponseException.class);
+        final var gone = registry.servers().get(new ServerName("gone"));
+        assertThat(gone).isNotNull();
+        assertThatThrownBy(() -> registry.openChatStream(gone, new LeaseId("lease-1"), new ModelName("x"), chatRequest))
+                .isInstanceOf(DeckUnreachableException.class)
+                .hasMessage("DECK server gone unreachable")
+                .hasCauseInstanceOf(DeckConnectionException.class);
+        DECK.verify(postRequestedFor(urlEqualTo("/v1/chat/completions")).withoutHeader("X-Provider-Authorization"));
+    }
+}
