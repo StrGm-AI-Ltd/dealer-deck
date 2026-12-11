@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ai.strgm.deck.api.model.Implementation;
@@ -18,12 +19,12 @@ import ai.strgm.deck.exception.ProviderStreamFailedException;
 import ai.strgm.deck.exception.UnknownProfileException;
 import ai.strgm.deck.mapper.DeckApiMapper;
 import ai.strgm.deck.model.LeaseSnapshot.TokenUsage;
-import ai.strgm.deck.model.OfferedProfile.Quantization;
+import ai.strgm.deck.model.ModelProfile;
 import ai.strgm.deck.openai.client.ProviderChatStream;
 import ai.strgm.deck.openai.client.ProviderChatStreams;
 import ai.strgm.deck.openai.client.ProviderClient;
 import ai.strgm.deck.openai.config.UpstreamProperties;
-import ai.strgm.deck.openai.config.UpstreamProperties.UpstreamModel;
+import ai.strgm.deck.repository.ModelProfileRepository;
 import ai.strgm.deck.util.TokenEstimates;
 import ai.strgm.types.ChatRequest;
 import ai.strgm.types.LeaseId;
@@ -34,19 +35,25 @@ import ai.strgm.types.SessionRef;
 import ai.strgm.types.TokenPrices;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.List;
-import org.jspecify.annotations.Nullable;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The DECK server backed by an OpenAI-compatible provider: its profiles, its lease budgets, its spend and its streams. */
 class OpenAiCompatibleServerTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final ModelName QWEN = new ModelName("Qwen3-30B");
-    private static final UpstreamModel CAPPED = new UpstreamModel(QWEN, 262144, 0.1, 0.05, 0.3, 1, "fp8", 8.0);
-    private static final UpstreamModel UNBOUNDED = new UpstreamModel(new ModelName("Llama-70B"), 131072, 0.2, 0.1, 0.6, null, null, null);
+    /** Nebius's own name for the model. */
+    private static final ModelName QWEN = new ModelName("Qwen/Qwen3-30B");
     private static final ProfileId QWEN_PROFILE = new ProfileId("nebius/Qwen3-30B");
     private static final ProfileId LLAMA_PROFILE = new ProfileId("nebius/Llama-70B");
+    private static final TokenPrices QWEN_PRICES = new TokenPrices(0.1, 0.05, 0.3);
+    /** At most one lease at once. */
+    private static final ModelProfile CAPPED = new ModelProfile(QWEN_PROFILE, new ModelName("Qwen3-30B"), 262144, null, 1, QWEN, QWEN_PRICES);
+    /** No limit, and a load step. */
+    private static final ModelProfile UNBOUNDED = new ModelProfile(LLAMA_PROFILE, new ModelName("Llama-70B"), 131072, Duration.ofSeconds(2), null,
+            new ModelName("meta/Llama-70B"), new TokenPrices(0.2, 0.1, 0.6));
     private static final String CREDENTIAL = "Bearer provider-key";
     private static final ChatRequest CHAT_REQUEST = ChatRequest.parse("{\"stream\": true, \"messages\": [{\"role\": \"user\", \"content\": \"" + "x".repeat(40) + "\"}]}", JSON);
     private static final String CHUNK = "data: {\"choices\":[{\"delta\":{\"content\":\"" + "y".repeat(20) + "\"}}]}\n\n";
@@ -54,11 +61,20 @@ class OpenAiCompatibleServerTest {
     private static final String DONE = "data: [DONE]\n\n";
 
     private final ProviderClient providerClient = mock(ProviderClient.class);
-    private final OpenAiCompatibleServer server = server(null);
+    private final ModelProfileRepository modelProfileRepository = mock(ModelProfileRepository.class);
+    private final OpenAiCompatibleServer server = server();
 
-    private OpenAiCompatibleServer server(final @Nullable String idPrefix) {
-        final var upstream = new UpstreamProperties("nebius", Implementation.EXTERNAL, "http://unused/v1/", idPrefix, List.of(CAPPED, UNBOUNDED), 10, 5);
-        return new OpenAiCompatibleServer(new DeckProperties(new ServerName("nebius"), "deck-key", 30), upstream, providerClient, JSON);
+    private OpenAiCompatibleServer server() {
+        offer(CAPPED, UNBOUNDED);
+        final var upstream = new UpstreamProperties("nebius", Implementation.EXTERNAL, "http://unused/v1/", 10, 5);
+        return new OpenAiCompatibleServer(new DeckProperties(new ServerName("nebius"), "deck-key", 30), upstream, modelProfileRepository,
+                providerClient, JSON);
+    }
+
+    /** The database offers {@code profiles}, and no other. */
+    private void offer(final ModelProfile... profiles) {
+        when(modelProfileRepository.profilesOnOffer(any())).thenReturn(List.of(profiles));
+        List.of(profiles).forEach(profile -> when(modelProfileRepository.profileOnOffer(eq(profile.id()), any())).thenReturn(Optional.of(profile)));
     }
 
     private LeaseId lease(final ProfileId profileId, final String session) {
@@ -81,24 +97,22 @@ class OpenAiCompatibleServerTest {
     }
 
     @Test
-    void theProfilesAreTheProvidersModelsUnderItsName() {
+    void theProfilesAreTheDatabasesOnTheProvider() {
         final var profiles = server.modelProfiles();
         assertThat(profiles.serverName()).isEqualTo(new ServerName("nebius"));
         assertThat(profiles.implementation()).isEqualTo(Implementation.EXTERNAL);
         final var qwen = profiles.profiles().getFirst();
         assertThat(qwen.id()).isEqualTo(QWEN_PROFILE);
-        assertThat(qwen.modelName()).isEqualTo(new ModelName("nebius/Qwen3-30B"));
+        assertThat(qwen.modelName()).isEqualTo(new ModelName("Qwen3-30B"));
+        assertThat(qwen.contextWindow()).isEqualTo(262144);
         assertThat(qwen.provider()).isEqualTo("nebius");
-        assertThat(qwen.quantization()).isEqualTo(new Quantization("fp8", 8.0));
+        assertThat(qwen.quantization()).isNull();
         assertThat(qwen.readiness()).isEqualTo(Readiness.LOADED);
+        assertThat(qwen.loadingTimeMs()).isNull();
+        assertThat(qwen.prices().cachedInputPerMTok()).isEqualTo(0.05);
         assertThat(qwen.maxLeases()).isEqualTo(1);
-        assertThat(profiles.profiles().get(1).quantization()).isNull();
+        assertThat(profiles.profiles().get(1).loadingTimeMs()).isEqualTo(2000);
         assertThat(profiles.profiles().get(1).maxLeases()).isNull();
-    }
-
-    @Test
-    void anIdPrefixReplacesTheProvidersName() {
-        assertThat(server("cloud:").modelProfiles().profiles().getFirst().id()).isEqualTo(new ProfileId("cloud:Qwen3-30B"));
     }
 
     @Test
@@ -128,13 +142,24 @@ class OpenAiCompatibleServerTest {
     }
 
     @Test
-    void aCompletionIsRelayedAndItsUsageCountsAtTheModelsPrices() throws IOException {
+    void aCompletionIsRelayedAndItsUsageCountsAtTheProfilesPrices() throws IOException {
         final var leaseId = lease(QWEN_PROFILE, "agent-a/s-1");
         assertThat(relay(leaseId, ProviderChatStreams.of(CHUNK + USAGE + DONE))).isEqualTo(CHUNK + USAGE + DONE);
+        verify(providerClient).openChatStream(CREDENTIAL, QWEN, CHAT_REQUEST);
         assertThat(server.lease(leaseId).usage()).isEqualTo(new TokenUsage(1000, 200, 500, false));
-        assertThat(server.state().spendUsd()).isEqualTo(new TokenPrices(0.1, 0.05, 0.3).costUsd(1000, 200, 500));
+        assertThat(server.state().spendUsd()).isEqualTo(QWEN_PRICES.costUsd(1000, 200, 500));
         assertThat(server.state().provider()).isEqualTo("nebius");
         assertThat(server.state().workers()).isEmpty();
+    }
+
+    /** A price that starts later applies to the leases granted from then on, not to those already held. */
+    @Test
+    void aLeaseKeepsThePricesInForceWhenItWasGranted() throws IOException {
+        final var leaseId = lease(QWEN_PROFILE, "agent-a/s-1");
+        offer(new ModelProfile(QWEN_PROFILE, CAPPED.modelName(), CAPPED.contextWindow(), null, 1, QWEN, new TokenPrices(1.0, 1.0, 1.0)));
+        relay(leaseId, ProviderChatStreams.of(CHUNK + USAGE + DONE));
+        assertThat(server.state().spendUsd()).isEqualTo(QWEN_PRICES.costUsd(1000, 200, 500));
+        assertThat(server.modelProfiles().profiles().getFirst().prices().inputPerMTok()).isEqualTo(1.0);
     }
 
     /** A provider that reports no usage gets an estimate: the prompt's characters, and the completion's. */

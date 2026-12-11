@@ -21,6 +21,7 @@ import ai.strgm.types.ModelName;
 import ai.strgm.types.ProfileId;
 import ai.strgm.types.ServerName;
 import ai.strgm.types.SessionRef;
+import ai.strgm.types.TokenPrices;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -35,7 +36,8 @@ class DeckApiMapperTest {
     private static final OfferedProfile EXTERNAL_PROFILE = new OfferedProfile(new ProfileId("nebius/large"), new ModelName("Qwen3-235B"), "nebius",
             131072, null, Readiness.LOADED, null, List.of(), new Prices(0.2, 0.05, 0.6), null, 0, List.of());
     private static final LeaseSnapshot READY_LEASE = new LeaseSnapshot(new LeaseId("lease-1"), new ProfileId("small-a"), LeaseState.READY,
-            new SessionRef("agent-a/s-1"), Instant.ofEpochMilli(1000), Instant.ofEpochMilli(4000), new TokenUsage(10, 2, 3, true));
+            new SessionRef("agent-a/s-1"), Instant.ofEpochMilli(1000), Instant.ofEpochMilli(4000), new TokenUsage(10, 2, 3, true),
+            TokenPrices.NONE);
 
     @Test
     void aProfileKeepsItsQuantizationLimitationsPricesBudgetAndSpeeds() {
@@ -76,7 +78,7 @@ class DeckApiMapperTest {
         assertThat(lease.getUsage().getPromptTokens()).isEqualTo(10);
         assertThat(lease.getUsage().getEstimated()).isTrue();
         final var loading = new LeaseSnapshot(new LeaseId("lease-2"), new ProfileId("small-a"), LeaseState.LOADING, new SessionRef("agent-a/s-2"),
-                Instant.ofEpochMilli(1000), null, new TokenUsage(0, 0, 0, false));
+                Instant.ofEpochMilli(1000), null, new TokenUsage(0, 0, 0, false), TokenPrices.NONE);
         assertThat(DeckApiMapper.lease(loading).getReadyAtMs()).isNull();
     }
 

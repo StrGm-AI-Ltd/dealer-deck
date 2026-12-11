@@ -14,7 +14,6 @@ import ai.strgm.types.ChatRequest;
 import ai.strgm.types.ModelName;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import java.io.IOException;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import tools.jackson.databind.json.JsonMapper;
@@ -32,8 +31,7 @@ class ProviderClientTest {
         // the body promises more than it sends, then the connection closes
         PROVIDER.stubFor(post("/v1/chat/completions").willReturn(aResponse().withStatus(503).withHeader("Content-Length", "1000")
                 .withBody("{\"error\": ")));
-        final var providerClient = new ProviderClient(new UpstreamProperties("nebius", Implementation.EXTERNAL, PROVIDER.baseUrl() + "/v1", null,
-                List.of(), 2, 1), JSON);
+        final var providerClient = new ProviderClient(new UpstreamProperties("nebius", Implementation.EXTERNAL, PROVIDER.baseUrl() + "/v1", 2, 1), JSON);
         final var chatRequest = ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON);
         assertThatThrownBy(() -> providerClient.openChatStream("Bearer key", new ModelName("Qwen3"), chatRequest))
                 .isInstanceOfSatisfying(ProviderErrorException.class, error -> {

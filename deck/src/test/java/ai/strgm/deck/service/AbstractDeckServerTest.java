@@ -2,6 +2,7 @@ package ai.strgm.deck.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 import ai.strgm.deck.api.model.LeaseState;
 import ai.strgm.deck.config.DeckProperties;
@@ -16,7 +17,10 @@ import ai.strgm.types.LeaseId;
 import ai.strgm.types.ProfileId;
 import ai.strgm.types.ServerName;
 import ai.strgm.types.SessionRef;
+import ai.strgm.types.TokenPrices;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -28,6 +32,7 @@ class AbstractDeckServerTest {
     private static final SessionRef SESSION = new SessionRef("agent-a/s-1");
     private static final SessionRef OTHER_SESSION = new SessionRef("agent-b/s-1");
     private static final int RECENT_LEASES = 2;
+    private static final Map<ProfileId, TokenPrices> PRICES = Map.of(SMALL, new TokenPrices(1.0, 0, 0), LARGE, new TokenPrices(3.0, 0, 0));
 
     private final GrantingServer server = new GrantingServer();
 
@@ -120,6 +125,15 @@ class AbstractDeckServerTest {
         assertThat(ids(server.recentLeases())).containsExactly(only.id());
     }
 
+    @Test
+    void theSpendIsEveryLeasesUsageAtItsOwnPrices() {
+        server.acquireLease(SMALL, SESSION);
+        server.acquireLease(LARGE, SESSION);
+        server.acquireLease(SMALL, OTHER_SESSION);
+        server.grantedLeaseRecords.forEach(leaseRecord -> server.addUsage(leaseRecord, 1_000_000, 0, 0, false));
+        assertThat(server.spendUsd()).isCloseTo(1.0 + 3.0 + 1.0, within(1e-9));
+    }
+
     private static List<LeaseId> ids(final List<LeaseSnapshot> leases) {
         return leases.stream()
                 .map(LeaseSnapshot::id)
@@ -128,13 +142,17 @@ class AbstractDeckServerTest {
 
     /** A server with unbounded capacity, whose leases start loading. */
     private static final class GrantingServer extends AbstractDeckServer {
+        final List<LeaseRecord> grantedLeaseRecords = new ArrayList<>();
+
         GrantingServer() {
             super(new DeckProperties(new ServerName("test"), "deck-key", RECENT_LEASES), JsonMapper.builder().build());
         }
 
         @Override
         protected LeaseRecord grantLease(final ProfileId profileId, final SessionRef sessionRef) {
-            return registerLease(profileId, sessionRef, LeaseState.LOADING);
+            final var leaseRecord = registerLease(profileId, PRICES.getOrDefault(profileId, TokenPrices.NONE), sessionRef, LeaseState.LOADING);
+            grantedLeaseRecords.add(leaseRecord);
+            return leaseRecord;
         }
 
         @Override

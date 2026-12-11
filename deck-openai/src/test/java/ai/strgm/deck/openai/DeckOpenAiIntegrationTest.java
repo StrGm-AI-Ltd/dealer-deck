@@ -41,11 +41,9 @@ import tools.jackson.databind.json.JsonMapper;
  * how it relays the provider's stream, and how each of the provider's failures reaches DEALER. Every response DECK
  * gives is checked against the DECK document.
  */
-@SpringBootTest(classes = DeckOpenAiApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"deck.deployment-migrations.locations=classpath:db/test-deployment", 
-        "deck.server-name=nebius", "deck.api-key=" + DeckOpenAiIntegrationTest.DECK_KEY, "deck.upstream.provider=nebius",
-        "deck.upstream.models[0].model=Qwen3-30B", "deck.upstream.models[0].context-window=262144", "deck.upstream.models[0].input-per-m-tok=0.1",
-        "deck.upstream.models[0].cached-input-per-m-tok=0.05", "deck.upstream.models[0].output-per-m-tok=0.3",
-        "deck.upstream.models[0].quantization=fp8", "deck.upstream.models[0].bits-per-weight=8"})
+@SpringBootTest(classes = DeckOpenAiApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "deck.deployment-migrations.locations=classpath:db/test-deployment,classpath:db/test-profiles", "deck.server-name=nebius",
+        "deck.api-key=" + DeckOpenAiIntegrationTest.DECK_KEY, "deck.upstream.provider=nebius"})
 @Import(TestDatabaseConfiguration.class)
 class DeckOpenAiIntegrationTest {
     static final String DECK_KEY = "deck-key";
@@ -129,11 +127,13 @@ class DeckOpenAiIntegrationTest {
     }
 
     @Test
-    void theProfilesAreTheProvidersModels() throws Exception {
+    void theProfilesAreTheDeploymentsOnTheProvider() throws Exception {
         final var profile = send("GET", "/model-profiles", null).json().path("profiles").get(0);
         assertThat(profile.path("id").asString()).isEqualTo("nebius/Qwen3-30B");
+        assertThat(profile.path("model").asString()).isEqualTo("Qwen3-30B-Instruct");
         assertThat(profile.path("provider").asString()).isEqualTo("nebius");
-        assertThat(profile.path("quantization").path("format").asString()).isEqualTo("fp8");
+        assertThat(profile.path("quantization").path("format").isMissingNode()).isTrue();
+        assertThat(profile.path("prices").path("cachedInputPerMTok").asDouble()).isEqualTo(0.05);
         assertThat(profile.path("maxLeases").isNull()).isTrue();
     }
 
@@ -145,7 +145,7 @@ class DeckOpenAiIntegrationTest {
         assertThat(response.body()).isEqualTo(CHUNK + USAGE + DONE);
         PROVIDER.verify(postRequestedFor(urlEqualTo("/v1/chat/completions"))
                 .withHeader("Authorization", equalTo(CREDENTIAL))
-                .withRequestBody(matchingJsonPath("$.model", equalTo("Qwen3-30B")))
+                .withRequestBody(matchingJsonPath("$.model", equalTo("Qwen/Qwen3-30B")))
                 .withRequestBody(matchingJsonPath("$.stream", equalTo("true")))
                 .withRequestBody(matchingJsonPath("$.stream_options.include_usage", equalTo("true")))
                 .withRequestBody(matchingJsonPath("$.temperature", equalTo("0.2"))));

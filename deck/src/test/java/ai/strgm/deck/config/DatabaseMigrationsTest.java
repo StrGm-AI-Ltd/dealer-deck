@@ -15,8 +15,10 @@ class DatabaseMigrationsTest {
     private static final DeploymentMigrationsProperties TEST_DEPLOYMENT =
             new DeploymentMigrationsProperties(List.of("classpath:db/test-deployment"));
     private static final DeploymentMigrationsProperties NO_DEPLOYMENT = new DeploymentMigrationsProperties(List.of());
-    /** A migration of DECK's that comes after the deployment's have run: version 2, in a location of its own. */
+    /** A migration of DECK's that comes after the deployment's have run, in a location of its own. */
     private static final String LATER_MIGRATION = "classpath:db/test-later-migration";
+    /** The later migration's version: after any of DECK's own. */
+    private static final String LATER_VERSION = "1000";
 
     @BeforeEach
     void startFromAnEmptyDatabase() {
@@ -55,7 +57,7 @@ class DatabaseMigrationsTest {
             final var flyway = TestDatabase.flyway(LATER_MIGRATION);
             DatabaseMigrations.migrate(flyway, TEST_DEPLOYMENT);
 
-            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("2");
+            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo(LATER_VERSION);
             assertThat(appliedDeploymentVersions()).containsExactly("0", "1");
         } finally {
             forgetTheLaterMigration();
@@ -77,7 +79,7 @@ class DatabaseMigrationsTest {
         dslContext.dropTableIfExists(DSL.name("deck", "later_migration"))
                 .execute();
         dslContext.deleteFrom(DSL.table(DSL.name("public", "flyway_schema_history")))
-                .where(DSL.field("version", String.class).eq("2"))
+                .where(DSL.field("version", String.class).eq(LATER_VERSION))
                 .execute();
     }
 }

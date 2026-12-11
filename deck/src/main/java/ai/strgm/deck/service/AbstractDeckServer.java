@@ -12,6 +12,7 @@ import ai.strgm.deck.model.LeaseSnapshot;
 import ai.strgm.types.LeaseId;
 import ai.strgm.types.ProfileId;
 import ai.strgm.types.SessionRef;
+import ai.strgm.types.TokenPrices;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,14 +79,17 @@ public abstract class AbstractDeckServer implements DeckServer {
         }
     }
 
-    /** Stores a new lease. For {@link #grantLease}, which runs under the lock. */
+    /**
+     * Stores a new lease, with its profile's prices in force. For {@link #grantLease}, which runs under the lock.
+     */
     protected LeaseRecord registerLease(
             final ProfileId profileId,
+            final TokenPrices prices,
             final SessionRef sessionRef,
             final LeaseState state
     ) {
         synchronized (lock) {
-            final var leaseRecord = new LeaseRecord(profileId, sessionRef, state);
+            final var leaseRecord = new LeaseRecord(profileId, prices, sessionRef, state);
             leases.put(leaseRecord.id(), leaseRecord);
             return leaseRecord;
         }
@@ -124,6 +128,14 @@ public abstract class AbstractDeckServer implements DeckServer {
                     .map(LeaseRecord::snapshot)
                     .toList();
         }
+    }
+
+    /** What every lease has cost, each at the prices in force when it was granted. */
+    // TODO(#104): a money amount with its currency, instead of a bare double
+    protected double spendUsd() {
+        return allLeases().stream()
+                .mapToDouble(LeaseSnapshot::costUsd)
+                .sum();
     }
 
     /** The most recent leases ({@code deck.recent-leases}), oldest first, for {@link #state()}. */

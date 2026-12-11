@@ -3,6 +3,7 @@ package ai.strgm.deck.model;
 import ai.strgm.deck.api.model.Readiness;
 import ai.strgm.types.ModelName;
 import ai.strgm.types.ProfileId;
+import ai.strgm.types.TokenPrices;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -35,7 +36,13 @@ public record OfferedProfile(
 
     /** Prices per million tokens. */
     // TODO(#104): money amounts with their currency, instead of bare doubles in an implied currency
-    public record Prices(double inputPerMTok, double cachedInputPerMTok, double outputPerMTok) {}
+    public record Prices(double inputPerMTok, double cachedInputPerMTok, double outputPerMTok) {
+
+        /** A profile's prices in force, as the API reports them. */
+        public static Prices of(final TokenPrices tokenPrices) {
+            return new Prices(tokenPrices.inputPerMTok(), tokenPrices.cachedInputPerMTok(), tokenPrices.outputPerMTok());
+        }
+    }
 
     /** The prefill and decode speeds at a context size. */
     public record SpeedPoint(
