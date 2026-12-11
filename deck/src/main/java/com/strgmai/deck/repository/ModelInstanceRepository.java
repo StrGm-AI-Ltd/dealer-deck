@@ -99,9 +99,9 @@ public class ModelInstanceRepository {
         final var parts = multiset(select(MODEL_INSTANCE_WORKER.WORKER_ID, MODEL_INSTANCE_WORKER.ROLE, MODEL_INSTANCE_WORKER.MEMORY_BYTES,
                         MODEL_INSTANCE_WORKER.SHARE)
                 .from(MODEL_INSTANCE_WORKER)
-                .where(MODEL_INSTANCE_WORKER.MODEL_INSTANCE_ID.eq(MODEL_INSTANCE.ID))
-                // the MAIN part first, then the helpers, the largest share first
-                .orderBy(MODEL_INSTANCE_WORKER.ROLE.desc(), MODEL_INSTANCE_WORKER.SHARE.desc(), MODEL_INSTANCE_WORKER.WORKER_ID))
+                // no ORDER BY: jOOQ aggregates these rows into JSON, whose input order PostgreSQL leaves unspecified, so
+                // ModelInstance orders its parts itself
+                .where(MODEL_INSTANCE_WORKER.MODEL_INSTANCE_ID.eq(MODEL_INSTANCE.ID)))
                 .convertFrom(partRows -> partRows.map(partRow -> new ModelInstancePart(new WorkerId(partRow.value1()),
                         InstanceRole.valueOf(partRow.value2()), partRow.value3(), new Share(partRow.value4().doubleValue()))));
         return dslContext.select(MODEL_INSTANCE.ID, MODEL_PROFILE.NAME, MODEL_INSTANCE.STATE, MODEL_INSTANCE.ADDRESS, MODEL_INSTANCE.CREATED_AT,

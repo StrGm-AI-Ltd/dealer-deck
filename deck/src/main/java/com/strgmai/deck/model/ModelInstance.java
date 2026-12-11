@@ -1,9 +1,14 @@
 package com.strgmai.deck.model;
 
+import static java.util.Comparator.comparing;
+import static java.util.Comparator.reverseOrder;
+
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ProfileId;
+import com.strgmai.worker.api.model.InstanceRole;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -12,7 +17,8 @@ import org.jspecify.annotations.Nullable;
  *
  * @param address where its main part answers, once it's running
  * @param lastUsedAt when a lease last used it: the one unused longest is stopped first
- * @param parts its part on each of its workers, the MAIN part first, which never change
+ * @param parts its part on each of its workers, which never change: the MAIN part first, then the helpers, the largest
+ *        share first, whatever order they're given in
  */
 public record ModelInstance(
         ModelInstanceId id,
@@ -24,7 +30,14 @@ public record ModelInstance(
         @Nullable Instant stoppedAt,
         List<ModelInstancePart> parts
 ) {
+    /** The MAIN part first (false sorts before true), then the largest share, then the worker's id, so ties keep one order. */
+    private static final Comparator<ModelInstancePart> MAIN_PART_FIRST = comparing((ModelInstancePart part) -> part.role() != InstanceRole.MAIN)
+            .thenComparing(part -> part.share().value(), reverseOrder())
+            .thenComparing(part -> part.workerId().value());
+
     public ModelInstance {
-        parts = List.copyOf(parts);
+        parts = parts.stream()
+                .sorted(MAIN_PART_FIRST)
+                .toList();
     }
 }
