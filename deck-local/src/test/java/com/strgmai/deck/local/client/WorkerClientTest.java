@@ -11,6 +11,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static java.lang.System.nanoTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -44,6 +45,10 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 class WorkerClientTest {
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
     private static final WorkerTimeouts TIMEOUTS = new WorkerTimeouts(TIMEOUT, TIMEOUT);
+    private static final Duration SHORT = Duration.ofMillis(300);
+    private static final int SLOW_ANSWER_MILLIS = 8000;
+    /** An address in a range no network routes (RFC 5737's TEST-NET-1), so a connection to it is never accepted. */
+    private static final String UNROUTABLE_URL = "http://192.0.2.1:80";
     /** A port nothing listens on, so a connection to it is refused at once. */
     private static final String CLOSED_PORT_URL = "http://127.0.0.1:1";
     private static final String WORKER_KEY = "the-worker-key";
@@ -200,6 +205,28 @@ class WorkerClientTest {
         assertThatThrownBy(nowhere::resources)
                 .isInstanceOf(WorkerConnectionException.class)
                 .hasMessage("Worker program at " + CLOSED_PORT_URL + " unreachable");
+    }
+
+    /** A worker that doesn't answer in time is as good as unreachable: DECK isn't held up. */
+    @Test
+    void aWorkerThatDoesntAnswerInTimeFails() {
+        WORKER.stubFor(get("/instances").willReturn(okJson("{\"instances\": []}").withFixedDelay(SLOW_ANSWER_MILLIS)));
+        final var impatient = new WorkerClient(new WorkerEndpoint(WORKER.baseUrl(), WORKER_KEY), new WorkerTimeouts(TIMEOUT, SHORT));
+
+        assertThatThrownBy(impatient::instances).isInstanceOf(WorkerConnectionException.class);
+    }
+
+    /** Connecting to an address nothing answers on gives up after the connect timeout. */
+    @Test
+    void aWorkerThatDoesntAcceptTheConnectionInTimeFails() {
+        // a first call loads the HTTP stack and warms up WireMock, so the time measured is only the connection attempt's
+        WORKER.stubFor(get("/instances").willReturn(okJson("{\"instances\": []}")));
+        workerClient.instances();
+        final var nowhere = new WorkerClient(new WorkerEndpoint(UNROUTABLE_URL, WORKER_KEY), new WorkerTimeouts(SHORT, TIMEOUT));
+        final var started = nanoTime();
+
+        assertThatThrownBy(nowhere::instances).isInstanceOf(WorkerConnectionException.class);
+        assertThat(Duration.ofNanos(nanoTime() - started)).isLessThan(TIMEOUT);
     }
 
     @Test
