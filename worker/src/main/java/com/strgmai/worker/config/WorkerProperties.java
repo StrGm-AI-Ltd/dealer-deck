@@ -39,6 +39,7 @@ public record WorkerProperties(
         Link link,
         Gpu gpu,
         long storageReadBytesPerSecond,
+        // TODO(#204): QuarkStar as a second inference engine, beside llama.cpp (v0.7)
         LlamaCpp llamaCpp,
         PortRange mainPorts,
         PortRange helperPorts,
@@ -47,6 +48,7 @@ public record WorkerProperties(
         Duration readinessInterval,
         Duration probeTimeout,
         Duration stopGrace,
+        // TODO(#204): each model's inference engine, which the worker receives (v0.7)
         @DefaultValue Map<WorkerModelName, WorkerModel> models
 ) {
     /** The link a worker uses for inference: its address on it, and its speed each way, measured beforehand. */

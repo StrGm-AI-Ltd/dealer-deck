@@ -18,6 +18,7 @@ import org.springframework.web.client.RestClientException;
  * Asks an inference server whether it's ready. {@code llama-server} answers {@code /health} with 200 once its model
  * has loaded, and 503 before; {@code rpc-server} is ready once it accepts a connection.
  */
+// TODO(#204): how each engine says it's ready, e.g. QuarkStar's
 @Component
 public class InferenceServerProbe implements ReadinessProbe {
     private static final Logger log = LoggerFactory.getLogger(InferenceServerProbe.class);

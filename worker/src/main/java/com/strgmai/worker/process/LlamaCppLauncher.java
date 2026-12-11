@@ -20,6 +20,7 @@ import org.springframework.stereotype.Component;
  * outlives the worker, which finds it again after it restarts: by its id, and only while its command line still names
  * the instance's server and port, so a process that took the id after the server ended is never taken for it.
  */
+// TODO(#204): a launcher for each engine the worker runs, chosen by the model's engine
 @Component
 public class LlamaCppLauncher implements InferenceServerLauncher {
     private static final Logger log = LoggerFactory.getLogger(LlamaCppLauncher.class);
