@@ -25,6 +25,7 @@ import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.file.Files;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,29 +42,35 @@ import tools.jackson.databind.json.JsonMapper;
  * how it relays the provider's stream, and how each of the provider's failures reaches DEALER. Every response DECK
  * gives is checked against the DECK document.
  */
-@SpringBootTest(classes = DeckOpenAiApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"deck.deployment-migrations.locations=classpath:db/test-deployment", 
-        "deck.server-name=nebius", "deck.api-key=" + DeckOpenAiIntegrationTest.DECK_KEY, "deck.upstream.provider=nebius",
-        "deck.upstream.models[0].model=Qwen3-30B", "deck.upstream.models[0].context-window=262144", "deck.upstream.models[0].input-per-m-tok=0.1",
-        "deck.upstream.models[0].cached-input-per-m-tok=0.05", "deck.upstream.models[0].output-per-m-tok=0.3",
-        "deck.upstream.models[0].quantization=fp8", "deck.upstream.models[0].bits-per-weight=8"})
+@SpringBootTest(classes = DeckOpenAiApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "deck.server-name=nebius", "deck.api-key=" + DeckOpenAiIntegrationTest.DECK_KEY})
 @Import(TestDatabaseConfiguration.class)
 class DeckOpenAiIntegrationTest {
     static final String DECK_KEY = "deck-key";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().version(HTTP_1_1).build();
     private static final String CREDENTIAL = "Bearer provider-key";
-    private static final String CHUNK = "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"Qwen3-30B\","
-            + "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}\n\n";
-    private static final String USAGE = "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"Qwen3-30B\",\"choices\":[],"
-            + "\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":500,\"total_tokens\":1500,\"prompt_tokens_details\":{\"cached_tokens\":200}}}\n\n";
+    /** The provider's name for the model, which never leaves DECK, and its definition's, which DECK's chunks carry. */
+    private static final String UPSTREAM_MODEL = "Qwen/Qwen3-30B";
+    private static final String DEFINITION = "Qwen3-30B-Instruct";
+    private static final String CHUNK = chunk(UPSTREAM_MODEL);
+    private static final String USAGE = usage(UPSTREAM_MODEL);
     private static final String DONE = "data: [DONE]\n\n";
 
     @RegisterExtension
     static final WireMockExtension PROVIDER = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
 
+    /**
+     * The provider in the server's settings is the stand-in, whose address is known only once it has started: this
+     * deployment's first migration is written here, and its profiles come from {@code db/test-profiles}.
+     */
     @DynamicPropertySource
-    static void theProviderIsTheStandIn(final DynamicPropertyRegistry registry) {
-        registry.add("deck.upstream.base-url", () -> PROVIDER.baseUrl() + "/v1");
+    static void theProviderIsTheStandIn(final DynamicPropertyRegistry registry) throws IOException {
+        final var settings = Files.createTempDirectory("deck-openai-deployment");
+        Files.writeString(settings.resolve("V1__deck_settings.sql"), "INSERT INTO deck.deck_settings "
+                + "(server_type, currency, upstream_provider, upstream_base_url) "
+                + "VALUES ('EXTERNAL', 'USD', 'nebius', '" + PROVIDER.baseUrl() + "/v1');\n");
+        registry.add("deck.deployment-migrations.locations", () -> "filesystem:" + settings + ",classpath:db/test-profiles");
     }
 
     @LocalServerPort
@@ -129,23 +136,36 @@ class DeckOpenAiIntegrationTest {
     }
 
     @Test
-    void theProfilesAreTheProvidersModels() throws Exception {
+    void theProfilesAreTheDeploymentsOnTheProvider() throws Exception {
         final var profile = send("GET", "/model-profiles", null).json().path("profiles").get(0);
         assertThat(profile.path("id").asString()).isEqualTo("nebius/Qwen3-30B");
+        assertThat(profile.path("model").asString()).isEqualTo("Qwen3-30B-Instruct");
         assertThat(profile.path("provider").asString()).isEqualTo("nebius");
-        assertThat(profile.path("quantization").path("format").asString()).isEqualTo("fp8");
+        assertThat(profile.path("quantization").path("format").isMissingNode()).isTrue();
+        assertThat(profile.path("prices").path("cachedInputPerMTok").asDouble()).isEqualTo(0.05);
         assertThat(profile.path("maxLeases").isNull()).isTrue();
     }
 
+    private static String chunk(final String modelName) {
+        return "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"" + modelName + "\","
+                + "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}\n\n";
+    }
+
+    private static String usage(final String modelName) {
+        return "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"" + modelName + "\",\"choices\":[],"
+                + "\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":500,\"total_tokens\":1500,\"prompt_tokens_details\":{\"cached_tokens\":200}}}\n\n";
+    }
+
+    /** DECK asks for the provider's name for the model, and relays the chunks under the definition's name. */
     @Test
     void aCompletionIsAskedOfTheProviderForTheUpstreamModelAndRelayed() throws Exception {
         providerAnswers(events(CHUNK + USAGE + DONE));
         final var response = chat();
         assertThat(response.status()).isEqualTo(200);
-        assertThat(response.body()).isEqualTo(CHUNK + USAGE + DONE);
+        assertThat(response.body()).isEqualTo(chunk(DEFINITION) + usage(DEFINITION) + DONE).doesNotContain(UPSTREAM_MODEL);
         PROVIDER.verify(postRequestedFor(urlEqualTo("/v1/chat/completions"))
                 .withHeader("Authorization", equalTo(CREDENTIAL))
-                .withRequestBody(matchingJsonPath("$.model", equalTo("Qwen3-30B")))
+                .withRequestBody(matchingJsonPath("$.model", equalTo(UPSTREAM_MODEL)))
                 .withRequestBody(matchingJsonPath("$.stream", equalTo("true")))
                 .withRequestBody(matchingJsonPath("$.stream_options.include_usage", equalTo("true")))
                 .withRequestBody(matchingJsonPath("$.temperature", equalTo("0.2"))));
@@ -205,6 +225,6 @@ class DeckOpenAiIntegrationTest {
         providerAnswers(events(CHUNK));
         final var response = chat();
         assertThat(response.status()).isEqualTo(200);
-        assertThat(response.body()).startsWith(CHUNK).contains("\"type\":\"upstream_error\"").doesNotContain("[DONE]");
+        assertThat(response.body()).startsWith(chunk(DEFINITION)).contains("\"type\":\"upstream_error\"").doesNotContain("[DONE]");
     }
 }

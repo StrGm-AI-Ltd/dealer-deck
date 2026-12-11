@@ -22,8 +22,8 @@ v0.5 was built at a hackathon. The local DECK server is a **simulated stub**; th
 - **Real usage and cost.** The external DECK server forces `stream_options.include_usage`, records prompt,
   cached and completion tokens per lease, and prices them with the model's per-1M-token prices. DEALER
   shows tokens and cost per session in the DEALER UI.
-- **Budgets for expensive models.** Each Nebius model can have an instance budget (`max-leases`): at most
-  N sessions on it at once. Over budget, DECK refuses the lease with the leases in the way, and DEALER
+- **Budgets for expensive models.** Each Nebius profile can have a maximum concurrency (`max_concurrency`): at
+  most N sessions on it at once. Over budget, DECK refuses the lease with the leases in the way, and DEALER
   queues or evicts by client priority, exactly as it does for local hardware.
 - **Credentials.** In v0.5, DEALER holds `NEBIUS_API_KEY` and sends it with each request; the external
   DECK server forwards it and stores nothing. Locking provider credentials inside DECK is planned for v2.
@@ -190,16 +190,30 @@ or changed lines are less than 90% covered.
   - the DECK key;
   - how many recent leases `/metrics/state` reports;
   - for the stub: its time factor, and how long a chat request waits for a lease that's still loading;
-  - under `deck.upstream`: the provider (Nebius by default), its models with their context windows,
-    prices, quantization and `max-leases` budgets, and the timeouts of a chat request to the provider.
+  - under `deck.upstream`: the timeouts of a chat request to the provider.
 
-  To serve a local oMLX model instead, for example. Like every DECK server, it needs a database of its own
-  (`DECK_DB_URL`) and a deployment migration with its settings: a `LOCAL` server's, like the stub's
-  (`deck-stub/src/main/resources/db/stub-deployment`).
+  A DECK server's profiles and their prices are in its database, which the deployment's own migrations fill
+  (`DECK_DEPLOYMENTMIGRATIONS_LOCATIONS`): first its settings, then its models (a copy of the definitions it serves),
+  its profiles and their prices. `deck-openai/deployment-example` has the Nebius server's, and the stub ships its own
+  (`deck-stub/src/main/resources/db/stub-deployment`). Give every row a fixed id, as the examples do, so a database
+  rebuilt from the migrations has the same ones. A profile's id in DECK's API is its name. A profile without a price
+  in force isn't offered; to change a price, add a migration that inserts the new one, from the date it starts. A
+  server that offers no profile at startup logs a warning.
+
+  `deck-openai` sends its requests to the provider in its settings (`upstream_provider` and `upstream_base_url`), and
+  reports the server's type from them. To serve a local oMLX model instead, for example, until the local DECK server
+  is built (#160): like every DECK server, it needs a database of its own (`DECK_DB_URL`) and deployment migrations, a
+  `LOCAL` server's settings with oMLX as its provider, and its profile, like the example's, with oMLX's name for the
+  model as its `upstream_model_name` and the number of requests oMLX serves at once as its `max_concurrency` (v0.5's
+  example used 1). Without a `max_concurrency`, DECK grants leases on the profile without limit.
+
+  ```sql
+  INSERT INTO deck.deck_settings (server_type, currency, upstream_provider, upstream_base_url)
+  VALUES ('LOCAL', 'USD', 'omlx', 'http://127.0.0.1:9191/v1/');
+  ```
 
   ```bash
-  DECK_UPSTREAM_PROVIDER=omlx DECK_UPSTREAM_IMPLEMENTATION=local DECK_UPSTREAM_BASEURL=http://127.0.0.1:9191/v1/ \
-  DECK_UPSTREAM_MODELS_0_MODEL=Qwen3.8-27B-graft DECK_UPSTREAM_MODELS_0_CONTEXTWINDOW=65536 DECK_UPSTREAM_MODELS_0_MAXLEASES=1 \
+  DECK_DB_URL=jdbc:postgresql://localhost:5435/deck DECK_DEPLOYMENTMIGRATIONS_LOCATIONS=filesystem:/path/to/omlx-migrations \
     java -jar deck-openai/build/libs/deck-openai.jar --server.port=8083 --deck.server-name=local
   ```
 

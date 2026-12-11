@@ -1,130 +1,122 @@
 package ai.strgm.deck.openai.service;
 
 import static ai.strgm.util.Nulls.mapNullable;
+import static java.lang.Math.toIntExact;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.time.Instant.now;
 
 import ai.strgm.deck.openai.client.ProviderClient;
-import ai.strgm.deck.openai.config.UpstreamProperties;
+import ai.strgm.deck.openai.model.UpstreamSettings;
 import ai.strgm.deck.service.AbstractDeckServer;
 import ai.strgm.deck.service.ChatStream;
 import ai.strgm.deck.config.DeckProperties;
 import ai.strgm.deck.util.TokenEstimates;
 import ai.strgm.deck.exception.LeaseConflictException;
 import ai.strgm.deck.model.LeaseRecord;
-import ai.strgm.deck.model.LeaseSnapshot;
+import ai.strgm.deck.model.ModelProfile;
 import ai.strgm.deck.model.OfferedProfile;
 import ai.strgm.deck.model.OfferedProfile.Prices;
-import ai.strgm.deck.model.OfferedProfile.Quantization;
 import ai.strgm.deck.model.OfferedProfiles;
 import ai.strgm.deck.exception.ProviderCredentialMissingException;
 import ai.strgm.deck.exception.ProviderStreamFailedException;
 import ai.strgm.deck.mapper.DeckApiMapper;
+import ai.strgm.deck.repository.ModelProfileRepository;
 import ai.strgm.deck.model.ServerState;
 import ai.strgm.deck.exception.UnknownProfileException;
+import ai.strgm.deck.api.model.Implementation;
 import ai.strgm.deck.api.model.LeaseState;
 import ai.strgm.deck.api.model.Readiness;
-import ai.strgm.deck.openai.config.UpstreamProperties.UpstreamModel;
 import ai.strgm.deck.openai.model.ProviderChatEvent;
 import ai.strgm.deck.openai.model.ProviderChatEvent.Kind;
 import ai.strgm.types.ChatRequest;
 import ai.strgm.types.LeaseId;
-import ai.strgm.types.ModelName;
 import ai.strgm.types.ProfileId;
 import ai.strgm.types.SessionRef;
-import ai.strgm.types.TokenPrices;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The DECK server backed by an OpenAI-compatible provider, configured under {@code deck.upstream}: Nebius Token
- * Factory by default (D91, D92), or a server on the operator's own hardware, such as oMLX. The provider manages
- * its own capacity, so profiles are always loaded and leases are granted at once, up to each model's instance
- * budget; a lease carries its session's usage. DECK stores no provider credentials in v0.5: it forwards the one
+ * The DECK server backed by the OpenAI-compatible provider in its settings: Nebius Token Factory (D91, D92), or, until
+ * the local DECK server (#160), a model server on the operator's own hardware, such as oMLX (D396). Its profiles are in its
+ * database. The provider manages its own capacity, so profiles are always loaded and leases are granted at once, up to
+ * each profile's maximum concurrency; a lease carries its session's usage. DECK stores no provider credentials in v0.5: it forwards the one
  * DEALER sends (D104).
  */
 @Component
 public class OpenAiCompatibleServer extends AbstractDeckServer {
 
     private final ProviderClient providerClient;
-    private final UpstreamProperties upstreamProperties;
-    private final String prefix;
+    private final UpstreamSettings upstreamSettings;
+    private final ModelProfileRepository modelProfileRepository;
 
     public OpenAiCompatibleServer(
             final DeckProperties properties,
-            final UpstreamProperties upstreamProperties,
+            final UpstreamSettings upstreamSettings,
+            final ModelProfileRepository modelProfileRepository,
             final ProviderClient providerClient,
             final ObjectMapper mapper
     ) {
         super(properties, mapper);
-        this.upstreamProperties = upstreamProperties;
+        this.upstreamSettings = upstreamSettings;
+        this.modelProfileRepository = modelProfileRepository;
         this.providerClient = providerClient;
-        this.prefix = upstreamProperties.idPrefix() == null ? upstreamProperties.provider() + "/" : upstreamProperties.idPrefix();
     }
 
-    private UpstreamModel upstreamModelFor(final ProfileId profileId) {
-        return upstreamProperties.models().stream()
-                .filter(upstreamModel -> profileId(upstreamModel).equals(profileId))
-                .findFirst()
+    @Override
+    protected ModelProfile profileOnOffer(final ProfileId profileId) {
+        return modelProfileRepository.profileOnOffer(profileId, now())
                 .orElseThrow(() -> new UnknownProfileException(profileId));
     }
 
-    /** A model's profile id, which is also the model name DEALER's clients request: the provider's name, prefixed. */
-    private ProfileId profileId(final UpstreamModel upstreamModel) {
-        return new ProfileId(prefix + upstreamModel.model());
+    private List<OfferedProfile> profiles() {
+        return modelProfileRepository.profilesOnOffer(now()).stream()
+                .map(this::offeredProfile)
+                .toList();
     }
 
-    private List<OfferedProfile> profiles() {
-        return upstreamProperties.models().stream()
-                .map(upstreamModel -> new OfferedProfile(profileId(upstreamModel), new ModelName(prefix + upstreamModel.model()),
-                        upstreamProperties.provider(), upstreamModel.contextWindow(),
-                        mapNullable(upstreamModel.quantization(), quantization -> new Quantization(quantization, upstreamModel.bitsPerWeight())),
-                        Readiness.LOADED, null, List.of(),
-                        new Prices(upstreamModel.inputPerMTok(), upstreamModel.cachedInputPerMTok(), upstreamModel.outputPerMTok()),
-                        upstreamModel.maxLeases(), activeLeaseIds(profileId(upstreamModel)).size(), List.of()))
-                .toList();
+    private OfferedProfile offeredProfile(final ModelProfile profile) {
+        return new OfferedProfile(profile.id(), profile.modelName(), upstreamSettings.provider(), profile.contextWindow(), null,
+                Readiness.LOADED, mapNullable(profile.loadingTime(), loadingTime -> toIntExact(loadingTime.toMillis())), List.of(),
+                Prices.of(profile.prices()), profile.maxConcurrency(), activeLeaseIds(profile.id()).size(), List.of());
+    }
+
+    /** What DEALER is told this server is: its type in its settings. */
+    private Implementation implementation() {
+        return switch (upstreamSettings.serverType()) {
+            case LOCAL -> Implementation.LOCAL;
+            case EXTERNAL -> Implementation.EXTERNAL;
+        };
     }
 
     @Override
     public OfferedProfiles modelProfiles() {
-        return new OfferedProfiles(properties.serverName(), upstreamProperties.implementation(), profiles());
+        return new OfferedProfiles(properties.serverName(), implementation(), profiles());
     }
 
     @Override
-    protected LeaseRecord grantLease(final ProfileId profileId, final SessionRef sessionRef) {
-        final var upstreamModel = upstreamModelFor(profileId);
-        final var activeLeaseIds = activeLeaseIds(profileId);
-        if (leaseBudgetInUse(upstreamModel, activeLeaseIds.size())) {
-            throw new LeaseConflictException("The instance budget of " + profileId + " (" + upstreamModel.maxLeases() + ") is in use",
+    protected LeaseRecord grantLease(final ModelProfile profile, final SessionRef sessionRef) {
+        final var activeLeaseIds = activeLeaseIds(profile.id());
+        if (concurrencyInUse(profile, activeLeaseIds.size())) {
+            throw new LeaseConflictException("The instance budget of " + profile.id() + " (" + profile.maxConcurrency() + ") is in use",
                     activeLeaseIds);
         }
-        return registerLease(profileId, sessionRef, LeaseState.READY);
+        return registerLease(profile, sessionRef, LeaseState.READY);
     }
 
-    /** Whether {@code upstreamModel}'s lease budget, if it has one, is used up by {@code activeLeases}. */
-    private static boolean leaseBudgetInUse(
-            final UpstreamModel upstreamModel,
+    /** Whether {@code profile}'s maximum concurrency, if it has one, is used up by {@code activeLeases}. */
+    private static boolean concurrencyInUse(
+            final ModelProfile profile,
             final int activeLeases
     ) {
-        return upstreamModel.maxLeases() != null && activeLeases >= upstreamModel.maxLeases();
-    }
-
-    // TODO(#104): a money amount with its currency, instead of a bare double
-    private double cost(final LeaseSnapshot lease) {
-        final var upstreamModel = upstreamModelFor(lease.profileId());
-        final var usage = lease.usage();
-        return new TokenPrices(upstreamModel.inputPerMTok(), upstreamModel.cachedInputPerMTok(), upstreamModel.outputPerMTok())
-                .costUsd(usage.promptTokens(), usage.cachedTokens(), usage.completionTokens());
+        return profile.maxConcurrency() != null && activeLeases >= profile.maxConcurrency();
     }
 
     @Override
     public ServerState state() {
-        final var spend = allLeases().stream()
-                .mapToDouble(this::cost)
-                .sum();
-        return new ServerState(properties.serverName(), upstreamProperties.implementation(), upstreamProperties.provider(), profiles(),
-                recentLeases(), List.of(), spend);
+        return new ServerState(properties.serverName(), implementation(), upstreamSettings.provider(), profiles(),
+                recentLeases(), List.of(), spendUsd());
     }
 
     @Override
@@ -137,8 +129,7 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
             throw new ProviderCredentialMissingException();
         }
         final var leaseRecord = activeLeaseRecord(leaseId);
-        final var upstreamModel = upstreamModelFor(leaseRecord.profileId());
-        final var providerEvents = providerClient.openChatStream(providerAuthorization, upstreamModel.model(), chatRequest);
+        final var providerEvents = providerClient.openChatStream(providerAuthorization, leaseRecord.profile(), chatRequest);
         final var promptTokens = TokenEstimates.fromChars(chatRequest.promptChars());
         // A provider stream that breaks off, or ends before the completion does, is a 502 before DECK has sent an
         // event; after that, the status is sent, so it becomes an error event, and the stream ends without [DONE] (#116)
@@ -163,7 +154,7 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
                     }
                 }
                 if (!completionEnded) {
-                    throw new ProviderStreamFailedException("Provider " + upstreamProperties.provider() + "'s stream ended before the completion did");
+                    throw new ProviderStreamFailedException("Provider " + upstreamSettings.provider() + "'s stream ended before the completion did");
                 }
             } catch (ProviderStreamFailedException exception) {
                 if (!sentEvent) {

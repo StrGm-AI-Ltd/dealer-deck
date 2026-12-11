@@ -5,7 +5,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * One server-sent event of the provider's chat completion.
  * <ul>
- * <li>{@code text}: the event as the provider sent it, to relay unchanged.</li>
+ * <li>{@code text}: the event as the provider sent it, to relay, except that its chunks name the model by its
+ * definition's name.</li>
  * <li>{@code kind}: what the event is.</li>
  * <li>{@code usage}: the tokens it reports, if any.</li>
  * <li>{@code contentChars}: the characters of completion text its choices carry, for an estimate when the provider

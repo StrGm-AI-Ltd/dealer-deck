@@ -12,7 +12,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.stream.Stream;
-import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.output.Slf4jLogConsumer;
@@ -33,7 +32,7 @@ import org.testcontainers.utility.MountableFile;
  * test can break either connection;</li>
  * <li>{@code dealer-db}: DEALER's PostgreSQL, in the image the build pins;</li>
  * <li>{@code deck-stub-db} and {@code deck-openai-db}: each DECK server's own PostgreSQL. The stub ships its settings;
- * the OpenAI-compatible DECK gets its own from a deployment migration, as an installation does.</li>
+ * the OpenAI-compatible DECK gets its own, and its profiles, from deployment migrations, as an installation does.</li>
  * </ul>
  * Ryuk, Testcontainers' reaper, removes the containers when the JVM exits.
  */
@@ -44,7 +43,10 @@ final class DealerDeckStack {
     private static final String TOXIPROXY_IMAGE = "ghcr.io/shopify/toxiproxy:2.13.0";
     /** The port each application listens on in its container. */
     private static final int APPLICATION_PORT = 8080;
-    /** Toxiproxy's listening ports: towards the provider, and towards the OpenAI-compatible DECK. */
+    /**
+     * Toxiproxy's listening ports: towards the provider, which the OpenAI-compatible DECK's settings migration names
+     * too, and towards the OpenAI-compatible DECK.
+     */
     private static final int PROVIDER_PROXY_PORT = 8666;
     private static final int DECK_OPENAI_PROXY_PORT = 8667;
     private static final Duration STARTUP_TIMEOUT = Duration.ofMinutes(2);
@@ -59,7 +61,8 @@ final class DealerDeckStack {
     private static final String DECK_DATABASE_PASSWORD = "deck-db-password";
     /** Where the OpenAI-compatible DECK's deployment migrations are, in its container. */
     private static final String DEPLOYMENT_MIGRATIONS = "/deployment";
-    private static final String DEPLOYMENT_SETTINGS = "deck-openai-deployment/V1__deck_settings.sql";
+    /** The OpenAI-compatible DECK's deployment migrations: its settings, then its profiles. */
+    private static final List<String> DEPLOYMENT_MIGRATION_FILES = List.of("V1__deck_settings.sql", "V2__profiles.sql");
 
     static final String DECK_STUB_KEY = "deck-key-stub";
     static final String DECK_OPENAI_KEY = "deck-key-fake";
@@ -68,7 +71,7 @@ final class DealerDeckStack {
     static final String PROVIDER_CREDENTIAL = "provider-secret";
     /** The OpenAI-compatible DECK server's name, and its provider's: its profiles are {@code fake/<model>}. */
     static final String FAKE = "fake";
-    /** The provider's model without a lease limit. */
+    /** The provider's model without a lease limit (its deployment migration's profiles). */
     static final String STREAM_MODEL = "stream";
     /** The provider's model with a budget of one lease, so a second session's request needs an eviction. */
     static final String SINGLE_LEASE_MODEL = "single";
@@ -175,16 +178,11 @@ final class DealerDeckStack {
             throw new UncheckedIOException(exception);
         }
         final var deckStub = withDatabase(application("deck-stub", List.of("--deck.time-factor=1")), "deck-stub-db");
-        final var deckOpenAi = application("deck-openai", Stream.concat(Stream.of(
-                        "--deck.server-name=" + FAKE,
-                        "--deck.api-key=" + DECK_OPENAI_KEY,
-                        "--deck.upstream.provider=" + FAKE,
-                        "--deck.upstream.implementation=local",
-                        "--deck.upstream.base-url=http://toxiproxy:" + PROVIDER_PROXY_PORT + "/v1/"),
-                Stream.of(upstreamModel(0, STREAM_MODEL, null), upstreamModel(1, SINGLE_LEASE_MODEL, 1)).flatMap(List::stream)).toList());
+        final var deckOpenAi = application("deck-openai", List.of("--deck.server-name=" + FAKE, "--deck.api-key=" + DECK_OPENAI_KEY));
         withDatabase(deckOpenAi, "deck-openai-db")
-                .withCopyFileToContainer(MountableFile.forClasspathResource(DEPLOYMENT_SETTINGS), DEPLOYMENT_MIGRATIONS + "/V1__deck_settings.sql")
                 .withEnv("DECK_DEPLOYMENTMIGRATIONS_LOCATIONS", "filesystem:" + DEPLOYMENT_MIGRATIONS);
+        DEPLOYMENT_MIGRATION_FILES.forEach(migration -> deckOpenAi.withCopyFileToContainer(
+                MountableFile.forClasspathResource("deck-openai-deployment/" + migration), DEPLOYMENT_MIGRATIONS + "/" + migration));
         Startables.deepStart(deckStub, deckOpenAi).join();
         final var dealer = application("dealer", List.of(
                         "--dealer.timers.min-lease-seconds=1",
@@ -244,22 +242,6 @@ final class DealerDeckStack {
                 // each application's log goes to the test's log, under the application's name
                 .withLogConsumer(new Slf4jLogConsumer(LoggerFactory.getLogger(application)))
                 .waitingFor(Wait.forHttp("/actuator/health").forStatusCode(200).withStartupTimeout(STARTUP_TIMEOUT));
-    }
-
-    /** The OpenAI-compatible DECK's configuration of one of its provider's models. */
-    private static List<String> upstreamModel(
-            final int index,
-            final String model,
-            final @Nullable Integer maxLeases
-    ) {
-        final var prefix = "--deck.upstream.models[" + index + "].";
-        final var settings = Stream.of(
-                prefix + "model=" + model,
-                prefix + "context-window=65536",
-                prefix + "input-per-m-tok=0.1",
-                prefix + "cached-input-per-m-tok=0.05",
-                prefix + "output-per-m-tok=0.3");
-        return Stream.concat(settings, maxLeases == null ? Stream.empty() : Stream.of(prefix + "max-leases=" + maxLeases)).toList();
     }
 
     private static String postgresImage() {

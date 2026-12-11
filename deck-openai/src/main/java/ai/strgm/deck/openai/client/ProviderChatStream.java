@@ -1,11 +1,13 @@
 package ai.strgm.deck.openai.client;
 
 import static ai.strgm.util.Nulls.mapNullable;
+import static java.util.stream.Collectors.joining;
 
 import ai.strgm.deck.exception.ProviderStreamFailedException;
 import ai.strgm.deck.openai.model.ProviderChatEvent;
 import ai.strgm.deck.openai.model.ProviderChatEvent.Kind;
 import ai.strgm.deck.openai.model.ProviderUsage;
+import ai.strgm.types.ModelName;
 import ai.strgm.util.JsonFields;
 import ai.strgm.util.ServerSentEvent;
 import ai.strgm.util.ServerSentEventReader;
@@ -14,25 +16,35 @@ import java.io.InputStream;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
-/** The provider's server-sent events for one chat completion, read one event at a time. Close it to release the connection. */
+/**
+ * The provider's server-sent events for one chat completion, read one event at a time. Each chunk names the model by
+ * its definition's name, which replaces the provider's own: that never leaves DECK. Close it to release the connection.
+ */
 public final class ProviderChatStream implements AutoCloseable {
     /** The data of the event that ends a successful completion. */
     private static final String DONE_DATA = "[DONE]";
+    private static final String DATA_LINE_PREFIX = "data:";
+    private static final String MODEL_FIELD = "model";
 
     private final ServerSentEventReader events;
     private final ObjectMapper mapper;
     /** Names the provider in errors, e.g. "Provider nebius". */
     private final String providerLabel;
+    /** The name DEALER knows the model by: its definition's. */
+    private final ModelName servedModelName;
 
     ProviderChatStream(
             final InputStream events,
             final ObjectMapper mapper,
-            final String providerLabel
+            final String providerLabel,
+            final ModelName servedModelName
     ) {
         this.events = new ServerSentEventReader(events);
         this.mapper = mapper;
         this.providerLabel = providerLabel;
+        this.servedModelName = servedModelName;
     }
 
     /**
@@ -66,7 +78,31 @@ public final class ProviderChatStream implements AutoCloseable {
                 .mapToLong(choice -> JsonFields.text(choice.path("delta").path("content")).length())
                 .sum();
         final var kind = chunks.stream().anyMatch(chunk -> chunk.path("error").isObject()) ? Kind.ERROR : Kind.CHUNK;
-        return new ProviderChatEvent(event.text(), kind, mapNullable(usageChunk, chunk -> providerUsage(chunk.path("usage"))), contentChars);
+        final var text = chunks.stream().anyMatch(chunk -> chunk.has(MODEL_FIELD)) ? withServedModelName(event.text()) : event.text();
+        return new ProviderChatEvent(text, kind, mapNullable(usageChunk, chunk -> providerUsage(chunk.path("usage"))), contentChars);
+    }
+
+    /** The event's text, each chunk that names a model naming the served one instead; its other lines as they were. */
+    private String withServedModelName(final String eventText) {
+        return eventText.lines()
+                .map(this::withServedModelNameInLine)
+                .collect(joining("\n", "", "\n"));
+    }
+
+    private String withServedModelNameInLine(final String line) {
+        if (!line.startsWith(DATA_LINE_PREFIX)) {
+            return line;
+        }
+        final var eventData = line.substring(DATA_LINE_PREFIX.length()).trim();
+        if (!eventData.startsWith("{")) {
+            return line;
+        }
+        final var chunk = (ObjectNode) mapper.readTree(eventData);
+        if (!chunk.has(MODEL_FIELD)) {
+            return line;
+        }
+        chunk.put(MODEL_FIELD, servedModelName.value());
+        return DATA_LINE_PREFIX + " " + chunk;
     }
 
     private static ProviderUsage providerUsage(final JsonNode usage) {

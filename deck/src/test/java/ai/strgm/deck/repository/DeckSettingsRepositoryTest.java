@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 class DeckSettingsRepositoryTest {
     private static final UUID DEALERS_ID = UUID.fromString("019b0c2e-4f1a-7b3c-8d2e-1a2b3c4d5e6f");
     private static final String NEBIUS_URL = "https://api.tokenfactory.nebius.com/v1/";
+    private static final String OMLX_URL = "http://127.0.0.1:9191/v1/";
     private static final long CATALOGUE_VERSION = 3;
     private static final long LEASE_LIST_VERSION = 7;
 
@@ -66,13 +67,35 @@ class DeckSettingsRepositoryTest {
         assertThatThrownBy(() -> insertLocal("EUR")).isInstanceOf(IntegrityConstraintViolationException.class);
     }
 
+    /** D396: until the local DECK server (#160), a LOCAL server may front a model server on the operator's machines. */
     @Test
-    void aLocalServerHasNoProvider() {
+    void aLocalServerMayFrontAModelServerWithItsAddress() {
+        TestDatabase.dslContext()
+                .insertInto(DECK_SETTINGS)
+                .set(DECK_SETTINGS.SERVER_TYPE, "LOCAL")
+                .set(DECK_SETTINGS.CURRENCY, "USD")
+                .set(DECK_SETTINGS.UPSTREAM_PROVIDER, "omlx")
+                .set(DECK_SETTINGS.UPSTREAM_BASE_URL, OMLX_URL)
+                .execute();
+
+        assertThat(repository.settings()).contains(new DeckSettings(ServerType.LOCAL, Currency.getInstance("USD"),
+                null, null, null, "omlx", URI.create(OMLX_URL)));
+    }
+
+    @Test
+    void aLocalServerHasAProviderOnlyWithItsAddress() {
         assertThatThrownBy(() -> TestDatabase.dslContext()
                 .insertInto(DECK_SETTINGS)
                 .set(DECK_SETTINGS.SERVER_TYPE, "LOCAL")
                 .set(DECK_SETTINGS.CURRENCY, "USD")
-                .set(DECK_SETTINGS.UPSTREAM_PROVIDER, "nebius")
+                .set(DECK_SETTINGS.UPSTREAM_PROVIDER, "omlx")
+                .execute())
+                .isInstanceOf(IntegrityConstraintViolationException.class);
+        assertThatThrownBy(() -> TestDatabase.dslContext()
+                .insertInto(DECK_SETTINGS)
+                .set(DECK_SETTINGS.SERVER_TYPE, "LOCAL")
+                .set(DECK_SETTINGS.CURRENCY, "USD")
+                .set(DECK_SETTINGS.UPSTREAM_BASE_URL, OMLX_URL)
                 .execute())
                 .isInstanceOf(IntegrityConstraintViolationException.class);
     }

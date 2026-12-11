@@ -38,6 +38,7 @@ import ai.strgm.types.ModelName;
 import ai.strgm.types.ProfileId;
 import ai.strgm.types.ServerName;
 import ai.strgm.types.SessionRef;
+import ai.strgm.types.TokenPrices;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -73,7 +74,7 @@ class DeckWebIntegrationTest {
     private static final ProfileId PROFILE_ID = new ProfileId("small-a");
     private static final SessionRef SESSION_REF = new SessionRef("agent-a/s-1");
     private static final LeaseSnapshot LEASE = new LeaseSnapshot(LEASE_ID, PROFILE_ID, LeaseState.READY, SESSION_REF, Instant.ofEpochMilli(1000),
-            Instant.ofEpochMilli(2000), new TokenUsage(10, 0, 5, false));
+            Instant.ofEpochMilli(2000), new TokenUsage(10, 0, 5, false), TokenPrices.NONE);
     private static final OfferedProfile PROFILE = new OfferedProfile(PROFILE_ID, new ModelName("stub/small-a"), null, 32768, null, Readiness.LOADED,
             3000, List.of(), new Prices(0.1, 0.05, 0.3), null, 1, List.of());
     private static final String CHAT_REQUEST = "{\"model\": \"small-a\", \"stream\": true, \"messages\": [{\"role\": \"user\", \"content\": \"Hi\"}]}";

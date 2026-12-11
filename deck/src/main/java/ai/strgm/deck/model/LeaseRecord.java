@@ -13,7 +13,8 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A lease a DECK server has granted. Its id, profile and session never change. Its state and usage do, and only
+ * A lease a DECK server has granted. Its id, profile and session never change: it keeps its profile, prices included,
+ * as it was when the lease was granted, so a chat on it needs nothing from the database. Its state and usage do, and only
  * {@code AbstractDeckServer} changes or reads them, under its lock: this class isn't thread-safe on its own.
  */
 public final class LeaseRecord {
@@ -21,7 +22,7 @@ public final class LeaseRecord {
     private static final int ID_LENGTH = 8;
 
     private final LeaseId id = new LeaseId("lease-" + randomUUID().toString().substring(0, ID_LENGTH));
-    private final ProfileId profileId;
+    private final ModelProfile profile;
     private final SessionRef sessionRef;
     private final Instant createdAt = now();
     private LeaseState state;
@@ -32,11 +33,11 @@ public final class LeaseRecord {
     private boolean estimated;
 
     public LeaseRecord(
-            final ProfileId profileId,
+            final ModelProfile profile,
             final SessionRef sessionRef,
             final LeaseState state
     ) {
-        this.profileId = profileId;
+        this.profile = profile;
         this.sessionRef = sessionRef;
         this.state = state;
         if (state == LeaseState.READY) {
@@ -49,7 +50,12 @@ public final class LeaseRecord {
     }
 
     public ProfileId profileId() {
-        return profileId;
+        return profile.id();
+    }
+
+    /** The profile as it was when the lease was granted. */
+    public ModelProfile profile() {
+        return profile;
     }
 
     public SessionRef sessionRef() {
@@ -93,7 +99,7 @@ public final class LeaseRecord {
 
     /** The lease as it is now, for reading outside the lock. */
     public LeaseSnapshot snapshot() {
-        return new LeaseSnapshot(id, profileId, state, sessionRef, createdAt, readyAt,
-                new TokenUsage(promptTokens, cachedTokens, completionTokens, estimated));
+        return new LeaseSnapshot(id, profile.id(), state, sessionRef, createdAt, readyAt,
+                new TokenUsage(promptTokens, cachedTokens, completionTokens, estimated), profile.prices());
     }
 }

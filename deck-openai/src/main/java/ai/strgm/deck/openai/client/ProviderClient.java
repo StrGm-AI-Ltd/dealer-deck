@@ -7,9 +7,10 @@ import static org.springframework.http.HttpStatus.OK;
 import ai.strgm.deck.exception.ProviderErrorException;
 import ai.strgm.deck.exception.ProviderErrorException.Reason;
 import ai.strgm.deck.exception.ProviderUnreachableException;
+import ai.strgm.deck.model.ModelProfile;
 import ai.strgm.deck.openai.config.UpstreamProperties;
+import ai.strgm.deck.openai.model.UpstreamSettings;
 import ai.strgm.types.ChatRequest;
-import ai.strgm.types.ModelName;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.http.HttpClient;
@@ -26,7 +27,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * A client of the OpenAI-compatible provider configured under {@code deck.upstream}, with its streamed chat completion
+ * A client of the OpenAI-compatible provider in the server's settings, with its streamed chat completion
  * as a Java method. It hides the HTTP underneath:
  * <ul>
  * <li>the request body, and the credential DEALER forwarded;</li>
@@ -41,14 +42,19 @@ public class ProviderClient {
     private final ObjectMapper mapper;
     private final ProviderChatApi providerChatApi;
 
-    public ProviderClient(final UpstreamProperties upstreamProperties, final ObjectMapper mapper) {
-        this.providerLabel = "Provider " + upstreamProperties.provider();
+    public ProviderClient(
+            final UpstreamSettings upstreamSettings,
+            final UpstreamProperties upstreamProperties,
+            final ObjectMapper mapper
+    ) {
+        this.providerLabel = "Provider " + upstreamSettings.provider();
         this.mapper = mapper;
         final var requests = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(upstreamProperties.connectTimeoutSeconds())).build());
         requests.setReadTimeout(Duration.ofMinutes(upstreamProperties.requestTimeoutMinutes()));
         // the chat path is relative to the base URL, which may or may not end in a slash
-        final var baseUrl = upstreamProperties.baseUrl().endsWith("/") ? upstreamProperties.baseUrl() : upstreamProperties.baseUrl() + "/";
+        final var providerAddress = upstreamSettings.baseUrl().toString();
+        final var baseUrl = providerAddress.endsWith("/") ? providerAddress : providerAddress + "/";
         final var restClient = RestClient.builder().requestFactory(requests).baseUrl(baseUrl)
                 .defaultStatusHandler(status -> !status.isSameCodeAs(OK), (providerRequest, providerResponse) -> {
                     throw providerError(providerResponse);
@@ -58,22 +64,23 @@ public class ProviderClient {
     }
 
     /**
-     * Opens a streamed chat completion of {@code upstreamModel} with the credential DEALER forwarded. It asks the
-     * provider to report the tokens used, which the events carry. Close the stream once it's read.
+     * Opens a streamed chat completion of {@code profile}'s model, under the provider's name for it, with the credential
+     * DEALER forwarded. It asks the provider to report the tokens used, which the events carry. The events name the
+     * model by its definition's name, never the provider's. Close the stream once it's read.
      */
     public ProviderChatStream openChatStream(
             final String providerAuthorization,
-            final ModelName upstreamModel,
+            final ModelProfile profile,
             final ChatRequest chatRequest
     ) {
         final var providerRequest = (ObjectNode) mapper.readTree(chatRequest.json());
-        providerRequest.put("model", upstreamModel.value());
+        providerRequest.put("model", profile.upstreamModelName().value());
         providerRequest.put("stream", true);
         providerRequest.putObject("stream_options").put("include_usage", true);
         try {
             final var events = providerChatApi.openChatStream(providerAuthorization, providerRequest.toString());
             // an empty body is a stream that ended at once, before the completion did
-            return new ProviderChatStream(events == null ? InputStream.nullInputStream() : events, mapper, providerLabel);
+            return new ProviderChatStream(events == null ? InputStream.nullInputStream() : events, mapper, providerLabel, profile.modelName());
         } catch (ResourceAccessException exception) {
             // the connection failure's own message, not the wrapper's; a refused connection's has none, so its name
             final var cause = exception.getCause();

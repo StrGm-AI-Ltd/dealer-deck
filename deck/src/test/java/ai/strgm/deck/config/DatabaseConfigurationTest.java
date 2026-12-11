@@ -39,7 +39,7 @@ class DatabaseConfigurationTest {
 
     @Test
     void decksAndTheDeploymentsMigrationsRanAtStartup() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("1");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("3");
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(dslContext.meta().getTables(DEPLOYMENT_HISTORY_TABLE)).hasSize(1);
         assertThat(dslContext.fetchCount(DECK_SETTINGS)).isEqualTo(1);
