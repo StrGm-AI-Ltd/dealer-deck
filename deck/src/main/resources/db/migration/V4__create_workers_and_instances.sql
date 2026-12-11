@@ -14,7 +14,7 @@ CREATE TABLE deck.worker (
     address text NOT NULL CHECK (address ~ '^https?://'),
     -- the file the program's key is read from
     key_ref text NOT NULL,
-    -- the memory its models can use
+    -- the memory its models can use in all; its free memory is this less the parts of the instances on it that have a lease
     memory_bytes bigint NOT NULL CHECK (memory_bytes > 0),
     state text NOT NULL DEFAULT 'ACTIVE' CHECK (state IN ('ACTIVE', 'DISABLED'))
 );
