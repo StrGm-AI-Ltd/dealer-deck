@@ -1,0 +1,58 @@
+package com.strgmai.worker.process;
+
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.strgmai.types.WorkerModelName;
+import com.strgmai.worker.WorkerFixtures;
+import com.strgmai.worker.config.WorkerProperties;
+import com.strgmai.worker.config.WorkerProperties.WorkerModel;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** llama.cpp's rules for a model's arguments, checked when the worker starts. */
+class LlamaCppArgumentsTest {
+    private static final WorkerModelName QWEN = new WorkerModelName("qwen3-8b");
+    private static final Path MODEL_FILE = Path.of("/models/qwen3-8b.gguf");
+
+    @TempDir
+    private Path directory;
+
+    private static void assertRefused(final WorkerModel workerModel) {
+        assertThatThrownBy(() -> LlamaCppArguments.check(Map.of(QWEN, workerModel)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("Model qwen3-8b's arguments ");
+    }
+
+    /** D398: llama.cpp's own memory fit places the layers; an argument that sets the placement would turn it off. */
+    @Test
+    void aModelsArgumentsMustntSetHowItsLayersArePlacedHoweverTheyreSpelt() {
+        LlamaCppArguments.PLACEMENT_ARGS.forEach(placementArg -> assertRefused(new WorkerModel(MODEL_FILE, List.of(placementArg, "1"), List.of())));
+        List.of("--n_gpu_layers", "--tensor_split=0.4,0.6", "--n_cpu_moe", "--split-mode=row")
+                .forEach(spelling -> assertRefused(new WorkerModel(MODEL_FILE, List.of(spelling), List.of())));
+        assertThatCode(() -> LlamaCppArguments.check(Map.of(QWEN, new WorkerModel(MODEL_FILE, List.of("--jinja", "-lm", "mmap"), List.of("--cache")))))
+                .doesNotThrowAnyException();
+    }
+
+    /** A model's arguments come after the worker's, and llama.cpp takes the last value: they mustn't override them. */
+    @Test
+    void aModelsArgumentsMustntSetWhatTheWorkerSets() {
+        LlamaCppArguments.MAIN_ARGS_THE_WORKER_SETS.forEach(arg -> assertRefused(new WorkerModel(MODEL_FILE, List.of(arg, "x"), List.of())));
+        LlamaCppArguments.HELPER_ARGS_THE_WORKER_SETS.forEach(arg -> assertRefused(new WorkerModel(MODEL_FILE, List.of(), List.of(arg, "x"))));
+    }
+
+    /** A model that breaks llama.cpp's rules stops the worker at startup, when the launcher is made. */
+    @Test
+    void aModelThatBreaksTheRulesStopsTheWorker() {
+        final var properties = WorkerFixtures.properties(directory);
+        final var withAPlacement = new WorkerProperties(properties.keyFile(), properties.inferenceKeyFile(), properties.host(), properties.link(),
+                properties.gpu(), properties.storageReadBytesPerSecond(), properties.llamaCpp(), properties.mainPorts(), properties.helperPorts(),
+                properties.stateFile(), properties.logDirectory(), properties.readinessInterval(), properties.probeTimeout(), properties.stopGrace(),
+                Map.of(QWEN, new WorkerModel(MODEL_FILE, List.of("-ngl", "999"), List.of())));
+
+        assertThatThrownBy(() -> new LlamaCppLauncher(withAPlacement)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("-ngl");
+    }
+}
