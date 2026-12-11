@@ -51,6 +51,17 @@ class ProviderChatStreamTest {
         }
     }
 
+    /** In an event with several data lines, only a chunk that names a model changes; the others stay as they were. */
+    @Test
+    void onlyTheChunksThatNameAModelChange() throws IOException {
+        try (var stream = ProviderChatStreams.of("data: {\"model\":\"Qwen/Qwen3-30B-A3B\",\"choices\":[]}\ndata: {\"choices\":[]}\ndata: hello\n\n")) {
+            final var event = stream.nextEvent();
+            assertThat(event).isNotNull();
+            assertThat(event.text()).isEqualTo("data: {\"model\":\"" + ProviderChatStreams.SERVED_MODEL_NAME + "\",\"choices\":[]}\n"
+                    + "data: {\"choices\":[]}\ndata: hello\n\n");
+        }
+    }
+
     @Test
     void anErrorEventIsAnError() throws IOException {
         try (var stream = ProviderChatStreams.of("data: {\"error\":{\"message\":\"overloaded\",\"type\":\"server_error\"}}\n\n")) {
