@@ -3,13 +3,15 @@ package com.strgmai.deck.model;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.strgmai.types.Share;
+import com.strgmai.worker.api.model.InstanceRole;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-/** A worker, its parts of instances, and their names and bounds. */
+/** A worker, an instance's part on it, and their names and bounds. */
 class WorkerTest {
     private static final WorkerId BOARD_1 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1"));
     private static final Map<Engine, Path> LLAMA_CPP_KEY = Map.of(Engine.LLAMA_CPP, Path.of("/etc/deck/llama-cpp.key"));
@@ -29,11 +31,9 @@ class WorkerTest {
     }
 
     @Test
-    void anInstancePartHasMemoryAndAShareUpTo1() {
-        assertThat(new InstancePart(BOARD_1, 1, 1).share()).isEqualTo(1);
-        assertThatThrownBy(() -> new InstancePart(BOARD_1, 0, 1)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new InstancePart(BOARD_1, 1, 0)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new InstancePart(BOARD_1, 1, 1.01)).isInstanceOf(IllegalArgumentException.class);
+    void anInstancePartHasMemory() {
+        assertThat(new InstancePart(BOARD_1, InstanceRole.MAIN, 1, Share.WHOLE).memoryBytes()).isEqualTo(1);
+        assertThatThrownBy(() -> new InstancePart(BOARD_1, InstanceRole.MAIN, 0, Share.WHOLE)).isInstanceOf(IllegalArgumentException.class);
     }
 
     private static Worker worker(

@@ -1,16 +1,18 @@
 package com.strgmai.deck.model;
 
+import com.strgmai.types.Share;
+import com.strgmai.worker.api.model.InstanceRole;
+
 /**
- * A model instance's part on one worker: the memory DECK sets aside there, and its share of the model's layers, which
- * DECK plans and the engine's own memory fit places (D398). An instance on one worker has one part, with a share of 1.
+ * A model instance's part on one worker: its role, the memory DECK sets aside there, and its share of the model's
+ * layers, which DECK plans and the engine's own memory fit places (D398). The MAIN part answers at the instance's
+ * address; each HELPER lends its worker's memory to it (D402). An instance on one worker has one MAIN part, with all of
+ * the model.
  */
-public record InstancePart(WorkerId workerId, long memoryBytes, double share) {
+public record InstancePart(WorkerId workerId, InstanceRole role, long memoryBytes, Share share) {
     public InstancePart {
         if (memoryBytes <= 0) {
             throw new IllegalArgumentException("An instance part's memory must be positive, not " + memoryBytes);
-        }
-        if (share <= 0 || share > 1) {
-            throw new IllegalArgumentException("An instance part's share must be above 0 and at most 1, not " + share);
         }
     }
 }

@@ -9,9 +9,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * One running copy of a profile's model, on one worker or split across several, as DECK records it.
  *
- * @param address where its inference server answers, once a worker has started it
+ * @param address where its main part answers, once it's running
  * @param lastUsedAt when a lease last used it: the one unused longest is stopped first
- * @param parts its part on each of its workers, which never change
+ * @param parts its part on each of its workers, the MAIN part first, which never change
  */
 public record ModelInstance(
         InstanceId id,

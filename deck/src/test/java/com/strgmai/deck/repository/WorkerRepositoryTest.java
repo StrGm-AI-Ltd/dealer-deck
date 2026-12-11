@@ -65,6 +65,17 @@ class WorkerRepositoryTest {
     }
 
     @Test
+    void aWorkersAddressIsAUrl() {
+        assertThatThrownBy(() -> TestDatabase.dslContext()
+                .insertInto(WORKER)
+                .set(WORKER.NAME, "board-1")
+                .set(WORKER.ADDRESS, "192.0.2.11:8083")
+                .set(WORKER.KEY_REF, "/etc/deck/board-1.key")
+                .set(WORKER.MEMORY_BYTES, BOARD_MEMORY)
+                .execute()).isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
     void aWorkerHasSomeMemory() {
         assertThatThrownBy(() -> TestDatabase.dslContext()
                 .insertInto(WORKER)
@@ -75,11 +86,7 @@ class WorkerRepositoryTest {
                 .execute()).isInstanceOf(DataAccessException.class);
     }
 
-    private static void insertWorker(
-            final UUID workerId,
-            final String name,
-            final String state
-    ) {
+    private static void insertWorker(final UUID workerId, final String name, final String state) {
         TestDatabase.dslContext()
                 .insertInto(WORKER)
                 .set(WORKER.ID, workerId)
@@ -91,10 +98,7 @@ class WorkerRepositoryTest {
                 .execute();
     }
 
-    private static void insertEngine(
-            final UUID workerId,
-            final String engine
-    ) {
+    private static void insertEngine(final UUID workerId, final String engine) {
         TestDatabase.dslContext()
                 .insertInto(WORKER_ENGINE)
                 .set(WORKER_ENGINE.WORKER_ID, workerId)

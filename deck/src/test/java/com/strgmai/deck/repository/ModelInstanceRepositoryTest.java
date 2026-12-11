@@ -14,6 +14,9 @@ import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.InstanceId;
 import com.strgmai.types.ProfileId;
+import com.strgmai.types.Share;
+import com.strgmai.worker.api.model.InstanceRole;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -21,7 +24,7 @@ import org.jooq.exception.DataAccessException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** The model instances DECK records before it starts them, on a real PostgreSQL. */
+/** The model instances DECK records before it starts them, and the rules the database keeps for them, on a real PostgreSQL. */
 class ModelInstanceRepositoryTest {
     private static final Instant NOW = Instant.parse("2026-12-11T12:00:00Z");
     private static final Instant LATER = Instant.parse("2026-12-11T12:05:00Z");
@@ -29,10 +32,11 @@ class ModelInstanceRepositoryTest {
     private static final ProfileId BOARDS_QWEN = new ProfileId("boards/qwen4-35b-a3b");
     private static final WorkerId BOARD_1 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1"));
     private static final WorkerId BOARD_2 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2"));
-    private static final InstanceId FIRST = new InstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10"));
-    private static final InstanceId SECOND = new InstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d11"));
+    private static final InstanceId UNKNOWN = new InstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d11"));
     private static final long GIB = 1L << 30;
-    private static final List<InstancePart> ON_BOARD_1 = List.of(new InstancePart(BOARD_1, 12 * GIB, 1));
+    private static final List<InstancePart> ON_BOARD_1 = List.of(new InstancePart(BOARD_1, InstanceRole.MAIN, 12 * GIB, Share.WHOLE));
+    private static final List<InstancePart> SPLIT = List.of(new InstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.55)),
+            new InstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, new Share(0.45)));
     private static final String ADDRESS = "192.0.2.11:20000";
 
     private final ModelInstanceRepository repository = new ModelInstanceRepository(TestDatabase.dslContext());
@@ -64,132 +68,207 @@ class ModelInstanceRepositoryTest {
     }
 
     @Test
-    void aPlannedInstanceReadsBackWithItsParts() {
-        final var planned = repository.plan(FIRST, BOARDS_QWEN, ON_BOARD_1, NOW);
+    void aPlannedInstanceGetsItsIdFromTheDatabaseAndReadsBackWithItsParts() {
+        final var planned = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW);
 
-        final var expected = new ModelInstance(FIRST, BOARDS_QWEN, ModelInstanceState.PLANNED, null, NOW, null, null, ON_BOARD_1);
+        // a UUID v7, which the database made
+        assertThat(planned.id().value().version()).isEqualTo(7);
+        final var expected = new ModelInstance(planned.id(), BOARDS_QWEN, ModelInstanceState.PLANNED, null, NOW, null, null, ON_BOARD_1);
         assertThat(planned).isEqualTo(expected);
-        assertThat(repository.instance(FIRST)).contains(expected);
+        assertThat(repository.instance(planned.id())).contains(expected);
     }
 
     @Test
-    void aSplitInstanceListsItsLargerShareFirst() {
-        final var split = List.of(new InstancePart(BOARD_1, 10 * GIB, 0.45), new InstancePart(BOARD_2, 12 * GIB, 0.55));
+    void aSplitInstanceListsItsMainPartFirst() {
+        final var planned = repository.plan(BOARDS_QWEN, SPLIT, NOW);
 
-        repository.plan(FIRST, BOARDS_QWEN, split, NOW);
-
-        assertThat(repository.instance(FIRST).orElseThrow().parts()).containsExactly(split.get(1), split.get(0));
+        assertThat(planned.parts()).containsExactly(SPLIT.get(1), SPLIT.get(0));
     }
 
     @Test
     void anInstanceWhoseSharesDontAddUpTo1IsntRecorded() {
-        final var tooLittle = List.of(new InstancePart(BOARD_1, 10 * GIB, 0.45), new InstancePart(BOARD_2, 12 * GIB, 0.5));
+        final var tooLittle = List.of(new InstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, new Share(0.45)),
+                new InstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.5)));
 
-        assertThatThrownBy(() -> repository.plan(FIRST, BOARDS_QWEN, tooLittle, NOW))
+        assertThatThrownBy(() -> repository.plan(BOARDS_QWEN, tooLittle, NOW))
                 .isInstanceOf(DataAccessException.class)
                 .rootCause()
                 .hasMessageContaining("shares add up to 0.95, not 1");
-        assertThat(repository.instance(FIRST)).isEmpty();
+        assertThat(repository.liveInstances()).isEmpty();
         assertThat(TestDatabase.dslContext().fetchCount(MODEL_INSTANCE_WORKER)).isZero();
     }
 
     @Test
     void anInstanceOnNoWorkerIsntRecorded() {
-        assertThatThrownBy(() -> repository.plan(FIRST, BOARDS_QWEN, List.of(), NOW))
+        assertThatThrownBy(() -> repository.plan(BOARDS_QWEN, List.of(), NOW))
                 .isInstanceOf(DataAccessException.class)
                 .rootCause()
                 .hasMessageContaining("shares add up to 0, not 1");
-        assertThat(repository.instance(FIRST)).isEmpty();
+        assertThat(repository.liveInstances()).isEmpty();
+    }
+
+    @Test
+    void anInstanceHasExactlyOneMainPart() {
+        final var noMain = List.of(new InstancePart(BOARD_1, InstanceRole.HELPER, 10 * GIB, new Share(0.45)),
+                new InstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.55)));
+        final var twoMains = List.of(new InstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, new Share(0.45)),
+                new InstancePart(BOARD_2, InstanceRole.MAIN, 12 * GIB, new Share(0.55)));
+
+        assertThatThrownBy(() -> repository.plan(BOARDS_QWEN, noMain, NOW)).rootCause().hasMessageContaining("has 0 main parts, not 1");
+        assertThatThrownBy(() -> repository.plan(BOARDS_QWEN, twoMains, NOW)).rootCause().hasMessageContaining("has 2 main parts, not 1");
+        assertThat(repository.liveInstances()).isEmpty();
+    }
+
+    /** Inside a caller's transaction, the parts are still checked before plan returns, not when the caller commits. */
+    @Test
+    void thePartsAreCheckedBeforePlanReturnsInsideACallersTransaction() {
+        final var tooMuch = List.of(new InstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, Share.WHOLE),
+                new InstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.5)));
+
+        TestDatabase.dslContext().transaction(callers -> assertThatThrownBy(() -> new ModelInstanceRepository(callers.dsl()).plan(BOARDS_QWEN, tooMuch, NOW))
+                .isInstanceOf(DataAccessException.class));
+        assertThat(repository.liveInstances()).isEmpty();
     }
 
     @Test
     void anInstanceOfAnUnknownProfileIsntRecorded() {
-        assertThatThrownBy(() -> repository.plan(FIRST, new ProfileId("boards/unknown"), ON_BOARD_1, NOW))
+        assertThatThrownBy(() -> repository.plan(new ProfileId("boards/unknown"), ON_BOARD_1, NOW))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("No model profile boards/unknown");
-        assertThat(repository.instance(FIRST)).isEmpty();
+        assertThat(repository.liveInstances()).isEmpty();
     }
 
     @Test
     void anUnknownInstanceIsntFound() {
-        assertThat(repository.instance(FIRST)).isEmpty();
+        assertThat(repository.instance(UNKNOWN)).isEmpty();
     }
 
     @Test
     void anInstanceMovesThroughItsStatesAndRecordsWhenItStopped() {
-        repository.plan(FIRST, BOARDS_QWEN, ON_BOARD_1, NOW);
+        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
 
-        assertThat(repository.moveTo(FIRST, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW)).isTrue();
-        assertThat(repository.recordAddress(FIRST, ADDRESS)).isTrue();
-        assertThat(repository.moveTo(FIRST, ModelInstanceState.STARTING, ModelInstanceState.RUNNING, NOW)).isTrue();
-        assertThat(repository.instance(FIRST).orElseThrow())
+        assertThat(repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW)).isTrue();
+        assertThat(repository.markRunning(instanceId, ADDRESS)).isTrue();
+        assertThat(repository.instance(instanceId).orElseThrow())
                 .extracting(ModelInstance::state, ModelInstance::address, ModelInstance::stoppedAt)
                 .containsExactly(ModelInstanceState.RUNNING, ADDRESS, null);
 
-        assertThat(repository.moveTo(FIRST, ModelInstanceState.RUNNING, ModelInstanceState.STOPPED, LATER)).isTrue();
-        assertThat(repository.instance(FIRST).orElseThrow())
+        assertThat(repository.moveTo(instanceId, ModelInstanceState.RUNNING, ModelInstanceState.STOPPED, LATER)).isTrue();
+        assertThat(repository.instance(instanceId).orElseThrow())
                 .extracting(ModelInstance::state, ModelInstance::stoppedAt)
                 .containsExactly(ModelInstanceState.STOPPED, LATER);
     }
 
     @Test
     void anInstanceThatIsntInTheExpectedStateIsntMoved() {
-        repository.plan(FIRST, BOARDS_QWEN, ON_BOARD_1, NOW);
-        repository.moveTo(FIRST, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
+        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
 
-        assertThat(repository.moveTo(FIRST, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, LATER)).isFalse();
-        assertThat(repository.moveTo(SECOND, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, LATER)).isFalse();
-        assertThat(repository.instance(FIRST).orElseThrow().state()).isEqualTo(ModelInstanceState.STARTING);
+        assertThat(repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, LATER)).isFalse();
+        assertThat(repository.moveTo(UNKNOWN, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, LATER)).isFalse();
+        assertThat(repository.instance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STARTING);
     }
 
     @Test
     void aMoveTheStateMachineDoesntAllowIsRefused() {
-        repository.plan(FIRST, BOARDS_QWEN, ON_BOARD_1, NOW);
+        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
 
-        assertThatThrownBy(() -> repository.moveTo(FIRST, ModelInstanceState.PLANNED, ModelInstanceState.RUNNING, NOW))
+        assertThatThrownBy(() -> repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STOPPED, NOW))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("A model instance can't move from PLANNED to RUNNING");
-        assertThat(repository.instance(FIRST).orElseThrow().state()).isEqualTo(ModelInstanceState.PLANNED);
+                .hasMessage("A model instance can't move from PLANNED to STOPPED");
+        assertThat(repository.instance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.PLANNED);
+    }
+
+    @Test
+    void runningIsRecordedOnlyWithItsAddress() {
+        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
+
+        assertThatThrownBy(() -> repository.moveTo(instanceId, ModelInstanceState.STARTING, ModelInstanceState.RUNNING, NOW))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("A running model instance has an address: record it with markRunning");
+        assertThatThrownBy(() -> TestDatabase.dslContext()
+                .update(MODEL_INSTANCE)
+                .set(MODEL_INSTANCE.STATE, "RUNNING")
+                .execute()).isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
+    void anInstanceThatIsntStartingIsntMarkedRunning() {
+        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+
+        assertThat(repository.markRunning(instanceId, ADDRESS)).isFalse();
+        repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
+        repository.moveTo(instanceId, ModelInstanceState.STARTING, ModelInstanceState.STOPPING, NOW);
+        assertThat(repository.markRunning(instanceId, ADDRESS)).isFalse();
+        assertThat(repository.instance(instanceId).orElseThrow().address()).isNull();
+    }
+
+    @Test
+    void anInstanceHasNoAddressBeforeItRuns() {
+        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+
+        assertThatThrownBy(() -> TestDatabase.dslContext()
+                .update(MODEL_INSTANCE)
+                .set(MODEL_INSTANCE.ADDRESS, ADDRESS)
+                .where(MODEL_INSTANCE.ID.eq(instanceId.value()))
+                .execute()).isInstanceOf(DataAccessException.class);
     }
 
     @Test
     void onlyInstancesThatHaventStoppedAreLiveTheOldestFirst() {
-        repository.plan(SECOND, BOARDS_QWEN, ON_BOARD_1, LATER);
-        repository.plan(FIRST, BOARDS_QWEN, ON_BOARD_1, NOW);
-        final var stopped = new InstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d12"));
-        repository.plan(stopped, BOARDS_QWEN, ON_BOARD_1, NOW);
+        final var second = repository.plan(BOARDS_QWEN, ON_BOARD_1, LATER).id();
+        final var first = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        final var stopped = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
         repository.moveTo(stopped, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
         repository.moveTo(stopped, ModelInstanceState.STARTING, ModelInstanceState.STOPPED, NOW);
 
         assertThat(repository.liveInstances())
                 .extracting(ModelInstance::id)
-                .containsExactly(FIRST, SECOND);
+                .containsExactly(first, second);
     }
 
     @Test
-    void aLeaseUsingAnInstanceIsRecorded() {
-        repository.plan(FIRST, BOARDS_QWEN, ON_BOARD_1, NOW);
+    void aPlannedInstanceIsForgottenWithItsPartsWhenItsLeaseEnds() {
+        final var instanceId = repository.plan(BOARDS_QWEN, SPLIT, NOW).id();
 
-        assertThat(repository.markUsed(FIRST, LATER)).isTrue();
-        assertThat(repository.markUsed(SECOND, LATER)).isFalse();
-        assertThat(repository.instance(FIRST).orElseThrow().lastUsedAt()).isEqualTo(LATER);
+        assertThat(repository.forgetPlanned(instanceId)).isTrue();
+        assertThat(repository.instance(instanceId)).isEmpty();
+        assertThat(TestDatabase.dslContext().fetchCount(MODEL_INSTANCE_WORKER)).isZero();
+        assertThat(repository.forgetPlanned(instanceId)).isFalse();
     }
 
     @Test
-    void anUnknownInstanceHasNoAddressToRecord() {
-        assertThat(repository.recordAddress(FIRST, ADDRESS)).isFalse();
+    void anInstanceThatHasStartedIsntForgotten() {
+        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
+
+        assertThat(repository.forgetPlanned(instanceId)).isFalse();
+        assertThat(repository.instance(instanceId)).isPresent();
     }
 
     @Test
-    void aPlannedInstanceHasNoAddressYet() {
-        repository.plan(FIRST, BOARDS_QWEN, ON_BOARD_1, NOW);
+    void aLeaseUsingALiveInstanceIsRecorded() {
+        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
 
-        assertThatThrownBy(() -> repository.recordAddress(FIRST, ADDRESS)).isInstanceOf(DataAccessException.class);
+        assertThat(repository.markUsed(instanceId, LATER)).isTrue();
+        assertThat(repository.markUsed(UNKNOWN, LATER)).isFalse();
+        assertThat(repository.instance(instanceId).orElseThrow().lastUsedAt()).isEqualTo(LATER);
     }
 
     @Test
-    void anInstancesProfileAndPartsNeverChange() {
-        repository.plan(FIRST, BOARDS_QWEN, ON_BOARD_1, NOW);
+    void aStoppedInstanceIsntUsedAnyMore() {
+        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
+        repository.moveTo(instanceId, ModelInstanceState.STARTING, ModelInstanceState.STOPPED, NOW);
+
+        assertThat(repository.markUsed(instanceId, LATER)).isFalse();
+        assertThat(repository.instance(instanceId).orElseThrow().lastUsedAt()).isNull();
+    }
+
+    @Test
+    void anInstancesProfileNeverChanges() {
+        repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW);
         final var dslContext = TestDatabase.dslContext();
         final var otherProfileId = dslContext.insertInto(MODEL_PROFILE)
                 .set(MODEL_PROFILE.NAME, "boards/other")
@@ -204,9 +283,27 @@ class ModelInstanceRepositoryTest {
         assertThatThrownBy(() -> dslContext.update(MODEL_INSTANCE)
                 .set(MODEL_INSTANCE.MODEL_PROFILE_ID, otherProfileId)
                 .execute()).hasMessageContaining("A model instance's profile never changes");
+    }
+
+    /** An instance's parts are never changed, taken away or added to once it exists. */
+    @Test
+    void anInstancesPartsNeverChange() {
+        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        final var dslContext = TestDatabase.dslContext();
+
         assertThatThrownBy(() -> dslContext.update(MODEL_INSTANCE_WORKER)
                 .set(MODEL_INSTANCE_WORKER.MEMORY_BYTES, 13 * GIB)
                 .execute()).hasMessageContaining("A model instance's workers and their memory never change");
+        assertThatThrownBy(() -> dslContext.deleteFrom(MODEL_INSTANCE_WORKER)
+                .execute()).hasMessageContaining("A model instance's workers and their memory never change");
+        assertThatThrownBy(() -> dslContext.insertInto(MODEL_INSTANCE_WORKER)
+                .set(MODEL_INSTANCE_WORKER.MODEL_INSTANCE_ID, instanceId.value())
+                .set(MODEL_INSTANCE_WORKER.WORKER_ID, BOARD_2.value())
+                .set(MODEL_INSTANCE_WORKER.ROLE, "HELPER")
+                .set(MODEL_INSTANCE_WORKER.MEMORY_BYTES, GIB)
+                .set(MODEL_INSTANCE_WORKER.SHARE, new BigDecimal("0.1"))
+                .execute()).rootCause().hasMessageContaining("shares add up to 1.1, not 1");
+        assertThat(repository.instance(instanceId).orElseThrow().parts()).isEqualTo(ON_BOARD_1);
     }
 
     @Test
