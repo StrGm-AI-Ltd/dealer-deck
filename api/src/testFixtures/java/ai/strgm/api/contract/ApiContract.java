@@ -35,6 +35,7 @@ public final class ApiContract {
     private static final Path DOCUMENTS = copyOfTheDocuments();
     public static final ApiContract DEALER = new ApiContract("dealer.yaml");
     public static final ApiContract DECK = new ApiContract("deck.yaml");
+    public static final ApiContract WORKER = new ApiContract("worker.yaml");
 
     private static final String EVENT_STREAM = "text/event-stream";
     private static final String JSON = "application/json";
@@ -60,13 +61,13 @@ public final class ApiContract {
     }
 
     /**
-     * The documents, copied out of the api jar: the validator resolves {@code common.yaml}, which both documents
+     * The documents, copied out of the api jar: the validator resolves {@code common.yaml}, which the documents
      * reference, relative to a file, not to an entry in a jar.
      */
     private static Path copyOfTheDocuments() {
         try {
             final var directory = Files.createTempDirectory("openapi");
-            for (final var name : List.of("common.yaml", "dealer.yaml", "deck.yaml")) {
+            for (final var name : List.of("common.yaml", "dealer.yaml", "deck.yaml", "worker.yaml")) {
                 try (var documentStream = requireNonNull(ApiContract.class.getResourceAsStream("/static/openapi/" + name), name + " isn't on the classpath")) {
                     Files.copy(documentStream, directory.resolve(name));
                 }

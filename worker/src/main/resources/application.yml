@@ -1,0 +1,37 @@
+spring:
+  application:
+    name: worker
+  threads:
+    virtual:
+      enabled: true
+server:
+  port: ${WORKER_PORT:8083}
+# The program on a worker, such as a BC-250 board. A board's own values go in its environment or a file of its own
+# (spring.config.import); README.md has an example. The hardware figures are a BC-250's, as worker.yaml's examples
+# give them, measured beforehand.
+worker:
+  key-file: ${WORKER_KEY_FILE:/etc/deck-worker/worker.key}
+  inference-key-file: ${WORKER_INFERENCE_KEY_FILE:/etc/deck-worker/inference.key}
+  host: ${WORKER_HOST:127.0.0.1}
+  link:
+    address: ${WORKER_LINK_ADDRESS:127.0.0.1}
+    bytes-per-second: 662500000
+  gpu:
+    memory-bytes: 16294871040
+    memory-bandwidth-bytes-per-second: 448000000000
+    fp16-teraflops: 14.0
+    used-memory-files: []
+  storage-read-bytes-per-second: 1500000000
+  llama-cpp:
+    llama-server: /usr/local/llama-rpc/bin/llama-server
+    rpc-server: /usr/local/llama-rpc/bin/rpc-server
+    library-path: /usr/local/llama-rpc/bin
+    launch-prefix: []
+  main-ports: {first: 8100, last: 8199}
+  helper-ports: {first: 50052, last: 50099}
+  state-file: ${WORKER_STATE_FILE:/var/lib/deck-worker/instances.json}
+  log-directory: ${WORKER_LOG_DIRECTORY:/var/log/deck-worker}
+  readiness-interval: 1s
+  probe-timeout: 2s
+  stop-grace: 10s
+  models: {}

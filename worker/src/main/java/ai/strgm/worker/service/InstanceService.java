@@ -1,0 +1,313 @@
+package ai.strgm.worker.service;
+
+import static java.lang.Thread.currentThread;
+import static java.time.Instant.now;
+
+import ai.strgm.types.InstanceId;
+import ai.strgm.worker.api.model.InstanceRole;
+import ai.strgm.worker.api.model.InstanceState;
+import ai.strgm.worker.client.ReadinessProbe;
+import ai.strgm.worker.config.WorkerProperties;
+import ai.strgm.worker.config.WorkerProperties.PortRange;
+import ai.strgm.worker.exception.InstanceConflictException;
+import ai.strgm.worker.exception.InvalidInstanceStartException;
+import ai.strgm.worker.exception.UnknownInstanceException;
+import ai.strgm.worker.model.InstanceRecord;
+import ai.strgm.worker.model.InstanceRequest;
+import ai.strgm.worker.model.InstanceSnapshot;
+import ai.strgm.worker.model.StartedInstance;
+import ai.strgm.worker.model.StoredInstance;
+import ai.strgm.worker.process.InferenceServerLauncher;
+import ai.strgm.worker.process.InferenceServerProcess;
+import ai.strgm.worker.process.ProcessExit;
+import ai.strgm.worker.repository.InstanceStore;
+import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.stream.IntStream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+/**
+ * The instances this worker runs: starting, stopping and listing them, as DECK asks.
+ * <ul>
+ * <li>A start returns at once; a starting instance becomes {@code running} once its inference server answers, or
+ * {@code failed} if the server stops first.</li>
+ * <li>A stop asks the server to stop, and kills it after the grace period; the instance is gone once the server has
+ * ended.</li>
+ * <li>The instances are kept in a file, with their processes, so the worker finds them again after it restarts: a
+ * process that ended meanwhile is a failed instance.</li>
+ * </ul>
+ * One lock guards the instances. It's a {@code ReentrantLock}, not {@code synchronized}: the file is written under it,
+ * and on Java 21 a virtual thread that waits for I/O inside {@code synchronized} keeps its carrier thread.
+ */
+@Service
+public class InstanceService {
+    private static final Logger log = LoggerFactory.getLogger(InstanceService.class);
+    private static final String STOPPED_WHILE_AWAY = "The inference server stopped while the worker wasn't running";
+
+    private final WorkerProperties properties;
+    private final InferenceServerLauncher launcher;
+    private final ReadinessProbe readinessProbe;
+    private final InstanceStore store;
+    private final ReentrantLock lock = new ReentrantLock();
+    /** Every instance, oldest first. */
+    private final Map<InstanceId, InstanceRecord> instances = new LinkedHashMap<>();
+
+    public InstanceService(
+            final WorkerProperties properties,
+            final InferenceServerLauncher launcher,
+            final ReadinessProbe readinessProbe,
+            final InstanceStore store
+    ) {
+        this.properties = properties;
+        this.launcher = launcher;
+        this.readinessProbe = readinessProbe;
+        this.store = store;
+        lock.lock();
+        try {
+            store.load().forEach(this::findAgain);
+            save();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** An instance the worker kept from an earlier run: its process, if it still runs, or the reason it doesn't. */
+    private void findAgain(final StoredInstance stored) {
+        final var process = stored.pid() == null ? null : launcher.find(stored.pid(), stored.processStartedAt()).orElse(null);
+        if (stored.state() == InstanceState.STOPPING && process == null) {
+            return;
+        }
+        final var instanceRecord = new InstanceRecord(stored.id(), stored.request(), stored.port(), stored.createdAt(), stored.state(),
+                stored.failure(), process);
+        instances.put(stored.id(), instanceRecord);
+        if (process == null) {
+            if (stored.state() != InstanceState.FAILED) {
+                instanceRecord.markFailed(STOPPED_WHILE_AWAY);
+            }
+            return;
+        }
+        watchExit(instanceRecord, process);
+        switch (stored.state()) {
+            case STARTING -> awaitReady(instanceRecord, process);
+            case STOPPING -> stopProcess(process);
+            case RUNNING, FAILED -> {
+                // nothing to wait for
+            }
+        }
+    }
+
+    /** Starts the instance, or returns it unchanged if it exists and was started the same way. */
+    public StartedInstance start(final InstanceId instanceId, final InstanceRequest request) {
+        final var model = properties.models().get(request.model());
+        if (model == null) {
+            throw new InvalidInstanceStartException("This worker isn't configured to run " + request.model(), "model");
+        }
+        if (request.role() == InstanceRole.MAIN && request.contextWindow() == null) {
+            throw new InvalidInstanceStartException("A main instance needs a contextWindow", "contextWindow");
+        }
+        lock.lock();
+        try {
+            final var existing = instances.get(instanceId);
+            if (existing != null) {
+                if (!existing.request().equals(request)) {
+                    throw new InstanceConflictException(instanceId);
+                }
+                return new StartedInstance(snapshot(existing), false);
+            }
+            final var port = freePort(request.role());
+            final var instanceRecord = launch(instanceId, request, port);
+            instances.put(instanceId, instanceRecord);
+            save();
+            return new StartedInstance(snapshot(instanceRecord), true);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private InstanceRecord launch(
+            final InstanceId instanceId,
+            final InstanceRequest request,
+            final int port
+    ) {
+        try {
+            final var process = launcher.start(instanceId, request, port);
+            final var instanceRecord = new InstanceRecord(instanceId, request, port, now(), InstanceState.STARTING, null, process);
+            watchExit(instanceRecord, process);
+            awaitReady(instanceRecord, process);
+            return instanceRecord;
+        } catch (IOException exception) {
+            log.warn("The inference server for instance {} couldn't be started", instanceId, exception);
+            return new InstanceRecord(instanceId, request, port, now(), InstanceState.FAILED,
+                    "The inference server couldn't be started: " + exception.getMessage(), null);
+        }
+    }
+
+    /** The lowest port of the role's range that no instance uses. */
+    private int freePort(final InstanceRole role) {
+        final PortRange ports = role == InstanceRole.MAIN ? properties.mainPorts() : properties.helperPorts();
+        final var usedPorts = instances.values().stream()
+                .filter(instanceRecord -> instanceRecord.request().role() == role)
+                .map(InstanceRecord::port)
+                .toList();
+        return IntStream.rangeClosed(ports.first(), ports.last())
+                .filter(port -> !usedPorts.contains(port))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("Every port from " + ports.first() + " to " + ports.last() + " is in use"));
+    }
+
+    /** Once the process ends: a stopping instance is gone, and any other has failed. */
+    private void watchExit(final InstanceRecord instanceRecord, final InferenceServerProcess process) {
+        process.onExit().thenAccept(exit -> ended(instanceRecord, process, exit));
+    }
+
+    private void ended(
+            final InstanceRecord instanceRecord,
+            final InferenceServerProcess process,
+            final ProcessExit exit
+    ) {
+        lock.lock();
+        try {
+            if (instances.get(instanceRecord.id()) != instanceRecord || instanceRecord.process() != process) {
+                return;
+            }
+            if (instanceRecord.state() == InstanceState.STOPPING) {
+                instances.remove(instanceRecord.id());
+            } else if (instanceRecord.state() != InstanceState.FAILED) {
+                log.warn("Instance {}'s inference server ended by itself: {}", instanceRecord.id(), exit.failure());
+                instanceRecord.markFailed(exit.failure());
+            }
+            save();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Asks the starting instance's server, at each interval, whether it's ready, until it is or stops starting. */
+    private void awaitReady(final InstanceRecord instanceRecord, final InferenceServerProcess process) {
+        final var host = hostOf(instanceRecord.request().role());
+        Thread.ofVirtual().name("ready-" + instanceRecord.id()).start(() -> {
+            while (isStarting(instanceRecord)) {
+                if (readinessProbe.isReady(instanceRecord.request().role(), host, instanceRecord.port())) {
+                    markRunning(instanceRecord, process);
+                    return;
+                }
+                try {
+                    Thread.sleep(properties.readinessInterval());
+                } catch (InterruptedException exception) {
+                    currentThread().interrupt();
+                    return;
+                }
+            }
+        });
+    }
+
+    private boolean isStarting(final InstanceRecord instanceRecord) {
+        lock.lock();
+        try {
+            return instanceRecord.state() == InstanceState.STARTING;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void markRunning(final InstanceRecord instanceRecord, final InferenceServerProcess process) {
+        lock.lock();
+        try {
+            if (instanceRecord.process() == process && instanceRecord.state() == InstanceState.STARTING) {
+                instanceRecord.markRunning();
+                save();
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Stops the instance at once, whatever its state; stopping it again changes nothing. */
+    public InstanceSnapshot stop(final InstanceId instanceId) {
+        lock.lock();
+        try {
+            final var instanceRecord = instanceRecord(instanceId);
+            if (instanceRecord.state() == InstanceState.STOPPING) {
+                return snapshot(instanceRecord);
+            }
+            instanceRecord.markStopping();
+            final var stopping = snapshot(instanceRecord);
+            final var process = instanceRecord.process();
+            if (process != null && process.isAlive()) {
+                stopProcess(process);
+            } else {
+                instances.remove(instanceId);
+            }
+            save();
+            return stopping;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Asks the process to stop, and kills it if it hasn't after the grace period. */
+    private void stopProcess(final InferenceServerProcess process) {
+        process.stop();
+        Thread.ofVirtual().name("kill-" + process.pid()).start(() -> {
+            try {
+                Thread.sleep(properties.stopGrace());
+            } catch (InterruptedException exception) {
+                currentThread().interrupt();
+                return;
+            }
+            if (process.isAlive()) {
+                log.warn("Inference server process {} didn't stop within {}; killing it", process.pid(), properties.stopGrace());
+                process.kill();
+            }
+        });
+    }
+
+    public InstanceSnapshot instance(final InstanceId instanceId) {
+        lock.lock();
+        try {
+            return snapshot(instanceRecord(instanceId));
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Every instance, oldest first, including those that failed and haven't been stopped yet. */
+    public List<InstanceSnapshot> instances() {
+        lock.lock();
+        try {
+            return instances.values().stream()
+                    .map(this::snapshot)
+                    .toList();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private InstanceRecord instanceRecord(final InstanceId instanceId) {
+        final var instanceRecord = instances.get(instanceId);
+        if (instanceRecord == null) {
+            throw new UnknownInstanceException(instanceId);
+        }
+        return instanceRecord;
+    }
+
+    /** Where an instance of the role listens: a main one on the worker's address, a helper on its link. */
+    private String hostOf(final InstanceRole role) {
+        return role == InstanceRole.MAIN ? properties.host() : properties.link().address();
+    }
+
+    private InstanceSnapshot snapshot(final InstanceRecord instanceRecord) {
+        return instanceRecord.snapshot(hostOf(instanceRecord.request().role()));
+    }
+
+    private void save() {
+        store.save(instances.values().stream()
+                .map(InstanceRecord::stored)
+                .toList());
+    }
+}

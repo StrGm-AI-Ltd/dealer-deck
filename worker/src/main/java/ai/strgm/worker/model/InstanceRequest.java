@@ -1,0 +1,21 @@
+package ai.strgm.worker.model;
+
+import ai.strgm.types.WorkerModelName;
+import ai.strgm.worker.api.model.InstanceRole;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * What DECK asks a worker to start. Starting an instance again with an equal request changes nothing.
+ *
+ * @param contextWindow the most tokens a main instance holds; a helper has none
+ * @param share the fraction of the model's layers DECK plans for this part; llama.cpp's own fit decides the real one (D398)
+ * @param helpers a split model's helpers, for its main instance
+ */
+public record InstanceRequest(
+        InstanceRole role,
+        WorkerModelName model,
+        @Nullable Integer contextWindow,
+        double share,
+        List<HelperRef> helpers
+) {}
