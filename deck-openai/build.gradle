@@ -7,6 +7,16 @@ plugins {
 dependencies {
     implementation project(':deck')
     testImplementation testFixtures(project(':api'))
+    testImplementation testFixtures(project(':deck'))
+}
+
+// the database tests' PostgreSQL image (deck's test fixtures), for Gradle's test JVM and for the JVMs PIT runs the tests in
+def postgresImage = rootProject.postgresImage
+tasks.named('test') {
+    systemProperty 'deck.test.postgres-image', postgresImage
+}
+pitest {
+    jvmArgs = ["-Ddeck.test.postgres-image=${postgresImage}".toString()]
 }
 
 bootJar { archiveFileName = 'deck-openai.jar' }

@@ -1,5 +1,7 @@
 package ai.strgm.deck.stub;
 
+import ai.strgm.deck.repository.TestDatabaseConfiguration;
+import org.springframework.context.annotation.Import;
 import static java.net.http.HttpClient.Version.HTTP_1_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -21,6 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** The stub DECK server, whole, over HTTP, at a fast time factor: a lease and a streamed completion, checked against the DECK document. */
 @SpringBootTest(classes = DeckStubApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"deck.api-key=" + DeckStubIntegrationTest.DECK_KEY, "deck.time-factor=0.01"})
+@Import(TestDatabaseConfiguration.class)
 class DeckStubIntegrationTest {
     static final String DECK_KEY = "deck-key";
     private static final JsonMapper JSON = JsonMapper.builder().build();

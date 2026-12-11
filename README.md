@@ -79,10 +79,11 @@ Requirements: Java 21+, Docker, and a Nebius Token Factory API key.
 ```bash
 export NEBIUS_API_KEY=...       # never commit it
 export DEALER_DB_PASSWORD=...   # any password for DEALER's local database; never commit it
+export DECK_DB_PASSWORD=...     # any password for the DECK servers' local databases; never commit it
 ./demo.sh
 ```
 
-`demo.sh` builds the project, starts DEALER's database (`compose.yaml`), the stub DECK, the Nebius DECK, DEALER and
+`demo.sh` builds the project, starts the databases of DEALER and of both DECK servers (`compose.yaml`), the stub DECK, the Nebius DECK, DEALER and
 the DEALER UI, and runs the scenario. Open <http://localhost:8090> to watch it. The services keep running afterwards; Ctrl-C
 stops them.
 
@@ -110,9 +111,11 @@ client key, and send the `X-Session-Id` header.
 
 ```bash
 ./gradlew build                                   # validates the OpenAPI documents, generates code, builds everything (needs Docker)
-docker compose up -d --wait                       # DEALER's PostgreSQL, on localhost:5432 (needs DEALER_DB_PASSWORD)
+docker compose up -d --wait                       # the databases: DEALER's on :5432, the stub's on :5433, Nebius's on :5434
+                                                  # (needs DEALER_DB_PASSWORD and DECK_DB_PASSWORD)
 java -jar deck-stub/build/libs/deck-stub.jar                            # :8081
-java -jar deck-openai/build/libs/deck-openai.jar                        # :8082
+DECK_DEPLOYMENTMIGRATIONS_LOCATIONS=filesystem:deck-openai/deployment-example \
+  java -jar deck-openai/build/libs/deck-openai.jar                      # :8082
 java -jar dealer/build/libs/dealer.jar                                  # :8080 (needs NEBIUS_API_KEY for the Nebius path)
 ./gradlew :dealer-ui:bootRun                                            # :8090
 ```
@@ -123,7 +126,7 @@ java -jar dealer/build/libs/dealer.jar                                  # :8080 
 | `api` | The OpenAPI documents (the single source of truth) and the code generated from them |
 | `deck-client` | DECK's client (`ai.strgm.deck.client`): one `DeckClient` per DECK server, used by DEALER and the DEALER UI |
 | `dealer` | The router (Spring Boot 4, Java 21), with its PostgreSQL database: Flyway migrations, and jOOQ in its `repository` package |
-| `deck` | What every DECK server shares (`ai.strgm.deck`): the DECK API's web layer, the `DeckServer` interface and the lease store |
+| `deck` | What every DECK server shares (`ai.strgm.deck`): the DECK API's web layer, the `DeckServer` interface, the lease store, and each server's own PostgreSQL database: Flyway migrations, and jOOQ in its `repository` package |
 | `deck-openai` | The DECK server backed by an OpenAI-compatible provider: Nebius by default, or a local server such as oMLX |
 | `deck-stub` | The simulated local DECK server |
 | `dealer-ui` | The DEALER UI (Vaadin 25) |
@@ -190,7 +193,9 @@ or changed lines are less than 90% covered.
   - under `deck.upstream`: the provider (Nebius by default), its models with their context windows,
     prices, quantization and `max-leases` budgets, and the timeouts of a chat request to the provider.
 
-  To serve a local oMLX model instead, for example:
+  To serve a local oMLX model instead, for example. Like every DECK server, it needs a database of its own
+  (`DECK_DB_URL`) and a deployment migration with its settings: a `LOCAL` server's, like the stub's
+  (`deck-stub/src/main/resources/db/stub-deployment`).
 
   ```bash
   DECK_UPSTREAM_PROVIDER=omlx DECK_UPSTREAM_IMPLEMENTATION=local DECK_UPSTREAM_BASEURL=http://127.0.0.1:9191/v1/ \
@@ -205,8 +210,13 @@ Every timeout, interval and limit has its default in these files, and can be ove
 e.g. `--dealer.timers.readiness-timeout-seconds=120`, without a rebuild.
 
 All keys in the configuration files are demo values. Override them with environment variables
-(`DECK_STUB_KEY`, `DECK_NEBIUS_KEY`, `DEALER_METRICS_KEY`) outside a demo. The database password has no default:
-set `DEALER_DB_PASSWORD`.
+(`DECK_STUB_KEY`, `DECK_NEBIUS_KEY`, `DEALER_METRICS_KEY`) outside a demo. The database passwords have no default:
+set `DEALER_DB_PASSWORD` and `DECK_DB_PASSWORD`.
+
+**Each DECK server's settings** come from the deployment's own Flyway migrations, which run after DECK's, with a history
+table of their own (`deployment_schema_history`). A server without settings doesn't start. Point
+`DECK_DEPLOYMENTMIGRATIONS_LOCATIONS` at them, e.g. `filesystem:/etc/deck/migrations`; a real deployment keeps them in a
+private repository. The stub ships its own; `deck-openai/deployment-example` has the Nebius server's, for local runs.
 
 ## What the stub simulates
 

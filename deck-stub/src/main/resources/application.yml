@@ -3,10 +3,16 @@ spring:
     name: deck-stub
   config:
     import: classpath:deck-defaults.yml
+  # its own database, beside the Nebius server's on 5434 (compose.yaml)
+  datasource:
+    url: ${DECK_DB_URL:jdbc:postgresql://localhost:5433/deck}
 server:
   port: 8081
 deck:
   server-name: stub
+  # the stub's settings ship with it: a LOCAL server, pricing in US dollars
+  deployment-migrations:
+    locations: classpath:db/stub-deployment
   api-key: ${DECK_STUB_KEY:deck-key-stub}
   time-factor: 1.0
   loading-wait-seconds: 60

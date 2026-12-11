@@ -31,7 +31,9 @@ import org.testcontainers.utility.MountableFile;
  * <li>{@code deck-openai}: an OpenAI-compatible DECK, whose provider is WireMock, reached through Toxiproxy;</li>
  * <li>{@code dealer}: DEALER, with both DECK servers. It reaches the OpenAI-compatible one through Toxiproxy too, so a
  * test can break either connection;</li>
- * <li>{@code dealer-db}: DEALER's PostgreSQL, in the image the build pins.</li>
+ * <li>{@code dealer-db}: DEALER's PostgreSQL, in the image the build pins;</li>
+ * <li>{@code deck-stub-db} and {@code deck-openai-db}: each DECK server's own PostgreSQL. The stub ships its settings;
+ * the OpenAI-compatible DECK gets its own from a deployment migration, as an installation does.</li>
  * </ul>
  * Ryuk, Testcontainers' reaper, removes the containers when the JVM exits.
  */
@@ -52,6 +54,12 @@ final class DealerDeckStack {
     private static final String DATABASE_HOST = "dealer-db";
     private static final String DATABASE = "dealer";
     private static final String DATABASE_PASSWORD = "dealer-db-password";
+    /** Each DECK server's database, and the user it logs in with. */
+    private static final String DECK_DATABASE = "deck";
+    private static final String DECK_DATABASE_PASSWORD = "deck-db-password";
+    /** Where the OpenAI-compatible DECK's deployment migrations are, in its container. */
+    private static final String DEPLOYMENT_MIGRATIONS = "/deployment";
+    private static final String DEPLOYMENT_SETTINGS = "deck-openai-deployment/V1__deck_settings.sql";
 
     static final String DECK_STUB_KEY = "deck-key-stub";
     static final String DECK_OPENAI_KEY = "deck-key-fake";
@@ -154,7 +162,9 @@ final class DealerDeckStack {
                 .withDatabaseName(DATABASE)
                 .withUsername(DATABASE)
                 .withPassword(DATABASE_PASSWORD);
-        Startables.deepStart(wiremock, toxiproxy, database).join();
+        final var deckStubDatabase = deckDatabase("deck-stub-db");
+        final var deckOpenAiDatabase = deckDatabase("deck-openai-db");
+        Startables.deepStart(wiremock, toxiproxy, database, deckStubDatabase, deckOpenAiDatabase).join();
         final var toxiproxyClient = new ToxiproxyClient(toxiproxy.getHost(), toxiproxy.getControlPort());
         final Proxy providerProxy;
         final Proxy deckOpenAiProxy;
@@ -164,7 +174,7 @@ final class DealerDeckStack {
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
-        final var deckStub = application("deck-stub", List.of("--deck.time-factor=1"));
+        final var deckStub = withDatabase(application("deck-stub", List.of("--deck.time-factor=1")), "deck-stub-db");
         final var deckOpenAi = application("deck-openai", Stream.concat(Stream.of(
                         "--deck.server-name=" + FAKE,
                         "--deck.api-key=" + DECK_OPENAI_KEY,
@@ -172,6 +182,9 @@ final class DealerDeckStack {
                         "--deck.upstream.implementation=local",
                         "--deck.upstream.base-url=http://toxiproxy:" + PROVIDER_PROXY_PORT + "/v1/"),
                 Stream.of(upstreamModel(0, STREAM_MODEL, null), upstreamModel(1, SINGLE_LEASE_MODEL, 1)).flatMap(List::stream)).toList());
+        withDatabase(deckOpenAi, "deck-openai-db")
+                .withCopyFileToContainer(MountableFile.forClasspathResource(DEPLOYMENT_SETTINGS), DEPLOYMENT_MIGRATIONS + "/V1__deck_settings.sql")
+                .withEnv("DECK_DEPLOYMENTMIGRATIONS_LOCATIONS", "filesystem:" + DEPLOYMENT_MIGRATIONS);
         Startables.deepStart(deckStub, deckOpenAi).join();
         final var dealer = application("dealer", List.of(
                         "--dealer.timers.min-lease-seconds=1",
@@ -193,6 +206,26 @@ final class DealerDeckStack {
         dealer.start();
         final var provider = new WireMock(wiremock.getHost(), wiremock.getMappedPort(APPLICATION_PORT));
         return new DealerDeckStack(dealer, deckStub, deckOpenAi, provider, providerProxy, deckOpenAiProxy);
+    }
+
+    /** A DECK server's own PostgreSQL, on the network under {@code alias}. */
+    private static PostgreSQLContainer deckDatabase(final String alias) {
+        return new PostgreSQLContainer(postgresImage())
+                .withNetwork(NETWORK)
+                .withNetworkAliases(alias)
+                .withDatabaseName(DECK_DATABASE)
+                .withUsername(DECK_DATABASE)
+                .withPassword(DECK_DATABASE_PASSWORD);
+    }
+
+    /** A DECK server's container, logging in to its own database on the network. */
+    private static GenericContainer<?> withDatabase(
+            final GenericContainer<?> deck,
+            final String databaseHost
+    ) {
+        return deck.withEnv("DECK_DB_URL", "jdbc:postgresql://" + databaseHost + ":" + PostgreSQLContainer.POSTGRESQL_PORT + "/" + DECK_DATABASE)
+                .withEnv("DECK_DB_USERNAME", DECK_DATABASE)
+                .withEnv("DECK_DB_PASSWORD", DECK_DATABASE_PASSWORD);
     }
 
     /** A boot jar in the Java runtime's image, with its configuration as command-line arguments. */

@@ -1,4 +1,5 @@
-# DEALER's database for local runs: `docker compose up -d --wait`. DEALER logs in with the same DEALER_DB_PASSWORD.
+# The databases for local runs: `docker compose up -d --wait`. DEALER's logs in with DEALER_DB_PASSWORD, and each DECK
+# server's with DECK_DB_PASSWORD: the stub's on 5433, the Nebius server's on 5434.
 services:
   dealer-db:
     # the tag the build pins in build.gradle (postgresImage): keep the two the same
@@ -18,5 +19,39 @@ services:
       timeout: 5s
       retries: 30
 
+  deck-stub-db:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: deck
+      POSTGRES_USER: deck
+      POSTGRES_PASSWORD: ${DECK_DB_PASSWORD:?Set DECK_DB_PASSWORD first. Never commit it.}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - deck-stub-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U deck -d deck"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  deck-openai-db:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: deck
+      POSTGRES_USER: deck
+      POSTGRES_PASSWORD: ${DECK_DB_PASSWORD:?Set DECK_DB_PASSWORD first. Never commit it.}
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - deck-openai-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U deck -d deck"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
 volumes:
   dealer-db:
+  deck-stub-db:
+  deck-openai-db:

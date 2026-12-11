@@ -3,11 +3,27 @@ spring:
   threads:
     virtual:
       enabled: true
+  # Each DECK server's own database: PostgreSQL, migrated by Flyway at startup (db/migration) and read through jOOQ.
+  # Each server's application.yml sets its address (DECK_DB_URL); a file this one is imported into couldn't override
+  # it here. The password has no default: set DECK_DB_PASSWORD, which compose.yaml's databases use too.
+  datasource:
+    username: ${DECK_DB_USERNAME:deck}
+    password: ${DECK_DB_PASSWORD:}
+  jooq:
+    sql-dialect: postgres
+  # Flyway keeps its history in `public`, whichever schema a connection starts in: PostgreSQL's search path
+  # ("$user", public) puts DECK's own schema first for the user `deck` once the first migration has created it.
+  flyway:
+    default-schema: public
   mvc:
     async:
       request-timeout: 10m
 deck:
   recent-leases: 30
+  # deployment-migrations.locations: the deployment's own migrations, run after DECK's with a history table of their
+  # own. They insert the server's settings, and a server without settings doesn't start. None by default; set
+  # DECK_DEPLOYMENTMIGRATIONS_LOCATIONS, e.g. filesystem:/etc/deck/migrations. (Not set here: a file this one is
+  # imported into couldn't override it.)
 springdoc:
   swagger-ui:
     url: /openapi/deck.yaml
