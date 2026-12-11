@@ -50,7 +50,7 @@ public class WorkerApiController implements StatusApi, InstancesApi {
             final InstanceId instanceId,
             final InstanceStart instanceStart
     ) {
-        final var started = instanceService.start(instanceId, WorkerApiMapper.instanceRequest(instanceStart));
+        final var started = instanceService.start(instanceId, WorkerApiMapper.instanceRequest(InstanceStartChecks.checked(instanceStart)));
         final var instance = WorkerApiMapper.instance(started.instance());
         return started.created() ? ResponseEntity.created(URI.create("/instances/" + instanceId)).body(instance)
                 : ResponseEntity.ok(instance);

@@ -1,7 +1,5 @@
 package com.strgmai.worker.controller;
 
-import static java.util.Comparator.comparing;
-import static java.util.stream.Collectors.joining;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
@@ -21,9 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.validation.FieldError;
 import org.springframework.web.ErrorResponse;
-import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
@@ -82,23 +78,6 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         final var message = exception.getMostSpecificCause() instanceof StreamReadException ? "The request body isn't valid JSON"
                 : "The request body is missing, or doesn't match the expected schema";
         return errorResponse(status, INVALID_REQUEST, message, null);
-    }
-
-    @Override
-    protected ResponseEntity<Object> handleMethodArgumentNotValid(
-            final MethodArgumentNotValidException exception,
-            final HttpHeaders headers,
-            final HttpStatusCode status,
-            final WebRequest request
-    ) {
-        final var fieldErrors = exception.getBindingResult().getFieldErrors().stream()
-                .sorted(comparing(FieldError::getField))
-                .toList();
-        final var details = fieldErrors.stream()
-                .map(fieldError -> fieldError.getField() + " " + fieldError.getDefaultMessage())
-                .collect(joining("; "));
-        return errorResponse(status, INVALID_REQUEST, "Invalid request body: " + details,
-                fieldErrors.isEmpty() ? null : fieldErrors.getFirst().getField());
     }
 
     /** A path variable that isn't what the document says, such as an instance id that isn't a UUID. */

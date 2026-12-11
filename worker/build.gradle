@@ -7,9 +7,9 @@ plugins {
 dependencies {
     // the worker API's generated server interfaces and models (worker.yaml), and the shared microtypes
     implementation project(':api')
+    // no bean validator: the worker checks its few request fields itself (InstanceStartChecks), so a board's memory
+    // doesn't hold one
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
-    // validates requests against the constraints the generated server interfaces carry
-    implementation 'org.springframework.boot:spring-boot-starter-validation'
     testImplementation testFixtures(project(':api'))
 }
 

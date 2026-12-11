@@ -76,13 +76,13 @@ The boards run Alpine Linux with OpenRC. This hasn't been tried on them yet.
    boards have neither `scp` nor an SFTP server, so copy over `ssh`:
    `ssh root@<board> 'cat > /opt/deck-worker/worker.jar' < worker/build/libs/worker.jar`.
 4. **An OpenRC service** that runs it under `supervise-daemon`, as the boards' llama.cpp services do. The JVM's memory
-   is bounded, since it comes out of what the models can use. With the flags below it took about 185 MiB on each
-   board, measured on 2026-12-11 (D397).
+   is kept small, since it comes out of what the models can use (see "Its memory" below).
    ```sh
    #!/sbin/openrc-run
    supervisor=supervise-daemon
    command=/usr/bin/java
-   command_args="-Xmx96m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=32m -XX:+UseSerialGC -Xss512k
+   command_args="-Xms8m -Xmx48m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:+UseSerialGC
+     -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=16m -Xss256k -XX:MaxMetaspaceSize=96m
      -jar /opt/deck-worker/worker.jar --spring.config.additional-location=/etc/deck-worker/"
    command_user="deck-worker:deck-worker"
    output_log=/var/log/deck-worker/worker.log
@@ -97,6 +97,20 @@ The boards run Alpine Linux with OpenRC. This hasn't been tried on them yet.
    worker would watch a process that has already ended.
 5. **The models:** a split model needs its loading mode in `main-args`, e.g. Qwen4-35B-A3B's `-lm mmap`, without which
    llama.cpp copies its n-gram table into memory and the board runs out.
+
+### Its memory
+
+Measured on a board on 2026-12-11, after a few calls of each kind, with the JVM's native memory tracking:
+
+| Setup | Resident memory |
+|---|---|
+| `-Xmx96m` alone (the first try) | 191 MB: the whole heap is committed at once, since the JVM's default starting heap is larger than the cap |
+| A heap that starts at 8 MiB, grows to 48 MiB at most and gives memory back; C1 only; a 16 MiB code cache; 256 KiB stacks | 137 MB |
+| The same, without a bean validator (the worker checks its few request fields itself) | 128 MB: 24 MB of heap, 33 MB of class metadata, 13 MB of symbols, 9 MB of code, and the JVM's shared classes |
+
+Starting Spring's components lazily saved another 2 MB, within the noise, and would hide a bad configuration until the
+first call, so it isn't used. A native image (GraalVM) would bring it to an estimated 40–70 MB, at the cost of a
+native build (#203).
 
 A board runs as many servers as its memory allows (D298). The services that start llama.cpp at boot (`rpc-worker`,
 `rpc-coordinator`) hold the GPUs' memory and port 50052, so they must be stopped while the worker manages a board.
