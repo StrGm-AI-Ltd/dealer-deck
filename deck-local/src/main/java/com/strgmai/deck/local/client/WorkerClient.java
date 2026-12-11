@@ -15,7 +15,7 @@ import com.strgmai.deck.local.client.exception.WorkerResponseException;
 import com.strgmai.deck.local.client.model.InferenceServer;
 import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
-import com.strgmai.types.InstanceId;
+import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
 import com.strgmai.util.AuthorizationHeaders;
 import com.strgmai.worker.api.client.InstancesApi;
@@ -103,7 +103,7 @@ public final class WorkerClient {
      * The inference server the worker runs for model instance {@code instanceId}. Throws
      * {@link UnknownInferenceServerException} if it runs none.
      */
-    public InferenceServer inferenceServerInstance(final InstanceId instanceId) {
+    public InferenceServer inferenceServerInstance(final ModelInstanceId instanceId) {
         return call(() -> instancesApi.getInstance(instanceId), WorkerClient::inferenceServer);
     }
 
@@ -115,7 +115,7 @@ public final class WorkerClient {
      * start, or read it with {@link #inferenceServerInstance}.
      */
     public InferenceServer startInferenceServerInstance(
-            final InstanceId instanceId,
+            final ModelInstanceId instanceId,
             final InferenceServerStartRequest startRequest
     ) {
         final var inferenceServer = call(() -> instancesApi.startInstance(instanceId, instanceStart(startRequest)), WorkerClient::inferenceServer);
@@ -131,7 +131,7 @@ public final class WorkerClient {
      * {@link WorkerConnectionException}, whether it's stopping is unknown: repeat the stop, which changes nothing the
      * second time.
      */
-    public InferenceServer stopInferenceServerInstance(final InstanceId instanceId) {
+    public InferenceServer stopInferenceServerInstance(final ModelInstanceId instanceId) {
         final var inferenceServer = call(() -> instancesApi.stopInstance(instanceId), WorkerClient::inferenceServer);
         log.debug("Worker {} is stopping its part of instance {}", endpoint, instanceId);
         return inferenceServer;

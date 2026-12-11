@@ -1,7 +1,7 @@
 package com.strgmai.worker.service;
 
 import com.strgmai.types.InferenceServerAddress;
-import com.strgmai.types.InstanceId;
+import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.IpAddress;
 import com.strgmai.worker.api.model.InstanceState;
 import com.strgmai.worker.model.InstanceRequest;
@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
  * Its process is forgotten once it ends, so the id it had is never mistaken for it later.
  */
 final class InstanceRecord {
-    private final InstanceId id;
+    private final ModelInstanceId id;
     private final InstanceRequest request;
     private final int port;
     private final Instant createdAt;
@@ -26,7 +26,7 @@ final class InstanceRecord {
     private @Nullable InferenceServerProcess process;
 
     InstanceRecord(
-            final InstanceId id,
+            final ModelInstanceId id,
             final InstanceRequest request,
             final int port,
             final Instant createdAt,
@@ -43,7 +43,7 @@ final class InstanceRecord {
         this.process = process;
     }
 
-    InstanceId id() {
+    ModelInstanceId id() {
         return id;
     }
 

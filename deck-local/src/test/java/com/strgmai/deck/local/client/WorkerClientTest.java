@@ -30,7 +30,7 @@ import com.strgmai.deck.local.client.model.HelperServer;
 import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
 import com.strgmai.types.InferenceServerAddress;
-import com.strgmai.types.InstanceId;
+import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.IpAddress;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
@@ -56,7 +56,7 @@ class WorkerClientTest {
     /** A port nothing listens on, so a connection to it is refused at once. */
     private static final String CLOSED_PORT_URL = "http://127.0.0.1:1";
     private static final String WORKER_KEY = "the-worker-key";
-    private static final InstanceId INSTANCE_ID = new InstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10"));
+    private static final ModelInstanceId INSTANCE_ID = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10"));
     private static final String INSTANCE_PATH = "/instances/" + INSTANCE_ID;
     private static final WorkerModelName QWEN = new WorkerModelName("qwen4-35b-a3b");
     private static final Instant CREATED_AT = Instant.ofEpochMilli(1796774400000L);

@@ -1,7 +1,7 @@
 package com.strgmai.worker.model;
 
 import com.strgmai.types.InferenceServerAddress;
-import com.strgmai.types.InstanceId;
+import com.strgmai.types.ModelInstanceId;
 import com.strgmai.worker.api.model.InstanceState;
 import java.time.Instant;
 import org.jspecify.annotations.Nullable;
@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
  * @param failure why it failed, once it has
  */
 public record InstanceSnapshot(
-        InstanceId id,
+        ModelInstanceId id,
         InstanceRequest request,
         InstanceState state,
         @Nullable InferenceServerAddress address,

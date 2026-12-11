@@ -1,6 +1,6 @@
 package com.strgmai.worker.model;
 
-import com.strgmai.types.InstanceId;
+import com.strgmai.types.ModelInstanceId;
 import com.strgmai.worker.api.model.InstanceState;
 import java.time.Instant;
 import org.jspecify.annotations.Nullable;
@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
  * @param pid its inference server's process id, while the server runs
  */
 public record StoredInstance(
-        InstanceId id,
+        ModelInstanceId id,
         InstanceRequest request,
         int port,
         @Nullable Long pid,

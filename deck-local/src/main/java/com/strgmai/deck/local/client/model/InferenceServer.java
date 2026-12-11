@@ -1,7 +1,7 @@
 package com.strgmai.deck.local.client.model;
 
 import com.strgmai.types.InferenceServerAddress;
-import com.strgmai.types.InstanceId;
+import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceRole;
@@ -19,7 +19,7 @@ import org.jspecify.annotations.Nullable;
  * @param failure why it failed, if it did
  */
 public record InferenceServer(
-        InstanceId instanceId,
+        ModelInstanceId instanceId,
         InstanceRole role,
         WorkerModelName model,
         Share share,

@@ -4,7 +4,7 @@ import static com.strgmai.worker.WorkerFixtures.QWEN_8B;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import com.strgmai.types.InstanceId;
+import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.IpAddress;
 import com.strgmai.worker.FakeLlamaCpp;
 import com.strgmai.worker.api.model.InstanceRole;
@@ -30,7 +30,7 @@ import org.junit.jupiter.api.io.TempDir;
 /** The launcher starts real processes, here the fake servers, and finds them again by their id and start time. */
 class LlamaCppLauncherTest {
     private static final Duration WAIT = Duration.ofSeconds(10);
-    private static final InstanceId INSTANCE = new InstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10"));
+    private static final ModelInstanceId INSTANCE = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10"));
 
     @TempDir
     private Path directory;

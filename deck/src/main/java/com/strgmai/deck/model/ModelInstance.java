@@ -1,7 +1,7 @@
 package com.strgmai.deck.model;
 
 import com.strgmai.types.InferenceServerAddress;
-import com.strgmai.types.InstanceId;
+import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ProfileId;
 import java.time.Instant;
 import java.util.List;
@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
  * @param parts its part on each of its workers, the MAIN part first, which never change
  */
 public record ModelInstance(
-        InstanceId id,
+        ModelInstanceId id,
         ProfileId profileId,
         ModelInstanceState state,
         @Nullable InferenceServerAddress address,

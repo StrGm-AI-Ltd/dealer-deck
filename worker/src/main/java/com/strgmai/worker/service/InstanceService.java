@@ -3,7 +3,7 @@ package com.strgmai.worker.service;
 import static java.lang.Thread.currentThread;
 import static java.time.Instant.now;
 
-import com.strgmai.types.InstanceId;
+import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.IpAddress;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.api.model.InstanceState;
@@ -56,7 +56,7 @@ public class InstanceService {
     private final InstanceStore store;
     private final ReentrantLock lock = new ReentrantLock();
     /** Every instance, oldest first. */
-    private final Map<InstanceId, InstanceRecord> instances = new LinkedHashMap<>();
+    private final Map<ModelInstanceId, InstanceRecord> instances = new LinkedHashMap<>();
 
     public InstanceService(
             final WorkerProperties properties,
@@ -112,7 +112,7 @@ public class InstanceService {
     }
 
     /** Starts the instance, or returns it unchanged if it exists and was started the same way. */
-    public StartedInstance start(final InstanceId instanceId, final InstanceRequest request) {
+    public StartedInstance start(final ModelInstanceId instanceId, final InstanceRequest request) {
         if (!properties.models().containsKey(request.model())) {
             throw new InvalidInstanceStartException("This worker isn't configured to run " + request.model(), "model");
         }
@@ -142,7 +142,7 @@ public class InstanceService {
      * then finds its instance, and fails it.
      */
     private InstanceRecord launch(
-            final InstanceId instanceId,
+            final ModelInstanceId instanceId,
             final InstanceRequest request,
             final int port
     ) {
@@ -263,7 +263,7 @@ public class InstanceService {
     }
 
     /** Stops the instance at once, whatever its state; stopping it again changes nothing. */
-    public InstanceSnapshot stop(final InstanceId instanceId) {
+    public InstanceSnapshot stop(final ModelInstanceId instanceId) {
         lock.lock();
         try {
             final var instanceRecord = instanceRecord(instanceId);
@@ -304,7 +304,7 @@ public class InstanceService {
         });
     }
 
-    public InstanceSnapshot instance(final InstanceId instanceId) {
+    public InstanceSnapshot instance(final ModelInstanceId instanceId) {
         lock.lock();
         try {
             return snapshot(instanceRecord(instanceId));
@@ -325,7 +325,7 @@ public class InstanceService {
         }
     }
 
-    private InstanceRecord instanceRecord(final InstanceId instanceId) {
+    private InstanceRecord instanceRecord(final ModelInstanceId instanceId) {
         final var instanceRecord = instances.get(instanceId);
         if (instanceRecord == null) {
             throw new UnknownInstanceException(instanceId);

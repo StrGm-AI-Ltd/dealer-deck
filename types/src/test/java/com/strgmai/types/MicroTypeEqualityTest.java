@@ -53,7 +53,7 @@ class MicroTypeEqualityTest {
                 samples("ClientName", ClientName::new, VALUE, OTHER_VALUE),
                 samples("ServerName", ServerName::new, VALUE, OTHER_VALUE),
                 samples("Priority", Priority::new, PRIORITY_VALUE, OTHER_PRIORITY_VALUE),
-                samples("InstanceId", InstanceId::new, UUID_VALUE, OTHER_UUID_VALUE),
+                samples("ModelInstanceId", ModelInstanceId::new, UUID_VALUE, OTHER_UUID_VALUE),
                 samples("DeckServerId", DeckServerId::new, UUID_VALUE, OTHER_UUID_VALUE),
                 samples("WorkerModelName", WorkerModelName::new, VALUE, OTHER_VALUE),
                 samples("Share", Share::new, SHARE_VALUE, OTHER_SHARE_VALUE),

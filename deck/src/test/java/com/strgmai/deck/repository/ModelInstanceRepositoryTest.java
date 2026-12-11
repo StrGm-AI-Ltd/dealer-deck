@@ -13,7 +13,7 @@ import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.InferenceServerAddress;
-import com.strgmai.types.InstanceId;
+import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ProfileId;
 import com.strgmai.types.Share;
 import com.strgmai.worker.api.model.InstanceRole;
@@ -33,7 +33,7 @@ class ModelInstanceRepositoryTest {
     private static final ProfileId BOARDS_QWEN = new ProfileId("boards/qwen4-35b-a3b");
     private static final WorkerId BOARD_1 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1"));
     private static final WorkerId BOARD_2 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2"));
-    private static final InstanceId UNKNOWN = new InstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d11"));
+    private static final ModelInstanceId UNKNOWN = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d11"));
     private static final long GIB = 1L << 30;
     private static final List<ModelInstancePart> ON_BOARD_1 = List.of(new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 12 * GIB, Share.WHOLE));
     private static final List<ModelInstancePart> SPLIT = List.of(new ModelInstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.55)),

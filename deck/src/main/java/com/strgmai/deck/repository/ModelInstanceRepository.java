@@ -14,7 +14,7 @@ import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.InferenceServerAddress;
-import com.strgmai.types.InstanceId;
+import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ProfileId;
 import com.strgmai.types.Share;
 import com.strgmai.worker.api.model.InstanceRole;
@@ -79,14 +79,14 @@ public class ModelInstanceRepository {
                     .set(MODEL_INSTANCE_WORKER.SHARE, BigDecimal.valueOf(part.share().value()))
                     .execute());
             transaction.execute(CHECK_PARTS_NOW);
-            return new InstanceId(newId);
+            return new ModelInstanceId(newId);
         });
         log.debug("Planned instance {} of {} on {} workers", instanceId, profileId, parts.size());
         return instance(instanceId).orElseThrow();
     }
 
     /** Instance {@code instanceId}, if DECK has a record of it. */
-    public Optional<ModelInstance> instance(final InstanceId instanceId) {
+    public Optional<ModelInstance> instance(final ModelInstanceId instanceId) {
         return instances(MODEL_INSTANCE.ID.eq(instanceId.value())).stream()
                 .findFirst();
     }
@@ -112,7 +112,7 @@ public class ModelInstanceRepository {
                 .where(condition)
                 .orderBy(MODEL_INSTANCE.CREATED_AT, MODEL_INSTANCE.ID)
                 .fetch(instanceRow -> new ModelInstance(
-                        new InstanceId(instanceRow.get(MODEL_INSTANCE.ID)),
+                        new ModelInstanceId(instanceRow.get(MODEL_INSTANCE.ID)),
                         new ProfileId(instanceRow.get(MODEL_PROFILE.NAME)),
                         ModelInstanceState.valueOf(instanceRow.get(MODEL_INSTANCE.STATE)),
                         mapNullable(instanceRow.get(MODEL_INSTANCE.ADDRESS), InferenceServerAddress::new),
@@ -127,7 +127,7 @@ public class ModelInstanceRepository {
      * Forgets instance {@code instanceId} and its parts if it's still PLANNED, as when its lease ends before it starts.
      * False if it isn't PLANNED, or doesn't exist.
      */
-    public boolean forgetPlanned(final InstanceId instanceId) {
+    public boolean forgetPlanned(final ModelInstanceId instanceId) {
         final var forgotten = dslContext.deleteFrom(MODEL_INSTANCE)
                 .where(MODEL_INSTANCE.ID.eq(instanceId.value()), MODEL_INSTANCE.STATE.eq(ModelInstanceState.PLANNED.name()))
                 .execute() == 1;
@@ -141,7 +141,7 @@ public class ModelInstanceRepository {
      * first. Throws if the state machine doesn't allow the move, or for RUNNING, which {@link #markRunning} records.
      */
     public boolean moveTo(
-            final InstanceId instanceId,
+            final ModelInstanceId instanceId,
             final ModelInstanceState from,
             final ModelInstanceState to,
             final Instant at
@@ -169,7 +169,10 @@ public class ModelInstanceRepository {
      * Records that instance {@code instanceId} is running, with the address its main part answers at, as the worker's
      * program reports it, if it's still STARTING. False if it isn't, e.g. because it's been stopped meanwhile.
      */
-    public boolean markRunning(final InstanceId instanceId, final InferenceServerAddress address) {
+    public boolean markRunning(
+            final ModelInstanceId instanceId,
+            final InferenceServerAddress address
+    ) {
         final var marked = dslContext.update(MODEL_INSTANCE)
                 .set(MODEL_INSTANCE.STATE, ModelInstanceState.RUNNING.name())
                 .set(MODEL_INSTANCE.ADDRESS, address.value())
@@ -180,7 +183,7 @@ public class ModelInstanceRepository {
     }
 
     /** Records that a lease used instance {@code instanceId} at {@code at}. False if it has stopped, or doesn't exist. */
-    public boolean markUsed(final InstanceId instanceId, final Instant at) {
+    public boolean markUsed(final ModelInstanceId instanceId, final Instant at) {
         return dslContext.update(MODEL_INSTANCE)
                 .set(MODEL_INSTANCE.LAST_USED_AT, at.atOffset(UTC))
                 .where(MODEL_INSTANCE.ID.eq(instanceId.value()), MODEL_INSTANCE.STATE.ne(ModelInstanceState.STOPPED.name()))

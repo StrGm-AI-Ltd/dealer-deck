@@ -1,6 +1,6 @@
 package com.strgmai.worker.process;
 
-import com.strgmai.types.InstanceId;
+import com.strgmai.types.ModelInstanceId;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.model.InstanceRequest;
@@ -38,7 +38,7 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
 
     @Override
     public InferenceServerProcess start(
-            final InstanceId instanceId,
+            final ModelInstanceId instanceId,
             final InstanceRequest request,
             final int port
     ) throws IOException {

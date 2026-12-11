@@ -49,8 +49,10 @@ def generated = []
 // The documents' identifier, name and priority schemas become the microtypes in the types module, in models and
 // interfaces alike
 def microtypes = ['LeaseId', 'ProfileId', 'SessionRef', 'SessionId', 'ModelName', 'ClientName', 'ServerName', 'Priority',
-                  'InstanceId', 'WorkerModelName', 'InferenceServerAddress', 'IpAddress']
-        .collectEntries { [(it): "com.strgmai.types.$it".toString()] }
+                  'WorkerModelName', 'InferenceServerAddress', 'IpAddress']
+        .collectEntries { [(it): "com.strgmai.types.$it".toString()] } +
+        // worker.yaml's InstanceId is a model instance's id, which DECK's code names as such; the document keeps its word
+        [InstanceId: 'com.strgmai.types.ModelInstanceId']
 
 ['deck', 'dealer', 'worker'].each { name ->
     ['server', 'client'].each { kind ->
