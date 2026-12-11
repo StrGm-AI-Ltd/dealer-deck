@@ -30,6 +30,7 @@ class ModelProfileRepositoryTest {
     private static final String QWEN = "Qwen3-30B-A3B-Instruct-2507";
     private static final String NEBIUS_QWEN = "nebius/Qwen/Qwen3-30B-A3B-Instruct-2507";
     private static final int CONTEXT_WINDOW = 262144;
+    private static final String[] QWEN_CAPABILITIES = {"CODING", "TOOL_CALLING"};
     private static final TokenPrices NEBIUS_PRICES = new TokenPrices(0.1, 0.05, 0.3);
 
     private final ModelProfileRepository repository = new ModelProfileRepository(TestDatabase.dslContext());
@@ -56,6 +57,7 @@ class ModelProfileRepositoryTest {
                 .set(MODEL_PROFILE.NAME, NEBIUS_QWEN)
                 .set(MODEL_PROFILE.MODEL_DEFINITION_ID, QWEN_ID)
                 .set(MODEL_PROFILE.CONTEXT_WINDOW, CONTEXT_WINDOW)
+                .set(MODEL_PROFILE.CAPABILITIES, QWEN_CAPABILITIES)
                 .set(MODEL_PROFILE.LOADING_TIME, YearToSecond.valueOf(Duration.ofSeconds(90)))
                 .set(MODEL_PROFILE.MAX_CONCURRENCY, 2)
                 .set(MODEL_PROFILE.UPSTREAM_MODEL_NAME, "Qwen/Qwen3-30B-A3B-Instruct-2507")
@@ -200,7 +202,7 @@ class ModelProfileRepositoryTest {
                 .set(MODEL_PROFILE.MODEL_DEFINITION_ID, QWEN_ID)
                 .set(MODEL_PROFILE.CONTEXT_WINDOW, CONTEXT_WINDOW)
                 .set(MODEL_PROFILE.UPSTREAM_MODEL_NAME, QWEN)
-                .set(MODEL_PROFILE.LACKING_CAPABILITIES, new String[] {"TELEPATHY"})
+                .set(MODEL_PROFILE.CAPABILITIES, new String[] {"TELEPATHY"})
                 .execute())
                 .isInstanceOf(IntegrityConstraintViolationException.class);
         assertThatThrownBy(() -> TestDatabase.dslContext()
@@ -208,10 +210,33 @@ class ModelProfileRepositoryTest {
                 .set(MODEL_PROFILE.NAME, NEBIUS_QWEN)
                 .set(MODEL_PROFILE.MODEL_DEFINITION_ID, QWEN_ID)
                 .set(MODEL_PROFILE.CONTEXT_WINDOW, CONTEXT_WINDOW)
+                .set(MODEL_PROFILE.CAPABILITIES, QWEN_CAPABILITIES)
                 .set(MODEL_PROFILE.UPSTREAM_MODEL_NAME, QWEN)
                 .set(MODEL_PROFILE.ENGINE, "llama.cpp")
                 .execute())
                 .isInstanceOf(IntegrityConstraintViolationException.class);
+    }
+
+    @Test
+    void aProfileStatesTheCapabilitiesItServesEvenWhenItServesNone() {
+        assertThatThrownBy(() -> TestDatabase.dslContext()
+                .insertInto(MODEL_PROFILE)
+                .set(MODEL_PROFILE.NAME, NEBIUS_QWEN)
+                .set(MODEL_PROFILE.MODEL_DEFINITION_ID, QWEN_ID)
+                .set(MODEL_PROFILE.CONTEXT_WINDOW, CONTEXT_WINDOW)
+                .set(MODEL_PROFILE.UPSTREAM_MODEL_NAME, QWEN)
+                .execute())
+                .isInstanceOf(IntegrityConstraintViolationException.class);
+
+        assertThat(TestDatabase.dslContext()
+                .insertInto(MODEL_PROFILE)
+                .set(MODEL_PROFILE.NAME, NEBIUS_QWEN)
+                .set(MODEL_PROFILE.MODEL_DEFINITION_ID, QWEN_ID)
+                .set(MODEL_PROFILE.CONTEXT_WINDOW, CONTEXT_WINDOW)
+                .set(MODEL_PROFILE.CAPABILITIES, new String[] {})
+                .set(MODEL_PROFILE.UPSTREAM_MODEL_NAME, QWEN)
+                .execute())
+                .isOne();
     }
 
     @Test
@@ -227,6 +252,7 @@ class ModelProfileRepositoryTest {
                 .set(MODEL_PROFILE.NAME, name)
                 .set(MODEL_PROFILE.MODEL_DEFINITION_ID, QWEN_ID)
                 .set(MODEL_PROFILE.CONTEXT_WINDOW, CONTEXT_WINDOW)
+                .set(MODEL_PROFILE.CAPABILITIES, QWEN_CAPABILITIES)
                 .set(MODEL_PROFILE.UPSTREAM_MODEL_NAME, QWEN)
                 .returning(MODEL_PROFILE.ID)
                 .fetchSingle()

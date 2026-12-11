@@ -5,10 +5,11 @@ INSERT INTO deck.model_definition (id, name)
 VALUES ('019b0c30-0000-7000-8000-000000000101', 'Qwen3-30B-A3B-Instruct-2507');
 
 -- DEALER's clients may ask for the profile by its name, or for its model by the model's name. Nebius's own name for
--- the model never leaves DECK. At most two leases at once.
-INSERT INTO deck.model_profile (name, model_definition_id, context_window, max_concurrency, upstream_model_name)
-VALUES ('nebius/Qwen/Qwen3-30B-A3B-Instruct-2507', '019b0c30-0000-7000-8000-000000000101', 262144, 2,
-        'Qwen/Qwen3-30B-A3B-Instruct-2507');
+-- the model never leaves DECK. At most two leases at once. The model codes and calls tools, but doesn't reason before
+-- it answers and can't see images.
+INSERT INTO deck.model_profile (name, model_definition_id, context_window, capabilities, max_concurrency, upstream_model_name)
+VALUES ('nebius/Qwen/Qwen3-30B-A3B-Instruct-2507', '019b0c30-0000-7000-8000-000000000101', 262144,
+        '{CODING,TOOL_CALLING}', 2, 'Qwen/Qwen3-30B-A3B-Instruct-2507');
 
 -- A price applies from its date on; a profile without a price in force isn't offered. To change a price, insert a new
 -- one in a later migration, from the date it starts.

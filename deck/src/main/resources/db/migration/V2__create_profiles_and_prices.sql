@@ -16,9 +16,10 @@ CREATE TABLE deck.model_profile (
     name text NOT NULL UNIQUE,
     model_definition_id uuid NOT NULL REFERENCES deck.model_definition (id),
     context_window integer NOT NULL CHECK (context_window > 0),
-    -- its model's capabilities that this profile lacks, e.g. VISION when the model is served without its vision file
-    lacking_capabilities text[] NOT NULL DEFAULT '{}'
-        CHECK (lacking_capabilities <@ ARRAY['CODING', 'VISION', 'REASONING', 'TOOL_CALLING']),
+    -- its model's capabilities that this profile serves: not VISION when the model runs without its vision file. No
+    -- default, so every profile states them; one left out only keeps away the requests that need it
+    capabilities text[] NOT NULL
+        CHECK (capabilities <@ ARRAY['CODING', 'VISION', 'REASONING', 'TOOL_CALLING']),
     -- null without a load step
     loading_time interval CHECK (loading_time >= interval '0'),
     -- an EXTERNAL server's limit; null for none
