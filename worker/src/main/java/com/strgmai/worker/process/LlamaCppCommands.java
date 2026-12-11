@@ -28,7 +28,7 @@ public final class LlamaCppCommands {
             case MAIN -> {
                 command.addAll(List.of(properties.llamaCpp().llamaServer().toString(), "-m", workerModel.file().toString(),
                         "-c", String.valueOf(Objects.requireNonNull(request.contextWindow(), "a main instance's context window")),
-                        "--host", properties.host(), "--port", String.valueOf(port), "--api-key-file", properties.inferenceKeyFile().toString()));
+                        "--host", properties.host().value(), "--port", String.valueOf(port), "--api-key-file", properties.inferenceKeyFile().toString()));
                 if (!request.helpers().isEmpty()) {
                     command.addAll(List.of("--rpc", request.helpers().stream()
                             .map(helper -> helper.address().value())
@@ -37,7 +37,7 @@ public final class LlamaCppCommands {
                 command.addAll(workerModel.mainArgs());
             }
             case HELPER -> {
-                command.addAll(List.of(properties.llamaCpp().rpcServer().toString(), "--host", properties.link().address(),
+                command.addAll(List.of(properties.llamaCpp().rpcServer().toString(), "--host", properties.link().address().value(),
                         "--port", String.valueOf(port)));
                 command.addAll(workerModel.helperArgs());
             }

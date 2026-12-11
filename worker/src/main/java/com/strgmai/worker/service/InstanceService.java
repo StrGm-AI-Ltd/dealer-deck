@@ -4,6 +4,7 @@ import static java.lang.Thread.currentThread;
 import static java.time.Instant.now;
 
 import com.strgmai.types.InstanceId;
+import com.strgmai.types.IpAddress;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.api.model.InstanceState;
 import com.strgmai.worker.client.ReadinessProbe;
@@ -333,7 +334,7 @@ public class InstanceService {
     }
 
     /** Where an instance of the role listens: a main one on the worker's address, a helper on its link. */
-    private String hostOf(final InstanceRole role) {
+    private IpAddress hostOf(final InstanceRole role) {
         return role == InstanceRole.MAIN ? properties.host() : properties.link().address();
     }
 

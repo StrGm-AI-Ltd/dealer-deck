@@ -1,5 +1,6 @@
 package com.strgmai.worker;
 
+import com.strgmai.types.IpAddress;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.config.WorkerProperties.Gpu;
@@ -17,8 +18,8 @@ import org.jspecify.annotations.Nullable;
 public final class WorkerFixtures {
     public static final WorkerModelName QWEN_8B = new WorkerModelName("qwen3-8b");
     public static final WorkerModelName QWEN_35B = new WorkerModelName("qwen4-35b-a3b");
-    public static final String HOST = "192.0.2.11";
-    public static final String LINK_ADDRESS = "10.0.0.1";
+    public static final IpAddress HOST = new IpAddress("192.0.2.11");
+    public static final IpAddress LINK_ADDRESS = new IpAddress("10.0.0.1");
     public static final int FIRST_MAIN_PORT = 8100;
     public static final int FIRST_HELPER_PORT = 50052;
     public static final long GPU_MEMORY_BYTES = 16_294_871_040L;

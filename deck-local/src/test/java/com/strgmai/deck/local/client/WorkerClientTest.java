@@ -31,6 +31,7 @@ import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.InstanceId;
+import com.strgmai.types.IpAddress;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceRole;
@@ -98,7 +99,7 @@ class WorkerClientTest {
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
                  "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}""")));
 
-        assertThat(workerClient.resources()).isEqualTo(new WorkerResources(16294871040L, 15728640000L, 448000000000L, 14.0, "192.0.2.11", 662500000L,
+        assertThat(workerClient.resources()).isEqualTo(new WorkerResources(16294871040L, 15728640000L, 448000000000L, 14.0, new IpAddress("192.0.2.11"), 662500000L,
                 1500000000L));
         WORKER.verify(getRequestedFor(urlEqualTo("/status")).withHeader("Authorization", equalTo("Bearer " + WORKER_KEY)));
     }

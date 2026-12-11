@@ -3,10 +3,15 @@ package com.strgmai.worker.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.strgmai.types.IpAddress;
 import com.strgmai.worker.config.WorkerProperties.Gpu;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.BindException;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 
 /** What the configuration refuses at startup. */
 class WorkerPropertiesTest {
@@ -20,5 +25,17 @@ class WorkerPropertiesTest {
     void aPortRangeEndsAfterItStarts() {
         assertThatThrownBy(() -> new PortRange(8200, 8100)).isInstanceOf(IllegalArgumentException.class);
         assertThat(new PortRange(8100, 8100).last()).isEqualTo(8100);
+    }
+
+    /** Spring binds a configured address to the type, as it does at the worker's start, which a host name then stops. */
+    @Test
+    void aConfiguredAddressIsAnIpLiteral() {
+        final var binder = new Binder(new MapConfigurationPropertySource(Map.of("worker.host", "192.0.2.11", "worker.link.address", "board-2")));
+
+        assertThat(binder.bind("worker.host", IpAddress.class).get()).isEqualTo(new IpAddress("192.0.2.11"));
+        assertThatThrownBy(() -> binder.bind("worker.link.address", IpAddress.class))
+                .isInstanceOf(BindException.class)
+                .rootCause()
+                .hasMessage("An IP address must be an IPv4 or IPv6 literal, not board-2");
     }
 }

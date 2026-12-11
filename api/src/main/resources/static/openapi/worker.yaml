@@ -356,6 +356,14 @@ components:
         The host and port an inference server listens on: a `main` instance's HTTP server, or a `helper`'s llama.cpp
         RPC server, which takes no scheme. An IPv6 host goes in brackets, and the port is from 1 to 65535.
       example: 192.0.2.11:8100
+    IpAddress:
+      description: An IPv4 or IPv6 address, written as a literal, never a host name
+      oneOf:
+        - type: string
+          format: ipv4
+        - type: string
+          format: ipv6
+      example: 192.0.2.11
     InstanceRole:
       type: string
       description: >-
@@ -487,14 +495,12 @@ components:
     NetworkLink:
       type: object
       description: >-
-        The link the worker uses for inference, which its configuration sets to the fastest it has. A split model's
-        parts reach each other on it.
+        The link the worker uses for inference, which its configuration sets to the fastest it has, and the worker's
+        address on it. A split model's parts reach each other on it.
       required: [address, bytesPerSecond]
       properties:
         address:
-          type: string
-          description: The worker's address on this link
-          example: 192.0.2.11
+          $ref: '#/components/schemas/IpAddress'
         bytesPerSecond:
           type: integer
           format: int64

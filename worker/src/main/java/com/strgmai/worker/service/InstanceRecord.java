@@ -2,6 +2,7 @@ package com.strgmai.worker.service;
 
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.InstanceId;
+import com.strgmai.types.IpAddress;
 import com.strgmai.worker.api.model.InstanceState;
 import com.strgmai.worker.model.InstanceRequest;
 import com.strgmai.worker.model.InstanceSnapshot;
@@ -85,7 +86,7 @@ final class InstanceRecord {
     }
 
     /** The instance as it is now; {@code host} is where it listens, which its address names while it's running. */
-    InstanceSnapshot snapshot(final String host) {
+    InstanceSnapshot snapshot(final IpAddress host) {
         return new InstanceSnapshot(id, request, state, state == InstanceState.RUNNING ? InferenceServerAddress.of(host, port) : null, failure, createdAt);
     }
 

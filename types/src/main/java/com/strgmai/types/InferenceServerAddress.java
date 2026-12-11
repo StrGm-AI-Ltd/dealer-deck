@@ -24,9 +24,9 @@ public record InferenceServerAddress(String value) implements MicroType<String> 
         }
     }
 
-    /** The address of {@code port} on {@code host}, bracketing an IPv6 host. */
-    public static InferenceServerAddress of(final String host, final int port) {
-        final var bracketedHost = host.contains(":") && !host.startsWith("[") ? "[" + host + "]" : host;
+    /** The address of {@code port} on {@code host}, bracketing an IPv6 address. */
+    public static InferenceServerAddress of(final IpAddress host, final int port) {
+        final var bracketedHost = host.isIpv6() ? "[" + host.value() + "]" : host.value();
         return new InferenceServerAddress(bracketedHost + ":" + port);
     }
 

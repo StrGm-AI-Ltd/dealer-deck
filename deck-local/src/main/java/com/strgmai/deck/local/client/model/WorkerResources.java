@@ -1,5 +1,7 @@
 package com.strgmai.deck.local.client.model;
 
+import com.strgmai.types.IpAddress;
+
 /**
  * What a worker has for models, as its program reports it.
  *
@@ -14,7 +16,7 @@ public record WorkerResources(
         long freeMemoryBytes,
         long memoryBandwidthBytesPerSecond,
         double fp16Teraflops,
-        String linkAddress,
+        IpAddress linkAddress,
         long linkBytesPerSecond,
         long storageReadBytesPerSecond
 ) {}

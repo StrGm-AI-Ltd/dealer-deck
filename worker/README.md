@@ -25,8 +25,8 @@ file of its own, e.g. `/etc/deck-worker/application.yml`, passed with `--spring.
 |---|---|
 | `worker.key-file` | The worker's own key, which only its DECK server has |
 | `worker.inference-key-file` | The key its main instances answer to |
-| `worker.host` | The address main instances listen on, and report |
-| `worker.link.address`, `worker.link.bytes-per-second` | The link between the boards, where helpers listen, and its speed, measured beforehand |
+| `worker.host` | The IP address main instances listen on, and report: a literal, never a host name |
+| `worker.link.address`, `worker.link.bytes-per-second` | The worker's IP address on the link between the boards, where helpers listen (a literal), and the link's speed, measured beforehand |
 | `worker.gpu.*` | The GPU memory models can use, its bandwidth and performance, the files that say how much is in use (amdgpu's `mem_info_vram_used` and `mem_info_gtt_used`), and `/proc/meminfo`, whose `MemAvailable` caps the free memory where the CPU shares it |
 | `worker.storage-read-bytes-per-second` | How fast the models' drive reads, measured beforehand |
 | `worker.llama-cpp.*` | Where `llama-server` and `rpc-server` are, their libraries' directory, and a prefix for their commands |

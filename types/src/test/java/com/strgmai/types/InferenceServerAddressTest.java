@@ -26,8 +26,7 @@ class InferenceServerAddressTest {
 
     @Test
     void anAddressIsBuiltFromAHostAndAPortBracketingIpv6() {
-        assertThat(InferenceServerAddress.of("192.0.2.11", 8100)).isEqualTo(new InferenceServerAddress("192.0.2.11:8100"));
-        assertThat(InferenceServerAddress.of("2001:db8::1", 8100)).isEqualTo(new InferenceServerAddress("[2001:db8::1]:8100"));
-        assertThat(InferenceServerAddress.of("[2001:db8::1]", 8100)).isEqualTo(new InferenceServerAddress("[2001:db8::1]:8100"));
+        assertThat(InferenceServerAddress.of(new IpAddress("192.0.2.11"), 8100)).isEqualTo(new InferenceServerAddress("192.0.2.11:8100"));
+        assertThat(InferenceServerAddress.of(new IpAddress("2001:db8::1"), 8100)).isEqualTo(new InferenceServerAddress("[2001:db8::1]:8100"));
     }
 }
