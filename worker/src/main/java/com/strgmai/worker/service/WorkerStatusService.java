@@ -9,6 +9,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
@@ -18,6 +20,7 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class WorkerStatusService {
+    private static final Logger log = LoggerFactory.getLogger(WorkerStatusService.class);
     private static final String MEMORY_AVAILABLE = "MemAvailable:";
     private static final long BYTES_PER_KIB = 1024;
 
@@ -34,6 +37,8 @@ public class WorkerStatusService {
                 .sum();
         final var freeOnTheGpu = max(0, gpu.memoryBytes() - usedMemoryBytes);
         final var freeMemoryBytes = gpu.memInfoFile() == null ? freeOnTheGpu : min(freeOnTheGpu, availableBytes(gpu.memInfoFile()));
+        log.debug("Free memory: {} bytes of {} ({} in use on the GPU, {} free by its counters)", freeMemoryBytes, gpu.memoryBytes(),
+                usedMemoryBytes, freeOnTheGpu);
         return new WorkerResources(gpu.memoryBytes(), freeMemoryBytes, gpu.memoryBandwidthBytesPerSecond(), gpu.fp16Teraflops(),
                 properties.link().address(), properties.link().bytesPerSecond(), properties.storageReadBytesPerSecond());
     }

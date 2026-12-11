@@ -44,7 +44,8 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
     ) throws IOException {
         Files.createDirectories(properties.logDirectory());
         final var logFile = properties.logDirectory().resolve(instanceId + "-" + request.role().getValue() + ".log");
-        final var processBuilder = new ProcessBuilder(LlamaCppCommands.command(properties, request, port))
+        final var command = LlamaCppCommands.command(properties, request, port);
+        final var processBuilder = new ProcessBuilder(command)
                 .redirectErrorStream(true)
                 .redirectOutput(Redirect.appendTo(logFile.toFile()));
         withoutLlamaArguments(processBuilder.environment());
@@ -53,6 +54,9 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
             processBuilder.environment().put(LIBRARY_PATH_VARIABLE, libraryPath.toString());
         }
         final var process = processBuilder.start();
+        log.info("Started {} for instance {} on port {}: process {}, its output in {}", serverOf(request.role()).getFileName(), instanceId, port,
+                process.pid(), logFile);
+        log.debug("Instance {}'s command: {}", instanceId, String.join(" ", command));
         return new OsProcess(process.toHandle(), process);
     }
 
@@ -67,11 +71,16 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
             final InstanceRole role,
             final int port
     ) {
-        final var server = role == InstanceRole.MAIN ? properties.llamaCpp().llamaServer() : properties.llamaCpp().rpcServer();
+        final var server = serverOf(role);
         return ProcessHandle.of(pid)
                 .filter(ProcessHandle::isAlive)
                 .filter(handle -> runsServer(handle, server, port))
                 .map(handle -> new OsProcess(handle, null));
+    }
+
+    /** The server a role's instance runs: llama-server for a main instance, rpc-server for a helper. */
+    private Path serverOf(final InstanceRole role) {
+        return role == InstanceRole.MAIN ? properties.llamaCpp().llamaServer() : properties.llamaCpp().rpcServer();
     }
 
     /** Whether the process's command line names {@code server} and {@code port}. */

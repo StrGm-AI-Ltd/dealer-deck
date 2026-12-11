@@ -48,16 +48,20 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(InvalidInstanceStartException.class)
     public ResponseEntity<Object> handle(final InvalidInstanceStartException exception) {
+        log.warn("Refused a start request: {}", exception.getMessage());
         return errorResponse(BAD_REQUEST, INVALID_REQUEST, String.valueOf(exception.getMessage()), exception.param());
     }
 
     @ExceptionHandler(UnknownInstanceException.class)
     public ResponseEntity<Object> handle(final UnknownInstanceException exception) {
+        // routine: DECK reads a stopped instance until it's gone
+        log.debug("{}", exception.getMessage());
         return errorResponse(NOT_FOUND, "not_found", String.valueOf(exception.getMessage()), null);
     }
 
     @ExceptionHandler(InstanceConflictException.class)
     public ResponseEntity<Object> handle(final InstanceConflictException exception) {
+        log.warn("Refused a start request: {}", exception.getMessage());
         return errorResponse(CONFLICT, "instance_conflict", String.valueOf(exception.getMessage()), null);
     }
 
@@ -77,6 +81,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ) {
         final var message = exception.getMostSpecificCause() instanceof StreamReadException ? "The request body isn't valid JSON"
                 : "The request body is missing, or doesn't match the expected schema";
+        log.warn("Refused {}: {}", request.getDescription(false), message);
         return errorResponse(status, INVALID_REQUEST, message, null);
     }
 
@@ -90,6 +95,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ) {
         final var parameterName = exception instanceof MethodArgumentTypeMismatchException mismatch ? mismatch.getName()
                 : String.valueOf(exception.getPropertyName());
+        log.warn("Refused {}: {} isn't a UUID", request.getDescription(false), parameterName);
         return errorResponse(status, INVALID_REQUEST, parameterName + " must be a UUID", parameterName);
     }
 
@@ -106,6 +112,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         final var detail = exception instanceof NoResourceFoundException noResource ? "Unknown path: /" + noResource.getResourcePath()
                 : exception instanceof ErrorResponse errorResponse ? errorResponse.getBody().getDetail() : null;
         final var message = detail != null ? detail : HttpStatus.valueOf(status.value()).getReasonPhrase();
+        if (status.is5xxServerError()) {
+            log.error("Failed {} with {}: {}", request.getDescription(false), status.value(), message, exception);
+        } else {
+            log.warn("Refused {} with {}: {}", request.getDescription(false), status.value(), message);
+        }
         return ResponseEntity.status(status).headers(headers).contentType(APPLICATION_JSON)
                 .body(WorkerApiMapper.errorResponse(message, type, null));
     }

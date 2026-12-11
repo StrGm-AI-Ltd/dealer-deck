@@ -15,6 +15,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.security.MessageDigest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -26,6 +28,7 @@ import tools.jackson.databind.ObjectMapper;
  */
 @Component
 public class WorkerKeyFilter extends OncePerRequestFilter {
+    private static final Logger log = LoggerFactory.getLogger(WorkerKeyFilter.class);
     private static final String BEARER = "Bearer";
 
     private final byte[] workerKey;
@@ -57,6 +60,9 @@ public class WorkerKeyFilter extends OncePerRequestFilter {
     ) throws ServletException, IOException {
         final var presentedKey = AuthorizationHeaders.apiKeyIn(request.getHeader(HttpHeaders.AUTHORIZATION));
         if (presentedKey == null || !MessageDigest.isEqual(workerKey, presentedKey.getBytes(UTF_8))) {
+            // never the key itself: only that one was missing or wrong
+            log.warn("Refused {} {} from {}: {} worker key", request.getMethod(), request.getRequestURI(), request.getRemoteAddr(),
+                    presentedKey == null ? "no" : "a wrong");
             response.setStatus(UNAUTHORIZED.value());
             response.setHeader(HttpHeaders.WWW_AUTHENTICATE, BEARER);
             response.setContentType(APPLICATION_JSON_VALUE);

@@ -41,13 +41,17 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The instances' lives: started, ready, failed, stopped, and found again after the worker restarts. The inference
  * servers are fakes whose readiness and ends the tests decide.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class InstanceServiceTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration WAIT = Duration.ofSeconds(5);
@@ -102,6 +106,23 @@ class InstanceServiceTest {
         awaitState(FIRST, InstanceState.RUNNING);
         assertThat(service.instance(FIRST).address()).isEqualTo("192.0.2.11:" + FIRST_MAIN_PORT);
         assertThat(service.instances()).extracting(snapshot -> snapshot.id()).containsExactly(FIRST);
+    }
+
+    /** An operator follows an instance's life in the log: its start, its readiness, its stop and its end, by its id. */
+    @Test
+    void anInstancesLifeIsLoggedByItsId(final CapturedOutput output) {
+        service.start(FIRST, SMALL_MODEL);
+        ready.set(true);
+        awaitState(FIRST, InstanceState.RUNNING);
+        service.stop(FIRST);
+        launcher.process(FIRST).end(0);
+        awaitGone(FIRST);
+
+        assertThat(output.getOut())
+                .contains("Instance " + FIRST + " is starting: main of qwen3-8b, share 1.0, port " + FIRST_MAIN_PORT)
+                .contains("Instance " + FIRST + " is running at 192.0.2.11:" + FIRST_MAIN_PORT)
+                .contains("Instance " + FIRST + " is stopping")
+                .contains("Instance " + FIRST + " is gone");
     }
 
     @Test

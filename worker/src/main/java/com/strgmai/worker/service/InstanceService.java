@@ -21,6 +21,7 @@ import com.strgmai.worker.process.InferenceServerProcess;
 import com.strgmai.worker.process.ProcessExit;
 import com.strgmai.worker.repository.InstanceStore;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -66,10 +67,16 @@ public class InstanceService {
         this.launcher = launcher;
         this.readinessProbe = readinessProbe;
         this.store = store;
+        log.info("The worker runs {} on {} (main instances on ports {}–{}) and {} (helpers on ports {}–{})", properties.models().keySet(),
+                properties.host(), properties.mainPorts().first(), properties.mainPorts().last(), properties.link().address(),
+                properties.helperPorts().first(), properties.helperPorts().last());
         lock.lock();
         try {
             store.load().forEach(this::findAgain);
             save();
+            log.info("The worker found {} instances from its last run: {} still running or starting, {} failed", instances.size(),
+                    instances.values().stream().filter(instanceRecord -> instanceRecord.process() != null).count(),
+                    instances.values().stream().filter(instanceRecord -> instanceRecord.state() == InstanceState.FAILED).count());
         } finally {
             lock.unlock();
         }
@@ -86,10 +93,13 @@ public class InstanceService {
         instances.put(stored.id(), instanceRecord);
         if (process == null) {
             if (stored.state() != InstanceState.FAILED) {
+                log.warn("Instance {}'s inference server stopped while the worker wasn't running", stored.id());
                 instanceRecord.markFailed(STOPPED_WHILE_AWAY);
             }
             return;
         }
+        log.info("Instance {} ({} of {}, {}) found again: its server still runs as process {}", stored.id(), stored.request().role().getValue(),
+                stored.request().model(), stored.state().getValue(), process.pid());
         watchExit(instanceRecord, process);
         switch (stored.state()) {
             case STARTING -> awaitReady(instanceRecord, process);
@@ -115,6 +125,7 @@ public class InstanceService {
                 if (!existing.request().equals(request)) {
                     throw new InstanceConflictException(instanceId);
                 }
+                log.debug("Instance {} was already started the same way; it's unchanged", instanceId);
                 return new StartedInstance(snapshot(existing), false);
             }
             final var instanceRecord = launch(instanceId, request, freePort(request.role()));
@@ -138,6 +149,8 @@ public class InstanceService {
             final var process = launcher.start(instanceId, request, port);
             final var instanceRecord = new InstanceRecord(instanceId, request, port, now(), InstanceState.STARTING, null, process);
             instances.put(instanceId, instanceRecord);
+            log.info("Instance {} is starting: {} of {}, share {}, port {}, helpers: {}", instanceId, request.role().getValue(), request.model(),
+                    request.share(), port, request.helpers().size());
             watchExit(instanceRecord, process);
             awaitReady(instanceRecord, process);
             return instanceRecord;
@@ -189,6 +202,7 @@ public class InstanceService {
             }
             if (instanceRecord.state() == InstanceState.STOPPING) {
                 instances.remove(instanceRecord.id());
+                log.info("Instance {} is gone: its server has ended ({})", instanceRecord.id(), exit.failure());
             } else if (instanceRecord.state() != InstanceState.FAILED) {
                 log.warn("Instance {}'s inference server ended by itself: {}", instanceRecord.id(), exit.failure());
                 instanceRecord.markFailed(exit.failure());
@@ -239,6 +253,8 @@ public class InstanceService {
             if (instanceRecord.process() == process && instanceRecord.state() == InstanceState.STARTING) {
                 instanceRecord.markRunning();
                 save();
+                log.info("Instance {} is running at {}, {} s after it was started", instanceRecord.id(),
+                        snapshot(instanceRecord).address(), Duration.between(instanceRecord.createdAt(), now()).toSeconds());
             }
         } finally {
             lock.unlock();
@@ -257,9 +273,11 @@ public class InstanceService {
             final var stopping = snapshot(instanceRecord);
             final var process = instanceRecord.process();
             if (process != null && process.isAlive()) {
+                log.info("Instance {} is stopping: its server, process {}, is asked to stop", instanceId, process.pid());
                 stopProcess(process);
             } else {
                 instances.remove(instanceId);
+                log.info("Instance {} is gone: it had no server running", instanceId);
             }
             save();
             return stopping;

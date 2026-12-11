@@ -53,6 +53,10 @@ final class InstanceRecord {
         return port;
     }
 
+    Instant createdAt() {
+        return createdAt;
+    }
+
     InstanceState state() {
         return state;
     }
