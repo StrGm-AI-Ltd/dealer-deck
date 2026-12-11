@@ -1,0 +1,48 @@
+package com.strgmai.worker.process;
+
+import static java.util.stream.Collectors.joining;
+
+import com.strgmai.worker.config.WorkerProperties;
+import com.strgmai.worker.model.HelperRef;
+import com.strgmai.worker.model.InstanceRequest;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * llama.cpp's command for an instance. A main instance is {@code llama-server}, answering with the inference key; a
+ * split model's main instance also names its helpers ({@code --rpc}). A helper is {@code rpc-server}, which llama.cpp
+ * calls insecure, so it listens only on the link between the workers. Neither is told how to place the layers:
+ * llama.cpp's own memory fit does it (D398).
+ */
+public final class LlamaCppCommands {
+    private LlamaCppCommands() {}
+
+    public static List<String> command(
+            final WorkerProperties properties,
+            final InstanceRequest request,
+            final int port
+    ) {
+        final var workerModel = Objects.requireNonNull(properties.models().get(request.model()), "a model the worker runs");
+        final var command = new ArrayList<>(properties.llamaCpp().launchPrefix());
+        switch (request.role()) {
+            case MAIN -> {
+                command.addAll(List.of(properties.llamaCpp().llamaServer().toString(), "-m", workerModel.file().toString(),
+                        "-c", String.valueOf(Objects.requireNonNull(request.contextWindow(), "a main instance's context window")),
+                        "--host", properties.host(), "--port", String.valueOf(port), "--api-key-file", properties.inferenceKeyFile().toString()));
+                if (!request.helpers().isEmpty()) {
+                    command.addAll(List.of("--rpc", request.helpers().stream()
+                            .map(HelperRef::address)
+                            .collect(joining(","))));
+                }
+                command.addAll(workerModel.mainArgs());
+            }
+            case HELPER -> {
+                command.addAll(List.of(properties.llamaCpp().rpcServer().toString(), "--host", properties.link().address(),
+                        "--port", String.valueOf(port)));
+                command.addAll(workerModel.helperArgs());
+            }
+        }
+        return command;
+    }
+}

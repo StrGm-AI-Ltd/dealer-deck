@@ -122,13 +122,14 @@ java -jar dealer/build/libs/dealer.jar                                  # :8080 
 
 | Module | What it is |
 |---|---|
-| `types` | The microtypes (identifiers, names and bounded values) and small utilities DEALER and DECK share (`ai.strgm.util`) |
+| `types` | The microtypes (identifiers, names and bounded values) and small utilities DEALER and DECK share (`com.strgmai.util`) |
 | `api` | The OpenAPI documents (the single source of truth) and the code generated from them |
-| `deck-client` | DECK's client (`ai.strgm.deck.client`): one `DeckClient` per DECK server, used by DEALER and the DEALER UI |
+| `deck-client` | DECK's client (`com.strgmai.deck.client`): one `DeckClient` per DECK server, used by DEALER and the DEALER UI |
 | `dealer` | The router (Spring Boot 4, Java 21), with its PostgreSQL database: Flyway migrations, and jOOQ in its `repository` package |
-| `deck` | What every DECK server shares (`ai.strgm.deck`): the DECK API's web layer, the `DeckServer` interface, the lease store, and each server's own PostgreSQL database: Flyway migrations, and jOOQ in its `repository` package |
+| `deck` | What every DECK server shares (`com.strgmai.deck`): the DECK API's web layer, the `DeckServer` interface, the lease store, and each server's own PostgreSQL database: Flyway migrations, and jOOQ in its `repository` package |
 | `deck-openai` | The DECK server backed by an OpenAI-compatible provider: Nebius by default, or a local server such as oMLX |
 | `deck-stub` | The simulated local DECK server |
+| `worker` | The program on each board that starts, lists and stops llama.cpp's inference servers when its DECK server asks (`worker.yaml`; see `worker/README.md`) |
 | `dealer-ui` | The DEALER UI (Vaadin 25) |
 | `functional-tests` | End-to-end tests of DEALER and both DECK servers, run from their boot jars in containers |
 

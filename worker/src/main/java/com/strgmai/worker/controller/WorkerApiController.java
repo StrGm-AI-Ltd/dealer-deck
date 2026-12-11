@@ -1,0 +1,63 @@
+package com.strgmai.worker.controller;
+
+import static org.springframework.http.HttpStatus.ACCEPTED;
+
+import com.strgmai.types.InstanceId;
+import com.strgmai.worker.api.model.Instance;
+import com.strgmai.worker.api.model.InstanceStart;
+import com.strgmai.worker.api.model.Instances;
+import com.strgmai.worker.api.model.WorkerStatus;
+import com.strgmai.worker.api.server.InstancesApi;
+import com.strgmai.worker.api.server.StatusApi;
+import com.strgmai.worker.mapper.WorkerApiMapper;
+import com.strgmai.worker.service.InstanceService;
+import com.strgmai.worker.service.WorkerStatusService;
+import java.net.URI;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.RestController;
+
+/** The worker API (worker.yaml): its status, and the instances DECK starts, lists and stops. */
+@RestController
+public class WorkerApiController implements StatusApi, InstancesApi {
+    private final InstanceService instanceService;
+    private final WorkerStatusService workerStatusService;
+
+    public WorkerApiController(
+            final InstanceService instanceService,
+            final WorkerStatusService workerStatusService
+    ) {
+        this.instanceService = instanceService;
+        this.workerStatusService = workerStatusService;
+    }
+
+    @Override
+    public ResponseEntity<WorkerStatus> getWorkerStatus() {
+        return ResponseEntity.ok(WorkerApiMapper.workerStatus(workerStatusService.resources()));
+    }
+
+    @Override
+    public ResponseEntity<Instances> listInstances() {
+        return ResponseEntity.ok(WorkerApiMapper.instances(instanceService.instances()));
+    }
+
+    @Override
+    public ResponseEntity<Instance> getInstance(final InstanceId instanceId) {
+        return ResponseEntity.ok(WorkerApiMapper.instance(instanceService.instance(instanceId)));
+    }
+
+    @Override
+    public ResponseEntity<Instance> startInstance(
+            final InstanceId instanceId,
+            final InstanceStart instanceStart
+    ) {
+        final var started = instanceService.start(instanceId, WorkerApiMapper.instanceRequest(InstanceStartChecks.checked(instanceStart)));
+        final var instance = WorkerApiMapper.instance(started.instance());
+        return started.created() ? ResponseEntity.created(URI.create("/instances/" + instanceId)).body(instance)
+                : ResponseEntity.ok(instance);
+    }
+
+    @Override
+    public ResponseEntity<Instance> stopInstance(final InstanceId instanceId) {
+        return ResponseEntity.status(ACCEPTED).body(WorkerApiMapper.instance(instanceService.stop(instanceId)));
+    }
+}

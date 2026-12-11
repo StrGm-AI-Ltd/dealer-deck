@@ -41,7 +41,7 @@ jooq {
 }
 tasks.named('generateJooqClasses') {
     schemas.set(['dealer'])
-    basePackageName.set('ai.strgm.dealer.jooq')
+    basePackageName.set('com.strgmai.dealer.jooq')
 }
 
 // the database tests' PostgreSQL image, for Gradle's test JVM and for the JVMs PIT runs the tests in

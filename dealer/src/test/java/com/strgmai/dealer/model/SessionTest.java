@@ -1,0 +1,199 @@
+package com.strgmai.dealer.model;
+
+import static com.strgmai.dealer.DealerFixtures.AGENT_A;
+import static com.strgmai.dealer.DealerFixtures.NEBIUS;
+import static com.strgmai.dealer.DealerFixtures.PRICES;
+import static com.strgmai.dealer.DealerFixtures.QWEN;
+import static com.strgmai.dealer.DealerFixtures.SMALL_A;
+import static com.strgmai.dealer.DealerFixtures.STUB;
+import static java.time.Instant.now;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.strgmai.dealer.api.model.ServerType;
+import com.strgmai.dealer.api.model.SessionLeaseState;
+import com.strgmai.dealer.model.Session.HeldLease;
+import com.strgmai.deck.api.model.LeaseState;
+import com.strgmai.deck.client.model.DeckLease;
+import com.strgmai.types.LeaseId;
+import com.strgmai.types.ModelName;
+import com.strgmai.types.Priority;
+import com.strgmai.types.SessionId;
+import com.strgmai.types.SessionRef;
+import java.time.Duration;
+import java.time.Instant;
+import org.junit.jupiter.api.Test;
+
+/** A session's lease over its life: placed, reused, idle, evicted or switched, and what it reports at each step. */
+class SessionTest {
+    private static final ModelName SMALL_MODEL = new ModelName("small-a");
+    private static final LeaseId LEASE_ID = new LeaseId("lease-1");
+    private static final Duration MIN_LEASE = Duration.ofSeconds(15);
+    private static final Duration IDLE = Duration.ofSeconds(10);
+
+    private final Session session = new Session(AGENT_A, new SessionId("s-1"));
+
+    private LeaseRequest leaseRequest(final ModelName modelName) {
+        return new LeaseRequest(session, modelName, Priority.DEFAULT_REQUEST, 0);
+    }
+
+    private RequestPlacement placeOnReadyLease(final Instant readyAt) {
+        return session.placeOnLease(leaseRequest(SMALL_MODEL), SMALL_A, new DeckLease(LEASE_ID, LeaseState.READY, readyAt));
+    }
+
+    @Test
+    void aNewSessionHoldsNoLeaseAndIsKnownToDeckByItsClientAndId() {
+        assertThat(session.ref()).isEqualTo(new SessionRef("agent-a/s-1"));
+        assertThat(session.holdsLease()).isFalse();
+        assertThat(session.heldLease()).isNull();
+        final var snapshot = session.snapshot(now());
+        assertThat(snapshot.leaseState()).isEqualTo(SessionLeaseState.NONE);
+        assertThat(snapshot.deckServer()).isNull();
+        assertThat(snapshot.leaseId()).isNull();
+        assertThat(snapshot.leaseAge()).isNull();
+        assertThat(snapshot.requests()).isZero();
+    }
+
+    @Test
+    void aSessionQueuesOneLeaseRequestAndForgetsOnlyThatOne() {
+        final var first = leaseRequest(SMALL_MODEL);
+        session.queueLeaseRequest(first);
+        session.forgetQueuedLeaseRequest(leaseRequest(SMALL_MODEL));
+        assertThat(session.queuedLeaseRequest()).isSameAs(first);
+        session.forgetQueuedLeaseRequest(first);
+        assertThat(session.queuedLeaseRequest()).isNull();
+    }
+
+    @Test
+    void aRequestPlacedOnAReadyLeaseIsInFlightAndTheSessionReportsTheLease() {
+        session.recordRequest();
+        final var readyAt = now().minusSeconds(5);
+        session.queueLeaseRequest(leaseRequest(SMALL_MODEL));
+        final var requestPlacement = placeOnReadyLease(readyAt);
+        assertThat(requestPlacement).isEqualTo(new RequestPlacement(session, SMALL_A, LEASE_ID));
+        assertThat(session.queuedLeaseRequest()).isNull();
+        assertThat(session.isReady()).isTrue();
+        assertThat(session.inFlight()).isEqualTo(1);
+        assertThat(session.holds(LEASE_ID, STUB)).isTrue();
+        assertThat(session.holds(new LeaseId("lease-2"), STUB)).isFalse();
+        assertThat(session.holds(LEASE_ID, NEBIUS)).isFalse();
+        final var snapshot = session.snapshot(readyAt.plusSeconds(7));
+        assertThat(snapshot.modelName()).isEqualTo(SMALL_MODEL);
+        assertThat(snapshot.deckServer()).isEqualTo(STUB.name());
+        assertThat(snapshot.serverType()).isEqualTo(ServerType.LOCAL);
+        assertThat(snapshot.profileId()).isEqualTo(SMALL_A.profile().id());
+        assertThat(snapshot.leaseId()).isEqualTo(LEASE_ID);
+        assertThat(snapshot.leaseState()).isEqualTo(SessionLeaseState.READY);
+        assertThat(snapshot.leaseAge()).isEqualTo(Duration.ofSeconds(7));
+        assertThat(snapshot.idle()).isEqualTo(Duration.ZERO);
+        assertThat(snapshot.requests()).isEqualTo(1);
+    }
+
+    @Test
+    void aLeaseThatIsLoadingBecomesReadyWhenDeckSays() {
+        session.placeOnLease(leaseRequest(SMALL_MODEL), SMALL_A, new DeckLease(LEASE_ID, LeaseState.LOADING, null));
+        assertThat(session.isReady()).isFalse();
+        assertThat(session.snapshot(now()).leaseState()).isEqualTo(SessionLeaseState.LOADING);
+        assertThat(session.snapshot(now()).leaseAge()).isNull();
+        final var before = now();
+        session.markReady(new DeckLease(LEASE_ID, LeaseState.READY, null));
+        assertThat(session.isReady()).isTrue();
+        assertThat(session.snapshot(before.plusSeconds(3)).leaseAge()).isLessThanOrEqualTo(Duration.ofSeconds(3));
+    }
+
+    @Test
+    void aSessionReusesItsLeaseOnlyForItsModelAndNotWhileItsEvicted() {
+        assertThat(session.canReuseLease(SMALL_MODEL)).isFalse();
+        placeOnReadyLease(now().minusSeconds(60));
+        assertThat(session.canReuseLease(SMALL_MODEL)).isTrue();
+        assertThat(session.canReuseLease(new ModelName("large"))).isFalse();
+        assertThat(session.reuseLease()).isEqualTo(new RequestPlacement(session, SMALL_A, LEASE_ID));
+        assertThat(session.inFlight()).isEqualTo(2);
+        session.markEvicting(now(), MIN_LEASE);
+        assertThat(session.canReuseLease(SMALL_MODEL)).isFalse();
+    }
+
+    @Test
+    void anEndedRequestAddsItsUsageAndCostAndNeverCountsBelowZero() {
+        final var requestPlacement = session.placeOnLease(leaseRequest(new ModelName("nebius/Qwen3")), QWEN, new DeckLease(LEASE_ID, LeaseState.READY, now()));
+        session.endRequest(1000, 200, 500, requestPlacement.profileRef().profile().prices());
+        session.endRequest(10, 0, 5, PRICES);
+        assertThat(session.inFlight()).isZero();
+        final var snapshot = session.snapshot(now());
+        assertThat(snapshot.promptTokens()).isEqualTo(1010);
+        assertThat(snapshot.cachedTokens()).isEqualTo(200);
+        assertThat(snapshot.completionTokens()).isEqualTo(505);
+        assertThat(snapshot.costUsd()).isEqualTo(PRICES.costUsd(1000, 200, 500) + PRICES.costUsd(10, 0, 5));
+    }
+
+    @Test
+    void anIdleLeaseIsReleasedOnlyWithNothingInFlightAndNoEvictionPending() {
+        placeOnReadyLease(now().minusSeconds(60));
+        final var later = now().plus(IDLE).plusSeconds(1);
+        assertThat(session.clearLeaseIfIdle(later, IDLE)).as("a request in flight").isNull();
+        session.endRequest(0, 0, 0, PRICES);
+        assertThat(session.clearLeaseIfIdle(now(), IDLE)).as("not idle long enough").isNull();
+        assertThat(session.snapshot(later).idle()).isGreaterThan(IDLE);
+        final var released = session.clearLeaseIfIdle(later, IDLE);
+        assertThat(released).isEqualTo(new Session.HeldLease(SMALL_A, LEASE_ID));
+        assertThat(session.holdsLease()).isFalse();
+        assertThat(session.snapshot(later).leaseState()).isEqualTo(SessionLeaseState.RELEASED_IDLE);
+        assertThat(session.clearLeaseIfIdle(later, IDLE)).as("nothing left to release").isNull();
+    }
+
+    @Test
+    void aLeaseIsEvictedOnlyAfterTheMinimumLeaseAndOnceItsRequestsEnd() {
+        final var readyAt = now();
+        placeOnReadyLease(readyAt);
+        assertThat(session.markEvicting(readyAt.plus(MIN_LEASE).minusSeconds(1), MIN_LEASE)).as("within the minimum lease").isFalse();
+        assertThat(session.markEvicting(readyAt.plus(MIN_LEASE).plusSeconds(1), MIN_LEASE)).isTrue();
+        assertThat(session.markEvicting(readyAt.plus(MIN_LEASE).plusSeconds(2), MIN_LEASE)).as("marked already").isFalse();
+        assertThat(session.snapshot(now()).leaseState()).isEqualTo(SessionLeaseState.EVICTING);
+        assertThat(session.evictionDue()).as("a request in flight").isFalse();
+        assertThat(session.clearLeaseIfIdle(now().plus(IDLE).plusSeconds(1), IDLE)).as("an eviction pending").isNull();
+        session.endRequest(0, 0, 0, PRICES);
+        assertThat(session.evictionDue()).isTrue();
+        assertThat(session.clearLeaseForEviction()).isEqualTo(new Session.HeldLease(SMALL_A, LEASE_ID));
+        final var snapshot = session.snapshot(now());
+        assertThat(snapshot.leaseState()).isEqualTo(SessionLeaseState.EVICTED);
+        assertThat(snapshot.evictPending()).isFalse();
+        assertThat(session.evictionDue()).isFalse();
+    }
+
+    /** A lease that never became ready has no minimum lease to wait out. */
+    @Test
+    void aLoadingLeaseCanBeEvictedAtOnce() {
+        session.placeOnLease(leaseRequest(SMALL_MODEL), SMALL_A, new DeckLease(LEASE_ID, LeaseState.LOADING, null));
+        assertThat(session.markEvicting(now(), MIN_LEASE)).isTrue();
+    }
+
+    /**
+     * A lease DECK no longer has is cleared only if the session still holds it (#118): another request may have placed
+     * the session on a new lease already. The session then reports it as lost, holding nothing.
+     */
+    @Test
+    void aLostLeaseIsClearedOnlyIfTheSessionStillHoldsIt() {
+        placeOnReadyLease(now());
+        assertThat(session.clearLostLease(new LeaseId("lease-0"))).isNull();
+        assertThat(session.holdsLease()).isTrue();
+        final var lostLease = session.clearLostLease(LEASE_ID);
+        assertThat(lostLease).isNotNull().extracting(HeldLease::id).isEqualTo(LEASE_ID);
+        assertThat(session.holdsLease()).isFalse();
+        assertThat(session.canReuseLease(SMALL_MODEL)).isFalse();
+        final var snapshot = session.snapshot(now());
+        assertThat(snapshot.leaseState()).isEqualTo(SessionLeaseState.LOST);
+        assertThat(snapshot.leaseId()).isNull();
+        assertThat(session.clearLostLease(LEASE_ID)).isNull();
+    }
+
+    @Test
+    void aModelSwitchReleasesTheLeaseOnceItsRequestsEnd() {
+        placeOnReadyLease(now());
+        assertThat(session.clearLeaseForSwitch()).as("a request in flight").isNull();
+        session.endRequest(0, 0, 0, PRICES);
+        assertThat(session.clearLeaseForSwitch()).isEqualTo(new Session.HeldLease(SMALL_A, LEASE_ID));
+        assertThat(session.snapshot(now()).leaseState()).isEqualTo(SessionLeaseState.RELEASED);
+        assertThat(session.clearLeaseForSwitch()).as("nothing left to release").isNull();
+        assertThat(session.clearLeaseForEviction()).isNull();
+        assertThat(session.snapshot(now()).leaseState()).isEqualTo(SessionLeaseState.RELEASED);
+    }
+}

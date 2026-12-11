@@ -1,0 +1,24 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot'
+    id 'io.spring.dependency-management'
+}
+
+dependencies {
+    // the worker API's generated server interfaces and models (worker.yaml), and the shared microtypes
+    implementation project(':api')
+    // no bean validator: the worker checks its few request fields itself (InstanceStartChecks), so a board's memory
+    // doesn't hold one
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    testImplementation testFixtures(project(':api'))
+}
+
+// Two libraries the worker never uses, which would take a board's memory: the Log4j API, which commons-logging looks
+// for at startup and loads ~90 classes of (Logback does the logging), and Tomcat's WebSocket support. The tests run
+// without them too.
+configurations.matching { it.name in ['runtimeClasspath', 'testRuntimeClasspath'] }.configureEach {
+    exclude group: 'org.apache.logging.log4j'
+    exclude group: 'org.apache.tomcat.embed', module: 'tomcat-embed-websocket'
+}
+
+bootJar { archiveFileName = 'worker.jar' }

@@ -1,0 +1,30 @@
+package com.strgmai.deck.client.model;
+
+import org.jspecify.annotations.Nullable;
+
+/**
+ * One server-sent event of a chat completion.
+ * <ul>
+ * <li>{@code text}: the event as DECK sent it, to relay unchanged: its lines, each ending in {@code \n}, and the blank
+ * line that ends it, unless the stream ended first.</li>
+ * <li>{@code kind}: what the event is.</li>
+ * <li>{@code usage}: the tokens it reports, if any.</li>
+ * </ul>
+ */
+public record DeckChatEvent(String text, Kind kind, @Nullable ChatUsage usage) {
+
+    /** What an event of a chat completion is. */
+    public enum Kind {
+        /** A chunk of the completion, or any other event, such as a comment. */
+        CHUNK,
+        /**
+         * A chunk that reports usage and carries no choices: the one a client gets only when it asks for usage
+         * ({@code stream_options.include_usage}).
+         */
+        USAGE_ONLY,
+        /** {@code data: [DONE]}: the completion succeeded, and the stream ends. */
+        DONE,
+        /** An error ({@code data: {"error": ...}}): the completion failed, and the stream ends without {@code [DONE]}. */
+        ERROR
+    }
+}
