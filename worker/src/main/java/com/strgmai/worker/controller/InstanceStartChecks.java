@@ -25,7 +25,7 @@ final class InstanceStartChecks {
         requireShare(instanceStart.getShare(), "share");
         final List<InstanceHelper> helpers = Objects.requireNonNullElse(instanceStart.getHelpers(), List.of());
         helpers.forEach(helper -> {
-            require(helper.getAddress() != null && !helper.getAddress().isBlank(), "helpers", "each needs an address");
+            require(helper.getAddress() != null, "helpers", "each needs an address");
             requireShare(helper.getShare(), "helpers");
         });
         return instanceStart;

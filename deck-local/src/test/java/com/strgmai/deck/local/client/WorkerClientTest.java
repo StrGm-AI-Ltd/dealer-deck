@@ -29,6 +29,7 @@ import com.strgmai.deck.local.client.model.InferenceServer;
 import com.strgmai.deck.local.client.model.HelperServer;
 import com.strgmai.deck.local.client.model.InferenceServerStart;
 import com.strgmai.deck.local.client.model.WorkerResources;
+import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.InstanceId;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
@@ -107,7 +108,7 @@ class WorkerClientTest {
         WORKER.stubFor(get("/instances").willReturn(okJson("{\"instances\": [" + RUNNING + "]}")));
 
         assertThat(workerClient.instances()).containsExactly(new InferenceServer(INSTANCE_ID, InstanceRole.MAIN, QWEN, new Share(0.55), InstanceState.RUNNING,
-                "192.0.2.11:8100", null, CREATED_AT));
+                new InferenceServerAddress("192.0.2.11:8100"), null, CREATED_AT));
     }
 
     @Test
@@ -138,7 +139,7 @@ class WorkerClientTest {
                 .withHeader("Location", INSTANCE_PATH).withBody(STARTING)));
 
         final var inferenceServer = workerClient.startInstance(INSTANCE_ID, new InferenceServerStart(InstanceRole.MAIN, QWEN, 65536, new Share(0.55),
-                List.of(new HelperServer("192.0.2.12:50052", new Share(0.45)))));
+                List.of(new HelperServer(new InferenceServerAddress("192.0.2.12:50052"), new Share(0.45)))));
 
         assertThat(inferenceServer.state()).isEqualTo(InstanceState.STARTING);
         WORKER.verify(putRequestedFor(urlEqualTo(INSTANCE_PATH)).withRequestBody(equalToJson("""

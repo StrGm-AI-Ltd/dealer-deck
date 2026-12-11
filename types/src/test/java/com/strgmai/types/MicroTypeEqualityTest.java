@@ -31,6 +31,8 @@ class MicroTypeEqualityTest {
     private static final int OTHER_PRIORITY_VALUE = 80;
     private static final double SHARE_VALUE = 0.55;
     private static final double OTHER_SHARE_VALUE = 0.45;
+    private static final String ADDRESS_VALUE = "192.0.2.11:8100";
+    private static final String OTHER_ADDRESS_VALUE = "192.0.2.12:50052";
     private static final UUID UUID_VALUE = UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10");
     private static final UUID OTHER_UUID_VALUE = UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d11");
     private static final String MAPPED = "mapped";
@@ -52,7 +54,8 @@ class MicroTypeEqualityTest {
                 samples("InstanceId", InstanceId::new, UUID_VALUE, OTHER_UUID_VALUE),
                 samples("DeckServerId", DeckServerId::new, UUID_VALUE, OTHER_UUID_VALUE),
                 samples("WorkerModelName", WorkerModelName::new, VALUE, OTHER_VALUE),
-                samples("Share", Share::new, SHARE_VALUE, OTHER_SHARE_VALUE));
+                samples("Share", Share::new, SHARE_VALUE, OTHER_SHARE_VALUE),
+                samples("InferenceServerAddress", InferenceServerAddress::new, ADDRESS_VALUE, OTHER_ADDRESS_VALUE));
     }
 
     private static <T> Named<Samples> samples(

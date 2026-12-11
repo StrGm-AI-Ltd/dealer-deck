@@ -12,6 +12,7 @@ import com.strgmai.deck.model.InstancePart;
 import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.WorkerId;
+import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.InstanceId;
 import com.strgmai.types.ProfileId;
 import com.strgmai.types.Share;
@@ -37,7 +38,7 @@ class ModelInstanceRepositoryTest {
     private static final List<InstancePart> ON_BOARD_1 = List.of(new InstancePart(BOARD_1, InstanceRole.MAIN, 12 * GIB, Share.WHOLE));
     private static final List<InstancePart> SPLIT = List.of(new InstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.55)),
             new InstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, new Share(0.45)));
-    private static final String ADDRESS = "192.0.2.11:20000";
+    private static final InferenceServerAddress ADDRESS = new InferenceServerAddress("192.0.2.11:20000");
 
     private final ModelInstanceRepository repository = new ModelInstanceRepository(TestDatabase.dslContext());
 
@@ -210,8 +211,21 @@ class ModelInstanceRepositoryTest {
 
         assertThatThrownBy(() -> TestDatabase.dslContext()
                 .update(MODEL_INSTANCE)
-                .set(MODEL_INSTANCE.ADDRESS, ADDRESS)
+                .set(MODEL_INSTANCE.ADDRESS, ADDRESS.value())
                 .where(MODEL_INSTANCE.ID.eq(instanceId.value()))
+                .execute()).isInstanceOf(DataAccessException.class);
+    }
+
+    /** The database holds the address in worker.yaml's form, as the microtype does: a host and a port, never a URL. */
+    @Test
+    void anAddressIsAHostAndAPort() {
+        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
+
+        assertThatThrownBy(() -> TestDatabase.dslContext()
+                .update(MODEL_INSTANCE)
+                .set(MODEL_INSTANCE.STATE, "RUNNING")
+                .set(MODEL_INSTANCE.ADDRESS, "http://192.0.2.11:20000")
                 .execute()).isInstanceOf(DataAccessException.class);
     }
 

@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
+import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.InstanceId;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.WorkerFixtures;
@@ -59,7 +60,7 @@ class InstanceServiceTest {
     private static final InstanceId SECOND = instanceId(2);
     private static final InstanceRequest SMALL_MODEL = new InstanceRequest(InstanceRole.MAIN, QWEN_8B, 32768, 1.0, List.of());
     private static final InstanceRequest SPLIT_MAIN = new InstanceRequest(InstanceRole.MAIN, QWEN_35B, 65536, 0.55,
-            List.of(new HelperRef("10.0.0.2:50052", 0.45)));
+            List.of(new HelperRef(new InferenceServerAddress("10.0.0.2:50052"), 0.45)));
     private static final InstanceRequest HELPER = new InstanceRequest(InstanceRole.HELPER, QWEN_35B, null, 0.45, List.of());
 
     @TempDir
@@ -104,7 +105,7 @@ class InstanceServiceTest {
         ready.set(true);
 
         awaitState(FIRST, InstanceState.RUNNING);
-        assertThat(service.instance(FIRST).address()).isEqualTo("192.0.2.11:" + FIRST_MAIN_PORT);
+        assertThat(service.instance(FIRST).address()).hasToString("192.0.2.11:" + FIRST_MAIN_PORT);
         assertThat(service.instances()).extracting(snapshot -> snapshot.id()).containsExactly(FIRST);
     }
 
@@ -131,7 +132,7 @@ class InstanceServiceTest {
         service.start(FIRST, HELPER);
 
         awaitState(FIRST, InstanceState.RUNNING);
-        assertThat(service.instance(FIRST).address()).isEqualTo("10.0.0.1:" + FIRST_HELPER_PORT);
+        assertThat(service.instance(FIRST).address()).hasToString("10.0.0.1:" + FIRST_HELPER_PORT);
     }
 
     @Test
@@ -254,7 +255,7 @@ class InstanceServiceTest {
         service = restartedService();
 
         assertThat(service.instance(FIRST).state()).isEqualTo(InstanceState.RUNNING);
-        assertThat(service.instance(FIRST).address()).isEqualTo("192.0.2.11:" + FIRST_MAIN_PORT);
+        assertThat(service.instance(FIRST).address()).hasToString("192.0.2.11:" + FIRST_MAIN_PORT);
         assertThat(service.instance(SECOND).state()).isEqualTo(InstanceState.FAILED);
         assertThat(service.instance(SECOND).failure()).isEqualTo("The inference server stopped while the worker wasn't running");
         launcher.process(FIRST).end(9);

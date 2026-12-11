@@ -4,6 +4,7 @@ import static com.strgmai.worker.WorkerFixtures.QWEN_35B;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.InstanceId;
 import com.strgmai.worker.WorkerFixtures;
 import com.strgmai.worker.api.model.InstanceRole;
@@ -26,7 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
 class InstanceStoreTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final StoredInstance SPLIT_MAIN = new StoredInstance(new InstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10")),
-            new InstanceRequest(InstanceRole.MAIN, QWEN_35B, 65536, 0.55, List.of(new HelperRef("10.0.0.2:50052", 0.45))),
+            new InstanceRequest(InstanceRole.MAIN, QWEN_35B, 65536, 0.55, List.of(new HelperRef(new InferenceServerAddress("10.0.0.2:50052"), 0.45))),
             8100, 4242L, InstanceState.RUNNING, null, Instant.parse("2026-12-11T06:00:00Z"));
     private static final StoredInstance FAILED_HELPER = new StoredInstance(new InstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d11")),
             new InstanceRequest(InstanceRole.HELPER, QWEN_35B, null, 0.45, List.of()),

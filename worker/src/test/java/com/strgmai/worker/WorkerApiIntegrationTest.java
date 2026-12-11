@@ -141,6 +141,13 @@ class WorkerApiIntegrationTest {
         assertThat(noRole.path("message").asString()).startsWith("Invalid request body: role ");
         assertThat(send(port, "PUT", path, headers, "{\"role\": \"main\", \"model\": \"qwen3-8b\", \"contextWindow\": 1, \"share\": 0}")
                 .json().path("error").path("param").asString()).isEqualTo("share");
+        // an address is a host and a port (worker.yaml's InferenceServerAddress), never a URL
+        final var urlAddress = send(port, "PUT", path, headers, "{\"role\": \"main\", \"model\": \"qwen3-8b\", \"contextWindow\": 1, "
+                + "\"helpers\": [{\"address\": \"http://192.0.2.12:50052\", \"share\": 0.45}]}").json().path("error");
+        assertThat(urlAddress.path("param").asString()).isEqualTo("helpers");
+        assertThat(urlAddress.path("message").asString()).isEqualTo("The request body's helpers doesn't match the expected schema");
+        assertThat(send(port, "PUT", path, headers, "[]").json().path("error").path("message").asString())
+                .isEqualTo("The request body is missing, or doesn't match the expected schema");
 
         final var unknownModel = call(port, "PUT", path, "{\"role\": \"main\", \"model\": \"qwen5\", \"contextWindow\": 32768}");
         assertThat(unknownModel.status()).isEqualTo(400);

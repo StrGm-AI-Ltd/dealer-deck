@@ -49,7 +49,7 @@ def generated = []
 // The documents' identifier, name and priority schemas become the microtypes in the types module, in models and
 // interfaces alike
 def microtypes = ['LeaseId', 'ProfileId', 'SessionRef', 'SessionId', 'ModelName', 'ClientName', 'ServerName', 'Priority',
-                  'InstanceId', 'WorkerModelName']
+                  'InstanceId', 'WorkerModelName', 'InferenceServerAddress']
         .collectEntries { [(it): "com.strgmai.types.$it".toString()] }
 
 ['deck', 'dealer', 'worker'].each { name ->

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: DECK worker API
-  version: 0.2.1
+  version: 0.2.2
   description: >-
     The program on each worker, such as a BC-250 board, that runs models when its DECK server asks. Only that server
     calls it, with the worker's own key.
@@ -349,6 +349,13 @@ components:
       type: string
       description: The name a worker's configuration gives a model. Not blank.
       example: qwen4-35b-a3b
+    InferenceServerAddress:
+      type: string
+      pattern: '^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$'
+      description: >-
+        The host and port an inference server listens on: a `main` instance's HTTP server, or a `helper`'s llama.cpp
+        RPC server, which takes no scheme. An IPv6 host goes in brackets, and the port is from 1 to 65535.
+      example: 192.0.2.11:8100
     InstanceRole:
       type: string
       description: >-
@@ -413,10 +420,10 @@ components:
         state:
           $ref: '#/components/schemas/InstanceState'
         address:
-          type: string
           nullable: true
-          description: Its host and port. Null unless it's `running`.
-          example: 192.0.2.11:8100
+          description: Where it listens. Null unless it's `running`.
+          allOf:
+            - $ref: '#/components/schemas/InferenceServerAddress'
         failure:
           type: string
           nullable: true
@@ -429,13 +436,11 @@ components:
           example: 1796774400000
     InstanceHelper:
       type: object
-      description: A helper that a split model's `main` instance uses
+      description: A helper that a split model's `main` instance uses, at the address it reports
       required: [address, share]
       properties:
         address:
-          type: string
-          description: The helper's host and port, as it reports them
-          example: 192.0.2.12:50052
+          $ref: '#/components/schemas/InferenceServerAddress'
         share:
           type: number
           format: double

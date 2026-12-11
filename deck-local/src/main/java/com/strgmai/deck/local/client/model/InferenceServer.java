@@ -1,5 +1,6 @@
 package com.strgmai.deck.local.client.model;
 
+import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.InstanceId;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
@@ -23,7 +24,7 @@ public record InferenceServer(
         WorkerModelName model,
         Share share,
         InstanceState state,
-        @Nullable String address,
+        @Nullable InferenceServerAddress address,
         @Nullable String failure,
         Instant createdAt
 ) {}

@@ -36,8 +36,9 @@ CREATE TABLE deck.model_instance (
     model_profile_id uuid NOT NULL REFERENCES deck.model_profile (id),
     state text NOT NULL DEFAULT 'PLANNED'
         CHECK (state IN ('PLANNED', 'STARTING', 'RUNNING', 'STOPPING', 'STOPPED')),
-    -- where its main part answers: known once it's running, as the worker's program reports it
-    address text,
+    -- where its main part answers, a host and a port as worker.yaml's InferenceServerAddress: known once it's running,
+    -- as the worker's program reports it
+    address text CHECK (address ~ '^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$'),
     created_at timestamptz NOT NULL DEFAULT now(),
     -- the instance unused longest is stopped first
     last_used_at timestamptz,

@@ -3,6 +3,7 @@ package com.strgmai.worker.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceHelper;
 import com.strgmai.worker.api.model.InstanceRole;
@@ -17,7 +18,7 @@ class InstanceStartChecksTest {
 
     private static InstanceStart splitMain() {
         return new InstanceStart(InstanceRole.MAIN, QWEN).contextWindow(65536).share(0.55)
-                .helpers(List.of(new InstanceHelper("10.0.0.2:50100", 0.45)));
+                .helpers(List.of(new InstanceHelper(new InferenceServerAddress("10.0.0.2:50100"), 0.45)));
     }
 
     private static void assertRefused(final InstanceStart instanceStart, final String param) {
@@ -41,7 +42,7 @@ class InstanceStartChecksTest {
         assertRefused(splitMain().contextWindow(0), "contextWindow");
         assertRefused(splitMain().share(0.0), "share");
         assertRefused(splitMain().share(1.01), "share");
-        assertRefused(splitMain().helpers(List.of(new InstanceHelper(" ", 0.45))), "helpers");
-        assertRefused(splitMain().helpers(List.of(new InstanceHelper("10.0.0.2:50100", 0.0))), "helpers");
+        assertRefused(splitMain().helpers(List.of(new InstanceHelper().share(0.45))), "helpers");
+        assertRefused(splitMain().helpers(List.of(new InstanceHelper(new InferenceServerAddress("10.0.0.2:50100"), 0.0))), "helpers");
     }
 }

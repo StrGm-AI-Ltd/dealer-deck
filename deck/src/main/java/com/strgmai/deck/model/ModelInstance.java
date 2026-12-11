@@ -1,5 +1,6 @@
 package com.strgmai.deck.model;
 
+import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.InstanceId;
 import com.strgmai.types.ProfileId;
 import java.time.Instant;
@@ -17,7 +18,7 @@ public record ModelInstance(
         InstanceId id,
         ProfileId profileId,
         ModelInstanceState state,
-        @Nullable String address,
+        @Nullable InferenceServerAddress address,
         Instant createdAt,
         @Nullable Instant lastUsedAt,
         @Nullable Instant stoppedAt,

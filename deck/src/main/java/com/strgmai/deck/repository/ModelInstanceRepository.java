@@ -13,6 +13,7 @@ import com.strgmai.deck.model.InstancePart;
 import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.WorkerId;
+import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.InstanceId;
 import com.strgmai.types.ProfileId;
 import com.strgmai.types.Share;
@@ -114,7 +115,7 @@ public class ModelInstanceRepository {
                         new InstanceId(instanceRow.get(MODEL_INSTANCE.ID)),
                         new ProfileId(instanceRow.get(MODEL_PROFILE.NAME)),
                         ModelInstanceState.valueOf(instanceRow.get(MODEL_INSTANCE.STATE)),
-                        instanceRow.get(MODEL_INSTANCE.ADDRESS),
+                        mapNullable(instanceRow.get(MODEL_INSTANCE.ADDRESS), InferenceServerAddress::new),
                         instanceRow.get(MODEL_INSTANCE.CREATED_AT).toInstant(),
                         mapNullable(instanceRow.get(MODEL_INSTANCE.LAST_USED_AT), OffsetDateTime::toInstant),
                         mapNullable(instanceRow.get(MODEL_INSTANCE.STOPPED_AT), OffsetDateTime::toInstant),
@@ -168,10 +169,10 @@ public class ModelInstanceRepository {
      * Records that instance {@code instanceId} is running, with the address its main part answers at, as the worker's
      * program reports it, if it's still STARTING. False if it isn't, e.g. because it's been stopped meanwhile.
      */
-    public boolean markRunning(final InstanceId instanceId, final String address) {
+    public boolean markRunning(final InstanceId instanceId, final InferenceServerAddress address) {
         final var marked = dslContext.update(MODEL_INSTANCE)
                 .set(MODEL_INSTANCE.STATE, ModelInstanceState.RUNNING.name())
-                .set(MODEL_INSTANCE.ADDRESS, address)
+                .set(MODEL_INSTANCE.ADDRESS, address.value())
                 .where(MODEL_INSTANCE.ID.eq(instanceId.value()), MODEL_INSTANCE.STATE.eq(ModelInstanceState.STARTING.name()))
                 .execute() == 1;
         log.debug("Instance {} {}", instanceId, marked ? "is running at " + address : "isn't marked running: it isn't STARTING");
