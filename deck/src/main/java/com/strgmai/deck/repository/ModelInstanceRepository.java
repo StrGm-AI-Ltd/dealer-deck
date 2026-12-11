@@ -126,7 +126,7 @@ public class ModelInstanceRepository {
      * Forgets instance {@code instanceId} and its parts if it's still PLANNED, as when its lease ends before it starts.
      * False if it isn't PLANNED, or doesn't exist.
      */
-    public boolean forgetPlanned(final ModelInstanceId instanceId) {
+    public boolean forgetPlannedModelInstance(final ModelInstanceId instanceId) {
         final var forgotten = dslContext.deleteFrom(MODEL_INSTANCE)
                 .where(MODEL_INSTANCE.ID.eq(instanceId.value()), MODEL_INSTANCE.STATE.eq(ModelInstanceState.PLANNED.name()))
                 .execute() == 1;
@@ -137,9 +137,9 @@ public class ModelInstanceRepository {
     /**
      * Moves instance {@code instanceId} from {@code from} to {@code to}, if it's still in {@code from}; a STOPPED one
      * records {@code at} as when it stopped. False if it wasn't in {@code from}, e.g. because something else moved it
-     * first. Throws if the state machine doesn't allow the move, or for RUNNING, which {@link #markRunning} records.
+     * first. Throws if the state machine doesn't allow the move, or for RUNNING, which {@link #markModelInstanceRunning} records.
      */
-    public boolean moveTo(
+    public boolean changeModelInstanceState(
             final ModelInstanceId instanceId,
             final ModelInstanceState from,
             final ModelInstanceState to,
@@ -149,7 +149,7 @@ public class ModelInstanceRepository {
             throw new IllegalArgumentException("A model instance can't move from " + from + " to " + to);
         }
         if (to == ModelInstanceState.RUNNING) {
-            throw new IllegalArgumentException("A running model instance has an address: record it with markRunning");
+            throw new IllegalArgumentException("A running model instance has an address: record it with markModelInstanceRunning");
         }
         final var moved = dslContext.update(MODEL_INSTANCE)
                 .set(MODEL_INSTANCE.STATE, to.name())
@@ -168,7 +168,7 @@ public class ModelInstanceRepository {
      * Records that instance {@code instanceId} is running, with the address its main part answers at, as the worker's
      * program reports it, if it's still STARTING. False if it isn't, e.g. because it's been stopped meanwhile.
      */
-    public boolean markRunning(
+    public boolean markModelInstanceRunning(
             final ModelInstanceId instanceId,
             final InferenceServerAddress address
     ) {
@@ -182,7 +182,7 @@ public class ModelInstanceRepository {
     }
 
     /** Records that a lease used instance {@code instanceId} at {@code at}. False if it has stopped, or doesn't exist. */
-    public boolean markUsed(final ModelInstanceId instanceId, final Instant at) {
+    public boolean markModelInstanceUsed(final ModelInstanceId instanceId, final Instant at) {
         return dslContext.update(MODEL_INSTANCE)
                 .set(MODEL_INSTANCE.LAST_USED_AT, at.atOffset(UTC))
                 .where(MODEL_INSTANCE.ID.eq(instanceId.value()), MODEL_INSTANCE.STATE.ne(ModelInstanceState.STOPPED.name()))

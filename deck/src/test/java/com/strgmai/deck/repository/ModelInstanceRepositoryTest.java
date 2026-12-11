@@ -170,13 +170,13 @@ class ModelInstanceRepositoryTest {
     void anInstanceMovesThroughItsStatesAndRecordsWhenItStopped() {
         final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
 
-        assertThat(repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW)).isTrue();
-        assertThat(repository.markRunning(instanceId, ADDRESS)).isTrue();
+        assertThat(repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW)).isTrue();
+        assertThat(repository.markModelInstanceRunning(instanceId, ADDRESS)).isTrue();
         assertThat(repository.modelInstance(instanceId).orElseThrow())
                 .extracting(ModelInstance::state, ModelInstance::address, ModelInstance::stoppedAt)
                 .containsExactly(ModelInstanceState.RUNNING, ADDRESS, null);
 
-        assertThat(repository.moveTo(instanceId, ModelInstanceState.RUNNING, ModelInstanceState.STOPPED, LATER)).isTrue();
+        assertThat(repository.changeModelInstanceState(instanceId, ModelInstanceState.RUNNING, ModelInstanceState.STOPPED, LATER)).isTrue();
         assertThat(repository.modelInstance(instanceId).orElseThrow())
                 .extracting(ModelInstance::state, ModelInstance::stoppedAt)
                 .containsExactly(ModelInstanceState.STOPPED, LATER);
@@ -185,10 +185,10 @@ class ModelInstanceRepositoryTest {
     @Test
     void anInstanceThatIsntInTheExpectedStateIsntMoved() {
         final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
-        repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
+        repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
 
-        assertThat(repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, LATER)).isFalse();
-        assertThat(repository.moveTo(UNKNOWN, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, LATER)).isFalse();
+        assertThat(repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, LATER)).isFalse();
+        assertThat(repository.changeModelInstanceState(UNKNOWN, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, LATER)).isFalse();
         assertThat(repository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STARTING);
     }
 
@@ -196,7 +196,7 @@ class ModelInstanceRepositoryTest {
     void aMoveTheStateMachineDoesntAllowIsRefused() {
         final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
 
-        assertThatThrownBy(() -> repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STOPPED, NOW))
+        assertThatThrownBy(() -> repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STOPPED, NOW))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("A model instance can't move from PLANNED to STOPPED");
         assertThat(repository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.PLANNED);
@@ -205,11 +205,11 @@ class ModelInstanceRepositoryTest {
     @Test
     void runningIsRecordedOnlyWithItsAddress() {
         final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
-        repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
+        repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
 
-        assertThatThrownBy(() -> repository.moveTo(instanceId, ModelInstanceState.STARTING, ModelInstanceState.RUNNING, NOW))
+        assertThatThrownBy(() -> repository.changeModelInstanceState(instanceId, ModelInstanceState.STARTING, ModelInstanceState.RUNNING, NOW))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("A running model instance has an address: record it with markRunning");
+                .hasMessage("A running model instance has an address: record it with markModelInstanceRunning");
         assertThatThrownBy(() -> TestDatabase.dslContext()
                 .update(MODEL_INSTANCE)
                 .set(MODEL_INSTANCE.STATE, "RUNNING")
@@ -220,10 +220,10 @@ class ModelInstanceRepositoryTest {
     void anInstanceThatIsntStartingIsntMarkedRunning() {
         final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
 
-        assertThat(repository.markRunning(instanceId, ADDRESS)).isFalse();
-        repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
-        repository.moveTo(instanceId, ModelInstanceState.STARTING, ModelInstanceState.STOPPING, NOW);
-        assertThat(repository.markRunning(instanceId, ADDRESS)).isFalse();
+        assertThat(repository.markModelInstanceRunning(instanceId, ADDRESS)).isFalse();
+        repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
+        repository.changeModelInstanceState(instanceId, ModelInstanceState.STARTING, ModelInstanceState.STOPPING, NOW);
+        assertThat(repository.markModelInstanceRunning(instanceId, ADDRESS)).isFalse();
         assertThat(repository.modelInstance(instanceId).orElseThrow().address()).isNull();
     }
 
@@ -242,7 +242,7 @@ class ModelInstanceRepositoryTest {
     @Test
     void anAddressIsAHostAndAPort() {
         final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
-        repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
+        repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
 
         assertThatThrownBy(() -> TestDatabase.dslContext()
                 .update(MODEL_INSTANCE)
@@ -256,8 +256,8 @@ class ModelInstanceRepositoryTest {
         final var second = repository.plan(BOARDS_QWEN, ON_BOARD_1, LATER).id();
         final var first = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
         final var stopped = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
-        repository.moveTo(stopped, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
-        repository.moveTo(stopped, ModelInstanceState.STARTING, ModelInstanceState.STOPPED, NOW);
+        repository.changeModelInstanceState(stopped, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
+        repository.changeModelInstanceState(stopped, ModelInstanceState.STARTING, ModelInstanceState.STOPPED, NOW);
 
         assertThat(repository.liveModelInstances())
                 .extracting(ModelInstance::id)
@@ -268,18 +268,18 @@ class ModelInstanceRepositoryTest {
     void aPlannedInstanceIsForgottenWithItsPartsWhenItsLeaseEnds() {
         final var instanceId = repository.plan(BOARDS_QWEN, SPLIT, NOW).id();
 
-        assertThat(repository.forgetPlanned(instanceId)).isTrue();
+        assertThat(repository.forgetPlannedModelInstance(instanceId)).isTrue();
         assertThat(repository.modelInstance(instanceId)).isEmpty();
         assertThat(TestDatabase.dslContext().fetchCount(MODEL_INSTANCE_WORKER)).isZero();
-        assertThat(repository.forgetPlanned(instanceId)).isFalse();
+        assertThat(repository.forgetPlannedModelInstance(instanceId)).isFalse();
     }
 
     @Test
     void anInstanceThatHasStartedIsntForgotten() {
         final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
-        repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
+        repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
 
-        assertThat(repository.forgetPlanned(instanceId)).isFalse();
+        assertThat(repository.forgetPlannedModelInstance(instanceId)).isFalse();
         assertThat(repository.modelInstance(instanceId)).isPresent();
     }
 
@@ -287,18 +287,18 @@ class ModelInstanceRepositoryTest {
     void aLeaseUsingALiveInstanceIsRecorded() {
         final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
 
-        assertThat(repository.markUsed(instanceId, LATER)).isTrue();
-        assertThat(repository.markUsed(UNKNOWN, LATER)).isFalse();
+        assertThat(repository.markModelInstanceUsed(instanceId, LATER)).isTrue();
+        assertThat(repository.markModelInstanceUsed(UNKNOWN, LATER)).isFalse();
         assertThat(repository.modelInstance(instanceId).orElseThrow().lastUsedAt()).isEqualTo(LATER);
     }
 
     @Test
     void aStoppedInstanceIsntUsedAnyMore() {
         final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
-        repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
-        repository.moveTo(instanceId, ModelInstanceState.STARTING, ModelInstanceState.STOPPED, NOW);
+        repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
+        repository.changeModelInstanceState(instanceId, ModelInstanceState.STARTING, ModelInstanceState.STOPPED, NOW);
 
-        assertThat(repository.markUsed(instanceId, LATER)).isFalse();
+        assertThat(repository.markModelInstanceUsed(instanceId, LATER)).isFalse();
         assertThat(repository.modelInstance(instanceId).orElseThrow().lastUsedAt()).isNull();
     }
 
