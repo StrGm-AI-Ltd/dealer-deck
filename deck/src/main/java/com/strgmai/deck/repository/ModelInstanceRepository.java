@@ -81,21 +81,21 @@ public class ModelInstanceRepository {
             return new ModelInstanceId(newId);
         });
         log.debug("Planned instance {} of {} on {} workers", instanceId, profileId, parts.size());
-        return instance(instanceId).orElseThrow();
+        return modelInstance(instanceId).orElseThrow();
     }
 
     /** Instance {@code instanceId}, if DECK has a record of it. */
-    public Optional<ModelInstance> instance(final ModelInstanceId instanceId) {
-        return instances(MODEL_INSTANCE.ID.eq(instanceId.value())).stream()
+    public Optional<ModelInstance> modelInstance(final ModelInstanceId instanceId) {
+        return modelInstances(MODEL_INSTANCE.ID.eq(instanceId.value())).stream()
                 .findFirst();
     }
 
     /** Every instance that hasn't stopped, the oldest first. */
-    public List<ModelInstance> liveInstances() {
-        return instances(MODEL_INSTANCE.STATE.ne(ModelInstanceState.STOPPED.name()));
+    public List<ModelInstance> liveModelInstances() {
+        return modelInstances(MODEL_INSTANCE.STATE.ne(ModelInstanceState.STOPPED.name()));
     }
 
-    private List<ModelInstance> instances(final Condition condition) {
+    private List<ModelInstance> modelInstances(final Condition condition) {
         final var parts = multiset(select(MODEL_INSTANCE_WORKER.WORKER_ID, MODEL_INSTANCE_WORKER.ROLE, MODEL_INSTANCE_WORKER.MEMORY_BYTES,
                         MODEL_INSTANCE_WORKER.SHARE)
                 .from(MODEL_INSTANCE_WORKER)

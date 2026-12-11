@@ -76,7 +76,7 @@ class ModelInstanceRepositoryTest {
         assertThat(planned.id().value().version()).isEqualTo(7);
         final var expected = new ModelInstance(planned.id(), BOARDS_QWEN, ModelInstanceState.PLANNED, null, NOW, null, null, ON_BOARD_1);
         assertThat(planned).isEqualTo(expected);
-        assertThat(repository.instance(planned.id())).contains(expected);
+        assertThat(repository.modelInstance(planned.id())).contains(expected);
     }
 
     @Test
@@ -95,7 +95,7 @@ class ModelInstanceRepositoryTest {
                 .isInstanceOf(DataAccessException.class)
                 .rootCause()
                 .hasMessageContaining("shares add up to 0.95, not 1");
-        assertThat(repository.liveInstances()).isEmpty();
+        assertThat(repository.liveModelInstances()).isEmpty();
         assertThat(TestDatabase.dslContext().fetchCount(MODEL_INSTANCE_WORKER)).isZero();
     }
 
@@ -105,7 +105,7 @@ class ModelInstanceRepositoryTest {
                 .isInstanceOf(DataAccessException.class)
                 .rootCause()
                 .hasMessageContaining("shares add up to 0, not 1");
-        assertThat(repository.liveInstances()).isEmpty();
+        assertThat(repository.liveModelInstances()).isEmpty();
     }
 
     @Test
@@ -117,7 +117,7 @@ class ModelInstanceRepositoryTest {
 
         assertThatThrownBy(() -> repository.plan(BOARDS_QWEN, noMain, NOW)).rootCause().hasMessageContaining("has 0 main parts, not 1");
         assertThatThrownBy(() -> repository.plan(BOARDS_QWEN, twoMains, NOW)).rootCause().hasMessageContaining("has 2 main parts, not 1");
-        assertThat(repository.liveInstances()).isEmpty();
+        assertThat(repository.liveModelInstances()).isEmpty();
     }
 
     /** Inside a caller's transaction, the parts are checked when the caller commits, and a bad plan fails all of it. */
@@ -136,7 +136,7 @@ class ModelInstanceRepositoryTest {
                 .rootCause()
                 .hasMessageContaining("shares add up to 1.5, not 1");
         // atomic: the good instance planned before it is gone too
-        assertThat(repository.liveInstances()).isEmpty();
+        assertThat(repository.liveModelInstances()).isEmpty();
     }
 
     /** Several plans in one caller's transaction are each checked at its commit, once all their parts are in. */
@@ -148,7 +148,7 @@ class ModelInstanceRepositoryTest {
             callersRepository.plan(BOARDS_QWEN, SPLIT, LATER);
         });
 
-        assertThat(repository.liveInstances())
+        assertThat(repository.liveModelInstances())
                 .extracting(ModelInstance::parts)
                 .containsExactly(ON_BOARD_1, List.of(SPLIT.get(1), SPLIT.get(0)));
     }
@@ -158,12 +158,12 @@ class ModelInstanceRepositoryTest {
         assertThatThrownBy(() -> repository.plan(new ProfileId("boards/unknown"), ON_BOARD_1, NOW))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("No model profile boards/unknown");
-        assertThat(repository.liveInstances()).isEmpty();
+        assertThat(repository.liveModelInstances()).isEmpty();
     }
 
     @Test
     void anUnknownInstanceIsntFound() {
-        assertThat(repository.instance(UNKNOWN)).isEmpty();
+        assertThat(repository.modelInstance(UNKNOWN)).isEmpty();
     }
 
     @Test
@@ -172,12 +172,12 @@ class ModelInstanceRepositoryTest {
 
         assertThat(repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW)).isTrue();
         assertThat(repository.markRunning(instanceId, ADDRESS)).isTrue();
-        assertThat(repository.instance(instanceId).orElseThrow())
+        assertThat(repository.modelInstance(instanceId).orElseThrow())
                 .extracting(ModelInstance::state, ModelInstance::address, ModelInstance::stoppedAt)
                 .containsExactly(ModelInstanceState.RUNNING, ADDRESS, null);
 
         assertThat(repository.moveTo(instanceId, ModelInstanceState.RUNNING, ModelInstanceState.STOPPED, LATER)).isTrue();
-        assertThat(repository.instance(instanceId).orElseThrow())
+        assertThat(repository.modelInstance(instanceId).orElseThrow())
                 .extracting(ModelInstance::state, ModelInstance::stoppedAt)
                 .containsExactly(ModelInstanceState.STOPPED, LATER);
     }
@@ -189,7 +189,7 @@ class ModelInstanceRepositoryTest {
 
         assertThat(repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, LATER)).isFalse();
         assertThat(repository.moveTo(UNKNOWN, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, LATER)).isFalse();
-        assertThat(repository.instance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STARTING);
+        assertThat(repository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STARTING);
     }
 
     @Test
@@ -199,7 +199,7 @@ class ModelInstanceRepositoryTest {
         assertThatThrownBy(() -> repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STOPPED, NOW))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("A model instance can't move from PLANNED to STOPPED");
-        assertThat(repository.instance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.PLANNED);
+        assertThat(repository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.PLANNED);
     }
 
     @Test
@@ -224,7 +224,7 @@ class ModelInstanceRepositoryTest {
         repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
         repository.moveTo(instanceId, ModelInstanceState.STARTING, ModelInstanceState.STOPPING, NOW);
         assertThat(repository.markRunning(instanceId, ADDRESS)).isFalse();
-        assertThat(repository.instance(instanceId).orElseThrow().address()).isNull();
+        assertThat(repository.modelInstance(instanceId).orElseThrow().address()).isNull();
     }
 
     @Test
@@ -259,7 +259,7 @@ class ModelInstanceRepositoryTest {
         repository.moveTo(stopped, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
         repository.moveTo(stopped, ModelInstanceState.STARTING, ModelInstanceState.STOPPED, NOW);
 
-        assertThat(repository.liveInstances())
+        assertThat(repository.liveModelInstances())
                 .extracting(ModelInstance::id)
                 .containsExactly(first, second);
     }
@@ -269,7 +269,7 @@ class ModelInstanceRepositoryTest {
         final var instanceId = repository.plan(BOARDS_QWEN, SPLIT, NOW).id();
 
         assertThat(repository.forgetPlanned(instanceId)).isTrue();
-        assertThat(repository.instance(instanceId)).isEmpty();
+        assertThat(repository.modelInstance(instanceId)).isEmpty();
         assertThat(TestDatabase.dslContext().fetchCount(MODEL_INSTANCE_WORKER)).isZero();
         assertThat(repository.forgetPlanned(instanceId)).isFalse();
     }
@@ -280,7 +280,7 @@ class ModelInstanceRepositoryTest {
         repository.moveTo(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
 
         assertThat(repository.forgetPlanned(instanceId)).isFalse();
-        assertThat(repository.instance(instanceId)).isPresent();
+        assertThat(repository.modelInstance(instanceId)).isPresent();
     }
 
     @Test
@@ -289,7 +289,7 @@ class ModelInstanceRepositoryTest {
 
         assertThat(repository.markUsed(instanceId, LATER)).isTrue();
         assertThat(repository.markUsed(UNKNOWN, LATER)).isFalse();
-        assertThat(repository.instance(instanceId).orElseThrow().lastUsedAt()).isEqualTo(LATER);
+        assertThat(repository.modelInstance(instanceId).orElseThrow().lastUsedAt()).isEqualTo(LATER);
     }
 
     @Test
@@ -299,7 +299,7 @@ class ModelInstanceRepositoryTest {
         repository.moveTo(instanceId, ModelInstanceState.STARTING, ModelInstanceState.STOPPED, NOW);
 
         assertThat(repository.markUsed(instanceId, LATER)).isFalse();
-        assertThat(repository.instance(instanceId).orElseThrow().lastUsedAt()).isNull();
+        assertThat(repository.modelInstance(instanceId).orElseThrow().lastUsedAt()).isNull();
     }
 
     @Test
@@ -339,7 +339,7 @@ class ModelInstanceRepositoryTest {
                 .set(MODEL_INSTANCE_WORKER.MEMORY_BYTES, GIB)
                 .set(MODEL_INSTANCE_WORKER.SHARE, new BigDecimal("0.1"))
                 .execute()).rootCause().hasMessageContaining("shares add up to 1.1, not 1");
-        assertThat(repository.instance(instanceId).orElseThrow().parts()).isEqualTo(ON_BOARD_1);
+        assertThat(repository.modelInstance(instanceId).orElseThrow().parts()).isEqualTo(ON_BOARD_1);
     }
 
     @Test
