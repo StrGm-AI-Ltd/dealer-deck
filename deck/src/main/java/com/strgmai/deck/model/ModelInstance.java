@@ -1,0 +1,29 @@
+package com.strgmai.deck.model;
+
+import com.strgmai.types.InstanceId;
+import com.strgmai.types.ProfileId;
+import java.time.Instant;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * One running copy of a profile's model, on one worker or split across several, as DECK records it.
+ *
+ * @param address where its inference server answers, once a worker has started it
+ * @param lastUsedAt when a lease last used it: the one unused longest is stopped first
+ * @param parts its part on each of its workers, which never change
+ */
+public record ModelInstance(
+        InstanceId id,
+        ProfileId profileId,
+        ModelInstanceState state,
+        @Nullable String address,
+        Instant createdAt,
+        @Nullable Instant lastUsedAt,
+        @Nullable Instant stoppedAt,
+        List<InstancePart> parts
+) {
+    public ModelInstance {
+        parts = List.copyOf(parts);
+    }
+}
