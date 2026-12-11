@@ -43,7 +43,10 @@ final class DealerDeckStack {
     private static final String TOXIPROXY_IMAGE = "ghcr.io/shopify/toxiproxy:2.13.0";
     /** The port each application listens on in its container. */
     private static final int APPLICATION_PORT = 8080;
-    /** Toxiproxy's listening ports: towards the provider, and towards the OpenAI-compatible DECK. */
+    /**
+     * Toxiproxy's listening ports: towards the provider, which the OpenAI-compatible DECK's settings migration names
+     * too, and towards the OpenAI-compatible DECK.
+     */
     private static final int PROVIDER_PROXY_PORT = 8666;
     private static final int DECK_OPENAI_PROXY_PORT = 8667;
     private static final Duration STARTUP_TIMEOUT = Duration.ofMinutes(2);
@@ -175,12 +178,7 @@ final class DealerDeckStack {
             throw new UncheckedIOException(exception);
         }
         final var deckStub = withDatabase(application("deck-stub", List.of("--deck.time-factor=1")), "deck-stub-db");
-        final var deckOpenAi = application("deck-openai", List.of(
-                "--deck.server-name=" + FAKE,
-                "--deck.api-key=" + DECK_OPENAI_KEY,
-                "--deck.upstream.provider=" + FAKE,
-                "--deck.upstream.implementation=local",
-                "--deck.upstream.base-url=http://toxiproxy:" + PROVIDER_PROXY_PORT + "/v1/"));
+        final var deckOpenAi = application("deck-openai", List.of("--deck.server-name=" + FAKE, "--deck.api-key=" + DECK_OPENAI_KEY));
         withDatabase(deckOpenAi, "deck-openai-db")
                 .withEnv("DECK_DEPLOYMENTMIGRATIONS_LOCATIONS", "filesystem:" + DEPLOYMENT_MIGRATIONS);
         DEPLOYMENT_MIGRATION_FILES.forEach(migration -> deckOpenAi.withCopyFileToContainer(

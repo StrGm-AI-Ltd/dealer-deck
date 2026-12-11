@@ -190,7 +190,7 @@ or changed lines are less than 90% covered.
   - the DECK key;
   - how many recent leases `/metrics/state` reports;
   - for the stub: its time factor, and how long a chat request waits for a lease that's still loading;
-  - under `deck.upstream`: the provider (Nebius by default), and the timeouts of a chat request to the provider.
+  - under `deck.upstream`: the timeouts of a chat request to the provider.
 
   A DECK server's profiles and their prices are in its database, which the deployment's own migrations fill
   (`DECK_DEPLOYMENTMIGRATIONS_LOCATIONS`): first its settings, then its models (a copy of the definitions it serves),
@@ -198,13 +198,19 @@ or changed lines are less than 90% covered.
   (`deck-stub/src/main/resources/db/stub-deployment`). A profile's id in DECK's API is its name. A profile without a
   price in force isn't offered; to change a price, add a migration that inserts the new one, from the date it starts.
 
-  To serve a local oMLX model instead, for example. Like every DECK server, it needs a database of its own
-  (`DECK_DB_URL`) and deployment migrations: a `LOCAL` server's settings, like the stub's, and its profile, like the
-  example's, with oMLX's name for the model as its `upstream_model_name`.
+  `deck-openai` sends its requests to the provider in its settings (`upstream_provider` and `upstream_base_url`), and
+  reports the server's type from them. To serve a local oMLX model instead, for example, until the local DECK server
+  is built (#160): like every DECK server, it needs a database of its own (`DECK_DB_URL`) and deployment migrations, a
+  `LOCAL` server's settings with oMLX as its provider, and its profile, like the example's, with oMLX's name for the
+  model as its `upstream_model_name`.
+
+  ```sql
+  INSERT INTO deck.deck_settings (server_type, currency, upstream_provider, upstream_base_url)
+  VALUES ('LOCAL', 'USD', 'omlx', 'http://127.0.0.1:9191/v1/');
+  ```
 
   ```bash
   DECK_DB_URL=jdbc:postgresql://localhost:5435/deck DECK_DEPLOYMENTMIGRATIONS_LOCATIONS=filesystem:/path/to/omlx-migrations \
-  DECK_UPSTREAM_PROVIDER=omlx DECK_UPSTREAM_IMPLEMENTATION=local DECK_UPSTREAM_BASEURL=http://127.0.0.1:9191/v1/ \
     java -jar deck-openai/build/libs/deck-openai.jar --server.port=8083 --deck.server-name=local
   ```
 

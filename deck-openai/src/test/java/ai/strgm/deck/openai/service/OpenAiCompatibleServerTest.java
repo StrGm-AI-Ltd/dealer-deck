@@ -20,10 +20,12 @@ import ai.strgm.deck.exception.UnknownProfileException;
 import ai.strgm.deck.mapper.DeckApiMapper;
 import ai.strgm.deck.model.LeaseSnapshot.TokenUsage;
 import ai.strgm.deck.model.ModelProfile;
+import ai.strgm.deck.model.OfferedProfile;
+import ai.strgm.deck.model.ServerType;
 import ai.strgm.deck.openai.client.ProviderChatStream;
 import ai.strgm.deck.openai.client.ProviderChatStreams;
 import ai.strgm.deck.openai.client.ProviderClient;
-import ai.strgm.deck.openai.config.UpstreamProperties;
+import ai.strgm.deck.openai.model.UpstreamSettings;
 import ai.strgm.deck.repository.ModelProfileRepository;
 import ai.strgm.deck.util.TokenEstimates;
 import ai.strgm.types.ChatRequest;
@@ -35,6 +37,7 @@ import ai.strgm.types.SessionRef;
 import ai.strgm.types.TokenPrices;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -49,6 +52,7 @@ class OpenAiCompatibleServerTest {
     private static final ProfileId QWEN_PROFILE = new ProfileId("nebius/Qwen3-30B");
     private static final ProfileId LLAMA_PROFILE = new ProfileId("nebius/Llama-70B");
     private static final TokenPrices QWEN_PRICES = new TokenPrices(0.1, 0.05, 0.3);
+    private static final UpstreamSettings NEBIUS = new UpstreamSettings(ServerType.EXTERNAL, "nebius", URI.create("http://unused/v1/"));
     /** At most one lease at once. */
     private static final ModelProfile CAPPED = new ModelProfile(QWEN_PROFILE, new ModelName("Qwen3-30B"), 262144, null, 1, QWEN, QWEN_PRICES);
     /** No limit, and a load step. */
@@ -62,13 +66,12 @@ class OpenAiCompatibleServerTest {
 
     private final ProviderClient providerClient = mock(ProviderClient.class);
     private final ModelProfileRepository modelProfileRepository = mock(ModelProfileRepository.class);
-    private final OpenAiCompatibleServer server = server();
+    private final OpenAiCompatibleServer server = server(NEBIUS);
 
-    private OpenAiCompatibleServer server() {
+    private OpenAiCompatibleServer server(final UpstreamSettings upstreamSettings) {
         offer(CAPPED, UNBOUNDED);
-        final var upstream = new UpstreamProperties("nebius", Implementation.EXTERNAL, "http://unused/v1/", 10, 5);
-        return new OpenAiCompatibleServer(new DeckProperties(new ServerName("nebius"), "deck-key", 30), upstream, modelProfileRepository,
-                providerClient, JSON);
+        return new OpenAiCompatibleServer(new DeckProperties(new ServerName("nebius"), "deck-key", 30), upstreamSettings,
+                modelProfileRepository, providerClient, JSON);
     }
 
     /** The database offers {@code profiles}, and no other. */
@@ -150,6 +153,19 @@ class OpenAiCompatibleServerTest {
         assertThat(server.state().spendUsd()).isEqualTo(QWEN_PRICES.costUsd(1000, 200, 500));
         assertThat(server.state().provider()).isEqualTo("nebius");
         assertThat(server.state().workers()).isEmpty();
+    }
+
+    /** D396: until the local DECK server (#160), a LOCAL server fronts a model server on the operator's machines. */
+    @Test
+    void aLocalServerInFrontOfAModelServerSaysItsLocal() {
+        final var omlx = server(new UpstreamSettings(ServerType.LOCAL, "omlx", URI.create("http://127.0.0.1:9191/v1/")));
+
+        assertThat(omlx.modelProfiles().implementation()).isEqualTo(Implementation.LOCAL);
+        assertThat(omlx.state().implementation()).isEqualTo(Implementation.LOCAL);
+        assertThat(omlx.state().provider()).isEqualTo("omlx");
+        assertThat(omlx.modelProfiles().profiles())
+                .extracting(OfferedProfile::provider)
+                .containsOnly("omlx");
     }
 
     /** A price that starts later applies to the leases granted from then on, not to those already held. */

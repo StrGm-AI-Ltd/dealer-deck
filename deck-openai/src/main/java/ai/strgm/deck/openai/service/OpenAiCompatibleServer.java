@@ -6,7 +6,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.time.Instant.now;
 
 import ai.strgm.deck.openai.client.ProviderClient;
-import ai.strgm.deck.openai.config.UpstreamProperties;
+import ai.strgm.deck.openai.model.UpstreamSettings;
 import ai.strgm.deck.service.AbstractDeckServer;
 import ai.strgm.deck.service.ChatStream;
 import ai.strgm.deck.config.DeckProperties;
@@ -23,6 +23,7 @@ import ai.strgm.deck.mapper.DeckApiMapper;
 import ai.strgm.deck.repository.ModelProfileRepository;
 import ai.strgm.deck.model.ServerState;
 import ai.strgm.deck.exception.UnknownProfileException;
+import ai.strgm.deck.api.model.Implementation;
 import ai.strgm.deck.api.model.LeaseState;
 import ai.strgm.deck.api.model.Readiness;
 import ai.strgm.deck.openai.model.ProviderChatEvent;
@@ -37,8 +38,8 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The DECK server backed by an OpenAI-compatible provider, configured under {@code deck.upstream}: Nebius Token
- * Factory by default (D91, D92), or a server on the operator's own hardware, such as oMLX. Its profiles are in its
+ * The DECK server backed by the OpenAI-compatible provider in its settings: Nebius Token Factory (D91, D92), or, until
+ * the local DECK server (#160), a model server on the operator's own hardware, such as oMLX (D396). Its profiles are in its
  * database. The provider manages its own capacity, so profiles are always loaded and leases are granted at once, up to
  * each profile's maximum concurrency; a lease carries its session's usage. DECK stores no provider credentials in v0.5: it forwards the one
  * DEALER sends (D104).
@@ -47,18 +48,18 @@ import tools.jackson.databind.ObjectMapper;
 public class OpenAiCompatibleServer extends AbstractDeckServer {
 
     private final ProviderClient providerClient;
-    private final UpstreamProperties upstreamProperties;
+    private final UpstreamSettings upstreamSettings;
     private final ModelProfileRepository modelProfileRepository;
 
     public OpenAiCompatibleServer(
             final DeckProperties properties,
-            final UpstreamProperties upstreamProperties,
+            final UpstreamSettings upstreamSettings,
             final ModelProfileRepository modelProfileRepository,
             final ProviderClient providerClient,
             final ObjectMapper mapper
     ) {
         super(properties, mapper);
-        this.upstreamProperties = upstreamProperties;
+        this.upstreamSettings = upstreamSettings;
         this.modelProfileRepository = modelProfileRepository;
         this.providerClient = providerClient;
     }
@@ -76,14 +77,22 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
     }
 
     private OfferedProfile offeredProfile(final ModelProfile profile) {
-        return new OfferedProfile(profile.id(), profile.modelName(), upstreamProperties.provider(), profile.contextWindow(), null,
+        return new OfferedProfile(profile.id(), profile.modelName(), upstreamSettings.provider(), profile.contextWindow(), null,
                 Readiness.LOADED, mapNullable(profile.loadingTime(), loadingTime -> toIntExact(loadingTime.toMillis())), List.of(),
                 Prices.of(profile.prices()), profile.maxConcurrency(), activeLeaseIds(profile.id()).size(), List.of());
     }
 
+    /** What DEALER is told this server is: its type in its settings. */
+    private Implementation implementation() {
+        return switch (upstreamSettings.serverType()) {
+            case LOCAL -> Implementation.LOCAL;
+            case EXTERNAL -> Implementation.EXTERNAL;
+        };
+    }
+
     @Override
     public OfferedProfiles modelProfiles() {
-        return new OfferedProfiles(properties.serverName(), upstreamProperties.implementation(), profiles());
+        return new OfferedProfiles(properties.serverName(), implementation(), profiles());
     }
 
     @Override
@@ -107,7 +116,7 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
 
     @Override
     public ServerState state() {
-        return new ServerState(properties.serverName(), upstreamProperties.implementation(), upstreamProperties.provider(), profiles(),
+        return new ServerState(properties.serverName(), implementation(), upstreamSettings.provider(), profiles(),
                 recentLeases(), List.of(), spendUsd());
     }
 
@@ -147,7 +156,7 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
                     }
                 }
                 if (!completionEnded) {
-                    throw new ProviderStreamFailedException("Provider " + upstreamProperties.provider() + "'s stream ended before the completion did");
+                    throw new ProviderStreamFailedException("Provider " + upstreamSettings.provider() + "'s stream ended before the completion did");
                 }
             } catch (ProviderStreamFailedException exception) {
                 if (!sentEvent) {

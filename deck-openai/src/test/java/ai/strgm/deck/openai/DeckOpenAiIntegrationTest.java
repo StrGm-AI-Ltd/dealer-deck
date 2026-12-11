@@ -25,6 +25,7 @@ import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.file.Files;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,8 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
  * gives is checked against the DECK document.
  */
 @SpringBootTest(classes = DeckOpenAiApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "deck.deployment-migrations.locations=classpath:db/test-deployment,classpath:db/test-profiles", "deck.server-name=nebius",
-        "deck.api-key=" + DeckOpenAiIntegrationTest.DECK_KEY, "deck.upstream.provider=nebius"})
+        "deck.server-name=nebius", "deck.api-key=" + DeckOpenAiIntegrationTest.DECK_KEY})
 @Import(TestDatabaseConfiguration.class)
 class DeckOpenAiIntegrationTest {
     static final String DECK_KEY = "deck-key";
@@ -59,9 +59,17 @@ class DeckOpenAiIntegrationTest {
     @RegisterExtension
     static final WireMockExtension PROVIDER = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
 
+    /**
+     * The provider in the server's settings is the stand-in, whose address is known only once it has started: this
+     * deployment's first migration is written here, and its profiles come from {@code db/test-profiles}.
+     */
     @DynamicPropertySource
-    static void theProviderIsTheStandIn(final DynamicPropertyRegistry registry) {
-        registry.add("deck.upstream.base-url", () -> PROVIDER.baseUrl() + "/v1");
+    static void theProviderIsTheStandIn(final DynamicPropertyRegistry registry) throws IOException {
+        final var settings = Files.createTempDirectory("deck-openai-deployment");
+        Files.writeString(settings.resolve("V1__deck_settings.sql"), "INSERT INTO deck.deck_settings "
+                + "(server_type, currency, upstream_provider, upstream_base_url) "
+                + "VALUES ('EXTERNAL', 'USD', 'nebius', '" + PROVIDER.baseUrl() + "/v1');\n");
+        registry.add("deck.deployment-migrations.locations", () -> "filesystem:" + settings + ",classpath:db/test-profiles");
     }
 
     @LocalServerPort

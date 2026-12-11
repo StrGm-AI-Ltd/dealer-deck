@@ -11,12 +11,9 @@ server:
 deck:
   server-name: nebius
   api-key: ${DECK_NEBIUS_KEY:deck-key-nebius}
-  # The OpenAI-compatible provider behind this server: Nebius Token Factory here. For a server on your own
-  # hardware, e.g. oMLX, set provider: omlx, implementation: local and its base-url. The server's profiles and their
-  # prices are in its database, which the deployment's own migrations fill (deployment-example).
+  # The timeouts of a chat request to the OpenAI-compatible provider behind this server. The provider, its address
+  # and the server's type are in its settings, and its profiles and their prices in its database: the deployment's
+  # own migrations insert them (deployment-example).
   upstream:
-    provider: nebius
-    implementation: external
-    base-url: https://api.tokenfactory.nebius.com/v1/
     connect-timeout-seconds: 10
     request-timeout-minutes: 5

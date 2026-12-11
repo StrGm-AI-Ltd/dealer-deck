@@ -8,6 +8,7 @@ import ai.strgm.deck.exception.ProviderErrorException;
 import ai.strgm.deck.exception.ProviderErrorException.Reason;
 import ai.strgm.deck.exception.ProviderUnreachableException;
 import ai.strgm.deck.openai.config.UpstreamProperties;
+import ai.strgm.deck.openai.model.UpstreamSettings;
 import ai.strgm.types.ChatRequest;
 import ai.strgm.types.ModelName;
 import java.io.IOException;
@@ -26,7 +27,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * A client of the OpenAI-compatible provider configured under {@code deck.upstream}, with its streamed chat completion
+ * A client of the OpenAI-compatible provider in the server's settings, with its streamed chat completion
  * as a Java method. It hides the HTTP underneath:
  * <ul>
  * <li>the request body, and the credential DEALER forwarded;</li>
@@ -41,14 +42,19 @@ public class ProviderClient {
     private final ObjectMapper mapper;
     private final ProviderChatApi providerChatApi;
 
-    public ProviderClient(final UpstreamProperties upstreamProperties, final ObjectMapper mapper) {
-        this.providerLabel = "Provider " + upstreamProperties.provider();
+    public ProviderClient(
+            final UpstreamSettings upstreamSettings,
+            final UpstreamProperties upstreamProperties,
+            final ObjectMapper mapper
+    ) {
+        this.providerLabel = "Provider " + upstreamSettings.provider();
         this.mapper = mapper;
         final var requests = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(upstreamProperties.connectTimeoutSeconds())).build());
         requests.setReadTimeout(Duration.ofMinutes(upstreamProperties.requestTimeoutMinutes()));
         // the chat path is relative to the base URL, which may or may not end in a slash
-        final var baseUrl = upstreamProperties.baseUrl().endsWith("/") ? upstreamProperties.baseUrl() : upstreamProperties.baseUrl() + "/";
+        final var providerAddress = upstreamSettings.baseUrl().toString();
+        final var baseUrl = providerAddress.endsWith("/") ? providerAddress : providerAddress + "/";
         final var restClient = RestClient.builder().requestFactory(requests).baseUrl(baseUrl)
                 .defaultStatusHandler(status -> !status.isSameCodeAs(OK), (providerRequest, providerResponse) -> {
                     throw providerError(providerResponse);

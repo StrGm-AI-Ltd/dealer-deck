@@ -6,14 +6,16 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMoc
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ai.strgm.deck.api.model.Implementation;
 import ai.strgm.deck.exception.ProviderErrorException;
 import ai.strgm.deck.exception.ProviderErrorException.Reason;
+import ai.strgm.deck.model.ServerType;
 import ai.strgm.deck.openai.config.UpstreamProperties;
+import ai.strgm.deck.openai.model.UpstreamSettings;
 import ai.strgm.types.ChatRequest;
 import ai.strgm.types.ModelName;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import java.io.IOException;
+import java.net.URI;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import tools.jackson.databind.json.JsonMapper;
@@ -31,7 +33,8 @@ class ProviderClientTest {
         // the body promises more than it sends, then the connection closes
         PROVIDER.stubFor(post("/v1/chat/completions").willReturn(aResponse().withStatus(503).withHeader("Content-Length", "1000")
                 .withBody("{\"error\": ")));
-        final var providerClient = new ProviderClient(new UpstreamProperties("nebius", Implementation.EXTERNAL, PROVIDER.baseUrl() + "/v1", 2, 1), JSON);
+        final var nebius = new UpstreamSettings(ServerType.EXTERNAL, "nebius", URI.create(PROVIDER.baseUrl() + "/v1"));
+        final var providerClient = new ProviderClient(nebius, new UpstreamProperties(2, 1), JSON);
         final var chatRequest = ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON);
         assertThatThrownBy(() -> providerClient.openChatStream("Bearer key", new ModelName("Qwen3"), chatRequest))
                 .isInstanceOfSatisfying(ProviderErrorException.class, error -> {
