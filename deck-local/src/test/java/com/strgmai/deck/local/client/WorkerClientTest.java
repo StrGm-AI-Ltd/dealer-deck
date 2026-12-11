@@ -22,6 +22,7 @@ import com.strgmai.deck.local.client.config.WorkerEndpoint;
 import com.strgmai.deck.local.client.config.WorkerTimeouts;
 import com.strgmai.deck.local.client.exception.UnknownWorkerInstanceException;
 import com.strgmai.deck.local.client.exception.WorkerConnectionException;
+import com.strgmai.deck.local.client.exception.WorkerContractException;
 import com.strgmai.deck.local.client.exception.WorkerInstanceConflictException;
 import com.strgmai.deck.local.client.exception.WorkerResponseException;
 import com.strgmai.deck.local.client.model.WorkerInstance;
@@ -29,6 +30,7 @@ import com.strgmai.deck.local.client.model.WorkerInstanceHelper;
 import com.strgmai.deck.local.client.model.WorkerInstanceStart;
 import com.strgmai.deck.local.client.model.WorkerResources;
 import com.strgmai.types.InstanceId;
+import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.api.model.InstanceState;
@@ -67,6 +69,8 @@ class WorkerClientTest {
     static final WireMockExtension WORKER = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
 
     private final WorkerClient workerClient = new WorkerClient(new WorkerEndpoint(WORKER.baseUrl(), WORKER_KEY), TIMEOUTS);
+    /** A test that stubs a response the document doesn't allow, on purpose, to see how the client copes, turns this off. */
+    private boolean responsesFollowTheContract = true;
 
     @AfterEach
     void everyRequestAndResponseFollowsTheContract() {
@@ -76,6 +80,9 @@ class WorkerClientTest {
             request.getHeaders().all().forEach(header -> headers.put(header.key(), header.firstValue()));
             final var body = request.getBodyAsString();
             ApiContract.WORKER.assertRequest(request.getMethod().getName(), request.getUrl(), headers, body.isEmpty() ? null : body);
+            if (!responsesFollowTheContract) {
+                return;
+            }
             final var response = served.getResponse();
             final var contentType = response.getHeaders().getContentTypeHeader();
             final var responseBody = response.getBodyAsString();
@@ -99,7 +106,7 @@ class WorkerClientTest {
     void theInstancesAreListed() {
         WORKER.stubFor(get("/instances").willReturn(okJson("{\"instances\": [" + RUNNING + "]}")));
 
-        assertThat(workerClient.instances()).containsExactly(new WorkerInstance(INSTANCE_ID, InstanceRole.MAIN, QWEN, 0.55, InstanceState.RUNNING,
+        assertThat(workerClient.instances()).containsExactly(new WorkerInstance(INSTANCE_ID, InstanceRole.MAIN, QWEN, new Share(0.55), InstanceState.RUNNING,
                 "192.0.2.11:8100", null, CREATED_AT));
     }
 
@@ -130,8 +137,8 @@ class WorkerClientTest {
         WORKER.stubFor(put(INSTANCE_PATH).willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json")
                 .withHeader("Location", INSTANCE_PATH).withBody(STARTING)));
 
-        final var instance = workerClient.startInstance(INSTANCE_ID, new WorkerInstanceStart(InstanceRole.MAIN, QWEN, 65536, 0.55,
-                List.of(new WorkerInstanceHelper("192.0.2.12:50052", 0.45))));
+        final var instance = workerClient.startInstance(INSTANCE_ID, new WorkerInstanceStart(InstanceRole.MAIN, QWEN, 65536, new Share(0.55),
+                List.of(new WorkerInstanceHelper("192.0.2.12:50052", new Share(0.45)))));
 
         assertThat(instance.state()).isEqualTo(InstanceState.STARTING);
         WORKER.verify(putRequestedFor(urlEqualTo(INSTANCE_PATH)).withRequestBody(equalToJson("""
@@ -144,7 +151,7 @@ class WorkerClientTest {
         WORKER.stubFor(put(INSTANCE_PATH).willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json")
                 .withHeader("Location", INSTANCE_PATH).withBody(STARTING.replace("\"main\"", "\"helper\"").replace("0.55", "0.45"))));
 
-        final var instance = workerClient.startInstance(INSTANCE_ID, new WorkerInstanceStart(InstanceRole.HELPER, QWEN, null, 0.45, List.of()));
+        final var instance = workerClient.startInstance(INSTANCE_ID, new WorkerInstanceStart(InstanceRole.HELPER, QWEN, null, new Share(0.45), List.of()));
 
         assertThat(instance.role()).isEqualTo(InstanceRole.HELPER);
         WORKER.verify(putRequestedFor(urlEqualTo(INSTANCE_PATH)).withRequestBody(equalToJson("""
@@ -155,7 +162,7 @@ class WorkerClientTest {
     void anInstanceStartedTheSameWayIsReturnedUnchanged() {
         WORKER.stubFor(put(INSTANCE_PATH).willReturn(okJson(RUNNING)));
 
-        assertThat(workerClient.startInstance(INSTANCE_ID, new WorkerInstanceStart(InstanceRole.MAIN, QWEN, 65536, 0.55, List.of())).state())
+        assertThat(workerClient.startInstance(INSTANCE_ID, new WorkerInstanceStart(InstanceRole.MAIN, QWEN, 65536, new Share(0.55), List.of())).state())
                 .isEqualTo(InstanceState.RUNNING);
     }
 
@@ -164,7 +171,7 @@ class WorkerClientTest {
         WORKER.stubFor(put(INSTANCE_PATH).willReturn(error(409, "{\"error\": {\"message\": \"Instance " + INSTANCE_ID
                 + " was started differently\", \"type\": \"instance_conflict\", \"code\": null, \"param\": null}}")));
 
-        assertThatThrownBy(() -> workerClient.startInstance(INSTANCE_ID, new WorkerInstanceStart(InstanceRole.MAIN, QWEN, 65536, 1, List.of())))
+        assertThatThrownBy(() -> workerClient.startInstance(INSTANCE_ID, new WorkerInstanceStart(InstanceRole.MAIN, QWEN, 65536, Share.WHOLE, List.of())))
                 .isInstanceOf(WorkerInstanceConflictException.class)
                 .extracting(exception -> ((WorkerResponseException) exception).body())
                 .asString()
@@ -204,7 +211,7 @@ class WorkerClientTest {
 
         assertThatThrownBy(nowhere::resources)
                 .isInstanceOf(WorkerConnectionException.class)
-                .hasMessage("Worker program at " + CLOSED_PORT_URL + " unreachable");
+                .hasMessage("Worker program at " + CLOSED_PORT_URL + " unreachable, or it didn't answer in time");
     }
 
     /** A worker that doesn't answer in time is as good as unreachable: DECK isn't held up. */
@@ -230,14 +237,49 @@ class WorkerClientTest {
     }
 
     @Test
+    void anAnswerWithoutABodyIsOutsideTheContract() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get(INSTANCE_PATH).willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")));
+
+        assertThatThrownBy(() -> workerClient.instance(INSTANCE_ID))
+                .isInstanceOf(WorkerContractException.class)
+                .hasMessage("Worker program at " + WORKER.baseUrl() + " answered outside its contract: no body");
+    }
+
+    @Test
+    void anAnswerThatDoesntParseIsOutsideTheContract() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get("/instances").willReturn(okJson("{\"instances\": [")));
+
+        assertThatThrownBy(workerClient::instances).isInstanceOf(WorkerContractException.class);
+    }
+
+    /** A state a newer worker adds, which this client doesn't know, is outside the contract it was built for. */
+    @Test
+    void anUnknownStateIsOutsideTheContract() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get(INSTANCE_PATH).willReturn(okJson(RUNNING.replace("\"running\"", "\"paused\""))));
+
+        assertThatThrownBy(() -> workerClient.instance(INSTANCE_ID)).isInstanceOf(WorkerContractException.class);
+    }
+
+    @Test
+    void aShareOutsideItsBoundsIsOutsideTheContract() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get(INSTANCE_PATH).willReturn(okJson(RUNNING.replace("0.55", "1.5"))));
+
+        assertThatThrownBy(() -> workerClient.instance(INSTANCE_ID))
+                .isInstanceOf(WorkerContractException.class)
+                .rootCause()
+                .hasMessage("A share must be above 0 and at most 1, not 1.5");
+    }
+
+    @Test
     void anEndpointNeverShowsItsKey() {
         assertThat(new WorkerEndpoint(WORKER.baseUrl(), WORKER_KEY)).hasToString(WORKER.baseUrl());
     }
 
-    private static ResponseDefinitionBuilder error(
-            final int status,
-            final String body
-    ) {
+    private static ResponseDefinitionBuilder error(final int status, final String body) {
         return aResponse().withStatus(status).withHeader("Content-Type", "application/json").withBody(body);
     }
 }

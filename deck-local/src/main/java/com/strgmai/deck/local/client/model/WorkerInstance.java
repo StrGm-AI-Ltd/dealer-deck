@@ -1,6 +1,7 @@
 package com.strgmai.deck.local.client.model;
 
 import com.strgmai.types.InstanceId;
+import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.api.model.InstanceState;
@@ -18,7 +19,7 @@ public record WorkerInstance(
         InstanceId id,
         InstanceRole role,
         WorkerModelName model,
-        double share,
+        Share share,
         InstanceState state,
         @Nullable String address,
         @Nullable String failure,

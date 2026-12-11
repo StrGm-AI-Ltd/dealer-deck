@@ -1,7 +1,6 @@
 package com.strgmai.deck.local.client;
 
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
-import static java.util.Objects.requireNonNull;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
@@ -10,27 +9,33 @@ import com.strgmai.deck.local.client.config.WorkerEndpoint;
 import com.strgmai.deck.local.client.config.WorkerTimeouts;
 import com.strgmai.deck.local.client.exception.UnknownWorkerInstanceException;
 import com.strgmai.deck.local.client.exception.WorkerConnectionException;
+import com.strgmai.deck.local.client.exception.WorkerContractException;
 import com.strgmai.deck.local.client.exception.WorkerInstanceConflictException;
 import com.strgmai.deck.local.client.exception.WorkerResponseException;
 import com.strgmai.deck.local.client.model.WorkerInstance;
 import com.strgmai.deck.local.client.model.WorkerInstanceStart;
 import com.strgmai.deck.local.client.model.WorkerResources;
 import com.strgmai.types.InstanceId;
+import com.strgmai.types.Share;
 import com.strgmai.util.AuthorizationHeaders;
 import com.strgmai.worker.api.client.InstancesApi;
 import com.strgmai.worker.api.client.StatusApi;
 import com.strgmai.worker.api.model.Instance;
 import com.strgmai.worker.api.model.InstanceHelper;
 import com.strgmai.worker.api.model.InstanceStart;
+import com.strgmai.worker.api.model.WorkerStatus;
 import java.time.Instant;
 import java.util.List;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.support.RestClientAdapter;
 import org.springframework.web.service.invoker.HttpServiceProxyFactory;
@@ -40,16 +45,16 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * DECK's client of one worker's program (worker.yaml), which starts, lists and stops inference servers on its board,
  * with the worker's own key. Each worker gets its own, with its own HTTP client. Its failures are its own exceptions:
- * {@link WorkerConnectionException}, and {@link WorkerResponseException} with its subclasses for an unknown instance and
- * a conflicting start.
+ * {@link WorkerConnectionException}, {@link WorkerContractException} for an answer outside worker.yaml, and
+ * {@link WorkerResponseException} with its subclasses for an unknown instance and a conflicting start.
  */
 public final class WorkerClient {
     private static final Logger log = LoggerFactory.getLogger(WorkerClient.class);
     /**
      * Leaves a field without a value out, as worker.yaml expects: a helper has no context window, and a model on one
-     * worker has no helpers, and neither may be null. A field a newer worker adds is ignored, as Spring's own mapper does.
+     * worker has no helpers, and neither may be null. A field a newer worker adds is ignored.
      */
-    private static final JsonMapper JSON = JsonMapper.builder()
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder()
             .changeDefaultPropertyInclusion(inclusion -> inclusion.withValueInclusion(NON_NULL))
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .build();
@@ -58,10 +63,7 @@ public final class WorkerClient {
     private final InstancesApi instancesApi;
     private final StatusApi statusApi;
 
-    public WorkerClient(
-            final WorkerEndpoint endpoint,
-            final WorkerTimeouts timeouts
-    ) {
+    public WorkerClient(final WorkerEndpoint endpoint, final WorkerTimeouts timeouts) {
         this.endpoint = endpoint;
         // HttpURLConnection, as the worker's own readiness probe: the JDK's HttpClient brings a TLS stack and a selector
         // thread for plain HTTP calls on the LAN
@@ -70,7 +72,7 @@ public final class WorkerClient {
         requests.setReadTimeout(timeouts.read());
         final var restClient = RestClient.builder()
                 .requestFactory(requests)
-                .configureMessageConverters(converters -> converters.withJsonConverter(new JacksonJsonHttpMessageConverter(JSON)))
+                .configureMessageConverters(converters -> converters.withJsonConverter(new JacksonJsonHttpMessageConverter(JSON_MAPPER)))
                 .baseUrl(endpoint.baseUrl())
                 .defaultHeader(AUTHORIZATION, AuthorizationHeaders.forApiKey(endpoint.workerKey()))
                 .build();
@@ -81,7 +83,10 @@ public final class WorkerClient {
 
     /** What the worker has for models: its GPU memory and how much is free, its link to the other boards, and its storage. */
     public WorkerResources resources() {
-        final var workerStatus = call(() -> requireNonNull(statusApi.getWorkerStatus().getBody(), "no status in the response"));
+        return call(statusApi::getWorkerStatus, WorkerClient::workerResources);
+    }
+
+    private static WorkerResources workerResources(final WorkerStatus workerStatus) {
         final var gpu = workerStatus.getGpu();
         return new WorkerResources(gpu.getMemoryBytes(), gpu.getFreeMemoryBytes(), gpu.getMemoryBandwidthBytesPerSecond(), gpu.getFp16Teraflops(),
                 workerStatus.getLink().getAddress(), workerStatus.getLink().getBytesPerSecond(), workerStatus.getStorage().getReadBytesPerSecond());
@@ -89,38 +94,39 @@ public final class WorkerClient {
 
     /** Every instance the worker runs, starting or stopping, by the ids DECK gave them. */
     public List<WorkerInstance> instances() {
-        final var instances = call(() -> requireNonNull(instancesApi.listInstances().getBody(), "no instances in the response"));
-        return instances.getInstances().stream()
+        return call(instancesApi::listInstances, instances -> instances.getInstances().stream()
                 .map(WorkerClient::workerInstance)
-                .toList();
+                .toList());
     }
 
     /** Instance {@code instanceId}. Throws {@link UnknownWorkerInstanceException} if the worker doesn't run it. */
     public WorkerInstance instance(final InstanceId instanceId) {
-        return workerInstance(call(() -> requireNonNull(instancesApi.getInstance(instanceId).getBody(), "no instance in the response")));
+        return call(() -> instancesApi.getInstance(instanceId), WorkerClient::workerInstance);
     }
 
     /**
      * Starts instance {@code instanceId} as {@code start} says, without waiting for its model to load; if the worker
      * already runs it, started the same way, it's returned unchanged, so a start whose answer was lost can be repeated.
-     * Throws {@link WorkerInstanceConflictException} if it was started differently.
+     * Throws {@link WorkerInstanceConflictException} if it was started differently. After a
+     * {@link WorkerConnectionException}, whether it started is unknown: repeat the start, or read the instance.
      */
     public WorkerInstance startInstance(
             final InstanceId instanceId,
             final WorkerInstanceStart start
     ) {
-        final var instance = workerInstance(call(() -> requireNonNull(instancesApi.startInstance(instanceId, instanceStart(start)).getBody(),
-                "no instance in the response")));
+        final var instance = call(() -> instancesApi.startInstance(instanceId, instanceStart(start)), WorkerClient::workerInstance);
         log.debug("Worker {} is starting instance {}: {} of {}, share {}", endpoint, instanceId, start.role().getValue(), start.model(), start.share());
         return instance;
     }
 
     /**
      * Stops instance {@code instanceId}, whatever its state, without waiting: it's stopping until its memory is free, then
-     * it's gone. Throws {@link UnknownWorkerInstanceException} if the worker doesn't run it.
+     * it's gone. Throws {@link UnknownWorkerInstanceException} if the worker doesn't run it. After a
+     * {@link WorkerConnectionException}, whether it's stopping is unknown: repeat the stop, which changes nothing the
+     * second time.
      */
     public WorkerInstance stopInstance(final InstanceId instanceId) {
-        final var instance = workerInstance(call(() -> requireNonNull(instancesApi.stopInstance(instanceId).getBody(), "no instance in the response")));
+        final var instance = call(() -> instancesApi.stopInstance(instanceId), WorkerClient::workerInstance);
         log.debug("Worker {} is stopping instance {}", endpoint, instanceId);
         return instance;
     }
@@ -128,34 +134,42 @@ public final class WorkerClient {
     private static InstanceStart instanceStart(final WorkerInstanceStart start) {
         // no helpers rather than an empty list, as the document's examples show it
         final var helpers = start.helpers().isEmpty() ? null : start.helpers().stream()
-                .map(helper -> new InstanceHelper(helper.address(), helper.share()))
+                .map(helper -> new InstanceHelper(helper.address(), helper.share().value()))
                 .toList();
         return new InstanceStart(start.role(), start.model())
                 .contextWindow(start.contextWindow())
-                .share(start.share())
+                .share(start.share().value())
                 .helpers(helpers);
     }
 
     private static WorkerInstance workerInstance(final Instance instance) {
-        return new WorkerInstance(instance.getId(), instance.getRole(), instance.getModel(), instance.getShare(), instance.getState(), instance.getAddress(),
-                instance.getFailure(), Instant.ofEpochMilli(instance.getCreatedAtMs()));
+        return new WorkerInstance(instance.getId(), instance.getRole(), instance.getModel(), new Share(instance.getShare()), instance.getState(),
+                instance.getAddress(), instance.getFailure(), Instant.ofEpochMilli(instance.getCreatedAtMs()));
     }
 
-    /** Makes a request, and turns an error status or a connection failure into this client's exceptions. */
-    private <T> T call(final Supplier<T> request) {
+    /**
+     * Makes a request and maps its body, turning an error status, a connection failure, and an answer outside worker.yaml
+     * into this client's exceptions.
+     */
+    private <B, T> T call(final Supplier<ResponseEntity<B>> request, final Function<B, T> mapper) {
         try {
-            return request.get();
+            final var body = request.get().getBody();
+            if (body == null) {
+                throw new WorkerContractException(endpoint.baseUrl(), "no body");
+            }
+            return mapper.apply(body);
         } catch (RestClientResponseException exception) {
             throw responseException(exception.getStatusCode().value(), exception.getResponseBodyAsString());
         } catch (ResourceAccessException exception) {
             throw new WorkerConnectionException(endpoint.baseUrl(), exception);
+        } catch (RestClientException | IllegalArgumentException exception) {
+            // a body that doesn't parse, or a value worker.yaml doesn't allow, such as a share above 1 or a state a newer
+            // program adds; the mapper's microtypes throw IllegalArgumentException
+            throw new WorkerContractException(endpoint.baseUrl(), exception);
         }
     }
 
-    private static WorkerResponseException responseException(
-            final int status,
-            final String body
-    ) {
+    private static WorkerResponseException responseException(final int status, final String body) {
         if (status == NOT_FOUND.value()) {
             return new UnknownWorkerInstanceException(status, body);
         }
