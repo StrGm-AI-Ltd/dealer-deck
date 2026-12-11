@@ -22,7 +22,10 @@ public class WorkerApiController implements StatusApi, InstancesApi {
     private final InstanceService instanceService;
     private final WorkerStatusService workerStatusService;
 
-    public WorkerApiController(final InstanceService instanceService, final WorkerStatusService workerStatusService) {
+    public WorkerApiController(
+            final InstanceService instanceService,
+            final WorkerStatusService workerStatusService
+    ) {
         this.instanceService = instanceService;
         this.workerStatusService = workerStatusService;
     }
@@ -43,7 +46,10 @@ public class WorkerApiController implements StatusApi, InstancesApi {
     }
 
     @Override
-    public ResponseEntity<Instance> startInstance(final InstanceId instanceId, final InstanceStart instanceStart) {
+    public ResponseEntity<Instance> startInstance(
+            final InstanceId instanceId,
+            final InstanceStart instanceStart
+    ) {
         final var started = instanceService.start(instanceId, WorkerApiMapper.instanceRequest(instanceStart));
         final var instance = WorkerApiMapper.instance(started.instance());
         return started.created() ? ResponseEntity.created(URI.create("/instances/" + instanceId)).body(instance)

@@ -53,15 +53,24 @@ public record WorkerProperties(
     public record Link(String address, long bytesPerSecond) {}
 
     /**
-     * The GPU: the memory models can use, its bandwidth and performance, measured beforehand, and the files that say
-     * how much of its memory is in use now, such as amdgpu's {@code mem_info_vram_used} and {@code mem_info_gtt_used}.
+     * The GPU: the memory models can use, its bandwidth and performance, measured beforehand, and what says how much
+     * is free now. {@code usedMemoryFiles} hold the bytes in use, such as amdgpu's {@code mem_info_vram_used} and
+     * {@code mem_info_gtt_used}; on a board whose memory the CPU shares, such as a BC-250's, {@code memInfoFile}
+     * ({@code /proc/meminfo}) caps the free memory at what the system has available too.
      */
     public record Gpu(
             long memoryBytes,
             long memoryBandwidthBytesPerSecond,
             double fp16Teraflops,
-            @DefaultValue List<Path> usedMemoryFiles
-    ) {}
+            List<Path> usedMemoryFiles,
+            @Nullable Path memInfoFile
+    ) {
+        public Gpu {
+            if (usedMemoryFiles.isEmpty()) {
+                throw new IllegalArgumentException("worker.gpu.used-memory-files must name the files that say how much GPU memory is in use");
+            }
+        }
+    }
 
     /**
      * llama.cpp's servers. {@code libraryPath} is their shared libraries' directory, if they need one;
@@ -94,20 +103,41 @@ public record WorkerProperties(
             @DefaultValue List<String> helperArgs
     ) {
         /**
-         * The arguments that set how the layers are placed: any of them turns llama.cpp's memory fit off, and a board
-         * without it can run out of memory and freeze (D398).
+         * The arguments that set how the layers or tensors are placed: any of them turns llama.cpp's memory fit off,
+         * llama.cpp then puts every layer on the GPU, and a board can run out of memory and freeze (D398).
          */
         static final Set<String> PLACEMENT_ARGS = Set.of("-ngl", "--n-gpu-layers", "--gpu-layers", "-ts", "--tensor-split", "-ot",
-                "--override-tensor", "-fit", "--fit");
+                "--override-tensor", "-cmoe", "--cpu-moe", "-ncmoe", "--n-cpu-moe", "-ncffn", "--n-cpu-ffn", "-sm", "--split-mode",
+                "-fit", "--fit");
+        /** What the worker sets itself on llama-server: its model, context, address, key and helpers. */
+        static final Set<String> MAIN_ARGS_THE_WORKER_SETS = Set.of("-m", "--model", "-c", "--ctx-size", "--host", "--port",
+                "--api-key", "--api-key-file", "--rpc");
+        /** What the worker sets itself on rpc-server: its address on the link, and its port. */
+        static final Set<String> HELPER_ARGS_THE_WORKER_SETS = Set.of("-H", "--host", "-p", "--port");
 
         public WorkerModel {
-            final var placementArgs = mainArgs.stream()
-                    .filter(PLACEMENT_ARGS::contains)
+            refuse(mainArgs, PLACEMENT_ARGS, "mustn't set how its layers are placed: llama.cpp's own memory fit does it (D398)");
+            refuse(mainArgs, MAIN_ARGS_THE_WORKER_SETS, "mustn't set what the worker sets itself");
+            refuse(helperArgs, HELPER_ARGS_THE_WORKER_SETS, "mustn't set what the worker sets itself");
+        }
+
+        private static void refuse(
+                final List<String> args,
+                final Set<String> refusedArgs,
+                final String reason
+        ) {
+            final var found = args.stream()
+                    .filter(arg -> refusedArgs.contains(asLlamaCppReadsIt(arg)))
                     .toList();
-            if (!placementArgs.isEmpty()) {
-                throw new IllegalArgumentException("A model's arguments mustn't set how its layers are placed " + placementArgs
-                        + ": llama.cpp's own memory fit does it (D398)");
+            if (!found.isEmpty()) {
+                throw new IllegalArgumentException("A model's arguments " + reason + ": " + found);
             }
+        }
+
+        /** An argument's name as llama.cpp reads it: a long one's underscores are dashes, and a value after = goes. */
+        static String asLlamaCppReadsIt(final String arg) {
+            final var name = arg.contains("=") ? arg.substring(0, arg.indexOf('=')) : arg;
+            return name.startsWith("--") ? name.replace('_', '-') : name;
         }
     }
 }

@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /** A worker's configuration for the tests: two models, ports from 8100 and from 50052, and its files under {@code directory}. */
 public final class WorkerFixtures {
@@ -25,24 +26,23 @@ public final class WorkerFixtures {
     private WorkerFixtures() {}
 
     public static WorkerProperties properties(final Path directory) {
-        return properties(directory, new PortRange(FIRST_MAIN_PORT, FIRST_MAIN_PORT + 9), Duration.ofMillis(20), Duration.ofMillis(200), List.of());
+        return properties(directory, new PortRange(FIRST_MAIN_PORT, FIRST_MAIN_PORT + 9), List.of(directory.resolve("mem_info_gtt_used")), null);
     }
 
     public static WorkerProperties properties(
             final Path directory,
             final PortRange mainPorts,
-            final Duration readinessInterval,
-            final Duration stopGrace,
-            final List<Path> usedMemoryFiles
+            final List<Path> usedMemoryFiles,
+            final @Nullable Path memInfoFile
     ) {
         return new WorkerProperties(directory.resolve("worker.key"), directory.resolve("inference.key"), HOST,
                 new Link(LINK_ADDRESS, 662_500_000L),
-                new Gpu(GPU_MEMORY_BYTES, 448_000_000_000L, 14.0, usedMemoryFiles),
+                new Gpu(GPU_MEMORY_BYTES, 448_000_000_000L, 14.0, usedMemoryFiles, memInfoFile),
                 1_500_000_000L,
                 new LlamaCpp(Path.of("/opt/llama/llama-server"), Path.of("/opt/llama/rpc-server"), Path.of("/opt/llama"), List.of("setsid")),
                 mainPorts, new PortRange(FIRST_HELPER_PORT, FIRST_HELPER_PORT + 9),
                 directory.resolve("state/instances.json"), directory.resolve("logs"),
-                readinessInterval, Duration.ofMillis(500), stopGrace,
+                Duration.ofMillis(20), Duration.ofMillis(500), Duration.ofMillis(200),
                 Map.of(QWEN_8B, new WorkerModel(Path.of("/models/qwen3-8b.gguf"), List.of("--jinja"), List.of()),
                         QWEN_35B, new WorkerModel(Path.of("/models/qwen4-35b-a3b.gguf"), List.of("--jinja"), List.of("--cache"))));
     }

@@ -12,7 +12,6 @@ import com.strgmai.worker.config.WorkerProperties.PortRange;
 import com.strgmai.worker.exception.InstanceConflictException;
 import com.strgmai.worker.exception.InvalidInstanceStartException;
 import com.strgmai.worker.exception.UnknownInstanceException;
-import com.strgmai.worker.model.InstanceRecord;
 import com.strgmai.worker.model.InstanceRequest;
 import com.strgmai.worker.model.InstanceSnapshot;
 import com.strgmai.worker.model.StartedInstance;
@@ -78,7 +77,7 @@ public class InstanceService {
 
     /** An instance the worker kept from an earlier run: its process, if it still runs, or the reason it doesn't. */
     private void findAgain(final StoredInstance stored) {
-        final var process = stored.pid() == null ? null : launcher.find(stored.pid(), stored.processStartedAt()).orElse(null);
+        final var process = stored.pid() == null ? null : launcher.find(stored.pid(), stored.request().role(), stored.port()).orElse(null);
         if (stored.state() == InstanceState.STOPPING && process == null) {
             return;
         }
@@ -103,8 +102,7 @@ public class InstanceService {
 
     /** Starts the instance, or returns it unchanged if it exists and was started the same way. */
     public StartedInstance start(final InstanceId instanceId, final InstanceRequest request) {
-        final var model = properties.models().get(request.model());
-        if (model == null) {
+        if (!properties.models().containsKey(request.model())) {
             throw new InvalidInstanceStartException("This worker isn't configured to run " + request.model(), "model");
         }
         if (request.role() == InstanceRole.MAIN && request.contextWindow() == null) {
@@ -119,9 +117,7 @@ public class InstanceService {
                 }
                 return new StartedInstance(snapshot(existing), false);
             }
-            final var port = freePort(request.role());
-            final var instanceRecord = launch(instanceId, request, port);
-            instances.put(instanceId, instanceRecord);
+            final var instanceRecord = launch(instanceId, request, freePort(request.role()));
             save();
             return new StartedInstance(snapshot(instanceRecord), true);
         } finally {
@@ -129,6 +125,10 @@ public class InstanceService {
         }
     }
 
+    /**
+     * Starts the instance's server, and records the instance before watching the server: a server that ends at once
+     * then finds its instance, and fails it.
+     */
     private InstanceRecord launch(
             final InstanceId instanceId,
             final InstanceRequest request,
@@ -137,13 +137,16 @@ public class InstanceService {
         try {
             final var process = launcher.start(instanceId, request, port);
             final var instanceRecord = new InstanceRecord(instanceId, request, port, now(), InstanceState.STARTING, null, process);
+            instances.put(instanceId, instanceRecord);
             watchExit(instanceRecord, process);
             awaitReady(instanceRecord, process);
             return instanceRecord;
         } catch (IOException exception) {
             log.warn("The inference server for instance {} couldn't be started", instanceId, exception);
-            return new InstanceRecord(instanceId, request, port, now(), InstanceState.FAILED,
+            final var instanceRecord = new InstanceRecord(instanceId, request, port, now(), InstanceState.FAILED,
                     "The inference server couldn't be started: " + exception.getMessage(), null);
+            instances.put(instanceId, instanceRecord);
+            return instanceRecord;
         }
     }
 
@@ -161,8 +164,17 @@ public class InstanceService {
     }
 
     /** Once the process ends: a stopping instance is gone, and any other has failed. */
-    private void watchExit(final InstanceRecord instanceRecord, final InferenceServerProcess process) {
-        process.onExit().thenAccept(exit -> ended(instanceRecord, process, exit));
+    private void watchExit(
+            final InstanceRecord instanceRecord,
+            final InferenceServerProcess process
+    ) {
+        process.onExit()
+                .thenAccept(exit -> ended(instanceRecord, process, exit))
+                .exceptionally(failure -> {
+                    // e.g. the state file couldn't be saved: the instance's end is in memory, and the next save keeps it
+                    log.error("Instance {}'s end couldn't be recorded", instanceRecord.id(), failure);
+                    return null;
+                });
     }
 
     private void ended(
@@ -188,7 +200,10 @@ public class InstanceService {
     }
 
     /** Asks the starting instance's server, at each interval, whether it's ready, until it is or stops starting. */
-    private void awaitReady(final InstanceRecord instanceRecord, final InferenceServerProcess process) {
+    private void awaitReady(
+            final InstanceRecord instanceRecord,
+            final InferenceServerProcess process
+    ) {
         final var host = hostOf(instanceRecord.request().role());
         Thread.ofVirtual().name("ready-" + instanceRecord.id()).start(() -> {
             while (isStarting(instanceRecord)) {
@@ -215,7 +230,10 @@ public class InstanceService {
         }
     }
 
-    private void markRunning(final InstanceRecord instanceRecord, final InferenceServerProcess process) {
+    private void markRunning(
+            final InstanceRecord instanceRecord,
+            final InferenceServerProcess process
+    ) {
         lock.lock();
         try {
             if (instanceRecord.process() == process && instanceRecord.state() == InstanceState.STARTING) {

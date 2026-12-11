@@ -1,6 +1,5 @@
 package com.strgmai.worker.process;
 
-import java.time.Instant;
 import java.util.concurrent.CompletableFuture;
 import org.jspecify.annotations.Nullable;
 
@@ -17,11 +16,6 @@ final class OsProcess implements InferenceServerProcess {
     @Override
     public long pid() {
         return handle.pid();
-    }
-
-    @Override
-    public @Nullable Instant startedAt() {
-        return handle.info().startInstant().orElse(null);
     }
 
     @Override

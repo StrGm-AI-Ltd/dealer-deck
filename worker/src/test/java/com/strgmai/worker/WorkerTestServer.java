@@ -40,6 +40,8 @@ public final class WorkerTestServer {
             this.directory = Files.createTempDirectory("worker");
             Files.writeString(directory.resolve("worker.key"), WORKER_KEY + "\n");
             Files.writeString(directory.resolve("inference.key"), "inference-key");
+            Files.writeString(directory.resolve("mem_info_gtt_used"), "1073741824");
+            Files.writeString(directory.resolve("meminfo"), "MemTotal:       16000000 kB\nMemAvailable:   12000000 kB\n");
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
@@ -69,6 +71,8 @@ public final class WorkerTestServer {
         properties.put("worker.main-ports.last", firstMainPort + PORTS_PER_ROLE - 1);
         properties.put("worker.helper-ports.first", firstHelperPort());
         properties.put("worker.helper-ports.last", firstHelperPort() + PORTS_PER_ROLE - 1);
+        properties.put("worker.gpu.used-memory-files", directory.resolve("mem_info_gtt_used").toString());
+        properties.put("worker.gpu.mem-info-file", directory.resolve("meminfo").toString());
         properties.put("worker.state-file", directory.resolve("instances.json").toString());
         properties.put("worker.log-directory", directory.resolve("logs").toString());
         properties.put("worker.readiness-interval", "100ms");
@@ -85,14 +89,24 @@ public final class WorkerTestServer {
                 .forEach(ProcessHandle::destroyForcibly);
     }
 
-    public record Response(int status, @Nullable String contentType, String body, HttpHeaders headers) {
+    public record Response(
+            int status,
+            @Nullable String contentType,
+            String body,
+            HttpHeaders headers
+    ) {
         public JsonNode json() {
             return JSON.readTree(body);
         }
     }
 
     /** A call with the worker's key, whose request and response must match worker.yaml. */
-    public static Response call(final int port, final String method, final String path, final @Nullable String body) {
+    public static Response call(
+            final int port,
+            final String method,
+            final String path,
+            final @Nullable String body
+    ) {
         final var headers = Map.of("Authorization", AuthorizationHeaders.forApiKey(WORKER_KEY), "Content-Type", "application/json");
         ApiContract.WORKER.assertRequest(method, path, headers, body);
         final var response = send(port, method, path, headers, body);

@@ -15,9 +15,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * Stand-ins for llama.cpp's servers, as scripts in a directory: each records its arguments and its library path in
  * {@code <name>-<port>.args}, then listens on its port. The fake {@code llama-server} answers {@code /health} with 200;
- * the fake {@code rpc-server} accepts connections. Each takes its directory as an argument, so the tests find it, and
- * ends when the JVM that started it does, so a test killed midway, such as by PIT's timeout, leaves no server behind.
- * They need Python 3.
+ * the fake {@code rpc-server} accepts connections. Each takes its own path as an argument, so its command line names its
+ * server and port as a real one's does, and the tests find it by its directory. Each ends when the JVM that started it
+ * does, so a test killed midway, such as by PIT's timeout, leaves no server behind. They need Python 3.
  */
 public final class FakeLlamaCpp {
     private static final String RECORD_ARGUMENTS = """
@@ -51,7 +51,7 @@ public final class FakeLlamaCpp {
                 def log_message(self, *arguments):
                     pass
             http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), Health).serve_forever()
-            ' "$port" "$(dirname "$0")"
+            ' "$port" "$0"
             """;
     private static final String RPC_SERVER = RECORD_ARGUMENTS + """
             exec python3 -c '
@@ -64,7 +64,7 @@ public final class FakeLlamaCpp {
             while True:
                 connection, _ = listener.accept()
                 connection.close()
-            ' "$port" "$(dirname "$0")"
+            ' "$port" "$0"
             """;
     /** Where the scan for free ports starts: above the ports the system hands out for its own connections. */
     private static final int FIRST_CANDIDATE_PORT = 20_000;

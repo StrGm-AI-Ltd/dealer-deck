@@ -20,7 +20,11 @@ worker:
     memory-bytes: 16294871040
     memory-bandwidth-bytes-per-second: 448000000000
     fp16-teraflops: 14.0
-    used-memory-files: []
+    # a BC-250's amdgpu counters; the card's render node keeps its number, where cardN may not
+    used-memory-files:
+      - /sys/class/drm/renderD128/device/mem_info_vram_used
+      - /sys/class/drm/renderD128/device/mem_info_gtt_used
+    mem-info-file: /proc/meminfo
   storage-read-bytes-per-second: 1500000000
   llama-cpp:
     llama-server: /usr/local/llama-rpc/bin/llama-server
@@ -28,7 +32,8 @@ worker:
     library-path: /usr/local/llama-rpc/bin
     launch-prefix: []
   main-ports: {first: 8100, last: 8199}
-  helper-ports: {first: 50052, last: 50099}
+  # not 50052, where the boards' own rpc-server listens
+  helper-ports: {first: 50100, last: 50199}
   state-file: ${WORKER_STATE_FILE:/var/lib/deck-worker/instances.json}
   log-directory: ${WORKER_LOG_DIRECTORY:/var/log/deck-worker}
   readiness-interval: 1s

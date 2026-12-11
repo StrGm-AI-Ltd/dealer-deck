@@ -17,7 +17,7 @@ import com.strgmai.worker.model.InstanceRequest;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -46,7 +46,7 @@ class LlamaCppLauncherTest {
     private WorkerProperties properties(final @Nullable Path libraryPath) {
         FakeLlamaCpp.writeInto(directory);
         return new WorkerProperties(directory.resolve("worker.key"), directory.resolve("inference.key"), "127.0.0.1", new Link("127.0.0.1", 1),
-                new Gpu(1, 1, 1.0, List.of()), 1,
+                new Gpu(1, 1, 1.0, List.of(directory.resolve("used")), null), 1,
                 new LlamaCpp(directory.resolve("llama-server"), directory.resolve("rpc-server"), libraryPath, List.of("env")),
                 new PortRange(8100, 8109), new PortRange(50052, 50061), directory.resolve("instances.json"), directory.resolve("logs"),
                 Duration.ofMillis(50), Duration.ofMillis(500), Duration.ofSeconds(1),
@@ -68,23 +68,36 @@ class LlamaCppLauncherTest {
         assertThat(directory.resolve("logs/" + INSTANCE + "-main.log")).exists();
     }
 
+    /** #198's review: a process is found again only while it runs the role's server on the instance's port. */
     @Test
-    void aProcessIsFoundAgainOnlyWhileItRunsAndOnlyByItsOwnStartTime() throws IOException {
+    void aProcessIsFoundAgainOnlyWhileItRunsTheRolesServerOnItsPort() throws IOException {
         final var port = FakeLlamaCpp.freePorts(1);
         final var launcher = new LlamaCppLauncher(properties(null));
         final var process = launcher.start(INSTANCE, new InstanceRequest(InstanceRole.HELPER, QWEN_8B, null, 1.0, List.of()), port);
         started = process;
-        final var startedAt = process.startedAt();
+        await().atMost(WAIT).ignoreExceptions().until(() -> FakeLlamaCpp.arguments(directory, "rpc-server", port) != null);
 
-        final var foundAgain = launcher.find(process.pid(), startedAt);
+        final var foundAgain = launcher.find(process.pid(), InstanceRole.HELPER, port);
         assertThat(foundAgain).hasValueSatisfying(found -> assertThat(found.pid()).isEqualTo(process.pid()));
-        assertThat(launcher.find(process.pid(), Instant.parse("2000-01-01T00:00:00Z"))).isEmpty();
+        assertThat(launcher.find(process.pid(), InstanceRole.HELPER, port + 1)).isEmpty();
+        assertThat(launcher.find(process.pid(), InstanceRole.MAIN, port)).isEmpty();
+        assertThat(launcher.find(ProcessHandle.current().pid(), InstanceRole.HELPER, port)).isEmpty();
 
         foundAgain.orElseThrow().stop();
 
         assertThat(process.onExit().join().exitCode()).isNotNull();
         assertThat(foundAgain.orElseThrow().onExit().join()).isEqualTo(new ProcessExit(null));
-        assertThat(launcher.find(process.pid(), startedAt)).isEmpty();
+        assertThat(launcher.find(process.pid(), InstanceRole.HELPER, port)).isEmpty();
         assertThat(new ProcessExit(null).failure()).isEqualTo("The inference server stopped");
+    }
+
+    /** D398: llama.cpp reads its arguments from LLAMA_ARG_ variables too, so the servers never get the worker's. */
+    @Test
+    void theServersNeverGetLlamaCppsArgumentVariables() {
+        final var environment = new HashMap<>(Map.of("LLAMA_ARG_N_GPU_LAYERS", "999", "LLAMA_ARG_TENSOR_SPLIT", "1,1", "PATH", "/usr/bin"));
+
+        LlamaCppLauncher.withoutLlamaArguments(environment);
+
+        assertThat(environment).containsOnlyKeys("PATH");
     }
 }

@@ -8,11 +8,13 @@ worker's own key, to start, list and stop inference servers. Its API is `api/src
 - **A helper** is llama.cpp's `rpc-server`. It lends a board's GPU to a split model's main instance on another board.
   llama.cpp calls it insecure, so it listens only on the link between the boards (`worker.link.address`).
 - **DECK names a model** from the worker's configuration, never a command, so a leaked key can't run anything else.
-- **The worker never sets how a model's layers are placed** (D398). It passes no `--tensor-split` or `-ngl`, and refuses
-  a model whose arguments do: either one turns llama.cpp's memory fit off, and a board without it can freeze. DECK's
-  share of a split model is a plan, recorded and reported as DECK sent it.
-- **Its instances outlive it.** It keeps them in a file (`worker.state-file`), with each server's process id and start
-  time, and finds them again after it restarts. A server that ended meanwhile is a failed instance.
+- **The worker never sets how a model's layers are placed** (D398). It refuses a model whose arguments would, however
+  they're spelt (`-ngl`, `--tensor-split`, `--n-cpu-moe`, `-sm` and the like), and keeps llama.cpp's `LLAMA_ARG_*`
+  variables out of the servers' environment: any of them turns llama.cpp's memory fit off, every layer then goes on
+  the GPU, and a board can freeze. DECK's share of a split model is a plan, recorded and reported as DECK sent it.
+- **Its instances outlive it.** It keeps them in a file (`worker.state-file`), with each running server's process id,
+  and finds them again after it restarts, but only a process whose command line still names the instance's server and
+  port: never another process that took the id later. A server that ended meanwhile is a failed instance.
 
 ## Configuration
 
@@ -25,7 +27,7 @@ file of its own, e.g. `/etc/deck-worker/application.yml`, passed with `--spring.
 | `worker.inference-key-file` | The key its main instances answer to |
 | `worker.host` | The address main instances listen on, and report |
 | `worker.link.address`, `worker.link.bytes-per-second` | The link between the boards, where helpers listen, and its speed, measured beforehand |
-| `worker.gpu.*` | The GPU memory models can use, its bandwidth and performance, and the files that say how much memory is in use (amdgpu's `mem_info_vram_used` and `mem_info_gtt_used`) |
+| `worker.gpu.*` | The GPU memory models can use, its bandwidth and performance, the files that say how much is in use (amdgpu's `mem_info_vram_used` and `mem_info_gtt_used`), and `/proc/meminfo`, whose `MemAvailable` caps the free memory where the CPU shares it |
 | `worker.storage-read-bytes-per-second` | How fast the models' drive reads, measured beforehand |
 | `worker.llama-cpp.*` | Where `llama-server` and `rpc-server` are, their libraries' directory, and a prefix for their commands |
 | `worker.main-ports`, `worker.helper-ports` | The ports each role's instances take, lowest free first |
@@ -40,15 +42,14 @@ worker:
   link:
     address: 10.0.0.1         # the board's address on the SFP+ link
   gpu:
-    used-memory-files:
-      - /sys/class/drm/card0/device/mem_info_vram_used
-      - /sys/class/drm/card0/device/mem_info_gtt_used
-  llama-cpp:
-    launch-prefix: [setsid]   # so the servers outlive a restart of the worker's service
+    used-memory-files:          # the render node keeps its number, where cardN may not
+      - /sys/class/drm/renderD128/device/mem_info_vram_used
+      - /sys/class/drm/renderD128/device/mem_info_gtt_used
+    mem-info-file: /proc/meminfo   # the CPU shares the memory: cap the free memory at what's available
   models:
     qwen4-35b-a3b:
       file: /models/Qwen4-35B-A3B-UD-Q4_K_M.gguf
-      main-args: [--jinja]
+      main-args: [--jinja, -lm, mmap]
 ```
 
 ## Installing it on a board
@@ -57,15 +58,41 @@ The boards run Alpine Linux with OpenRC. This hasn't been tried on them yet.
 
 1. **A Java 21 runtime built for musl:** Alpine's `openjdk21-jre-headless` package, or a Temurin JRE for Alpine. Which
    one the boards' repositories carry hasn't been checked yet.
-2. **The jar:** `./gradlew :worker:bootJar` builds `worker/build/libs/worker.jar`. Copy it to `/opt/deck-worker/`.
-3. **The keys:** `/etc/deck-worker/worker.key` and `inference.key`, readable only by the worker's user.
-4. **An OpenRC service** that runs it under `supervise-daemon`, as the boards' llama.cpp services do:
+2. **A user of its own,** `deck-worker`, in the `video` and `render` groups, which owns `/etc/deck-worker` (the keys
+   and the configuration, readable only by it), `/var/lib/deck-worker` (its state) and `/var/log/deck-worker` (its
+   own log and the servers').
+3. **The jar:** `./gradlew :worker:bootJar` builds `worker/build/libs/worker.jar`. Copy it to `/opt/deck-worker/`.
+4. **An OpenRC service** that runs it under `supervise-daemon`, as the boards' llama.cpp services do. The JVM's memory
+   is bounded, since it comes out of what the models can use; the figures below are a starting point, to be measured
+   on a board (D397).
    ```sh
    #!/sbin/openrc-run
    supervisor=supervise-daemon
    command=/usr/bin/java
-   command_args="-jar /opt/deck-worker/worker.jar --spring.config.additional-location=/etc/deck-worker/"
-   depend() { after networking cyan-skillfish-governor-smu; }
+   command_args="-Xmx96m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=32m -XX:+UseSerialGC -Xss512k
+     -jar /opt/deck-worker/worker.jar --spring.config.additional-location=/etc/deck-worker/"
+   command_user="deck-worker:deck-worker"
+   output_log=/var/log/deck-worker/worker.log
+   error_log=/var/log/deck-worker/worker.log
+   respawn_delay=10
+   respawn_max=5
+   respawn_period=600
+   depend() { need net; after chronyd ntpd cyan-skillfish-governor-smu; }
    ```
-5. **The GPU:** a board's GPU runs one llama.cpp server at a time, so the services that start llama.cpp at boot
-   (`rpc-worker`, `rpc-coordinator`) must not run while the worker manages the board.
+   `supervise-daemon` signals only the worker's own process, so the inference servers outlive a restart of the
+   service. A `launch-prefix` such as `setsid` must replace itself with the server (`exec`), never fork it, or the
+   worker would watch a process that has already ended.
+5. **The models:** a split model needs its loading mode in `main-args`, e.g. Qwen4-35B-A3B's `-lm mmap`, without which
+   llama.cpp copies its n-gram table into memory and the board runs out.
+
+A board runs as many servers as its memory allows (D298). The services that start llama.cpp at boot (`rpc-worker`,
+`rpc-coordinator`) hold the GPUs' memory and port 50052, so they must be stopped while the worker manages a board.
+Until the local DECK server (#160) replaces them, v0.5's DECK reaches the boards through them (D385, D396), so a test
+of the worker on the boards stops them for its duration only, and starts them again afterwards:
+```sh
+rc-service rpc-coordinator stop   # on the board that answers
+rc-service rpc-worker stop        # on the other
+# ... run and test the worker ...
+rc-service rpc-worker start
+rc-service rpc-coordinator start
+```

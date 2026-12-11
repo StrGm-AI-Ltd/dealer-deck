@@ -30,7 +30,6 @@ import com.strgmai.worker.repository.InstanceStore;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -40,7 +39,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -155,8 +153,7 @@ class InstanceServiceTest {
 
     @Test
     void whenEveryPortIsTakenAStartFails() {
-        properties = WorkerFixtures.properties(directory, new PortRange(FIRST_MAIN_PORT, FIRST_MAIN_PORT), Duration.ofMillis(20), Duration.ofMillis(200),
-                List.of());
+        properties = WorkerFixtures.properties(directory, new PortRange(FIRST_MAIN_PORT, FIRST_MAIN_PORT), List.of(directory.resolve("used")), null);
         service = restartedService();
         service.start(FIRST, SMALL_MODEL);
 
@@ -276,6 +273,37 @@ class InstanceServiceTest {
         assertThat(service.instance(SECOND).failure()).startsWith("The inference server couldn't be started");
     }
 
+    /**
+     * #198's review: a failed instance forgets its server's process id, so after a restart, a process that took the id
+     * meanwhile is never taken for the server, nor stopped with it.
+     */
+    @Test
+    void afterARestartAFailedInstancesOldProcessIdIsNeverTakenForItsServer() {
+        service.start(FIRST, SMALL_MODEL);
+        final var ended = launcher.process(FIRST);
+        ended.end(137);
+        awaitState(FIRST, InstanceState.FAILED);
+        final var unrelated = launcher.anotherProcessWithTheId(ended.pid());
+
+        service = restartedService();
+        service.stop(FIRST);
+
+        assertThat(launcher.foundPids).doesNotContain(ended.pid());
+        assertThat(unrelated.stopRequested).isFalse();
+        assertThatThrownBy(() -> service.instance(FIRST)).isInstanceOf(UnknownInstanceException.class);
+    }
+
+    /** #198's review: a server that has already ended when it's watched still fails its instance, never leaves it starting. */
+    @Test
+    void aServerThatEndsAtOnceFailsItsInstance() {
+        launcher.endsAtOnce = true;
+
+        service.start(FIRST, SMALL_MODEL);
+
+        awaitState(FIRST, InstanceState.FAILED);
+        assertThat(service.instance(FIRST).failure()).isEqualTo("The inference server stopped with exit code 1");
+    }
+
     @Test
     void anEndThatComesAfterTheInstanceWasReplacedChangesNothing() {
         service.start(FIRST, SMALL_MODEL);
@@ -297,27 +325,54 @@ class InstanceServiceTest {
         final List<Launch> started = new CopyOnWriteArrayList<>();
         final Map<Long, FakeProcess> processes = new ConcurrentHashMap<>();
         final Map<InstanceId, FakeProcess> latestByInstance = new ConcurrentHashMap<>();
+        final Map<Long, Launch> launchesByPid = new ConcurrentHashMap<>();
+        final List<Long> foundPids = new CopyOnWriteArrayList<>();
         private final AtomicLong nextPid = new AtomicLong(1000);
         volatile boolean failNextStart;
+        volatile boolean endsAtOnce;
 
         @Override
-        public InferenceServerProcess start(final InstanceId instanceId, final InstanceRequest request, final int port) throws IOException {
+        public InferenceServerProcess start(
+                final InstanceId instanceId,
+                final InstanceRequest request,
+                final int port
+        ) throws IOException {
             if (failNextStart) {
                 failNextStart = false;
                 throw new IOException("no such file");
             }
-            started.add(new Launch(instanceId, request, port));
+            final var launch = new Launch(instanceId, request, port);
+            started.add(launch);
             final var process = new FakeProcess(nextPid.getAndIncrement());
             processes.put(process.pid(), process);
+            launchesByPid.put(process.pid(), launch);
             latestByInstance.put(instanceId, process);
+            if (endsAtOnce) {
+                process.end(1);
+            }
             return process;
         }
 
+        /** As the real launcher: only a live process that runs the role's server on the port. */
         @Override
-        public Optional<InferenceServerProcess> find(final long pid, final @Nullable Instant startedAt) {
+        public Optional<InferenceServerProcess> find(
+                final long pid,
+                final InstanceRole role,
+                final int port
+        ) {
+            foundPids.add(pid);
+            final var launch = launchesByPid.get(pid);
             return Optional.ofNullable(processes.get(pid))
-                    .filter(process -> process.alive && process.startedAt().equals(startedAt))
+                    .filter(process -> process.alive && launch != null && launch.request().role() == role && launch.port() == port)
                     .map(InferenceServerProcess.class::cast);
+        }
+
+        /** A process unrelated to any instance that has taken {@code pid}, as after a reboot. */
+        FakeProcess anotherProcessWithTheId(final long pid) {
+            final var unrelated = new FakeProcess(pid);
+            processes.put(pid, unrelated);
+            launchesByPid.remove(pid);
+            return unrelated;
         }
 
         FakeProcess process(final InstanceId instanceId) {
@@ -328,7 +383,6 @@ class InstanceServiceTest {
     /** A server that ends when the test says, and when asked to stop unless it ignores that. */
     private static final class FakeProcess implements InferenceServerProcess {
         private final long pid;
-        private final Instant startedAt;
         private final CompletableFuture<ProcessExit> exit = new CompletableFuture<>();
         volatile boolean alive = true;
         volatile boolean stopRequested;
@@ -337,7 +391,6 @@ class InstanceServiceTest {
 
         FakeProcess(final long pid) {
             this.pid = pid;
-            this.startedAt = Instant.parse("2026-12-11T06:00:00Z").plusSeconds(pid);
         }
 
         void end(final int exitCode) {
@@ -348,11 +401,6 @@ class InstanceServiceTest {
         @Override
         public long pid() {
             return pid;
-        }
-
-        @Override
-        public Instant startedAt() {
-            return startedAt;
         }
 
         @Override

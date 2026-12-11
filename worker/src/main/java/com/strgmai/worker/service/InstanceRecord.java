@@ -1,16 +1,20 @@
-package com.strgmai.worker.model;
+package com.strgmai.worker.service;
 
 import com.strgmai.types.InstanceId;
 import com.strgmai.worker.api.model.InstanceState;
+import com.strgmai.worker.model.InstanceRequest;
+import com.strgmai.worker.model.InstanceSnapshot;
+import com.strgmai.worker.model.StoredInstance;
 import com.strgmai.worker.process.InferenceServerProcess;
 import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
 /**
  * An instance this worker runs. Its id, request, port and creation never change; its state, failure and process do,
- * and only {@code InstanceService} changes or reads them, under its lock: this class isn't thread-safe on its own.
+ * and only {@link InstanceService} changes or reads them, under its lock: this class isn't thread-safe on its own.
+ * Its process is forgotten once it ends, so the id it had is never mistaken for it later.
  */
-public final class InstanceRecord {
+final class InstanceRecord {
     private final InstanceId id;
     private final InstanceRequest request;
     private final int port;
@@ -19,7 +23,7 @@ public final class InstanceRecord {
     private @Nullable String failure;
     private @Nullable InferenceServerProcess process;
 
-    public InstanceRecord(
+    InstanceRecord(
             final InstanceId id,
             final InstanceRequest request,
             final int port,
@@ -37,51 +41,51 @@ public final class InstanceRecord {
         this.process = process;
     }
 
-    public InstanceId id() {
+    InstanceId id() {
         return id;
     }
 
-    public InstanceRequest request() {
+    InstanceRequest request() {
         return request;
     }
 
-    public int port() {
+    int port() {
         return port;
     }
 
-    public InstanceState state() {
+    InstanceState state() {
         return state;
     }
 
-    public @Nullable InferenceServerProcess process() {
+    @Nullable InferenceServerProcess process() {
         return process;
     }
 
     /** A starting instance is ready; one stopped, or failed, meanwhile stays so. */
-    public void markRunning() {
+    void markRunning() {
         if (state == InstanceState.STARTING) {
             state = InstanceState.RUNNING;
         }
     }
 
-    /** The inference server couldn't start, or stopped by itself. */
-    public void markFailed(final String reason) {
+    /** The inference server couldn't start, or stopped by itself; its process, if it had one, has ended. */
+    void markFailed(final String reason) {
         state = InstanceState.FAILED;
         failure = reason;
+        process = null;
     }
 
-    public void markStopping() {
+    void markStopping() {
         state = InstanceState.STOPPING;
     }
 
     /** The instance as it is now; {@code host} is where it listens, which its address names while it's running. */
-    public InstanceSnapshot snapshot(final String host) {
+    InstanceSnapshot snapshot(final String host) {
         return new InstanceSnapshot(id, request, state, state == InstanceState.RUNNING ? host + ":" + port : null, failure, createdAt);
     }
 
     /** The instance as the worker keeps it between runs. */
-    public StoredInstance stored() {
-        return new StoredInstance(id, request, port, process == null ? null : process.pid(), process == null ? null : process.startedAt(),
-                state, failure, createdAt);
+    StoredInstance stored() {
+        return new StoredInstance(id, request, port, process == null ? null : process.pid(), state, failure, createdAt);
     }
 }

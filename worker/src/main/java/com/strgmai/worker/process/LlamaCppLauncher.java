@@ -1,25 +1,31 @@
 package com.strgmai.worker.process;
 
-import static java.time.temporal.ChronoUnit.MILLIS;
-
 import com.strgmai.types.InstanceId;
+import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.model.InstanceRequest;
 import java.io.IOException;
 import java.lang.ProcessBuilder.Redirect;
 import java.nio.file.Files;
-import java.time.Instant;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Map;
 import java.util.Optional;
-import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
  * Starts llama.cpp's servers as processes of their own, with their output in a log file per instance. A process
- * outlives the worker, so the worker finds it again by its id and start time after it restarts.
+ * outlives the worker, which finds it again after it restarts: by its id, and only while its command line still names
+ * the instance's server and port, so a process that took the id after the server ended is never taken for it.
  */
 @Component
 public class LlamaCppLauncher implements InferenceServerLauncher {
+    private static final Logger log = LoggerFactory.getLogger(LlamaCppLauncher.class);
     private static final String LIBRARY_PATH_VARIABLE = "LD_LIBRARY_PATH";
+    /** llama.cpp reads its arguments from these variables too, which could turn its memory fit off (D398). */
+    private static final String LLAMA_ARGUMENT_VARIABLES = "LLAMA_ARG_";
 
     private final WorkerProperties properties;
 
@@ -34,10 +40,11 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
             final int port
     ) throws IOException {
         Files.createDirectories(properties.logDirectory());
-        final var log = properties.logDirectory().resolve(instanceId + "-" + request.role().getValue() + ".log");
+        final var logFile = properties.logDirectory().resolve(instanceId + "-" + request.role().getValue() + ".log");
         final var processBuilder = new ProcessBuilder(LlamaCppCommands.command(properties, request, port))
                 .redirectErrorStream(true)
-                .redirectOutput(Redirect.appendTo(log.toFile()));
+                .redirectOutput(Redirect.appendTo(logFile.toFile()));
+        withoutLlamaArguments(processBuilder.environment());
         final var libraryPath = properties.llamaCpp().libraryPath();
         if (libraryPath != null) {
             processBuilder.environment().put(LIBRARY_PATH_VARIABLE, libraryPath.toString());
@@ -46,13 +53,36 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
         return new OsProcess(process.toHandle(), process);
     }
 
+    /** Removes the variables llama.cpp would read as arguments, which the worker's own environment may hold. */
+    static void withoutLlamaArguments(final Map<String, String> environment) {
+        environment.keySet().removeIf(name -> name.startsWith(LLAMA_ARGUMENT_VARIABLES));
+    }
+
     @Override
-    public Optional<InferenceServerProcess> find(final long pid, final @Nullable Instant startedAt) {
+    public Optional<InferenceServerProcess> find(
+            final long pid,
+            final InstanceRole role,
+            final int port
+    ) {
+        final var server = role == InstanceRole.MAIN ? properties.llamaCpp().llamaServer() : properties.llamaCpp().rpcServer();
         return ProcessHandle.of(pid)
                 .filter(ProcessHandle::isAlive)
-                .filter(handle -> startedAt == null || handle.info().startInstant()
-                        .map(start -> start.truncatedTo(MILLIS).equals(startedAt.truncatedTo(MILLIS)))
-                        .orElse(false))
+                .filter(handle -> runsServer(handle, server, port))
                 .map(handle -> new OsProcess(handle, null));
+    }
+
+    /** Whether the process's command line names {@code server} and {@code port}. */
+    private static boolean runsServer(
+            final ProcessHandle handle,
+            final Path server,
+            final int port
+    ) {
+        final var commandLine = handle.info().commandLine();
+        if (commandLine.isEmpty()) {
+            log.warn("Process {}'s command line can't be read, so it isn't taken for an inference server", handle.pid());
+            return false;
+        }
+        final var words = Arrays.asList(commandLine.get().split(" "));
+        return words.contains(server.toString()) && words.contains(String.valueOf(port));
     }
 }

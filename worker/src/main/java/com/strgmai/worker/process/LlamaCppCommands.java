@@ -23,11 +23,11 @@ public final class LlamaCppCommands {
             final InstanceRequest request,
             final int port
     ) {
-        final var model = Objects.requireNonNull(properties.models().get(request.model()), "a model the worker runs");
+        final var workerModel = Objects.requireNonNull(properties.models().get(request.model()), "a model the worker runs");
         final var command = new ArrayList<>(properties.llamaCpp().launchPrefix());
         switch (request.role()) {
             case MAIN -> {
-                command.addAll(List.of(properties.llamaCpp().llamaServer().toString(), "-m", model.file().toString(),
+                command.addAll(List.of(properties.llamaCpp().llamaServer().toString(), "-m", workerModel.file().toString(),
                         "-c", String.valueOf(Objects.requireNonNull(request.contextWindow(), "a main instance's context window")),
                         "--host", properties.host(), "--port", String.valueOf(port), "--api-key-file", properties.inferenceKeyFile().toString()));
                 if (!request.helpers().isEmpty()) {
@@ -35,12 +35,12 @@ public final class LlamaCppCommands {
                             .map(HelperRef::address)
                             .collect(joining(","))));
                 }
-                command.addAll(model.mainArgs());
+                command.addAll(workerModel.mainArgs());
             }
             case HELPER -> {
                 command.addAll(List.of(properties.llamaCpp().rpcServer().toString(), "--host", properties.link().address(),
                         "--port", String.valueOf(port)));
-                command.addAll(model.helperArgs());
+                command.addAll(workerModel.helperArgs());
             }
         }
         return command;

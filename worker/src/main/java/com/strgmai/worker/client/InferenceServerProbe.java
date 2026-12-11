@@ -27,9 +27,9 @@ public class InferenceServerProbe implements ReadinessProbe {
 
     public InferenceServerProbe(final WorkerProperties properties) {
         this.properties = properties;
-        final var requests = new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(properties.probeTimeout()).build());
-        requests.setReadTimeout(properties.probeTimeout());
-        this.restClient = RestClient.builder().requestFactory(requests).build();
+        final var requestFactory = new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(properties.probeTimeout()).build());
+        requestFactory.setReadTimeout(properties.probeTimeout());
+        this.restClient = RestClient.builder().requestFactory(requestFactory).build();
     }
 
     @Override
