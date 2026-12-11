@@ -63,30 +63,30 @@ public class ModelInstanceRepository {
             final Instant at
     ) {
         final var instanceId = dslContext.transactionResult(configuration -> {
-            final var transaction = configuration.dsl();
-            final var modelProfileId = transaction.select(MODEL_PROFILE.ID)
+            final var transactionDsl = configuration.dsl();
+            final var modelProfileId = transactionDsl.select(MODEL_PROFILE.ID)
                     .from(MODEL_PROFILE)
                     .where(MODEL_PROFILE.NAME.eq(profileId.value()))
                     .fetchOptional(MODEL_PROFILE.ID)
                     .orElseThrow(() -> new IllegalArgumentException("No model profile " + profileId));
-            final var newId = transaction.insertInto(MODEL_INSTANCE)
+            final var newId = transactionDsl.insertInto(MODEL_INSTANCE)
                     .set(MODEL_INSTANCE.MODEL_PROFILE_ID, modelProfileId)
                     .set(MODEL_INSTANCE.STATE, ModelInstanceState.PLANNED.name())
                     .set(MODEL_INSTANCE.CREATED_AT, at.atOffset(UTC))
                     .returning(MODEL_INSTANCE.ID)
                     .fetchSingle()
                     .getId();
-            parts.forEach(part -> transaction.insertInto(MODEL_INSTANCE_WORKER)
+            parts.forEach(part -> transactionDsl.insertInto(MODEL_INSTANCE_WORKER)
                     .set(MODEL_INSTANCE_WORKER.MODEL_INSTANCE_ID, newId)
                     .set(MODEL_INSTANCE_WORKER.WORKER_ID, part.workerId().value())
                     .set(MODEL_INSTANCE_WORKER.ROLE, part.role().name())
                     .set(MODEL_INSTANCE_WORKER.MEMORY_BYTES, part.memoryBytes())
                     .set(MODEL_INSTANCE_WORKER.SHARE, BigDecimal.valueOf(part.share().value()))
                     .execute());
-            transaction.execute(CHECK_PARTS_NOW);
+            transactionDsl.execute(CHECK_PARTS_NOW);
             // immediate checks would stay so for the rest of a caller's transaction, and refuse its next instance at once,
             // before its parts are in
-            transaction.execute(DEFER_PART_CHECKS);
+            transactionDsl.execute(DEFER_PART_CHECKS);
             return new ModelInstanceId(newId);
         });
         log.debug("Planned instance {} of {} on {} workers", instanceId, profileId, parts.size());
