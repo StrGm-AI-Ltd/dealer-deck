@@ -8,11 +8,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ai.strgm.deck.exception.ProviderErrorException;
 import ai.strgm.deck.exception.ProviderErrorException.Reason;
+import ai.strgm.deck.model.ModelProfile;
 import ai.strgm.deck.model.ServerType;
 import ai.strgm.deck.openai.config.UpstreamProperties;
 import ai.strgm.deck.openai.model.UpstreamSettings;
 import ai.strgm.types.ChatRequest;
 import ai.strgm.types.ModelName;
+import ai.strgm.types.ProfileId;
+import ai.strgm.types.TokenPrices;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import java.io.IOException;
 import java.net.URI;
@@ -36,7 +39,9 @@ class ProviderClientTest {
         final var nebius = new UpstreamSettings(ServerType.EXTERNAL, "nebius", URI.create(PROVIDER.baseUrl() + "/v1"));
         final var providerClient = new ProviderClient(nebius, new UpstreamProperties(2, 1), JSON);
         final var chatRequest = ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON);
-        assertThatThrownBy(() -> providerClient.openChatStream("Bearer key", new ModelName("Qwen3"), chatRequest))
+        final var qwen = new ModelProfile(new ProfileId("nebius/Qwen3"), new ModelName("Qwen3"), 32768, null, null, new ModelName("Qwen/Qwen3"),
+                TokenPrices.NONE);
+        assertThatThrownBy(() -> providerClient.openChatStream("Bearer key", qwen, chatRequest))
                 .isInstanceOfSatisfying(ProviderErrorException.class, error -> {
                     assertThat(error.reason()).isEqualTo(Reason.UNREADABLE);
                     assertThat(error.getMessage()).isEqualTo("Provider nebius error 503");

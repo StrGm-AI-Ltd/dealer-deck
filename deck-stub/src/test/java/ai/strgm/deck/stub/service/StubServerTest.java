@@ -98,8 +98,19 @@ class StubServerTest {
 
     private static ModelProfileRepository repositoryOffering(final List<ModelProfile> profiles) {
         final var repository = mock(ModelProfileRepository.class);
-        when(repository.profilesOnOffer(any())).thenReturn(profiles);
+        offer(repository, profiles);
         return repository;
+    }
+
+    /** {@code repository} now offers {@code profiles}, and no other. */
+    private static void offer(
+            final ModelProfileRepository repository,
+            final List<ModelProfile> profiles
+    ) {
+        when(repository.profilesOnOffer(any())).thenReturn(profiles);
+        when(repository.profileOnOffer(any(), any())).thenAnswer(invocation -> profiles.stream()
+                .filter(profile -> profile.id().equals(invocation.getArgument(0)))
+                .findFirst());
     }
 
     private static ChatRequest chatRequest(
@@ -216,6 +227,22 @@ class StubServerTest {
                 .isInstanceOfSatisfying(LeaseConflictException.class, conflict -> assertThat(conflict.blockers()).containsExactly(smallA))
                 .hasMessage("Profile large is blocked by active leases");
         assertThat(server.acquireLease(SMALL_B, new SessionRef("agent-b/s-1")).created()).isTrue();
+    }
+
+    /** A lease keeps the profile it was granted: once that profile leaves the offer, it still holds its worker, and nothing else breaks. */
+    @Test
+    void aLeasedProfileThatLeavesTheOfferStillHoldsItsWorker() {
+        final var smallA = lease(SMALL_A, "agent-a/s-1");
+        offer(modelProfileRepository, STUB_PROFILES.stream()
+                .filter(profile -> !profile.id().equals(SMALL_A))
+                .toList());
+
+        assertThatThrownBy(() -> lease(LARGE, "agent-b/s-1"))
+                .isInstanceOfSatisfying(LeaseConflictException.class, conflict -> assertThat(conflict.blockers()).containsExactly(smallA));
+        assertThat(server.state().workers())
+                .filteredOn(worker -> worker.id().equals("w1"))
+                .extracting(Worker::state)
+                .containsExactly(WorkerState.LEASED);
     }
 
     @Test

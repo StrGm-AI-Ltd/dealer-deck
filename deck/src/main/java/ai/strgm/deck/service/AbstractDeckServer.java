@@ -6,13 +6,14 @@ import ai.strgm.deck.api.model.LeaseState;
 import ai.strgm.deck.config.DeckProperties;
 import ai.strgm.deck.exception.LeaseInactiveException;
 import ai.strgm.deck.exception.UnknownLeaseException;
+import ai.strgm.deck.exception.UnknownProfileException;
 import ai.strgm.deck.model.LeaseAcquisition;
 import ai.strgm.deck.model.LeaseRecord;
 import ai.strgm.deck.model.LeaseSnapshot;
+import ai.strgm.deck.model.ModelProfile;
 import ai.strgm.types.LeaseId;
 import ai.strgm.types.ProfileId;
 import ai.strgm.types.SessionRef;
-import ai.strgm.types.TokenPrices;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -80,16 +81,16 @@ public abstract class AbstractDeckServer implements DeckServer {
     }
 
     /**
-     * Stores a new lease, with its profile's prices in force. For {@link #grantLease}, which runs under the lock.
+     * Stores a new lease on {@code profile}, which keeps it with its prices in force. For {@link #grantLease}, which runs
+     * under the lock.
      */
     protected LeaseRecord registerLease(
-            final ProfileId profileId,
-            final TokenPrices prices,
+            final ModelProfile profile,
             final SessionRef sessionRef,
             final LeaseState state
     ) {
         synchronized (lock) {
-            final var leaseRecord = new LeaseRecord(profileId, prices, sessionRef, state);
+            final var leaseRecord = new LeaseRecord(profile, sessionRef, state);
             leases.put(leaseRecord.id(), leaseRecord);
             return leaseRecord;
         }
@@ -154,21 +155,30 @@ public abstract class AbstractDeckServer implements DeckServer {
             final ProfileId profileId,
             final SessionRef sessionRef
     ) {
+        final var profile = profileOnOffer(profileId);
         synchronized (lock) {
             final var heldLeaseRecord = leases.values().stream()
                     .filter(leaseRecord -> leaseRecord.active() && leaseRecord.profileId().equals(profileId)
                             && leaseRecord.sessionRef().equals(sessionRef))
                     .findFirst();
             return heldLeaseRecord.isPresent() ? new LeaseAcquisition(heldLeaseRecord.get().snapshot(), false)
-                    : new LeaseAcquisition(grantLease(profileId, sessionRef).snapshot(), true);
+                    : new LeaseAcquisition(grantLease(profile, sessionRef).snapshot(), true);
         }
     }
 
     /**
-     * Grants a new lease with {@link #registerLease}, or throws if the profile is unknown or has no capacity. Runs under
-     * the lock, so the capacity it checks can't change before the lease is stored.
+     * Profile {@code profileId}, which must be on offer now; throws {@link UnknownProfileException}
+     * if it isn't. It reads the database, so it runs before the lock is taken: on Java 21, a virtual thread that waits
+     * for I/O inside {@code synchronized} keeps its carrier thread, and every request waiting for the lock would wait
+     * for the database too.
      */
-    protected abstract LeaseRecord grantLease(ProfileId profileId, SessionRef sessionRef);
+    protected abstract ModelProfile profileOnOffer(ProfileId profileId);
+
+    /**
+     * Grants a new lease on {@code profile} with {@link #registerLease}, or throws if it has no capacity. Runs under the
+     * lock, so the capacity it checks can't change before the lease is stored; it never reads the database.
+     */
+    protected abstract LeaseRecord grantLease(ModelProfile profile, SessionRef sessionRef);
 
     @Override
     public LeaseSnapshot lease(final LeaseId leaseId) {

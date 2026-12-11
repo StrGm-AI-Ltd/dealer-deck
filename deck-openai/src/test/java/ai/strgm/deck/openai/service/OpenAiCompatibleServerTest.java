@@ -148,7 +148,7 @@ class OpenAiCompatibleServerTest {
     void aCompletionIsRelayedAndItsUsageCountsAtTheProfilesPrices() throws IOException {
         final var leaseId = lease(QWEN_PROFILE, "agent-a/s-1");
         assertThat(relay(leaseId, ProviderChatStreams.of(CHUNK + USAGE + DONE))).isEqualTo(CHUNK + USAGE + DONE);
-        verify(providerClient).openChatStream(CREDENTIAL, QWEN, CHAT_REQUEST);
+        verify(providerClient).openChatStream(CREDENTIAL, CAPPED, CHAT_REQUEST);
         assertThat(server.lease(leaseId).usage()).isEqualTo(new TokenUsage(1000, 200, 500, false));
         assertThat(server.state().spendUsd()).isEqualTo(QWEN_PRICES.costUsd(1000, 200, 500));
         assertThat(server.state().provider()).isEqualTo("nebius");
@@ -176,6 +176,15 @@ class OpenAiCompatibleServerTest {
         relay(leaseId, ProviderChatStreams.of(CHUNK + USAGE + DONE));
         assertThat(server.state().spendUsd()).isEqualTo(QWEN_PRICES.costUsd(1000, 200, 500));
         assertThat(server.modelProfiles().profiles().getFirst().prices().inputPerMTok()).isEqualTo(1.0);
+    }
+
+    /** A lease keeps the profile it was granted: a chat on it needs nothing from the database, even once the profile has left the offer. */
+    @Test
+    void aChatOnAGrantedLeaseUsesTheProfileItWasGranted() throws IOException {
+        final var leaseId = lease(QWEN_PROFILE, "agent-a/s-1");
+        when(modelProfileRepository.profileOnOffer(any(), any())).thenReturn(Optional.empty());
+        assertThat(relay(leaseId, ProviderChatStreams.of(CHUNK + DONE))).isEqualTo(CHUNK + DONE);
+        verify(providerClient).openChatStream(CREDENTIAL, CAPPED, CHAT_REQUEST);
     }
 
     /** A provider that reports no usage gets an estimate: the prompt's characters, and the completion's. */

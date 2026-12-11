@@ -64,8 +64,8 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
         this.providerClient = providerClient;
     }
 
-    /** Profile {@code profileId}, which must be on offer now. */
-    private ModelProfile profileOnOffer(final ProfileId profileId) {
+    @Override
+    protected ModelProfile profileOnOffer(final ProfileId profileId) {
         return modelProfileRepository.profileOnOffer(profileId, now())
                 .orElseThrow(() -> new UnknownProfileException(profileId));
     }
@@ -96,14 +96,13 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
     }
 
     @Override
-    protected LeaseRecord grantLease(final ProfileId profileId, final SessionRef sessionRef) {
-        final var profile = profileOnOffer(profileId);
-        final var activeLeaseIds = activeLeaseIds(profileId);
+    protected LeaseRecord grantLease(final ModelProfile profile, final SessionRef sessionRef) {
+        final var activeLeaseIds = activeLeaseIds(profile.id());
         if (concurrencyInUse(profile, activeLeaseIds.size())) {
-            throw new LeaseConflictException("The instance budget of " + profileId + " (" + profile.maxConcurrency() + ") is in use",
+            throw new LeaseConflictException("The instance budget of " + profile.id() + " (" + profile.maxConcurrency() + ") is in use",
                     activeLeaseIds);
         }
-        return registerLease(profileId, profile.prices(), sessionRef, LeaseState.READY);
+        return registerLease(profile, sessionRef, LeaseState.READY);
     }
 
     /** Whether {@code profile}'s maximum concurrency, if it has one, is used up by {@code activeLeases}. */
@@ -130,8 +129,7 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
             throw new ProviderCredentialMissingException();
         }
         final var leaseRecord = activeLeaseRecord(leaseId);
-        final var profile = profileOnOffer(leaseRecord.profileId());
-        final var providerEvents = providerClient.openChatStream(providerAuthorization, profile.upstreamModelName(), chatRequest);
+        final var providerEvents = providerClient.openChatStream(providerAuthorization, leaseRecord.profile(), chatRequest);
         final var promptTokens = TokenEstimates.fromChars(chatRequest.promptChars());
         // A provider stream that breaks off, or ends before the completion does, is a 502 before DECK has sent an
         // event; after that, the status is sent, so it becomes an error event, and the stream ends without [DONE] (#116)

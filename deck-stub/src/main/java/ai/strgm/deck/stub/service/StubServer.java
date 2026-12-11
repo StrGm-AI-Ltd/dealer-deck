@@ -170,8 +170,13 @@ public class StubServer extends AbstractDeckServer {
     /** The profiles on offer now, each with its simulated hardware. */
     private List<ProfileDef> profileDefs() {
         return modelProfileRepository.profilesOnOffer(now()).stream()
-                .map(profile -> new ProfileDef(profile, simulationOf(profile.id())))
+                .map(StubServer::profileDefOf)
                 .toList();
+    }
+
+    /** {@code profile} with its simulated hardware. */
+    private static ProfileDef profileDefOf(final ModelProfile profile) {
+        return new ProfileDef(profile, simulationOf(profile.id()));
     }
 
     private static Simulation simulationOf(final ProfileId profileId) {
@@ -180,16 +185,6 @@ public class StubServer extends AbstractDeckServer {
             throw new IllegalStateException("The stub simulates the hardware of profiles " + SIMULATIONS.keySet() + " only, not of " + profileId);
         }
         return simulation;
-    }
-
-    private static ProfileDef profileDefFor(
-            final List<ProfileDef> profileDefs,
-            final ProfileId id
-    ) {
-        return profileDefs.stream()
-                .filter(definition -> definition.id().equals(id))
-                .findFirst()
-                .orElseThrow(() -> new UnknownProfileException(id));
     }
 
     private boolean overlaps(final ProfileDef first, final ProfileDef second) {
@@ -254,19 +249,25 @@ public class StubServer extends AbstractDeckServer {
     }
 
     @Override
-    protected LeaseRecord grantLease(final ProfileId profileId, final SessionRef sessionRef) {
-        final var profileDefs = profileDefs();
-        final var profileDef = profileDefFor(profileDefs, profileId);
+    protected ModelProfile profileOnOffer(final ProfileId profileId) {
+        return modelProfileRepository.profileOnOffer(profileId, now())
+                .orElseThrow(() -> new UnknownProfileException(profileId));
+    }
+
+    @Override
+    protected LeaseRecord grantLease(final ModelProfile profile, final SessionRef sessionRef) {
+        final var profileDef = profileDefOf(profile);
+        // each active lease keeps the profile it was granted, which may have left the offer since
         final var blockers = activeLeaseRecords().stream()
-                .filter(other -> overlaps(profileDefFor(profileDefs, other.profileId()), profileDef))
+                .filter(other -> overlaps(profileDefOf(other.profile()), profileDef))
                 .map(LeaseRecord::id)
                 .toList();
         if (!blockers.isEmpty()) {
-            throw new LeaseConflictException("Profile " + profileId + " is blocked by active leases", blockers);
+            throw new LeaseConflictException("Profile " + profile.id() + " is blocked by active leases", blockers);
         }
         final var isLoaded = profileDef.workers().stream()
                 .allMatch(worker -> profileDef.id().value().equals(loaded.get(worker)));
-        final var leaseRecord = registerLease(profileId, profileDef.profile().prices(), sessionRef, isLoaded ? LeaseState.READY : LeaseState.LOADING);
+        final var leaseRecord = registerLease(profile, sessionRef, isLoaded ? LeaseState.READY : LeaseState.LOADING);
         if (!isLoaded) {
             profileDef.workers().forEach(worker -> loaded.put(worker, LOADING_PREFIX + profileDef.id()));
             Thread.ofVirtual().start(() -> {
@@ -289,7 +290,7 @@ public class StubServer extends AbstractDeckServer {
             workers = loaded.entrySet().stream()
                     .map(worker -> {
                         final var isLeased = activeLeaseRecords.stream()
-                                .anyMatch(leaseRecord -> profileDefFor(profileDefs, leaseRecord.profileId()).workers().contains(worker.getKey()));
+                                .anyMatch(leaseRecord -> profileDefOf(leaseRecord.profile()).workers().contains(worker.getKey()));
                         return new Worker(worker.getKey(), worker.getValue(), worker.getValue().startsWith(LOADING_PREFIX) ? WorkerState.LOADING
                                 : isLeased ? WorkerState.LEASED : WorkerState.IDLE);
                     })
@@ -305,7 +306,7 @@ public class StubServer extends AbstractDeckServer {
             final ChatRequest chatRequest
     ) {
         final var leaseRecord = activeLeaseRecord(leaseId);
-        final var profileDef = profileDefFor(profileDefs(), leaseRecord.profileId());
+        final var profileDef = profileDefOf(leaseRecord.profile());
         final var completionTokens = completionTokens(chatRequest);
         final var includeUsage = chatRequest.includeUsage();
         final var promptTokens = TokenEstimates.fromChars(chatRequest.promptChars());

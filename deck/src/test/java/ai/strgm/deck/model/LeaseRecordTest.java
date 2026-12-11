@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.within;
 
 import ai.strgm.deck.api.model.LeaseState;
 import ai.strgm.deck.model.LeaseSnapshot.TokenUsage;
+import ai.strgm.types.ModelName;
 import ai.strgm.types.ProfileId;
 import ai.strgm.types.SessionRef;
 import ai.strgm.types.TokenPrices;
@@ -15,14 +16,17 @@ class LeaseRecordTest {
     private static final ProfileId PROFILE_ID = new ProfileId("small-a");
     private static final SessionRef SESSION_REF = new SessionRef("agent-a/s-1");
     private static final TokenPrices PRICES = new TokenPrices(1.0, 0.5, 2.0);
+    private static final ModelProfile PROFILE = new ModelProfile(PROFILE_ID, new ModelName("stub/small-a"), 32768, null, null,
+            new ModelName("stub/small-a"), PRICES);
 
     @Test
     void aLeaseGrantedReadyIsReadyAtOnceUnderAShortRandomId() {
-        final var leaseRecord = new LeaseRecord(PROFILE_ID, PRICES, SESSION_REF, LeaseState.READY);
+        final var leaseRecord = new LeaseRecord(PROFILE, SESSION_REF, LeaseState.READY);
         final var lease = leaseRecord.snapshot();
         assertThat(lease.id().value()).matches("lease-[0-9a-f]{8}");
-        assertThat(lease.id()).isNotEqualTo(new LeaseRecord(PROFILE_ID, PRICES, SESSION_REF, LeaseState.READY).id());
+        assertThat(lease.id()).isNotEqualTo(new LeaseRecord(PROFILE, SESSION_REF, LeaseState.READY).id());
         assertThat(lease.profileId()).isEqualTo(PROFILE_ID);
+        assertThat(leaseRecord.profile()).isEqualTo(PROFILE);
         assertThat(lease.sessionRef()).isEqualTo(SESSION_REF);
         assertThat(lease.state()).isEqualTo(LeaseState.READY);
         assertThat(lease.readyAt()).isEqualTo(lease.createdAt());
@@ -31,7 +35,7 @@ class LeaseRecordTest {
 
     @Test
     void aLoadingLeaseIsActiveAndBecomesReady() {
-        final var leaseRecord = new LeaseRecord(PROFILE_ID, PRICES, SESSION_REF, LeaseState.LOADING);
+        final var leaseRecord = new LeaseRecord(PROFILE, SESSION_REF, LeaseState.LOADING);
         assertThat(leaseRecord.active()).isTrue();
         assertThat(leaseRecord.snapshot().readyAt()).isNull();
         leaseRecord.markReady();
@@ -41,7 +45,7 @@ class LeaseRecordTest {
 
     @Test
     void anEndedLeaseStaysEnded() {
-        final var leaseRecord = new LeaseRecord(PROFILE_ID, PRICES, SESSION_REF, LeaseState.LOADING);
+        final var leaseRecord = new LeaseRecord(PROFILE, SESSION_REF, LeaseState.LOADING);
         leaseRecord.end(LeaseState.EVICTED);
         assertThat(leaseRecord.active()).isFalse();
         leaseRecord.markReady();
@@ -52,7 +56,7 @@ class LeaseRecordTest {
 
     @Test
     void usageAddsUpAndAnyEstimateMarksItEstimated() {
-        final var leaseRecord = new LeaseRecord(PROFILE_ID, PRICES, SESSION_REF, LeaseState.READY);
+        final var leaseRecord = new LeaseRecord(PROFILE, SESSION_REF, LeaseState.READY);
         leaseRecord.addUsage(100, 20, 10, false);
         assertThat(leaseRecord.snapshot().usage()).isEqualTo(new TokenUsage(100, 20, 10, false));
         leaseRecord.addUsage(50, 0, 5, true);
@@ -62,7 +66,7 @@ class LeaseRecordTest {
 
     @Test
     void aLeaseCostsItsUsageAtThePricesItWasGrantedWith() {
-        final var leaseRecord = new LeaseRecord(PROFILE_ID, PRICES, SESSION_REF, LeaseState.READY);
+        final var leaseRecord = new LeaseRecord(PROFILE, SESSION_REF, LeaseState.READY);
         // 800,000 uncached prompt tokens at 1.0, 200,000 cached at 0.5 and 500,000 completion tokens at 2.0 per million
         leaseRecord.addUsage(1_000_000, 200_000, 500_000, false);
         final var lease = leaseRecord.snapshot();

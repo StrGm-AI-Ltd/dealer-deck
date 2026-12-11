@@ -9,7 +9,10 @@ import ai.strgm.deck.openai.model.ProviderUsage;
 import java.io.IOException;
 import org.junit.jupiter.api.Test;
 
-/** How the provider's events are read: each kept as sent, with what it is, the usage it reports and its text's length. */
+/**
+ * How the provider's events are read: each kept as sent, except that its chunks name the served model, with what it is,
+ * the usage it reports and its text's length.
+ */
 class ProviderChatStreamTest {
     @Test
     void aCompletionReadsAsItsChunksItsUsageAndDone() throws IOException {
@@ -21,6 +24,7 @@ class ProviderChatStreamTest {
             assertThat(content.kind()).isEqualTo(Kind.CHUNK);
             assertThat(content.contentChars()).isEqualTo(6);
             assertThat(content.usage()).isNull();
+            assertThat(content.text()).isEqualTo("data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}},{\"delta\":{\"content\":\"!\"}}]}\n\n");
             final var usage = stream.nextEvent();
             assertThat(usage).isNotNull();
             assertThat(usage.usage()).isEqualTo(new ProviderUsage(12, 4, 3));
@@ -29,6 +33,21 @@ class ProviderChatStreamTest {
             assertThat(done.kind()).isEqualTo(Kind.DONE);
             assertThat(done.text()).isEqualTo("data: [DONE]\n\n");
             assertThat(stream.nextEvent()).isNull();
+        }
+    }
+
+    /** The provider's name for the model never leaves DECK: each chunk names the model by its definition's name. */
+    @Test
+    void eachChunkNamesTheServedModelInsteadOfTheProvidersAndKeepsItsOtherLines() throws IOException {
+        try (var stream = ProviderChatStreams.of("id: 7\ndata: {\"id\":\"c1\",\"model\":\"Qwen/Qwen3-30B-A3B\",\"choices\":[]}\n\n"
+                + "data: {\"id\":\"c1\",\"model\":\"Qwen/Qwen3-30B-A3B\",\"choices\":[]}\n")) {
+            final var chunk = stream.nextEvent();
+            assertThat(chunk).isNotNull();
+            assertThat(chunk.text()).isEqualTo("id: 7\ndata: {\"id\":\"c1\",\"model\":\"" + ProviderChatStreams.SERVED_MODEL_NAME + "\",\"choices\":[]}\n\n");
+            // a stream that ends without the blank line that ends an event keeps its last line's end
+            final var lastChunk = stream.nextEvent();
+            assertThat(lastChunk).isNotNull();
+            assertThat(lastChunk.text()).isEqualTo("data: {\"id\":\"c1\",\"model\":\"" + ProviderChatStreams.SERVED_MODEL_NAME + "\",\"choices\":[]}\n");
         }
     }
 

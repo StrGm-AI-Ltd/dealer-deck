@@ -50,10 +50,11 @@ class DeckOpenAiIntegrationTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().version(HTTP_1_1).build();
     private static final String CREDENTIAL = "Bearer provider-key";
-    private static final String CHUNK = "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"Qwen3-30B\","
-            + "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}\n\n";
-    private static final String USAGE = "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"Qwen3-30B\",\"choices\":[],"
-            + "\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":500,\"total_tokens\":1500,\"prompt_tokens_details\":{\"cached_tokens\":200}}}\n\n";
+    /** The provider's name for the model, which never leaves DECK, and its definition's, which DECK's chunks carry. */
+    private static final String UPSTREAM_MODEL = "Qwen/Qwen3-30B";
+    private static final String DEFINITION = "Qwen3-30B-Instruct";
+    private static final String CHUNK = chunk(UPSTREAM_MODEL);
+    private static final String USAGE = usage(UPSTREAM_MODEL);
     private static final String DONE = "data: [DONE]\n\n";
 
     @RegisterExtension
@@ -145,15 +146,26 @@ class DeckOpenAiIntegrationTest {
         assertThat(profile.path("maxLeases").isNull()).isTrue();
     }
 
+    private static String chunk(final String modelName) {
+        return "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"" + modelName + "\","
+                + "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}\n\n";
+    }
+
+    private static String usage(final String modelName) {
+        return "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"" + modelName + "\",\"choices\":[],"
+                + "\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":500,\"total_tokens\":1500,\"prompt_tokens_details\":{\"cached_tokens\":200}}}\n\n";
+    }
+
+    /** DECK asks for the provider's name for the model, and relays the chunks under the definition's name. */
     @Test
     void aCompletionIsAskedOfTheProviderForTheUpstreamModelAndRelayed() throws Exception {
         providerAnswers(events(CHUNK + USAGE + DONE));
         final var response = chat();
         assertThat(response.status()).isEqualTo(200);
-        assertThat(response.body()).isEqualTo(CHUNK + USAGE + DONE);
+        assertThat(response.body()).isEqualTo(chunk(DEFINITION) + usage(DEFINITION) + DONE).doesNotContain(UPSTREAM_MODEL);
         PROVIDER.verify(postRequestedFor(urlEqualTo("/v1/chat/completions"))
                 .withHeader("Authorization", equalTo(CREDENTIAL))
-                .withRequestBody(matchingJsonPath("$.model", equalTo("Qwen/Qwen3-30B")))
+                .withRequestBody(matchingJsonPath("$.model", equalTo(UPSTREAM_MODEL)))
                 .withRequestBody(matchingJsonPath("$.stream", equalTo("true")))
                 .withRequestBody(matchingJsonPath("$.stream_options.include_usage", equalTo("true")))
                 .withRequestBody(matchingJsonPath("$.temperature", equalTo("0.2"))));
@@ -213,6 +225,6 @@ class DeckOpenAiIntegrationTest {
         providerAnswers(events(CHUNK));
         final var response = chat();
         assertThat(response.status()).isEqualTo(200);
-        assertThat(response.body()).startsWith(CHUNK).contains("\"type\":\"upstream_error\"").doesNotContain("[DONE]");
+        assertThat(response.body()).startsWith(chunk(DEFINITION)).contains("\"type\":\"upstream_error\"").doesNotContain("[DONE]");
     }
 }
