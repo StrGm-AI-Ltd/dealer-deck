@@ -120,24 +120,26 @@ class ModelInstanceRepositoryTest {
         assertThat(repository.liveInstances()).isEmpty();
     }
 
-    /** Inside a caller's transaction, the parts are still checked before plan returns, not when the caller commits. */
+    /** Inside a caller's transaction, the parts are checked when the caller commits, and a bad plan fails all of it. */
     @Test
-    void thePartsAreCheckedBeforePlanReturnsInsideACallersTransaction() {
+    void aBadPlanFailsTheCallersWholeTransactionWhenItCommits() {
         final var tooMuch = List.of(new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, Share.WHOLE),
                 new ModelInstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.5)));
 
-        TestDatabase.dslContext().transaction(callersConfiguration -> {
+        assertThatThrownBy(() -> TestDatabase.dslContext().transaction(callersConfiguration -> {
             final var callersRepository = new ModelInstanceRepository(callersConfiguration.dsl());
-            assertThatThrownBy(() -> callersRepository.plan(BOARDS_QWEN, tooMuch, NOW)).isInstanceOf(DataAccessException.class);
-            // the failed plan is rolled back alone, and leaves the caller's transaction able to plan another
             callersRepository.plan(BOARDS_QWEN, ON_BOARD_1, NOW);
-        });
-        assertThat(repository.liveInstances())
-                .extracting(ModelInstance::parts)
-                .containsExactly(ON_BOARD_1);
+            // not checked yet: the caller's commit checks both
+            assertThat(callersRepository.plan(BOARDS_QWEN, tooMuch, NOW).state()).isEqualTo(ModelInstanceState.PLANNED);
+        }))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause()
+                .hasMessageContaining("shares add up to 1.5, not 1");
+        // atomic: the good instance planned before it is gone too
+        assertThat(repository.liveInstances()).isEmpty();
     }
 
-    /** Checking one plan's parts at once leaves the next plan in the same transaction to add its parts before its check. */
+    /** Several plans in one caller's transaction are each checked at its commit, once all their parts are in. */
     @Test
     void twoPlansInOneCallersTransactionAreBothRecorded() {
         TestDatabase.dslContext().transaction(callersConfiguration -> {

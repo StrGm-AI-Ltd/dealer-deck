@@ -38,13 +38,6 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ModelInstanceRepository {
     private static final Logger log = LoggerFactory.getLogger(ModelInstanceRepository.class);
-    /**
-     * Runs the checks on an instance's parts now. They wait for the end of the transaction, so that all of an instance's
-     * parts are in first, and a caller's transaction would otherwise put them off until it commits.
-     */
-    private static final String CHECK_PARTS_NOW = "SET CONSTRAINTS deck.model_instance_parts, deck.model_instance_worker_parts IMMEDIATE";
-    /** Makes the checks on an instance's parts wait for the end of the transaction again, for the next instance in it. */
-    private static final String DEFER_PART_CHECKS = "SET CONSTRAINTS deck.model_instance_parts, deck.model_instance_worker_parts DEFERRED";
 
     private final DSLContext dslContext;
 
@@ -55,7 +48,9 @@ public class ModelInstanceRepository {
     /**
      * Records a new instance of profile {@code profileId} as PLANNED, with its part on each of its workers, and returns
      * it with the id the database made for it. Its parts need exactly one MAIN part, and shares that add up to 1: the
-     * database checks both before this returns, even inside a caller's transaction.
+     * database checks both when the transaction commits, once all the parts are in. Inside a caller's transaction, that's
+     * the caller's commit, which then fails as a whole, so commit the instance before acting on it, e.g. before asking a
+     * worker to start it.
      */
     public ModelInstance plan(
             final ProfileId profileId,
@@ -83,10 +78,6 @@ public class ModelInstanceRepository {
                     .set(MODEL_INSTANCE_WORKER.MEMORY_BYTES, part.memoryBytes())
                     .set(MODEL_INSTANCE_WORKER.SHARE, BigDecimal.valueOf(part.share().value()))
                     .execute());
-            transactionDsl.execute(CHECK_PARTS_NOW);
-            // immediate checks would stay so for the rest of a caller's transaction, and refuse its next instance at once,
-            // before its parts are in
-            transactionDsl.execute(DEFER_PART_CHECKS);
             return new ModelInstanceId(newId);
         });
         log.debug("Planned instance {} of {} on {} workers", instanceId, profileId, parts.size());
