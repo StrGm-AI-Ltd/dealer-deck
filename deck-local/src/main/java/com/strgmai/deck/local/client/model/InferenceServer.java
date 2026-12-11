@@ -9,14 +9,16 @@ import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
 /**
- * An inference server a worker runs, as it reports it.
+ * An inference server a worker runs for one part of a model instance, as the worker reports it: llama.cpp's
+ * {@code llama-server} for the MAIN part, which answers requests, or its {@code rpc-server} for a HELPER.
  *
- * @param share its part of a split model's layers, as DECK sent it: a plan, since llama.cpp's own memory fit places them
+ * @param instanceId the model instance it's a part of, whose id every part shares
+ * @param share its part of the model's layers, as DECK sent it: a plan, since llama.cpp's own memory fit places them
  * @param address where it answers, once it's running
  * @param failure why it failed, if it did
  */
-public record WorkerInstance(
-        InstanceId id,
+public record InferenceServer(
+        InstanceId instanceId,
         InstanceRole role,
         WorkerModelName model,
         Share share,

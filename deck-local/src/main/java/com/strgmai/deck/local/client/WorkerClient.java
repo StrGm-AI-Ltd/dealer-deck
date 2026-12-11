@@ -7,13 +7,13 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 import com.strgmai.deck.local.client.config.WorkerEndpoint;
 import com.strgmai.deck.local.client.config.WorkerTimeouts;
-import com.strgmai.deck.local.client.exception.UnknownWorkerInstanceException;
+import com.strgmai.deck.local.client.exception.UnknownInferenceServerException;
 import com.strgmai.deck.local.client.exception.WorkerConnectionException;
 import com.strgmai.deck.local.client.exception.WorkerContractException;
-import com.strgmai.deck.local.client.exception.WorkerInstanceConflictException;
+import com.strgmai.deck.local.client.exception.InferenceServerConflictException;
 import com.strgmai.deck.local.client.exception.WorkerResponseException;
-import com.strgmai.deck.local.client.model.WorkerInstance;
-import com.strgmai.deck.local.client.model.WorkerInstanceStart;
+import com.strgmai.deck.local.client.model.InferenceServer;
+import com.strgmai.deck.local.client.model.InferenceServerStart;
 import com.strgmai.deck.local.client.model.WorkerResources;
 import com.strgmai.types.InstanceId;
 import com.strgmai.types.Share;
@@ -46,7 +46,7 @@ import tools.jackson.databind.json.JsonMapper;
  * DECK's client of one worker's program (worker.yaml), which starts, lists and stops inference servers on its board,
  * with the worker's own key. Each worker gets its own, with its own HTTP client. Its failures are its own exceptions:
  * {@link WorkerConnectionException}, {@link WorkerContractException} for an answer outside worker.yaml, and
- * {@link WorkerResponseException} with its subclasses for an unknown instance and a conflicting start.
+ * {@link WorkerResponseException} with its subclasses for an unknown inference server and a conflicting start.
  */
 public final class WorkerClient {
     private static final Logger log = LoggerFactory.getLogger(WorkerClient.class);
@@ -92,46 +92,52 @@ public final class WorkerClient {
                 workerStatus.getLink().getAddress(), workerStatus.getLink().getBytesPerSecond(), workerStatus.getStorage().getReadBytesPerSecond());
     }
 
-    /** Every instance the worker runs, starting or stopping, by the ids DECK gave them. */
-    public List<WorkerInstance> instances() {
+    /** Every inference server the worker runs, starting or stopping, each with the id of the model instance it's a part of. */
+    public List<InferenceServer> instances() {
         return call(instancesApi::listInstances, instances -> instances.getInstances().stream()
-                .map(WorkerClient::workerInstance)
+                .map(WorkerClient::inferenceServer)
                 .toList());
     }
 
-    /** Instance {@code instanceId}. Throws {@link UnknownWorkerInstanceException} if the worker doesn't run it. */
-    public WorkerInstance instance(final InstanceId instanceId) {
-        return call(() -> instancesApi.getInstance(instanceId), WorkerClient::workerInstance);
-    }
-
     /**
-     * Starts instance {@code instanceId} as {@code start} says, without waiting for its model to load; if the worker
-     * already runs it, started the same way, it's returned unchanged, so a start whose answer was lost can be repeated.
-     * Throws {@link WorkerInstanceConflictException} if it was started differently. After a
-     * {@link WorkerConnectionException}, whether it started is unknown: repeat the start, or read the instance.
+     * The inference server the worker runs for model instance {@code instanceId}. Throws
+     * {@link UnknownInferenceServerException} if it runs none.
      */
-    public WorkerInstance startInstance(
-            final InstanceId instanceId,
-            final WorkerInstanceStart start
-    ) {
-        final var instance = call(() -> instancesApi.startInstance(instanceId, instanceStart(start)), WorkerClient::workerInstance);
-        log.debug("Worker {} is starting instance {}: {} of {}, share {}", endpoint, instanceId, start.role().getValue(), start.model(), start.share());
-        return instance;
+    public InferenceServer instance(final InstanceId instanceId) {
+        return call(() -> instancesApi.getInstance(instanceId), WorkerClient::inferenceServer);
     }
 
     /**
-     * Stops instance {@code instanceId}, whatever its state, without waiting: it's stopping until its memory is free, then
-     * it's gone. Throws {@link UnknownWorkerInstanceException} if the worker doesn't run it. After a
+     * Starts an inference server for model instance {@code instanceId} as {@code start} says, without waiting for its
+     * model to load; if the worker already runs one for it, started the same way, that one is returned unchanged, so a
+     * start whose answer was lost can be repeated. Throws {@link InferenceServerConflictException} if it was started
+     * differently. After a {@link WorkerConnectionException}, whether it started is unknown: repeat the start, or read
+     * it with {@link #instance}.
+     */
+    public InferenceServer startInstance(
+            final InstanceId instanceId,
+            final InferenceServerStart start
+    ) {
+        final var inferenceServer = call(() -> instancesApi.startInstance(instanceId, instanceStart(start)), WorkerClient::inferenceServer);
+        log.debug("Worker {} is starting the {} part of instance {}: {}, share {}", endpoint, start.role().getValue(), instanceId, start.model(),
+                start.share());
+        return inferenceServer;
+    }
+
+    /**
+     * Stops the inference server for model instance {@code instanceId}, whatever its state, without waiting: it's
+     * stopping until its memory is free, then it's gone. Throws {@link UnknownInferenceServerException} if the worker runs
+     * none. After a
      * {@link WorkerConnectionException}, whether it's stopping is unknown: repeat the stop, which changes nothing the
      * second time.
      */
-    public WorkerInstance stopInstance(final InstanceId instanceId) {
-        final var instance = call(() -> instancesApi.stopInstance(instanceId), WorkerClient::workerInstance);
-        log.debug("Worker {} is stopping instance {}", endpoint, instanceId);
-        return instance;
+    public InferenceServer stopInstance(final InstanceId instanceId) {
+        final var inferenceServer = call(() -> instancesApi.stopInstance(instanceId), WorkerClient::inferenceServer);
+        log.debug("Worker {} is stopping its part of instance {}", endpoint, instanceId);
+        return inferenceServer;
     }
 
-    private static InstanceStart instanceStart(final WorkerInstanceStart start) {
+    private static InstanceStart instanceStart(final InferenceServerStart start) {
         // no helpers rather than an empty list, as the document's examples show it
         final var helpers = start.helpers().isEmpty() ? null : start.helpers().stream()
                 .map(helper -> new InstanceHelper(helper.address(), helper.share().value()))
@@ -142,8 +148,8 @@ public final class WorkerClient {
                 .helpers(helpers);
     }
 
-    private static WorkerInstance workerInstance(final Instance instance) {
-        return new WorkerInstance(instance.getId(), instance.getRole(), instance.getModel(), new Share(instance.getShare()), instance.getState(),
+    private static InferenceServer inferenceServer(final Instance instance) {
+        return new InferenceServer(instance.getId(), instance.getRole(), instance.getModel(), new Share(instance.getShare()), instance.getState(),
                 instance.getAddress(), instance.getFailure(), Instant.ofEpochMilli(instance.getCreatedAtMs()));
     }
 
@@ -171,10 +177,10 @@ public final class WorkerClient {
 
     private static WorkerResponseException responseException(final int status, final String body) {
         if (status == NOT_FOUND.value()) {
-            return new UnknownWorkerInstanceException(status, body);
+            return new UnknownInferenceServerException(status, body);
         }
         if (status == CONFLICT.value()) {
-            return new WorkerInstanceConflictException(status, body);
+            return new InferenceServerConflictException(status, body);
         }
         return new WorkerResponseException(status, body);
     }
