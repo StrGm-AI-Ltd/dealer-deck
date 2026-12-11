@@ -33,6 +33,8 @@ dependencies {
     // the database tests' PostgreSQL, which the DECK servers' own tests use too
     testFixturesApi 'org.testcontainers:testcontainers-postgresql'
     testFixturesApi 'org.jooq:jooq'
+    // the rule that keeps jOOQ in the repositories, which every DECK module's tests check
+    testFixturesApi 'com.tngtech.archunit:archunit:1.5.1'
     testFixturesImplementation 'org.springframework.boot:spring-boot-test'
     testFixturesImplementation 'org.springframework.boot:spring-boot-jdbc'
     testFixturesImplementation 'org.flywaydb:flyway-core'
@@ -41,7 +43,6 @@ dependencies {
     testFixturesImplementation 'org.jspecify:jspecify'
     testImplementation testFixtures(project(':api'))
     testImplementation 'org.springframework.boot:spring-boot-starter-jooq-test'
-    testImplementation 'com.tngtech.archunit:archunit:1.5.1'
 }
 
 // jOOQ's classes are generated from the migrations: the task starts a PostgreSQL container, migrates it with Flyway,
