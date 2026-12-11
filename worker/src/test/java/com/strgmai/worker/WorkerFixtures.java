@@ -42,7 +42,8 @@ public final class WorkerFixtures {
                 new LlamaCpp(Path.of("/opt/llama/llama-server"), Path.of("/opt/llama/rpc-server"), Path.of("/opt/llama"), List.of("setsid")),
                 mainPorts, new PortRange(FIRST_HELPER_PORT, FIRST_HELPER_PORT + 9),
                 directory.resolve("state/instances.json"), directory.resolve("logs"),
-                Duration.ofMillis(20), Duration.ofMillis(500), Duration.ofMillis(200),
+                // a probe timeout long enough for a slow, instrumented CI runner's first request (PIT's coverage run)
+                Duration.ofMillis(20), Duration.ofSeconds(5), Duration.ofMillis(200),
                 Map.of(QWEN_8B, new WorkerModel(Path.of("/models/qwen3-8b.gguf"), List.of("--jinja"), List.of()),
                         QWEN_35B, new WorkerModel(Path.of("/models/qwen4-35b-a3b.gguf"), List.of("--jinja"), List.of("--cache"))));
     }
