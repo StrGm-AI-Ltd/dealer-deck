@@ -15,14 +15,14 @@ import org.jspecify.annotations.Nullable;
  * @param share its part of the model's layers: {@link Share#WHOLE} for a model on one worker
  * @param helpers a split model's helpers, for its main part
  */
-public record InferenceServerStart(
+public record InferenceServerStartRequest(
         InstanceRole role,
         WorkerModelName model,
         @Nullable Integer contextWindow,
         Share share,
         List<HelperServer> helpers
 ) {
-    public InferenceServerStart {
+    public InferenceServerStartRequest {
         helpers = List.copyOf(helpers);
     }
 }

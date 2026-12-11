@@ -13,7 +13,7 @@ import com.strgmai.deck.local.client.exception.WorkerContractException;
 import com.strgmai.deck.local.client.exception.InferenceServerConflictException;
 import com.strgmai.deck.local.client.exception.WorkerResponseException;
 import com.strgmai.deck.local.client.model.InferenceServer;
-import com.strgmai.deck.local.client.model.InferenceServerStart;
+import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
 import com.strgmai.types.InstanceId;
 import com.strgmai.types.Share;
@@ -108,19 +108,19 @@ public final class WorkerClient {
     }
 
     /**
-     * Starts an inference server for model instance {@code instanceId} as {@code start} says, without waiting for its
-     * model to load; if the worker already runs one for it, started the same way, that one is returned unchanged, so a
-     * start whose answer was lost can be repeated. Throws {@link InferenceServerConflictException} if it was started
-     * differently. After a {@link WorkerConnectionException}, whether it started is unknown: repeat the start, or read
-     * it with {@link #instance}.
+     * Starts an inference server for model instance {@code instanceId} as {@code startRequest} says, without waiting
+     * for its model to load; if the worker already runs one for it, started the same way, that one is returned
+     * unchanged, so a start whose answer was lost can be repeated. Throws {@link InferenceServerConflictException} if it
+     * was started differently. After a {@link WorkerConnectionException}, whether it started is unknown: repeat the
+     * start, or read it with {@link #instance}.
      */
     public InferenceServer startInstance(
             final InstanceId instanceId,
-            final InferenceServerStart start
+            final InferenceServerStartRequest startRequest
     ) {
-        final var inferenceServer = call(() -> instancesApi.startInstance(instanceId, instanceStart(start)), WorkerClient::inferenceServer);
-        log.debug("Worker {} is starting the {} part of instance {}: {}, share {}", endpoint, start.role().getValue(), instanceId, start.model(),
-                start.share());
+        final var inferenceServer = call(() -> instancesApi.startInstance(instanceId, instanceStart(startRequest)), WorkerClient::inferenceServer);
+        log.debug("Worker {} is starting the {} part of instance {}: {}, share {}", endpoint, startRequest.role().getValue(), instanceId, startRequest.model(),
+                startRequest.share());
         return inferenceServer;
     }
 
@@ -137,14 +137,14 @@ public final class WorkerClient {
         return inferenceServer;
     }
 
-    private static InstanceStart instanceStart(final InferenceServerStart start) {
+    private static InstanceStart instanceStart(final InferenceServerStartRequest startRequest) {
         // no helpers rather than an empty list, as the document's examples show it
-        final var helpers = start.helpers().isEmpty() ? null : start.helpers().stream()
+        final var helpers = startRequest.helpers().isEmpty() ? null : startRequest.helpers().stream()
                 .map(helper -> new InstanceHelper(helper.address(), helper.share().value()))
                 .toList();
-        return new InstanceStart(start.role(), start.model())
-                .contextWindow(start.contextWindow())
-                .share(start.share().value())
+        return new InstanceStart(startRequest.role(), startRequest.model())
+                .contextWindow(startRequest.contextWindow())
+                .share(startRequest.share().value())
                 .helpers(helpers);
     }
 

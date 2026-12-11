@@ -27,7 +27,7 @@ import com.strgmai.deck.local.client.exception.InferenceServerConflictException;
 import com.strgmai.deck.local.client.exception.WorkerResponseException;
 import com.strgmai.deck.local.client.model.InferenceServer;
 import com.strgmai.deck.local.client.model.HelperServer;
-import com.strgmai.deck.local.client.model.InferenceServerStart;
+import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.InstanceId;
@@ -138,7 +138,7 @@ class WorkerClientTest {
         WORKER.stubFor(put(INSTANCE_PATH).willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json")
                 .withHeader("Location", INSTANCE_PATH).withBody(STARTING)));
 
-        final var inferenceServer = workerClient.startInstance(INSTANCE_ID, new InferenceServerStart(InstanceRole.MAIN, QWEN, 65536, new Share(0.55),
+        final var inferenceServer = workerClient.startInstance(INSTANCE_ID, new InferenceServerStartRequest(InstanceRole.MAIN, QWEN, 65536, new Share(0.55),
                 List.of(new HelperServer(new InferenceServerAddress("192.0.2.12:50052"), new Share(0.45)))));
 
         assertThat(inferenceServer.state()).isEqualTo(InstanceState.STARTING);
@@ -152,7 +152,7 @@ class WorkerClientTest {
         WORKER.stubFor(put(INSTANCE_PATH).willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json")
                 .withHeader("Location", INSTANCE_PATH).withBody(STARTING.replace("\"main\"", "\"helper\"").replace("0.55", "0.45"))));
 
-        final var inferenceServer = workerClient.startInstance(INSTANCE_ID, new InferenceServerStart(InstanceRole.HELPER, QWEN, null, new Share(0.45), List.of()));
+        final var inferenceServer = workerClient.startInstance(INSTANCE_ID, new InferenceServerStartRequest(InstanceRole.HELPER, QWEN, null, new Share(0.45), List.of()));
 
         assertThat(inferenceServer.role()).isEqualTo(InstanceRole.HELPER);
         WORKER.verify(putRequestedFor(urlEqualTo(INSTANCE_PATH)).withRequestBody(equalToJson("""
@@ -163,7 +163,7 @@ class WorkerClientTest {
     void anInferenceServerStartedTheSameWayIsReturnedUnchanged() {
         WORKER.stubFor(put(INSTANCE_PATH).willReturn(okJson(RUNNING)));
 
-        assertThat(workerClient.startInstance(INSTANCE_ID, new InferenceServerStart(InstanceRole.MAIN, QWEN, 65536, new Share(0.55), List.of())).state())
+        assertThat(workerClient.startInstance(INSTANCE_ID, new InferenceServerStartRequest(InstanceRole.MAIN, QWEN, 65536, new Share(0.55), List.of())).state())
                 .isEqualTo(InstanceState.RUNNING);
     }
 
@@ -172,7 +172,7 @@ class WorkerClientTest {
         WORKER.stubFor(put(INSTANCE_PATH).willReturn(error(409, "{\"error\": {\"message\": \"Instance " + INSTANCE_ID
                 + " was started differently\", \"type\": \"instance_conflict\", \"code\": null, \"param\": null}}")));
 
-        assertThatThrownBy(() -> workerClient.startInstance(INSTANCE_ID, new InferenceServerStart(InstanceRole.MAIN, QWEN, 65536, Share.WHOLE, List.of())))
+        assertThatThrownBy(() -> workerClient.startInstance(INSTANCE_ID, new InferenceServerStartRequest(InstanceRole.MAIN, QWEN, 65536, Share.WHOLE, List.of())))
                 .isInstanceOf(InferenceServerConflictException.class)
                 .extracting(exception -> ((WorkerResponseException) exception).body())
                 .asString()
