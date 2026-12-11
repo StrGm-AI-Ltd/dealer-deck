@@ -195,14 +195,17 @@ or changed lines are less than 90% covered.
   A DECK server's profiles and their prices are in its database, which the deployment's own migrations fill
   (`DECK_DEPLOYMENTMIGRATIONS_LOCATIONS`): first its settings, then its models (a copy of the definitions it serves),
   its profiles and their prices. `deck-openai/deployment-example` has the Nebius server's, and the stub ships its own
-  (`deck-stub/src/main/resources/db/stub-deployment`). A profile's id in DECK's API is its name. A profile without a
-  price in force isn't offered; to change a price, add a migration that inserts the new one, from the date it starts.
+  (`deck-stub/src/main/resources/db/stub-deployment`). Give every row a fixed id, as the examples do, so a database
+  rebuilt from the migrations has the same ones. A profile's id in DECK's API is its name. A profile without a price
+  in force isn't offered; to change a price, add a migration that inserts the new one, from the date it starts. A
+  server that offers no profile at startup logs a warning.
 
   `deck-openai` sends its requests to the provider in its settings (`upstream_provider` and `upstream_base_url`), and
   reports the server's type from them. To serve a local oMLX model instead, for example, until the local DECK server
   is built (#160): like every DECK server, it needs a database of its own (`DECK_DB_URL`) and deployment migrations, a
   `LOCAL` server's settings with oMLX as its provider, and its profile, like the example's, with oMLX's name for the
-  model as its `upstream_model_name`.
+  model as its `upstream_model_name` and the number of requests oMLX serves at once as its `max_concurrency` (v0.5's
+  example used 1). Without a `max_concurrency`, DECK grants leases on the profile without limit.
 
   ```sql
   INSERT INTO deck.deck_settings (server_type, currency, upstream_provider, upstream_base_url)

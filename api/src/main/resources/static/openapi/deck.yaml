@@ -536,6 +536,22 @@ components:
         server: stub
         implementation: stub
         profiles:
+          - id: large
+            model: stub/large
+            contextWindow: 131072
+            quantization: {format: q8_0, bitsPerWeight: 8.0}
+            readiness: unloaded
+            activeLeases: 0
+            limitations:
+              leaseReductions: [{profileId: small-a, leases: 1}, {profileId: small-b, leases: 1}]
+            loadingTimeMs: 6000
+            maxLeases: 1
+            prices: {cachedInputPerMTok: 0.0, inputPerMTok: 0.0, outputPerMTok: 0.0}
+            provider: null
+            speeds:
+              - {contextTokens: 4096, prefillTokensPerSecond: 400.0, decodeTokensPerSecond: 25.0}
+              - {contextTokens: 32768, prefillTokensPerSecond: 280.0, decodeTokensPerSecond: 20.0}
+              - {contextTokens: 131072, prefillTokensPerSecond: 150.0, decodeTokensPerSecond: 14.0}
           - id: small-a
             model: stub/small-a
             contextWindow: 32768
@@ -568,6 +584,31 @@ components:
               - {contextTokens: 4096, prefillTokensPerSecond: 800.0, decodeTokensPerSecond: 40.0}
               - {contextTokens: 16384, prefillTokensPerSecond: 600.0, decodeTokensPerSecond: 34.0}
               - {contextTokens: 32768, prefillTokensPerSecond: 450.0, decodeTokensPerSecond: 28.0}
+    ExternalModelProfiles:
+      summary: External (Nebius), nothing leased
+      value:
+        server: nebius
+        implementation: external
+        profiles:
+          - id: nebius/Qwen/Qwen3-30B-A3B-Instruct-2507
+            model: Qwen3-30B-A3B-Instruct-2507
+            contextWindow: 262144
+            quantization: null
+            readiness: loaded
+            activeLeases: 0
+            limitations:
+              leaseReductions: []
+            loadingTimeMs: null
+            maxLeases: 2
+            prices: {cachedInputPerMTok: 0.1, inputPerMTok: 0.1, outputPerMTok: 0.3}
+            provider: nebius
+            speeds: []
+    StubState:
+      summary: Stub, agent-a's lease on small-a
+      value:
+        server: stub
+        implementation: stub
+        profiles:
           - id: large
             model: stub/large
             contextWindow: 131072
@@ -584,31 +625,6 @@ components:
               - {contextTokens: 4096, prefillTokensPerSecond: 400.0, decodeTokensPerSecond: 25.0}
               - {contextTokens: 32768, prefillTokensPerSecond: 280.0, decodeTokensPerSecond: 20.0}
               - {contextTokens: 131072, prefillTokensPerSecond: 150.0, decodeTokensPerSecond: 14.0}
-    ExternalModelProfiles:
-      summary: External (Nebius), nothing leased
-      value:
-        server: nebius
-        implementation: external
-        profiles:
-          - id: nebius/Qwen/Qwen3-30B-A3B-Instruct-2507
-            model: nebius/Qwen/Qwen3-30B-A3B-Instruct-2507
-            contextWindow: 262144
-            quantization: {format: fp8, bitsPerWeight: 8.0}
-            readiness: loaded
-            activeLeases: 0
-            limitations:
-              leaseReductions: []
-            loadingTimeMs: null
-            maxLeases: 2
-            prices: {cachedInputPerMTok: 0.1, inputPerMTok: 0.1, outputPerMTok: 0.3}
-            provider: nebius
-            speeds: []
-    StubState:
-      summary: Stub, agent-a's lease on small-a
-      value:
-        server: stub
-        implementation: stub
-        profiles:
           - id: small-a
             model: stub/small-a
             contextWindow: 32768
@@ -641,22 +657,6 @@ components:
               - {contextTokens: 4096, prefillTokensPerSecond: 800.0, decodeTokensPerSecond: 40.0}
               - {contextTokens: 16384, prefillTokensPerSecond: 600.0, decodeTokensPerSecond: 34.0}
               - {contextTokens: 32768, prefillTokensPerSecond: 450.0, decodeTokensPerSecond: 28.0}
-          - id: large
-            model: stub/large
-            contextWindow: 131072
-            quantization: {format: q8_0, bitsPerWeight: 8.0}
-            readiness: unloaded
-            activeLeases: 0
-            limitations:
-              leaseReductions: [{profileId: small-a, leases: 1}, {profileId: small-b, leases: 1}]
-            loadingTimeMs: 6000
-            maxLeases: 1
-            prices: {cachedInputPerMTok: 0.0, inputPerMTok: 0.0, outputPerMTok: 0.0}
-            provider: null
-            speeds:
-              - {contextTokens: 4096, prefillTokensPerSecond: 400.0, decodeTokensPerSecond: 25.0}
-              - {contextTokens: 32768, prefillTokensPerSecond: 280.0, decodeTokensPerSecond: 20.0}
-              - {contextTokens: 131072, prefillTokensPerSecond: 150.0, decodeTokensPerSecond: 14.0}
         leases:
           - id: lease-24af55a1
             profileId: small-a
@@ -677,9 +677,9 @@ components:
         implementation: external
         profiles:
           - id: nebius/Qwen/Qwen3-30B-A3B-Instruct-2507
-            model: nebius/Qwen/Qwen3-30B-A3B-Instruct-2507
+            model: Qwen3-30B-A3B-Instruct-2507
             contextWindow: 262144
-            quantization: {format: fp8, bitsPerWeight: 8.0}
+            quantization: null
             readiness: loaded
             activeLeases: 1
             limitations:
