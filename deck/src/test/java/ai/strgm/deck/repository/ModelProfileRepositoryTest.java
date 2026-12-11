@@ -14,6 +14,7 @@ import ai.strgm.types.TokenPrices;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.UUID;
 import org.jooq.exception.DataAccessException;
 import org.jooq.exception.IntegrityConstraintViolationException;
@@ -28,6 +29,8 @@ class ModelProfileRepositoryTest {
     private static final Instant NEXT_MONTH = Instant.parse("2027-01-01T00:00:00Z");
     private static final UUID QWEN_ID = UUID.fromString("019b0c2e-4f1a-7b3c-8d2e-1a2b3c4d5e6f");
     private static final String QWEN = "Qwen3-30B-A3B-Instruct-2507";
+    /** A variant of the model, below it in the catalogue. */
+    private static final UUID QWEN_FP8_ID = UUID.fromString("019b0c2e-4f1a-7b3c-8d2e-1a2b3c4d5e70");
     private static final String NEBIUS_QWEN = "nebius/Qwen/Qwen3-30B-A3B-Instruct-2507";
     private static final int CONTEXT_WINDOW = 262144;
     private static final String[] QWEN_CAPABILITIES = {"CODING", "TOOL_CALLING"};
@@ -129,6 +132,29 @@ class ModelProfileRepositoryTest {
                 .execute();
 
         assertThat(repository.profilesOnOffer(NOW)).isEmpty();
+    }
+
+    /** A disabled definition can't be asked for, nor anything below it in the catalogue. */
+    @Test
+    void aProfileOfADisabledDefinitionOrOfOneBelowItIsNotOffered() {
+        TestDatabase.dslContext()
+                .insertInto(MODEL_DEFINITION)
+                .set(MODEL_DEFINITION.ID, QWEN_FP8_ID)
+                .set(MODEL_DEFINITION.NAME, QWEN + "-FP8")
+                .set(MODEL_DEFINITION.PARENT_ID, QWEN_ID)
+                .execute();
+        insertPrice(insertProfile(NEBIUS_QWEN), LAST_MONTH, NEBIUS_PRICES);
+        insertPrice(insertProfile(NEBIUS_QWEN + "-FP8", QWEN_FP8_ID), LAST_MONTH, NEBIUS_PRICES);
+
+        setDefinitionState(QWEN_FP8_ID, "DISABLED");
+        assertThat(repository.profilesOnOffer(NOW))
+                .extracting(ModelProfile::id)
+                .containsExactly(new ProfileId(NEBIUS_QWEN));
+
+        setDefinitionState(QWEN_FP8_ID, "ACTIVE");
+        setDefinitionState(QWEN_ID, "DISABLED");
+        assertThat(repository.profilesOnOffer(NOW)).isEmpty();
+        assertThat(repository.profileOnOffer(new ProfileId(NEBIUS_QWEN + "-FP8"), NOW)).isEmpty();
     }
 
     @Test
@@ -240,17 +266,46 @@ class ModelProfileRepositoryTest {
     }
 
     @Test
-    void aProfilesNameIsUniqueOnTheServer() {
+    void aProfilesNameIsUniqueOnTheServerIgnoringCase() {
         insertProfile(NEBIUS_QWEN);
 
         assertThatThrownBy(() -> insertProfile(NEBIUS_QWEN)).isInstanceOf(IntegrityConstraintViolationException.class);
+        assertThatThrownBy(() -> insertProfile(NEBIUS_QWEN.toUpperCase(Locale.ROOT))).isInstanceOf(IntegrityConstraintViolationException.class);
+    }
+
+    @Test
+    void aDefinitionsNameIsUniqueIgnoringCase() {
+        assertThatThrownBy(() -> TestDatabase.dslContext()
+                .insertInto(MODEL_DEFINITION)
+                .set(MODEL_DEFINITION.ID, QWEN_FP8_ID)
+                .set(MODEL_DEFINITION.NAME, QWEN.toLowerCase(Locale.ROOT))
+                .execute())
+                .isInstanceOf(IntegrityConstraintViolationException.class);
+    }
+
+    private static void setDefinitionState(
+            final UUID definitionId,
+            final String state
+    ) {
+        TestDatabase.dslContext()
+                .update(MODEL_DEFINITION)
+                .set(MODEL_DEFINITION.STATE, state)
+                .where(MODEL_DEFINITION.ID.eq(definitionId))
+                .execute();
     }
 
     private static UUID insertProfile(final String name) {
+        return insertProfile(name, QWEN_ID);
+    }
+
+    private static UUID insertProfile(
+            final String name,
+            final UUID definitionId
+    ) {
         return TestDatabase.dslContext()
                 .insertInto(MODEL_PROFILE)
                 .set(MODEL_PROFILE.NAME, name)
-                .set(MODEL_PROFILE.MODEL_DEFINITION_ID, QWEN_ID)
+                .set(MODEL_PROFILE.MODEL_DEFINITION_ID, definitionId)
                 .set(MODEL_PROFILE.CONTEXT_WINDOW, CONTEXT_WINDOW)
                 .set(MODEL_PROFILE.CAPABILITIES, QWEN_CAPABILITIES)
                 .set(MODEL_PROFILE.UPSTREAM_MODEL_NAME, QWEN)
