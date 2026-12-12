@@ -27,7 +27,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Workers' programs, simulated: an inference server a test starts loads after {@link #pollsToLoad} questions about it,
- * then runs at a port of its own; a stop takes it away at once. A test can make a worker unreachable, its starts fail,
+ * then runs at a port of its own; a stopped one is stopping for {@link #pollsToStop} more questions, as a real worker's
+ * is until its memory is free, then it's gone. A test can make a worker unreachable, its starts fail,
  * or the next load fail.
  */
 final class FakeWorkerPrograms implements WorkerPrograms {
@@ -42,6 +43,8 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         private InstanceState state = InstanceState.STARTING;
         private @Nullable String failure;
         private int polls;
+        /** How many more questions it's stopping for before it's gone; negative while it isn't being stopped. */
+        private int questionsUntilGone = -1;
 
         private FakeServer(
                 final ModelInstanceId instanceId,
@@ -70,6 +73,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final List<ModelInstanceId> stopped = new CopyOnWriteArrayList<>();
     private final AtomicInteger nextPort = new AtomicInteger(FIRST_PORT);
     volatile int pollsToLoad = 1;
+    volatile int pollsToStop = 1;
 
     private Map<ModelInstanceId, FakeServer> serversOn(final WorkerId workerId) {
         return serversByWorker.computeIfAbsent(workerId, id -> new LinkedHashMap<>());
@@ -79,6 +83,12 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         if (unreachable.contains(worker.id())) {
             throw new WorkerUnavailableException(worker.name(), "unreachable (simulated)", new IllegalStateException("simulated"));
         }
+        // each question is a moment later: a stopping server's memory frees up
+        final var servers = serversOn(worker.id());
+        servers.values().removeIf(server -> server.questionsUntilGone == 0);
+        servers.values().stream()
+                .filter(server -> server.questionsUntilGone > 0)
+                .forEach(server -> server.questionsUntilGone--);
     }
 
     @Override
@@ -139,7 +149,12 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         if (ignoringStops.contains(worker.id())) {
             return;
         }
-        if (serversOn(worker.id()).remove(instanceId) != null) {
+        final var server = serversOn(worker.id()).get(instanceId);
+        // stopping a stopping server again changes nothing, as worker.yaml says
+        if (server != null && server.questionsUntilGone < 0) {
+            server.state = InstanceState.STOPPING;
+            server.failure = null;
+            server.questionsUntilGone = pollsToStop;
             stopped.add(instanceId);
         }
     }
@@ -155,8 +170,20 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         serversOn(workerId).put(instanceId, server);
     }
 
+    /** The inference servers {@code worker} runs that aren't being stopped. */
     synchronized Set<ModelInstanceId> runningOn(final WorkerId workerId) {
-        return new HashSet<>(serversOn(workerId).keySet());
+        final Set<ModelInstanceId> running = new HashSet<>();
+        serversOn(workerId).forEach((instanceId, server) -> {
+            if (server.state != InstanceState.STOPPING) {
+                running.add(instanceId);
+            }
+        });
+        return running;
+    }
+
+    /** {@code worker}'s inference server for {@code instanceId} is gone at once, with no stop: it crashed. */
+    synchronized void crashes(final WorkerId workerId, final ModelInstanceId instanceId) {
+        serversOn(workerId).remove(instanceId);
     }
 
     /** {@code worker}'s own decision: its inference server for {@code instanceId} is stopping. */

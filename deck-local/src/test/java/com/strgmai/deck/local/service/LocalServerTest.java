@@ -155,6 +155,23 @@ class LocalServerTest {
                 .containsExactlyInAnyOrder(first.id(), second.id());
     }
 
+    /** A stopping instance keeps its memory until it's gone, as on a real board: the new one waits for it. */
+    @Test
+    void anIdleInstanceIsStoppedAndWaitedForToMakeRoom() {
+        workers.pollsToStop = 3;
+        disable(BOARD_2);
+        final var first = server.acquireLease(LARGE, SESSION_A).lease();
+        awaitReady(first.id());
+        final var idleId = modelInstanceRepository.liveModelInstances().getFirst().id();
+        server.releaseLease(first.id());
+
+        final var second = server.acquireLease(OTHER_LARGE, SESSION_B).lease();
+
+        awaitReady(second.id());
+        assertThat(workers.startRequests()).hasSize(2);
+        assertThat(modelInstanceRepository.modelInstance(idleId).orElseThrow().state()).isEqualTo(ModelInstanceState.STOPPED);
+    }
+
     @Test
     void anIdleInstanceIsStoppedToMakeRoom() {
         disable(BOARD_2);
@@ -418,7 +435,7 @@ class LocalServerTest {
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
         awaitReady(lease.id());
         final var instanceId = modelInstanceRepository.liveModelInstances().getFirst().id();
-        workers.stopInferenceServerInstance(new WorkerRepository(TestDatabase.dslContext()).workers().getFirst(), instanceId);
+        workers.crashes(BOARD_1, instanceId);
 
         server.reconcile();
 
