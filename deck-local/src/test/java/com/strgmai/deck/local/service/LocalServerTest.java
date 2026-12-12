@@ -1,0 +1,549 @@
+package com.strgmai.deck.local.service;
+
+import static com.strgmai.deck.jooq.Tables.MODEL_DEFINITION;
+import static com.strgmai.deck.jooq.Tables.MODEL_PROFILE;
+import static com.strgmai.deck.jooq.Tables.PROFILE_PRICE;
+import static com.strgmai.deck.jooq.Tables.WORKER;
+import static com.strgmai.deck.jooq.Tables.WORKER_ENGINE;
+import static java.time.ZoneOffset.UTC;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+
+import com.strgmai.deck.api.model.LeaseState;
+import com.strgmai.deck.api.model.Readiness;
+import com.strgmai.deck.config.DeckProperties;
+import com.strgmai.deck.exception.LeaseConflictException;
+import com.strgmai.deck.exception.UnknownProfileException;
+import com.strgmai.deck.local.config.LocalProperties;
+import com.strgmai.deck.model.ModelInstance;
+import com.strgmai.deck.model.ModelInstancePart;
+import com.strgmai.deck.model.ModelInstanceState;
+import com.strgmai.deck.model.OfferedProfile;
+import com.strgmai.deck.model.WorkerId;
+import com.strgmai.deck.repository.ModelInstanceRepository;
+import com.strgmai.deck.repository.ModelProfileRepository;
+import com.strgmai.deck.repository.TestDatabase;
+import com.strgmai.deck.repository.WorkerRepository;
+import com.strgmai.types.ChatRequest;
+import com.strgmai.types.InferenceServerAddress;
+import com.strgmai.types.LeaseId;
+import com.strgmai.types.ModelInstanceId;
+import com.strgmai.types.ProfileId;
+import com.strgmai.types.ServerName;
+import com.strgmai.types.SessionRef;
+import com.strgmai.types.Share;
+import com.strgmai.types.WorkerModelName;
+import com.strgmai.worker.api.model.InstanceRole;
+import com.strgmai.worker.api.model.InstanceState;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.assertj.core.api.InstanceOfAssertFactories;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The LOCAL server, over its real repositories on PostgreSQL and simulated workers' programs: where a lease's instance
+ * goes, how it starts, fails and ends, and how reconciliation brings DECK's records in line with the boards.
+ */
+class LocalServerTest {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final Duration WAIT = Duration.ofSeconds(10);
+    private static final long GIB = 1L << 30;
+    private static final WorkerId BOARD_1 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1"));
+    private static final WorkerId BOARD_2 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2"));
+    private static final UUID DEFINITION_ID = UUID.fromString("019b0c2e-4f1a-7b3c-8d2e-1a2b3c4d5e6f");
+    /** 6 GiB: two fit on one board. */
+    private static final ProfileId SMALL = new ProfileId("boards/qwen3-8b");
+    /** 10 GiB: one per board. */
+    private static final ProfileId LARGE = new ProfileId("boards/qwen3.8-27b");
+    private static final ProfileId OTHER_LARGE = new ProfileId("boards/qwen3-30b");
+    private static final ProfileId EXTERNAL = new ProfileId("nebius/qwen3-30b");
+    private static final SessionRef SESSION_A = new SessionRef("agent-a/s-1");
+    private static final SessionRef SESSION_B = new SessionRef("agent-b/s-1");
+    private static final SessionRef SESSION_C = new SessionRef("agent-c/s-1");
+
+    private final FakeWorkerPrograms workers = new FakeWorkerPrograms();
+    private final ModelInstanceRepository modelInstanceRepository = new ModelInstanceRepository(TestDatabase.dslContext());
+    private LocalServer server = newServer();
+
+    private LocalServer newServer() {
+        final var dslContext = TestDatabase.dslContext();
+        return new LocalServer(new DeckProperties(new ServerName("boards"), "deck-key", 30),
+                new LocalProperties(Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ofMillis(10), Duration.ofSeconds(3), Duration.ofSeconds(3)),
+                new ModelProfileRepository(dslContext), new WorkerRepository(dslContext), modelInstanceRepository, workers, JSON);
+    }
+
+    @BeforeEach
+    void startWithTwoBoardsAndThreeLocalProfiles() {
+        TestDatabase.reset();
+        final var dslContext = TestDatabase.dslContext();
+        dslContext.insertInto(MODEL_DEFINITION).set(MODEL_DEFINITION.ID, DEFINITION_ID).set(MODEL_DEFINITION.NAME, "Qwen3").execute();
+        insertProfile(SMALL, "qwen3-8b", 6 * GIB);
+        insertProfile(LARGE, "qwen3.8-27b", 10 * GIB);
+        insertProfile(OTHER_LARGE, "qwen3-30b", 10 * GIB);
+        insertProfile(EXTERNAL, "Qwen/Qwen3-30B", null);
+        insertWorker(BOARD_1, "board-1", "ACTIVE");
+        insertWorker(BOARD_2, "board-2", "ACTIVE");
+        server.reconcile();
+    }
+
+    @Test
+    void aLeaseStartsAnInstanceOnTheFirstBoardWithRoomAndIsReadyOnceItRuns() {
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        assertThat(lease.state()).isEqualTo(LeaseState.LOADING);
+        awaitReady(lease.id());
+        assertThat(workers.startRequests()).singleElement()
+                .satisfies(startRequest -> {
+                    assertThat(startRequest.role()).isEqualTo(InstanceRole.MAIN);
+                    // a LOCAL profile's upstream model name is its workers' name for the model (D403)
+                    assertThat(startRequest.model()).isEqualTo(new WorkerModelName("qwen3-8b"));
+                    assertThat(startRequest.contextWindow()).isEqualTo(32768);
+                    assertThat(startRequest.share()).isEqualTo(Share.WHOLE);
+                    assertThat(startRequest.helpers()).isEmpty();
+                });
+        assertThat(modelInstanceRepository.liveModelInstances()).singleElement()
+                .satisfies(instance -> {
+                    assertThat(instance.state()).isEqualTo(ModelInstanceState.RUNNING);
+                    assertThat(instance.address()).isNotNull();
+                    assertThat(instance.parts()).containsExactly(new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 6 * GIB, Share.WHOLE));
+                });
+        assertThat(offered(SMALL).readiness()).isEqualTo(Readiness.LOADED);
+        assertThat(offered(SMALL).activeLeases()).isEqualTo(1);
+    }
+
+    @Test
+    void anInstanceWhoseLeaseEndedServesTheNextLeaseAtOnce() {
+        final var first = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitReady(first.id());
+        server.releaseLease(first.id());
+
+        final var second = server.acquireLease(SMALL, SESSION_B).lease();
+
+        assertThat(second.state()).isEqualTo(LeaseState.READY);
+        assertThat(workers.startRequests()).hasSize(1);
+        assertThat(modelInstanceRepository.liveModelInstances()).singleElement()
+                .satisfies(instance -> assertThat(instance.lastUsedAt()).isNotNull());
+    }
+
+    @Test
+    void aSecondLeaseGoesOnTheNextBoardWhenTheFirstHasNoRoom() {
+        awaitReady(server.acquireLease(LARGE, SESSION_A).lease().id());
+        awaitReady(server.acquireLease(LARGE, SESSION_B).lease().id());
+
+        assertThat(modelInstanceRepository.liveModelInstances())
+                .extracting(instance -> instance.parts().getFirst().workerId())
+                .containsExactlyInAnyOrder(BOARD_1, BOARD_2);
+    }
+
+    @Test
+    void withNoRoomLeftALeaseIsRefusedNamingTheLeasesInTheWay() {
+        final var first = server.acquireLease(LARGE, SESSION_A).lease();
+        final var second = server.acquireLease(LARGE, SESSION_B).lease();
+
+        assertThatThrownBy(() -> server.acquireLease(OTHER_LARGE, SESSION_C))
+                .isInstanceOf(LeaseConflictException.class)
+                .hasMessage("No worker has room for " + OTHER_LARGE)
+                .extracting(exception -> ((LeaseConflictException) exception).blockers())
+                .asInstanceOf(InstanceOfAssertFactories.LIST)
+                .containsExactlyInAnyOrder(first.id(), second.id());
+    }
+
+    @Test
+    void anIdleInstanceIsStoppedToMakeRoom() {
+        disable(BOARD_2);
+        final var first = server.acquireLease(LARGE, SESSION_A).lease();
+        awaitReady(first.id());
+        final var idleId = modelInstanceRepository.liveModelInstances().getFirst().id();
+        server.releaseLease(first.id());
+
+        final var second = server.acquireLease(OTHER_LARGE, SESSION_B).lease();
+
+        awaitReady(second.id());
+        assertThat(workers.stopped()).containsExactly(idleId);
+        assertThat(modelInstanceRepository.modelInstance(idleId).orElseThrow().state()).isEqualTo(ModelInstanceState.STOPPED);
+        assertThat(modelInstanceRepository.liveModelInstances())
+                .extracting(ModelInstance::profileId)
+                .containsExactly(OTHER_LARGE);
+    }
+
+    @Test
+    void anInstanceThatFailsToLoadFailsItsLeaseAndIsStopped() {
+        workers.failNextLoad(BOARD_1);
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitState(lease.id(), LeaseState.EVICTED);
+        assertThat(modelInstanceRepository.liveModelInstances()).isEmpty();
+        assertThat(workers.stopped()).hasSize(1);
+        assertThat(workers.runningOn(BOARD_1)).isEmpty();
+    }
+
+    @Test
+    void aWorkerThatWontStartAnInstanceFailsItsLease() {
+        workers.refuseStarts(BOARD_1);
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitState(lease.id(), LeaseState.EVICTED);
+        assertThat(modelInstanceRepository.liveModelInstances()).isEmpty();
+    }
+
+    @Test
+    void anInstanceThatDoesntLoadInTimeFailsItsLease() {
+        workers.pollsToLoad = Integer.MAX_VALUE;
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitState(lease.id(), LeaseState.EVICTED);
+        assertThat(modelInstanceRepository.liveModelInstances()).isEmpty();
+    }
+
+    @Test
+    void aLeaseEndingWhileItsInstanceLoadsLeavesTheInstanceForTheNextLease() {
+        workers.pollsToLoad = 30;
+        final var first = server.acquireLease(SMALL, SESSION_A).lease();
+        server.evictLease(first.id());
+
+        final var second = server.acquireLease(SMALL, SESSION_B).lease();
+
+        awaitReady(second.id());
+        assertThat(workers.startRequests()).hasSize(1);
+        assertThat(server.lease(first.id()).state()).isEqualTo(LeaseState.EVICTED);
+    }
+
+    @Test
+    void aStartWhoseAnswerIsLostIsAskedAgain() {
+        workers.refuseNextStart(BOARD_1);
+
+        awaitReady(server.acquireLease(SMALL, SESSION_A).lease().id());
+
+        assertThat(workers.startRequests()).hasSize(1);
+    }
+
+    @Test
+    void aWorkerThatDoesntAnswerForAWhileWhileItsInstanceLoadsIsAskedAgain() {
+        workers.pollsToLoad = 2;
+        workers.silenceFor(BOARD_1, 3);
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitReady(lease.id());
+    }
+
+    @Test
+    void aWorkerThatStopsAnInstanceWhileItLoadsFailsItsLease() {
+        workers.pollsToLoad = Integer.MAX_VALUE;
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+        await().atMost(WAIT).until(() -> !workers.runningOn(BOARD_1).isEmpty());
+
+        workers.stopsByItself(BOARD_1, workers.runningOn(BOARD_1).iterator().next());
+
+        awaitState(lease.id(), LeaseState.EVICTED);
+    }
+
+    @Test
+    void aWorkerThatGoesSilentWhileItsInstanceLoadsFailsItsLeaseAndReconciliationStopsItLater() {
+        workers.pollsToLoad = Integer.MAX_VALUE;
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+        await().atMost(WAIT).until(() -> !workers.runningOn(BOARD_1).isEmpty());
+        workers.makeUnreachable(BOARD_1);
+
+        awaitState(lease.id(), LeaseState.EVICTED);
+        await().atMost(WAIT).until(() -> modelInstanceRepository.liveModelInstances().isEmpty());
+        assertThat(workers.runningOn(BOARD_1)).hasSize(1);
+    }
+
+    @Test
+    void anIdleInstanceThatWontStopFailsTheLeaseThatNeededItsRoom() {
+        disable(BOARD_2);
+        final var first = server.acquireLease(LARGE, SESSION_A).lease();
+        awaitReady(first.id());
+        server.releaseLease(first.id());
+        workers.ignoreStops(BOARD_1);
+
+        final var second = server.acquireLease(OTHER_LARGE, SESSION_B).lease();
+
+        awaitState(second.id(), LeaseState.EVICTED);
+        assertThat(modelInstanceRepository.liveModelInstances())
+                .extracting(ModelInstance::state)
+                .containsExactly(ModelInstanceState.STOPPING);
+    }
+
+    @Test
+    void anIdleInstanceFoundStartingIsStoppedToMakeRoomToo() {
+        disable(BOARD_2);
+        final var starting = recordedInstance(ModelInstanceState.STARTING);
+        workers.runs(BOARD_1, starting, InstanceState.STARTING);
+        final var otherStarting = recordedInstance(ModelInstanceState.STARTING);
+        workers.runs(BOARD_1, otherStarting, InstanceState.STARTING);
+        server.reconcile();
+
+        awaitReady(server.acquireLease(LARGE, SESSION_A).lease().id());
+
+        assertThat(workers.stopped()).containsExactlyInAnyOrder(starting, otherStarting);
+    }
+
+    @Test
+    void reconciliationStopsAgainAnInstanceRecordedStoppingThatStillRuns() {
+        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        modelInstanceRepository.changeModelInstanceState(instanceId, ModelInstanceState.STARTING, ModelInstanceState.STOPPING, Instant.now());
+        workers.runs(BOARD_1, instanceId, InstanceState.RUNNING);
+
+        server.reconcile();
+
+        assertThat(workers.stopped()).containsExactly(instanceId);
+    }
+
+    @Test
+    void reconciliationRecordsAPlannedInstanceThatAWorkerRunsAsStartedOrRunning() {
+        final var startingOne = modelInstanceRepository.plan(SMALL, List.of(onBoard1()), Instant.now()).id();
+        final var runningOne = modelInstanceRepository.plan(SMALL, List.of(onBoard1()), Instant.now()).id();
+        workers.runs(BOARD_1, startingOne, InstanceState.STARTING);
+        workers.runs(BOARD_1, runningOne, InstanceState.RUNNING);
+
+        server.reconcile();
+
+        assertThat(modelInstanceRepository.modelInstance(startingOne).orElseThrow().state()).isEqualTo(ModelInstanceState.STARTING);
+        assertThat(modelInstanceRepository.modelInstance(runningOne).orElseThrow().state()).isEqualTo(ModelInstanceState.RUNNING);
+    }
+
+    @Test
+    void reconciliationLeavesAStoppingInferenceServerAlone() {
+        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        workers.runs(BOARD_1, instanceId, InstanceState.STOPPING);
+
+        server.reconcile();
+
+        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STARTING);
+        assertThat(workers.stopped()).isEmpty();
+    }
+
+    @Test
+    void reconciliationKeepsAnInferenceServerRecordedSinceItReadTheRecords() {
+        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        workers.runs(BOARD_1, instanceId, InstanceState.RUNNING);
+        final var workersList = new WorkerRepository(TestDatabase.dslContext()).workers();
+
+        // as if the records had been read before this instance was recorded
+        TestDatabase.dslContext().transaction(callersConfiguration -> server.reconcile());
+        assertThat(workers.stopped()).isEmpty();
+        assertThat(workersList).hasSize(2);
+    }
+
+    @Test
+    void anUnreachableWorkerKeepsAnInferenceServerItCantBeAskedToStop() {
+        final var unknown = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d98"));
+        workers.runs(BOARD_1, unknown, InstanceState.FAILED);
+        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        workers.runs(BOARD_1, instanceId, InstanceState.FAILED);
+        workers.ignoreStops(BOARD_1);
+
+        server.reconcile();
+
+        assertThat(workers.runningOn(BOARD_1)).contains(unknown, instanceId);
+        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STOPPED);
+    }
+
+    @Test
+    void reconciliationStopsAnInferenceServerDeckDoesntKnow() {
+        final var unknown = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d99"));
+        workers.runs(BOARD_1, unknown, InstanceState.RUNNING);
+
+        server.reconcile();
+
+        assertThat(workers.stopped()).containsExactly(unknown);
+    }
+
+    @Test
+    void reconciliationFindsAStartingInstanceRunning() {
+        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        workers.runs(BOARD_1, instanceId, InstanceState.RUNNING);
+
+        server.reconcile();
+
+        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow())
+                .extracting(ModelInstance::state, instance -> instance.address() != null)
+                .containsExactly(ModelInstanceState.RUNNING, true);
+        assertThat(offered(SMALL).readiness()).isEqualTo(Readiness.LOADED);
+    }
+
+    @Test
+    void reconciliationRecordsAnInstanceWhoseServerHasGoneAsStopped() {
+        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        modelInstanceRepository.markModelInstanceRunning(instanceId, new InferenceServerAddress("192.0.2.11:20000"));
+
+        server.reconcile();
+
+        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STOPPED);
+    }
+
+    @Test
+    void reconciliationForgetsAnInstanceThatWasPlannedButNeverStarted() {
+        final var instanceId = modelInstanceRepository.plan(SMALL, List.of(onBoard1()), Instant.now()).id();
+
+        server.reconcile();
+
+        assertThat(modelInstanceRepository.modelInstance(instanceId)).isEmpty();
+    }
+
+    @Test
+    void reconciliationRecordsAFailedInferenceServerAsStoppedAndClearsIt() {
+        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        workers.runs(BOARD_1, instanceId, InstanceState.FAILED);
+
+        server.reconcile();
+
+        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STOPPED);
+        assertThat(workers.stopped()).containsExactly(instanceId);
+    }
+
+    @Test
+    void reconciliationLeavesAnUnreachableWorkersRecordsAsTheyAre() {
+        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        workers.makeUnreachable(BOARD_1);
+
+        server.reconcile();
+
+        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STARTING);
+    }
+
+    @Test
+    void reconciliationFailsTheLeaseOfAnInstanceThatHasGone() {
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitReady(lease.id());
+        final var instanceId = modelInstanceRepository.liveModelInstances().getFirst().id();
+        workers.stopInferenceServerInstance(new WorkerRepository(TestDatabase.dslContext()).workers().getFirst(), instanceId);
+
+        server.reconcile();
+
+        assertThat(server.lease(lease.id()).state()).isEqualTo(LeaseState.EVICTED);
+        assertThat(modelInstanceRepository.liveModelInstances()).isEmpty();
+    }
+
+    @Test
+    void afterARestartARunningInstanceIsFoundAgainAndServesALeaseAtOnce() {
+        awaitReady(server.acquireLease(SMALL, SESSION_A).lease().id());
+
+        server = newServer();
+        server.reconcile();
+        final var lease = server.acquireLease(SMALL, SESSION_B).lease();
+
+        assertThat(lease.state()).isEqualTo(LeaseState.READY);
+        assertThat(workers.startRequests()).hasSize(1);
+    }
+
+    @Test
+    void aLeaseOnAnInstanceFoundStartingIsReadyOnceItRuns() {
+        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        workers.runs(BOARD_1, instanceId, InstanceState.STARTING);
+        server.reconcile();
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        assertThat(lease.state()).isEqualTo(LeaseState.LOADING);
+        awaitReady(lease.id());
+        assertThat(workers.startRequests()).isEmpty();
+    }
+
+    @Test
+    void onlyProfilesWithTheirNeedsAreOfferedHere() {
+        assertThat(server.modelProfiles().profiles())
+                .extracting(OfferedProfile::id)
+                .containsExactlyInAnyOrder(SMALL, LARGE, OTHER_LARGE);
+        assertThat(offered(SMALL).readiness()).isEqualTo(Readiness.UNLOADED);
+        assertThat(server.state().profiles()).hasSize(3);
+        assertThatThrownBy(() -> server.acquireLease(EXTERNAL, SESSION_A)).isInstanceOf(UnknownProfileException.class);
+    }
+
+    @Test
+    void chatsComeWithTheNextPullRequest() {
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        assertThatThrownBy(() -> server.openChatStream(lease.id(), null, ChatRequest.parse("{\"messages\": []}", JSON)))
+                .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    private OfferedProfile offered(final ProfileId profileId) {
+        return server.modelProfiles().profiles().stream()
+                .filter(profile -> profile.id().equals(profileId))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private void awaitReady(final LeaseId leaseId) {
+        awaitState(leaseId, LeaseState.READY);
+    }
+
+    private void awaitState(final LeaseId leaseId, final LeaseState state) {
+        await().atMost(WAIT).until(() -> server.lease(leaseId).state() == state);
+    }
+
+    private static ModelInstancePart onBoard1() {
+        return new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 6 * GIB, Share.WHOLE);
+    }
+
+    /** An instance of the small profile on board 1, recorded as in {@code state}, starting or later. */
+    private ModelInstanceId recordedInstance(final ModelInstanceState state) {
+        final var instanceId = modelInstanceRepository.plan(SMALL, List.of(onBoard1()), Instant.now()).id();
+        modelInstanceRepository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, state, Instant.now());
+        return instanceId;
+    }
+
+    private static void insertProfile(
+            final ProfileId profileId,
+            final String upstreamModelName,
+            final @Nullable Long memoryBytes
+    ) {
+        final var dslContext = TestDatabase.dslContext();
+        final var profileUuid = dslContext.insertInto(MODEL_PROFILE)
+                .set(MODEL_PROFILE.NAME, profileId.value())
+                .set(MODEL_PROFILE.MODEL_DEFINITION_ID, DEFINITION_ID)
+                .set(MODEL_PROFILE.CONTEXT_WINDOW, 32768)
+                .set(MODEL_PROFILE.CAPABILITIES, new String[] {"CODING"})
+                .set(MODEL_PROFILE.UPSTREAM_MODEL_NAME, upstreamModelName)
+                .set(MODEL_PROFILE.ENGINE, memoryBytes == null ? null : "LLAMA_CPP")
+                .set(MODEL_PROFILE.MEMORY_BYTES, memoryBytes)
+                .returning(MODEL_PROFILE.ID)
+                .fetchSingle()
+                .getId();
+        dslContext.insertInto(PROFILE_PRICE)
+                .set(PROFILE_PRICE.MODEL_PROFILE_ID, profileUuid)
+                .set(PROFILE_PRICE.VALID_FROM, Instant.parse("2026-01-01T00:00:00Z").atOffset(UTC))
+                .set(PROFILE_PRICE.INPUT_PER_MILLION, BigDecimal.ZERO)
+                .set(PROFILE_PRICE.CACHED_INPUT_PER_MILLION, BigDecimal.ZERO)
+                .set(PROFILE_PRICE.OUTPUT_PER_MILLION, BigDecimal.ZERO)
+                .execute();
+    }
+
+    private static void insertWorker(
+            final WorkerId workerId,
+            final String name,
+            final String state
+    ) {
+        final var dslContext = TestDatabase.dslContext();
+        dslContext.insertInto(WORKER)
+                .set(WORKER.ID, workerId.value())
+                .set(WORKER.NAME, name)
+                .set(WORKER.ADDRESS, "http://192.0.2.11:8083")
+                .set(WORKER.KEY_REF, "/etc/deck/" + name + ".key")
+                .set(WORKER.MEMORY_BYTES, 14 * GIB)
+                .set(WORKER.STATE, state)
+                .execute();
+        dslContext.insertInto(WORKER_ENGINE)
+                .set(WORKER_ENGINE.WORKER_ID, workerId.value())
+                .set(WORKER_ENGINE.ENGINE, "LLAMA_CPP")
+                .set(WORKER_ENGINE.KEY_REF, "/etc/deck/" + name + "-inference.key")
+                .execute();
+    }
+
+    private void disable(final WorkerId workerId) {
+        TestDatabase.dslContext().update(WORKER).set(WORKER.STATE, "DISABLED").where(WORKER.ID.eq(workerId.value())).execute();
+        server.reconcile();
+    }
+}

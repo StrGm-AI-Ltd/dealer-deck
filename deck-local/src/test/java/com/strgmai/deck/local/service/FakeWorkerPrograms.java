@@ -1,0 +1,202 @@
+package com.strgmai.deck.local.service;
+
+import com.strgmai.deck.local.client.model.InferenceServer;
+import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
+import com.strgmai.deck.local.exception.WorkerUnavailableException;
+import com.strgmai.deck.model.Worker;
+import com.strgmai.deck.model.WorkerId;
+import com.strgmai.types.InferenceServerAddress;
+import com.strgmai.types.IpAddress;
+import com.strgmai.types.ModelInstanceId;
+import com.strgmai.types.Share;
+import com.strgmai.types.WorkerModelName;
+import com.strgmai.worker.api.model.InstanceRole;
+import com.strgmai.worker.api.model.InstanceState;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Workers' programs, simulated: an inference server a test starts loads after {@link #pollsToLoad} questions about it,
+ * then runs at a port of its own; a stop takes it away at once. A test can make a worker unreachable, its starts fail,
+ * or the next load fail.
+ */
+final class FakeWorkerPrograms implements WorkerPrograms {
+    static final Instant CREATED_AT = Instant.parse("2026-12-12T12:00:00Z");
+    private static final int FIRST_PORT = 20000;
+
+    /** A simulated inference server: its start request, its state, and how many questions it has had while loading. */
+    private static final class FakeServer {
+        private final ModelInstanceId instanceId;
+        private final InferenceServerStartRequest startRequest;
+        private final InferenceServerAddress address;
+        private InstanceState state = InstanceState.STARTING;
+        private @Nullable String failure;
+        private int polls;
+
+        private FakeServer(
+                final ModelInstanceId instanceId,
+                final InferenceServerStartRequest startRequest,
+                final InferenceServerAddress address
+        ) {
+            this.instanceId = instanceId;
+            this.startRequest = startRequest;
+            this.address = address;
+        }
+
+        private InferenceServer report() {
+            return new InferenceServer(instanceId, startRequest.role(), startRequest.model(), startRequest.share(), state,
+                    state == InstanceState.RUNNING ? address : null, failure, CREATED_AT);
+        }
+    }
+
+    private final Map<WorkerId, Map<ModelInstanceId, FakeServer>> serversByWorker = new ConcurrentHashMap<>();
+    private final Set<WorkerId> unreachable = ConcurrentHashMap.newKeySet();
+    private final Set<WorkerId> refusingStarts = ConcurrentHashMap.newKeySet();
+    private final Set<WorkerId> failingNextLoad = ConcurrentHashMap.newKeySet();
+    private final Set<WorkerId> refusingNextStart = ConcurrentHashMap.newKeySet();
+    private final Set<WorkerId> ignoringStops = ConcurrentHashMap.newKeySet();
+    private final Map<WorkerId, AtomicInteger> silentCalls = new ConcurrentHashMap<>();
+    private final List<InferenceServerStartRequest> startRequests = new CopyOnWriteArrayList<>();
+    private final List<ModelInstanceId> stopped = new CopyOnWriteArrayList<>();
+    private final AtomicInteger nextPort = new AtomicInteger(FIRST_PORT);
+    volatile int pollsToLoad = 1;
+
+    private Map<ModelInstanceId, FakeServer> serversOn(final WorkerId workerId) {
+        return serversByWorker.computeIfAbsent(workerId, id -> new LinkedHashMap<>());
+    }
+
+    private void answerOrThrow(final Worker worker) {
+        if (unreachable.contains(worker.id())) {
+            throw new WorkerUnavailableException(worker.name(), "unreachable (simulated)", new IllegalStateException("simulated"));
+        }
+    }
+
+    @Override
+    public synchronized List<InferenceServer> inferenceServerInstances(final Worker worker) {
+        answerOrThrow(worker);
+        return serversOn(worker.id()).values().stream()
+                .map(FakeServer::report)
+                .toList();
+    }
+
+    @Override
+    public synchronized Optional<InferenceServer> inferenceServerInstance(
+            final Worker worker,
+            final ModelInstanceId instanceId
+    ) {
+        answerOrThrow(worker);
+        final var silent = silentCalls.get(worker.id());
+        if (silent != null && silent.getAndDecrement() > 0) {
+            throw new WorkerUnavailableException(worker.name(), "no answer (simulated)", new IllegalStateException("simulated"));
+        }
+        final var server = serversOn(worker.id()).get(instanceId);
+        if (server == null) {
+            return Optional.empty();
+        }
+        if (server.state == InstanceState.STARTING && ++server.polls >= pollsToLoad) {
+            if (failingNextLoad.remove(worker.id())) {
+                server.state = InstanceState.FAILED;
+                server.failure = "The inference server stopped with exit code 137";
+            } else {
+                server.state = InstanceState.RUNNING;
+            }
+        }
+        return Optional.of(server.report());
+    }
+
+    @Override
+    public synchronized InferenceServer startInferenceServerInstance(
+            final Worker worker,
+            final ModelInstanceId instanceId,
+            final InferenceServerStartRequest startRequest
+    ) {
+        answerOrThrow(worker);
+        if (refusingStarts.contains(worker.id()) || refusingNextStart.remove(worker.id())) {
+            throw new WorkerUnavailableException(worker.name(), "start refused (simulated)", new IllegalStateException("simulated"));
+        }
+        startRequests.add(startRequest);
+        final var server = serversOn(worker.id()).computeIfAbsent(instanceId, id -> new FakeServer(id, startRequest,
+                InferenceServerAddress.of(new IpAddress("192.0.2.11"), nextPort.getAndIncrement())));
+        return server.report();
+    }
+
+    @Override
+    public synchronized void stopInferenceServerInstance(
+            final Worker worker,
+            final ModelInstanceId instanceId
+    ) {
+        answerOrThrow(worker);
+        if (ignoringStops.contains(worker.id())) {
+            return;
+        }
+        if (serversOn(worker.id()).remove(instanceId) != null) {
+            stopped.add(instanceId);
+        }
+    }
+
+    /** An inference server already on {@code worker}, as if started before: running, or in {@code state}. */
+    synchronized void runs(final WorkerId workerId, final ModelInstanceId instanceId, final InstanceState state) {
+        final var server = new FakeServer(instanceId, new InferenceServerStartRequest(InstanceRole.MAIN, new WorkerModelName("qwen3-8b"), 32768,
+                Share.WHOLE, List.of()), InferenceServerAddress.of(new IpAddress("192.0.2.11"), nextPort.getAndIncrement()));
+        server.state = state;
+        if (state == InstanceState.FAILED) {
+            server.failure = "The inference server stopped with exit code 137";
+        }
+        serversOn(workerId).put(instanceId, server);
+    }
+
+    synchronized Set<ModelInstanceId> runningOn(final WorkerId workerId) {
+        return new HashSet<>(serversOn(workerId).keySet());
+    }
+
+    /** {@code worker}'s own decision: its inference server for {@code instanceId} is stopping. */
+    synchronized void stopsByItself(final WorkerId workerId, final ModelInstanceId instanceId) {
+        final var server = serversOn(workerId).get(instanceId);
+        if (server != null) {
+            server.state = InstanceState.STOPPING;
+        }
+    }
+
+    void refuseNextStart(final WorkerId workerId) {
+        refusingNextStart.add(workerId);
+    }
+
+    void ignoreStops(final WorkerId workerId) {
+        ignoringStops.add(workerId);
+    }
+
+    /** The next {@code calls} questions to {@code worker} about one of its inference servers get no answer. */
+    void silenceFor(final WorkerId workerId, final int calls) {
+        silentCalls.put(workerId, new AtomicInteger(calls));
+    }
+
+    void makeUnreachable(final WorkerId workerId) {
+        unreachable.add(workerId);
+    }
+
+    void refuseStarts(final WorkerId workerId) {
+        refusingStarts.add(workerId);
+    }
+
+    void failNextLoad(final WorkerId workerId) {
+        failingNextLoad.add(workerId);
+    }
+
+    List<InferenceServerStartRequest> startRequests() {
+        return new ArrayList<>(startRequests);
+    }
+
+    List<ModelInstanceId> stopped() {
+        return new ArrayList<>(stopped);
+    }
+}
