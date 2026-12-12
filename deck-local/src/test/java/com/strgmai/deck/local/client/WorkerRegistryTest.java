@@ -1,0 +1,143 @@
+package com.strgmai.deck.local.client;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.delete;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.put;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
+import com.strgmai.deck.local.config.LocalProperties;
+import com.strgmai.deck.local.exception.WorkerUnavailableException;
+import com.strgmai.deck.model.Engine;
+import com.strgmai.deck.model.LifecycleState;
+import com.strgmai.deck.model.Worker;
+import com.strgmai.deck.model.WorkerId;
+import com.strgmai.deck.model.WorkerName;
+import com.strgmai.types.ModelInstanceId;
+import com.strgmai.types.Share;
+import com.strgmai.types.WorkerModelName;
+import com.strgmai.worker.api.model.InstanceRole;
+import com.strgmai.worker.api.model.InstanceState;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.io.TempDir;
+
+/** The LOCAL server's adapter to its workers' programs, against a stand-in worker: its key, its answers and its failures. */
+class WorkerRegistryTest {
+    private static final ModelInstanceId INSTANCE_ID = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10"));
+    private static final String INSTANCE_PATH = "/instances/" + INSTANCE_ID;
+    private static final String RUNNING = """
+            {"id": "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10", "role": "main", "model": "qwen3-8b", "share": 1.0, "state": "running",
+             "address": "192.0.2.11:20000", "failure": null, "createdAtMs": 1796774400000}""";
+    private static final String UNKNOWN = "{\"error\": {\"message\": \"Unknown instance\", \"type\": \"not_found\", \"code\": null, \"param\": null}}";
+
+    @RegisterExtension
+    static final WireMockExtension WORKER = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
+
+    @TempDir
+    private Path directory;
+
+    private final WorkerRegistry registry = new WorkerRegistry(new LocalProperties(Duration.ofSeconds(2), Duration.ofSeconds(2), Duration.ofMillis(10),
+            Duration.ofSeconds(1), Duration.ofSeconds(1)));
+    private Worker worker;
+
+    @BeforeEach
+    void aWorkerWithAKeyFile() throws IOException {
+        Files.writeString(directory.resolve("board-1.key"), "the-worker-key\n");
+        worker = new Worker(new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1")), new WorkerName("board-1"), URI.create(WORKER.baseUrl()),
+                directory.resolve("board-1.key"), 14L << 30, LifecycleState.ACTIVE, Map.of(Engine.LLAMA_CPP, directory.resolve("inference.key")));
+    }
+
+    @Test
+    void theWorkersInferenceServersAreListedWithTheKeyFromItsFile() {
+        WORKER.stubFor(get("/instances").willReturn(okJson("{\"instances\": [" + RUNNING + "]}")));
+
+        assertThat(registry.inferenceServerInstances(worker)).singleElement()
+                .satisfies(inferenceServer -> assertThat(inferenceServer.state()).isEqualTo(InstanceState.RUNNING));
+        WORKER.verify(getRequestedFor(urlEqualTo("/instances")).withHeader("Authorization", equalTo("Bearer the-worker-key")));
+    }
+
+    @Test
+    void aReplacedKeyIsUsedFromTheNextCall() throws IOException {
+        WORKER.stubFor(get("/instances").willReturn(okJson("{\"instances\": []}")));
+        registry.inferenceServerInstances(worker);
+
+        Files.writeString(directory.resolve("board-1.key"), "a-new-worker-key");
+        registry.inferenceServerInstances(worker);
+
+        WORKER.verify(getRequestedFor(urlEqualTo("/instances")).withHeader("Authorization", equalTo("Bearer a-new-worker-key")));
+    }
+
+    @Test
+    void anInferenceServerIsReadStartedAndStopped() {
+        WORKER.stubFor(get(INSTANCE_PATH).willReturn(okJson(RUNNING)));
+        WORKER.stubFor(put(INSTANCE_PATH).willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json")
+                .withBody(RUNNING.replace("running", "starting").replace("\"192.0.2.11:20000\"", "null"))));
+        WORKER.stubFor(delete(INSTANCE_PATH).willReturn(aResponse().withStatus(202).withHeader("Content-Type", "application/json")
+                .withBody(RUNNING.replace("running", "stopping").replace("\"192.0.2.11:20000\"", "null"))));
+
+        assertThat(registry.inferenceServerInstance(worker, INSTANCE_ID)).hasValueSatisfying(inferenceServer ->
+                assertThat(inferenceServer.address()).hasToString("192.0.2.11:20000"));
+        assertThat(registry.startInferenceServerInstance(worker, INSTANCE_ID, new InferenceServerStartRequest(InstanceRole.MAIN,
+                new WorkerModelName("qwen3-8b"), 32768, Share.WHOLE, List.of())).state()).isEqualTo(InstanceState.STARTING);
+        registry.stopInferenceServerInstance(worker, INSTANCE_ID);
+    }
+
+    @Test
+    void anInferenceServerTheWorkerDoesntRunIsNoneAndStoppingItChangesNothing() {
+        WORKER.stubFor(get(INSTANCE_PATH).willReturn(aResponse().withStatus(404).withHeader("Content-Type", "application/json").withBody(UNKNOWN)));
+        WORKER.stubFor(delete(INSTANCE_PATH).willReturn(aResponse().withStatus(404).withHeader("Content-Type", "application/json").withBody(UNKNOWN)));
+
+        assertThat(registry.inferenceServerInstance(worker, INSTANCE_ID)).isEmpty();
+        registry.stopInferenceServerInstance(worker, INSTANCE_ID);
+    }
+
+    @Test
+    void aWorkerThatFailsIsUnavailable() {
+        WORKER.stubFor(get("/instances").willReturn(aResponse().withStatus(500).withHeader("Content-Type", "application/json")
+                .withBody("{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"code\": null, \"param\": null}}")));
+
+        assertThatThrownBy(() -> registry.inferenceServerInstances(worker))
+                .isInstanceOf(WorkerUnavailableException.class)
+                .hasMessageStartingWith("Worker board-1 is unavailable: Worker program error 500");
+    }
+
+    @Test
+    void aWorkerWithoutAListIsUnavailable() {
+        WORKER.stubFor(get("/instances").willReturn(aResponse().withStatus(404).withHeader("Content-Type", "application/json").withBody(UNKNOWN)));
+
+        assertThatThrownBy(() -> registry.inferenceServerInstances(worker))
+                .isInstanceOf(WorkerUnavailableException.class)
+                .hasMessage("Worker board-1 is unavailable: its program has no list of inference servers");
+    }
+
+    @Test
+    void aWorkerWhoseKeyFileIsMissingOrEmptyIsUnavailable() throws IOException {
+        Files.delete(directory.resolve("board-1.key"));
+        assertThatThrownBy(() -> registry.inferenceServerInstances(worker))
+                .isInstanceOf(WorkerUnavailableException.class)
+                .hasMessageContaining("can't be read");
+
+        Files.writeString(directory.resolve("board-1.key"), "  \n");
+        assertThatThrownBy(() -> registry.inferenceServerInstances(worker))
+                .isInstanceOf(WorkerUnavailableException.class)
+                .hasMessageContaining("is empty");
+    }
+}
