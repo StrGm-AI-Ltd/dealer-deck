@@ -12,7 +12,9 @@ import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.table;
 
+import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.LifecycleState;
+import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.ProfileId;
@@ -25,6 +27,7 @@ import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.types.YearToSecond;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -76,7 +79,7 @@ public class ModelProfileRepository {
                         .on(childDefinition.PARENT_ID.eq(unavailableDefinitionId))));
         return dslContext.withRecursive(unavailableDefinition)
                 .select(MODEL_PROFILE.NAME, MODEL_DEFINITION.NAME, MODEL_PROFILE.CONTEXT_WINDOW, MODEL_PROFILE.LOADING_TIME,
-                        MODEL_PROFILE.MAX_CONCURRENCY, MODEL_PROFILE.UPSTREAM_MODEL_NAME, PROFILE_PRICE.INPUT_PER_MILLION,
+                        MODEL_PROFILE.MAX_CONCURRENCY, MODEL_PROFILE.UPSTREAM_MODEL_NAME, MODEL_PROFILE.ENGINE, MODEL_PROFILE.MEMORY_BYTES, PROFILE_PRICE.INPUT_PER_MILLION,
                         PROFILE_PRICE.CACHED_INPUT_PER_MILLION, PROFILE_PRICE.OUTPUT_PER_MILLION)
                 .from(MODEL_PROFILE)
                 .join(MODEL_DEFINITION).on(MODEL_DEFINITION.ID.eq(MODEL_PROFILE.MODEL_DEFINITION_ID))
@@ -94,6 +97,12 @@ public class ModelProfileRepository {
                 .fetch(ModelProfileRepository::modelProfile);
     }
 
+    /** A LOCAL profile's engine and memory, which the database keeps set together; null on the EXTERNAL server. */
+    private static @Nullable LocalProfileNeeds localNeeds(final Record profile) {
+        final var engine = profile.get(MODEL_PROFILE.ENGINE);
+        return engine == null ? null : new LocalProfileNeeds(Engine.valueOf(engine), profile.get(MODEL_PROFILE.MEMORY_BYTES));
+    }
+
     // TODO(#104): money amounts with the server's currency, instead of doubles
     private static ModelProfile modelProfile(final Record profile) {
         return new ModelProfile(
@@ -105,7 +114,8 @@ public class ModelProfileRepository {
                 new ModelName(profile.get(MODEL_PROFILE.UPSTREAM_MODEL_NAME)),
                 new TokenPrices(profile.get(PROFILE_PRICE.INPUT_PER_MILLION).doubleValue(),
                         profile.get(PROFILE_PRICE.CACHED_INPUT_PER_MILLION).doubleValue(),
-                        profile.get(PROFILE_PRICE.OUTPUT_PER_MILLION).doubleValue())
+                        profile.get(PROFILE_PRICE.OUTPUT_PER_MILLION).doubleValue()),
+                localNeeds(profile)
         );
     }
 }

@@ -17,7 +17,7 @@ class LeaseRecordTest {
     private static final SessionRef SESSION_REF = new SessionRef("agent-a/s-1");
     private static final TokenPrices PRICES = new TokenPrices(1.0, 0.5, 2.0);
     private static final ModelProfile PROFILE = new ModelProfile(PROFILE_ID, new ModelName("stub/small-a"), 32768, null, null,
-            new ModelName("stub/small-a"), PRICES);
+            new ModelName("stub/small-a"), PRICES, null);
 
     @Test
     void aLeaseGrantedReadyIsReadyAtOnceUnderAShortRandomId() {

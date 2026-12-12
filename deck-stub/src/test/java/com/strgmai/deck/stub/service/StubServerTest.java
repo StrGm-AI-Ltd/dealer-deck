@@ -93,7 +93,7 @@ class StubServerTest {
             final Duration loadingTime
     ) {
         final var modelName = new ModelName("stub/" + profileId);
-        return new ModelProfile(profileId, modelName, contextWindow, loadingTime, null, modelName, TokenPrices.NONE);
+        return new ModelProfile(profileId, modelName, contextWindow, loadingTime, null, modelName, TokenPrices.NONE, null);
     }
 
     private static ModelProfileRepository repositoryOffering(final List<ModelProfile> profiles) {
@@ -181,7 +181,7 @@ class StubServerTest {
     @Test
     void aProfileWithoutALoadStepLoadsAtOnce() {
         final var largeWithoutLoad = new ModelProfile(LARGE, new ModelName("stub/large"), 131072, null, null, new ModelName("stub/large"),
-                TokenPrices.NONE);
+                TokenPrices.NONE, null);
         final var stub = stubOffering(List.of(largeWithoutLoad));
         assertThat(offeredProfile(stub, LARGE).loadingTimeMs()).isNull();
         final var leaseId = stub.acquireLease(LARGE, new SessionRef("agent-a/s-1")).lease().id();
@@ -193,7 +193,7 @@ class StubServerTest {
     void aLeaseCostsItsProfilesPricesAndTheSpendAddsThemUp() throws IOException {
         final var prices = new TokenPrices(1.0, 0, 2.0);
         final var pricedSmallA = new ModelProfile(SMALL_A, new ModelName("stub/small-a"), 32768, Duration.ofSeconds(3), null,
-                new ModelName("stub/small-a"), prices);
+                new ModelName("stub/small-a"), prices, null);
         final var stub = stubOffering(List.of(pricedSmallA));
         assertThat(offeredProfile(stub, SMALL_A).prices().outputPerMTok()).isEqualTo(2.0);
         final var leaseId = stub.acquireLease(SMALL_A, new SessionRef("agent-a/s-1")).lease().id();

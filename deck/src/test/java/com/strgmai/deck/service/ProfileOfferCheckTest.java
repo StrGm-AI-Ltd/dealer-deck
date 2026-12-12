@@ -37,7 +37,7 @@ class ProfileOfferCheckTest {
     @Test
     void aServerThatOffersAProfileDoesnt(final CapturedOutput output) {
         final var small = new ModelProfile(new ProfileId("small-a"), new ModelName("stub/small-a"), 32768, null, null,
-                new ModelName("stub/small-a"), TokenPrices.NONE);
+                new ModelName("stub/small-a"), TokenPrices.NONE, null);
         when(modelProfileRepository.profilesOnOffer(any())).thenReturn(List.of(small));
 
         profileOfferCheck.run(new DefaultApplicationArguments());

@@ -54,10 +54,10 @@ class OpenAiCompatibleServerTest {
     private static final TokenPrices QWEN_PRICES = new TokenPrices(0.1, 0.05, 0.3);
     private static final UpstreamSettings NEBIUS = new UpstreamSettings(ServerType.EXTERNAL, "nebius", URI.create("http://unused/v1/"));
     /** At most one lease at once. */
-    private static final ModelProfile CAPPED = new ModelProfile(QWEN_PROFILE, new ModelName("Qwen3-30B"), 262144, null, 1, QWEN, QWEN_PRICES);
+    private static final ModelProfile CAPPED = new ModelProfile(QWEN_PROFILE, new ModelName("Qwen3-30B"), 262144, null, 1, QWEN, QWEN_PRICES, null);
     /** No limit, and a load step. */
     private static final ModelProfile UNBOUNDED = new ModelProfile(LLAMA_PROFILE, new ModelName("Llama-70B"), 131072, Duration.ofSeconds(2), null,
-            new ModelName("meta/Llama-70B"), new TokenPrices(0.2, 0.1, 0.6));
+            new ModelName("meta/Llama-70B"), new TokenPrices(0.2, 0.1, 0.6), null);
     private static final String CREDENTIAL = "Bearer provider-key";
     private static final ChatRequest CHAT_REQUEST = ChatRequest.parse("{\"stream\": true, \"messages\": [{\"role\": \"user\", \"content\": \"" + "x".repeat(40) + "\"}]}", JSON);
     private static final String CHUNK = "data: {\"choices\":[{\"delta\":{\"content\":\"" + "y".repeat(20) + "\"}}]}\n\n";
@@ -172,7 +172,7 @@ class OpenAiCompatibleServerTest {
     @Test
     void aLeaseKeepsThePricesInForceWhenItWasGranted() throws IOException {
         final var leaseId = lease(QWEN_PROFILE, "agent-a/s-1");
-        offer(new ModelProfile(QWEN_PROFILE, CAPPED.modelName(), CAPPED.contextWindow(), null, 1, QWEN, new TokenPrices(1.0, 1.0, 1.0)));
+        offer(new ModelProfile(QWEN_PROFILE, CAPPED.modelName(), CAPPED.contextWindow(), null, 1, QWEN, new TokenPrices(1.0, 1.0, 1.0), null));
         relay(leaseId, ProviderChatStreams.of(CHUNK + USAGE + DONE));
         assertThat(server.state().spendUsd()).isEqualTo(QWEN_PRICES.costUsd(1000, 200, 500));
         assertThat(server.modelProfiles().profiles().getFirst().prices().inputPerMTok()).isEqualTo(1.0);

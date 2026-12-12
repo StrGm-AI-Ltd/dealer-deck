@@ -150,7 +150,7 @@ class AbstractDeckServerTest {
     }
 
     private static ModelProfile profile(final ProfileId profileId, final TokenPrices prices) {
-        return new ModelProfile(profileId, new ModelName(profileId.value()), 32768, null, null, new ModelName(profileId.value()), prices);
+        return new ModelProfile(profileId, new ModelName(profileId.value()), 32768, null, null, new ModelName(profileId.value()), prices, null);
     }
 
     private static List<LeaseId> ids(final List<LeaseSnapshot> leases) {

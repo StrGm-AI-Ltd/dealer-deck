@@ -16,6 +16,7 @@ import org.jspecify.annotations.Nullable;
  * @param maxConcurrency the most leases it allows at once; null for no limit
  * @param upstreamModelName the provider's own name for the model, which never leaves DECK
  * @param prices the prices in force, per million tokens, in the server's currency
+ * @param localNeeds the engine and memory it needs on the LOCAL server; null on the EXTERNAL one
  */
 public record ModelProfile(
         ProfileId id,
@@ -24,5 +25,6 @@ public record ModelProfile(
         @Nullable Duration loadingTime,
         @Nullable Integer maxConcurrency,
         ModelName upstreamModelName,
-        TokenPrices prices
+        TokenPrices prices,
+        @Nullable LocalProfileNeeds localNeeds
 ) {}

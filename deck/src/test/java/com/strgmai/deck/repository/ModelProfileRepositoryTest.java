@@ -7,6 +7,8 @@ import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.strgmai.deck.model.Engine;
+import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.ProfileId;
@@ -70,7 +72,7 @@ class ModelProfileRepositoryTest {
         insertPrice(profileId, LAST_MONTH, NEBIUS_PRICES);
 
         assertThat(repository.profilesOnOffer(NOW)).containsExactly(new ModelProfile(new ProfileId(NEBIUS_QWEN), new ModelName(QWEN),
-                CONTEXT_WINDOW, Duration.ofSeconds(90), 2, new ModelName("Qwen/Qwen3-30B-A3B-Instruct-2507"), NEBIUS_PRICES));
+                CONTEXT_WINDOW, Duration.ofSeconds(90), 2, new ModelName("Qwen/Qwen3-30B-A3B-Instruct-2507"), NEBIUS_PRICES, null));
     }
 
     @Test
@@ -83,6 +85,23 @@ class ModelProfileRepositoryTest {
                     assertThat(profile.loadingTime()).isNull();
                     assertThat(profile.maxConcurrency()).isNull();
                 });
+    }
+
+    @Test
+    void aLocalProfileReadsBackWithTheEngineAndMemoryItNeeds() {
+        final var profileId = insertProfile("boards/qwen3-8b");
+        TestDatabase.dslContext()
+                .update(MODEL_PROFILE)
+                .set(MODEL_PROFILE.ENGINE, "LLAMA_CPP")
+                .set(MODEL_PROFILE.MEMORY_BYTES, 6L << 30)
+                .where(MODEL_PROFILE.ID.eq(profileId))
+                .execute();
+        insertPrice(profileId, LAST_MONTH, NEBIUS_PRICES);
+        insertPrice(insertProfile(NEBIUS_QWEN), LAST_MONTH, NEBIUS_PRICES);
+
+        assertThat(repository.profilesOnOffer(NOW))
+                .extracting(ModelProfile::localNeeds)
+                .containsExactly(new LocalProfileNeeds(Engine.LLAMA_CPP, 6L << 30), null);
     }
 
     @Test

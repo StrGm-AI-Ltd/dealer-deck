@@ -40,7 +40,7 @@ class ProviderClientTest {
         final var providerClient = new ProviderClient(nebius, new UpstreamProperties(2, 1), JSON);
         final var chatRequest = ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON);
         final var qwen = new ModelProfile(new ProfileId("nebius/Qwen3"), new ModelName("Qwen3"), 32768, null, null, new ModelName("Qwen/Qwen3"),
-                TokenPrices.NONE);
+                TokenPrices.NONE, null);
         assertThatThrownBy(() -> providerClient.openChatStream("Bearer key", qwen, chatRequest))
                 .isInstanceOfSatisfying(ProviderErrorException.class, error -> {
                     assertThat(error.reason()).isEqualTo(Reason.UNREADABLE);
