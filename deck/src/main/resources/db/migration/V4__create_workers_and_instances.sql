@@ -10,8 +10,8 @@ CREATE TABLE deck.worker (
     -- a deployment's migrations give each worker a fixed id, so a database rebuilt from them has the same ones
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     name text NOT NULL,
-    -- the program's base URL
-    address text NOT NULL CHECK (address ~ '^https?://'),
+    -- the program's base URL: plain HTTP, as on the boards' LAN, or HTTPS
+    address text NOT NULL CHECK (address ~ '^(http|https)://'),
     -- the file the program's key is read from
     key_ref text NOT NULL,
     -- the memory its models can use in all; its free memory is this less the parts of the instances on it that have a lease

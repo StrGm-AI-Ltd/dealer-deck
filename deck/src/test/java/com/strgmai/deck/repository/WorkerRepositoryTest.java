@@ -65,6 +65,23 @@ class WorkerRepositoryTest {
     }
 
     @Test
+    void aWorkersAddressIsPlainHttpOrHttps() {
+        insertWorker(BOARD_1_ID, "board-1", "ACTIVE");
+        TestDatabase.dslContext()
+                .insertInto(WORKER)
+                .set(WORKER.ID, BOARD_2_ID)
+                .set(WORKER.NAME, "board-2")
+                .set(WORKER.ADDRESS, "https://192.0.2.12:8083")
+                .set(WORKER.KEY_REF, "/etc/deck/board-2.key")
+                .set(WORKER.MEMORY_BYTES, BOARD_MEMORY)
+                .execute();
+
+        assertThat(repository.workers())
+                .extracting(Worker::address)
+                .containsExactly(URI.create("http://192.0.2.11:8083"), URI.create("https://192.0.2.12:8083"));
+    }
+
+    @Test
     void aWorkersAddressIsAUrl() {
         assertThatThrownBy(() -> TestDatabase.dslContext()
                 .insertInto(WORKER)
