@@ -359,9 +359,17 @@ public class LocalServer extends AbstractDeckServer {
             final RuntimeException exception
     ) {
         final @Nullable ModelInstanceId instanceId;
-        final @Nullable LeaseRecord lease;
         synchronized (lock) {
             instanceId = instance.id();
+        }
+        log.warn("An instance of {} on worker {} failed to start: {}", profile.id(), worker.name(), exception.getMessage(), exception);
+        if (instanceId != null) {
+            stopAndRecordTheEnd(worker, instanceId);
+        }
+        // the record is settled first, so a lease seen failed never has its instance recorded as starting; the instance
+        // stays busy until then, so reconciliation leaves it alone
+        final @Nullable LeaseRecord lease;
+        synchronized (lock) {
             lease = instance.lease();
             capacity.remove(instance);
             if (lease != null) {
@@ -369,11 +377,13 @@ public class LocalServer extends AbstractDeckServer {
             }
             victims.forEach(LiveInstance::finishWork);
         }
-        log.warn("An instance of {} on worker {} failed to start{}: {}", profile.id(), worker.name(), lease == null ? "" : ", and so did lease " + lease.id(),
-                exception.getMessage(), exception);
-        if (instanceId == null) {
-            return;
+        if (lease != null) {
+            log.warn("Lease {} on {} failed with its instance", lease.id(), profile.id());
         }
+    }
+
+    /** Stops an instance that failed to start, and records its end; what fails is left to reconciliation. */
+    private void stopAndRecordTheEnd(final Worker worker, final ModelInstanceId instanceId) {
         try {
             workerPrograms.stopInferenceServerInstance(worker, instanceId);
         } catch (WorkerUnavailableException stopFailure) {
