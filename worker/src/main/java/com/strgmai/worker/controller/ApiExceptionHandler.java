@@ -26,6 +26,7 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import tools.jackson.core.JacksonException;
 import tools.jackson.core.exc.StreamReadException;
 
 /**
@@ -79,10 +80,22 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             final HttpStatusCode status,
             final WebRequest request
     ) {
-        final var message = exception.getMostSpecificCause() instanceof StreamReadException ? "The request body isn't valid JSON"
-                : "The request body is missing, or doesn't match the expected schema";
+        if (exception.getMostSpecificCause() instanceof StreamReadException) {
+            log.warn("Refused {}: the body isn't valid JSON", request.getDescription(false));
+            return errorResponse(status, INVALID_REQUEST, "The request body isn't valid JSON", null);
+        }
+        final var field = fieldIn(exception);
+        final var message = field == null ? "The request body is missing, or doesn't match the expected schema"
+                : "The request body's " + field + " doesn't match the expected schema";
         log.warn("Refused {}: {}", request.getDescription(false), message);
-        return errorResponse(status, INVALID_REQUEST, message, null);
+        return errorResponse(status, INVALID_REQUEST, message, field);
+    }
+
+    /** The top-level field the body couldn't be read at, such as a helper's malformed address, if Jackson says. */
+    private static @Nullable String fieldIn(final HttpMessageNotReadableException exception) {
+        return exception.getCause() instanceof JacksonException jacksonException && !jacksonException.getPath().isEmpty()
+                ? jacksonException.getPath().getFirst().getPropertyName()
+                : null;
     }
 
     /** A path variable that isn't what the document says, such as an instance id that isn't a UUID. */

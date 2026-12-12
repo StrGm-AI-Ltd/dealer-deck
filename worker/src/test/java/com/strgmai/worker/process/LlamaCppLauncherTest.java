@@ -4,7 +4,8 @@ import static com.strgmai.worker.WorkerFixtures.QWEN_8B;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import com.strgmai.types.InstanceId;
+import com.strgmai.types.ModelInstanceId;
+import com.strgmai.types.IpAddress;
 import com.strgmai.worker.FakeLlamaCpp;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.config.WorkerProperties;
@@ -29,7 +30,7 @@ import org.junit.jupiter.api.io.TempDir;
 /** The launcher starts real processes, here the fake servers, and finds them again by their id and start time. */
 class LlamaCppLauncherTest {
     private static final Duration WAIT = Duration.ofSeconds(10);
-    private static final InstanceId INSTANCE = new InstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10"));
+    private static final ModelInstanceId INSTANCE = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10"));
 
     @TempDir
     private Path directory;
@@ -45,7 +46,7 @@ class LlamaCppLauncherTest {
 
     private WorkerProperties properties(final @Nullable Path libraryPath) {
         FakeLlamaCpp.writeInto(directory);
-        return new WorkerProperties(directory.resolve("worker.key"), directory.resolve("inference.key"), "127.0.0.1", new Link("127.0.0.1", 1),
+        return new WorkerProperties(directory.resolve("worker.key"), directory.resolve("inference.key"), new IpAddress("127.0.0.1"), new Link(new IpAddress("127.0.0.1"), 1),
                 new Gpu(1, 1, 1.0, List.of(directory.resolve("used")), null), 1,
                 new LlamaCpp(directory.resolve("llama-server"), directory.resolve("rpc-server"), libraryPath, List.of("env")),
                 new PortRange(8100, 8109), new PortRange(50052, 50061), directory.resolve("instances.json"), directory.resolve("logs"),

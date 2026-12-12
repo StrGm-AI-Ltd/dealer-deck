@@ -4,6 +4,7 @@ import static com.strgmai.worker.WorkerFixtures.GPU_MEMORY_BYTES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.strgmai.types.IpAddress;
 import com.strgmai.worker.WorkerFixtures;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
 import com.strgmai.worker.model.WorkerResources;
@@ -41,7 +42,7 @@ class WorkerStatusServiceTest {
         final var gttUsed = Files.writeString(directory.resolve("mem_info_gtt_used"), "1073741824");
 
         assertThat(serviceReading(List.of(vramUsed, gttUsed), null).resources()).isEqualTo(new WorkerResources(GPU_MEMORY_BYTES,
-                GPU_MEMORY_BYTES - 536_870_912L - 1_073_741_824L, 448_000_000_000L, 14.0, "10.0.0.1", 662_500_000L, 1_500_000_000L));
+                GPU_MEMORY_BYTES - 536_870_912L - 1_073_741_824L, 448_000_000_000L, 14.0, new IpAddress("10.0.0.1"), 662_500_000L, 1_500_000_000L));
     }
 
     /** On unified memory, the GPU's counters don't see what the system uses: what it has available caps the free memory. */

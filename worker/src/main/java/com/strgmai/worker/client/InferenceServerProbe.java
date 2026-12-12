@@ -1,5 +1,7 @@
 package com.strgmai.worker.client;
 
+import com.strgmai.types.InferenceServerAddress;
+import com.strgmai.types.IpAddress;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.config.WorkerProperties;
 import java.io.IOException;
@@ -36,21 +38,17 @@ public class InferenceServerProbe implements ReadinessProbe {
     }
 
     @Override
-    public boolean isReady(
-            final InstanceRole role,
-            final String host,
-            final int port
-    ) {
+    public boolean isReady(final InstanceRole role, final IpAddress host, final int port) {
         return switch (role) {
             case MAIN -> answersHealth(host, port);
             case HELPER -> acceptsConnection(host, port);
         };
     }
 
-    private boolean answersHealth(final String host, final int port) {
+    private boolean answersHealth(final IpAddress host, final int port) {
         try {
             return restClient.get()
-                    .uri(URI.create("http://" + host + ":" + port + "/health"))
+                    .uri(URI.create("http://" + InferenceServerAddress.of(host, port) + "/health"))
                     .retrieve()
                     .toBodilessEntity()
                     .getStatusCode()
@@ -62,9 +60,10 @@ public class InferenceServerProbe implements ReadinessProbe {
         }
     }
 
-    private boolean acceptsConnection(final String host, final int port) {
+    private boolean acceptsConnection(final IpAddress host, final int port) {
         try (var socket = new Socket()) {
-            socket.connect(new InetSocketAddress(host, port), (int) properties.probeTimeout().toMillis());
+            // a literal, so it's parsed, never looked up
+            socket.connect(new InetSocketAddress(host.value(), port), (int) properties.probeTimeout().toMillis());
             return true;
         } catch (IOException exception) {
             // not listening yet: asked again at the next interval

@@ -1,0 +1,287 @@
+package com.strgmai.deck.local.client;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.delete;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.put;
+import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static java.lang.System.nanoTime;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
+import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import com.strgmai.api.contract.ApiContract;
+import com.strgmai.deck.local.client.config.WorkerEndpoint;
+import com.strgmai.deck.local.client.config.WorkerTimeouts;
+import com.strgmai.deck.local.client.exception.UnknownInferenceServerException;
+import com.strgmai.deck.local.client.exception.WorkerConnectionException;
+import com.strgmai.deck.local.client.exception.WorkerContractException;
+import com.strgmai.deck.local.client.exception.InferenceServerConflictException;
+import com.strgmai.deck.local.client.exception.WorkerResponseException;
+import com.strgmai.deck.local.client.model.InferenceServer;
+import com.strgmai.deck.local.client.model.HelperServer;
+import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
+import com.strgmai.deck.local.client.model.WorkerResources;
+import com.strgmai.types.InferenceServerAddress;
+import com.strgmai.types.ModelInstanceId;
+import com.strgmai.types.IpAddress;
+import com.strgmai.types.Share;
+import com.strgmai.types.WorkerModelName;
+import com.strgmai.worker.api.model.InstanceRole;
+import com.strgmai.worker.api.model.InstanceState;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+
+/** DECK's client of a worker's program, against a stand-in that answers as worker.yaml says, checked against the document. */
+class WorkerClientTest {
+    private static final Duration TIMEOUT = Duration.ofSeconds(5);
+    private static final WorkerTimeouts TIMEOUTS = new WorkerTimeouts(TIMEOUT, TIMEOUT);
+    private static final Duration SHORT = Duration.ofMillis(300);
+    private static final int SLOW_ANSWER_MILLIS = 8000;
+    /** An address in a range no network routes (RFC 5737's TEST-NET-1), so a connection to it is never accepted. */
+    private static final String UNROUTABLE_URL = "http://192.0.2.1:80";
+    /** A port nothing listens on, so a connection to it is refused at once. */
+    private static final String CLOSED_PORT_URL = "http://127.0.0.1:1";
+    private static final String WORKER_KEY = "the-worker-key";
+    private static final ModelInstanceId INSTANCE_ID = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10"));
+    private static final String INSTANCE_PATH = "/instances/" + INSTANCE_ID;
+    private static final WorkerModelName QWEN = new WorkerModelName("qwen4-35b-a3b");
+    private static final Instant CREATED_AT = Instant.ofEpochMilli(1796774400000L);
+    private static final String STARTING = """
+            {"id": "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10", "role": "main", "model": "qwen4-35b-a3b", "share": 0.55, "state": "starting",
+             "address": null, "failure": null, "createdAtMs": 1796774400000}""";
+    private static final String RUNNING = """
+            {"id": "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10", "role": "main", "model": "qwen4-35b-a3b", "share": 0.55, "state": "running",
+             "address": "192.0.2.11:8100", "failure": null, "createdAtMs": 1796774400000}""";
+
+    @RegisterExtension
+    static final WireMockExtension WORKER = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
+
+    private final WorkerClient workerClient = new WorkerClient(new WorkerEndpoint(WORKER.baseUrl(), WORKER_KEY), TIMEOUTS);
+    /** A test that stubs a response the document doesn't allow, on purpose, to see how the client copes, turns this off. */
+    private boolean responsesFollowTheContract = true;
+
+    @AfterEach
+    void everyRequestAndResponseFollowsTheContract() {
+        WORKER.getAllServeEvents().forEach(served -> {
+            final var request = served.getRequest();
+            final var headers = new LinkedHashMap<String, String>();
+            request.getHeaders().all().forEach(header -> headers.put(header.key(), header.firstValue()));
+            final var body = request.getBodyAsString();
+            ApiContract.WORKER.assertRequest(request.getMethod().getName(), request.getUrl(), headers, body.isEmpty() ? null : body);
+            if (!responsesFollowTheContract) {
+                return;
+            }
+            final var response = served.getResponse();
+            final var contentType = response.getHeaders().getContentTypeHeader();
+            final var responseBody = response.getBodyAsString();
+            ApiContract.WORKER.assertResponse(request.getMethod().getName(), request.getUrl(), response.getStatus(),
+                    contentType.isPresent() ? contentType.mimeTypePart() : null, responseBody.isEmpty() ? null : responseBody);
+        });
+    }
+
+    @Test
+    void theResourcesAreReadWithTheWorkersKey() {
+        WORKER.stubFor(get("/status").willReturn(okJson("""
+                {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
+                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}""")));
+
+        assertThat(workerClient.workerResources()).isEqualTo(new WorkerResources(16294871040L, 15728640000L, 448000000000L, 14.0, new IpAddress("192.0.2.11"), 662500000L,
+                1500000000L));
+        WORKER.verify(getRequestedFor(urlEqualTo("/status")).withHeader("Authorization", equalTo("Bearer " + WORKER_KEY)));
+    }
+
+    @Test
+    void theInferenceServersAreListed() {
+        WORKER.stubFor(get("/instances").willReturn(okJson("{\"instances\": [" + RUNNING + "]}")));
+
+        assertThat(workerClient.inferenceServerInstances()).containsExactly(new InferenceServer(INSTANCE_ID, InstanceRole.MAIN, QWEN, new Share(0.55), InstanceState.RUNNING,
+                new InferenceServerAddress("192.0.2.11:8100"), null, CREATED_AT));
+    }
+
+    @Test
+    void aFailedInferenceServerSaysWhy() {
+        WORKER.stubFor(get(INSTANCE_PATH).willReturn(okJson("""
+                {"id": "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10", "role": "main", "model": "qwen4-35b-a3b", "share": 0.55, "state": "failed",
+                 "address": null, "failure": "The inference server stopped with exit code 137", "createdAtMs": 1796774400000}""")));
+
+        assertThat(workerClient.inferenceServerInstance(INSTANCE_ID))
+                .extracting(InferenceServer::state, InferenceServer::address, InferenceServer::failure)
+                .containsExactly(InstanceState.FAILED, null, "The inference server stopped with exit code 137");
+    }
+
+    @Test
+    void anInferenceServerTheWorkerDoesntRunIsUnknown() {
+        WORKER.stubFor(get(INSTANCE_PATH).willReturn(error(404,
+                "{\"error\": {\"message\": \"Unknown instance: " + INSTANCE_ID + "\", \"type\": \"not_found\", \"code\": null, \"param\": null}}")));
+
+        assertThatThrownBy(() -> workerClient.inferenceServerInstance(INSTANCE_ID))
+                .isInstanceOf(UnknownInferenceServerException.class)
+                .extracting(exception -> ((WorkerResponseException) exception).status())
+                .isEqualTo(404);
+    }
+
+    @Test
+    void aSplitModelsMainPartStartsWithItsHelpers() {
+        WORKER.stubFor(put(INSTANCE_PATH).willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json")
+                .withHeader("Location", INSTANCE_PATH).withBody(STARTING)));
+
+        final var inferenceServer = workerClient.startInferenceServerInstance(INSTANCE_ID, new InferenceServerStartRequest(InstanceRole.MAIN, QWEN, 65536, new Share(0.55),
+                List.of(new HelperServer(new InferenceServerAddress("192.0.2.12:50052"), new Share(0.45)))));
+
+        assertThat(inferenceServer.state()).isEqualTo(InstanceState.STARTING);
+        WORKER.verify(putRequestedFor(urlEqualTo(INSTANCE_PATH)).withRequestBody(equalToJson("""
+                {"role": "main", "model": "qwen4-35b-a3b", "contextWindow": 65536, "share": 0.55,
+                 "helpers": [{"address": "192.0.2.12:50052", "share": 0.45}]}""")));
+    }
+
+    @Test
+    void aHelperStartsWithoutAContextWindowOrHelpers() {
+        WORKER.stubFor(put(INSTANCE_PATH).willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json")
+                .withHeader("Location", INSTANCE_PATH).withBody(STARTING.replace("\"main\"", "\"helper\"").replace("0.55", "0.45"))));
+
+        final var inferenceServer = workerClient.startInferenceServerInstance(INSTANCE_ID, new InferenceServerStartRequest(InstanceRole.HELPER, QWEN, null, new Share(0.45), List.of()));
+
+        assertThat(inferenceServer.role()).isEqualTo(InstanceRole.HELPER);
+        WORKER.verify(putRequestedFor(urlEqualTo(INSTANCE_PATH)).withRequestBody(equalToJson("""
+                {"role": "helper", "model": "qwen4-35b-a3b", "share": 0.45}""")));
+    }
+
+    @Test
+    void anInferenceServerStartedTheSameWayIsReturnedUnchanged() {
+        WORKER.stubFor(put(INSTANCE_PATH).willReturn(okJson(RUNNING)));
+
+        assertThat(workerClient.startInferenceServerInstance(INSTANCE_ID, new InferenceServerStartRequest(InstanceRole.MAIN, QWEN, 65536, new Share(0.55), List.of())).state())
+                .isEqualTo(InstanceState.RUNNING);
+    }
+
+    @Test
+    void anInferenceServerStartedDifferentlyIsAConflict() {
+        WORKER.stubFor(put(INSTANCE_PATH).willReturn(error(409, "{\"error\": {\"message\": \"Instance " + INSTANCE_ID
+                + " was started differently\", \"type\": \"instance_conflict\", \"code\": null, \"param\": null}}")));
+
+        assertThatThrownBy(() -> workerClient.startInferenceServerInstance(INSTANCE_ID, new InferenceServerStartRequest(InstanceRole.MAIN, QWEN, 65536, Share.WHOLE, List.of())))
+                .isInstanceOf(InferenceServerConflictException.class)
+                .extracting(exception -> ((WorkerResponseException) exception).body())
+                .asString()
+                .contains("instance_conflict");
+    }
+
+    @Test
+    void anInferenceServerIsStopped() {
+        WORKER.stubFor(delete(INSTANCE_PATH).willReturn(aResponse().withStatus(202).withHeader("Content-Type", "application/json")
+                .withBody(STARTING.replace("starting", "stopping"))));
+
+        assertThat(workerClient.stopInferenceServerInstance(INSTANCE_ID).state()).isEqualTo(InstanceState.STOPPING);
+    }
+
+    @Test
+    void stoppingAnInferenceServerTheWorkerDoesntRunIsUnknown() {
+        WORKER.stubFor(delete(INSTANCE_PATH).willReturn(error(404,
+                "{\"error\": {\"message\": \"Unknown instance: " + INSTANCE_ID + "\", \"type\": \"not_found\", \"code\": null, \"param\": null}}")));
+
+        assertThatThrownBy(() -> workerClient.stopInferenceServerInstance(INSTANCE_ID)).isInstanceOf(UnknownInferenceServerException.class);
+    }
+
+    @Test
+    void aRefusedKeyIsAResponseErrorWithItsStatus() {
+        WORKER.stubFor(get("/instances").willReturn(error(401,
+                "{\"error\": {\"message\": \"Missing or invalid worker key\", \"type\": \"authentication_error\", \"code\": null, \"param\": null}}")
+                .withHeader("WWW-Authenticate", "Bearer")));
+
+        assertThatThrownBy(workerClient::inferenceServerInstances)
+                .isExactlyInstanceOf(WorkerResponseException.class)
+                .hasMessage("Worker program error 401");
+    }
+
+    @Test
+    void aWorkerThatCantBeReachedIsAConnectionFailure() {
+        final var nowhere = new WorkerClient(new WorkerEndpoint(CLOSED_PORT_URL, WORKER_KEY), TIMEOUTS);
+
+        assertThatThrownBy(nowhere::workerResources)
+                .isInstanceOf(WorkerConnectionException.class)
+                .hasMessage("Worker program at " + CLOSED_PORT_URL + " unreachable, or it didn't answer in time");
+    }
+
+    /** A worker that doesn't answer in time is as good as unreachable: DECK isn't held up. */
+    @Test
+    void aWorkerThatDoesntAnswerInTimeFails() {
+        WORKER.stubFor(get("/instances").willReturn(okJson("{\"instances\": []}").withFixedDelay(SLOW_ANSWER_MILLIS)));
+        final var impatient = new WorkerClient(new WorkerEndpoint(WORKER.baseUrl(), WORKER_KEY), new WorkerTimeouts(TIMEOUT, SHORT));
+
+        assertThatThrownBy(impatient::inferenceServerInstances).isInstanceOf(WorkerConnectionException.class);
+    }
+
+    /** Connecting to an address nothing answers on gives up after the connect timeout. */
+    @Test
+    void aWorkerThatDoesntAcceptTheConnectionInTimeFails() {
+        // a first call loads the HTTP stack and warms up WireMock, so the time measured is only the connection attempt's
+        WORKER.stubFor(get("/instances").willReturn(okJson("{\"instances\": []}")));
+        workerClient.inferenceServerInstances();
+        final var nowhere = new WorkerClient(new WorkerEndpoint(UNROUTABLE_URL, WORKER_KEY), new WorkerTimeouts(SHORT, TIMEOUT));
+        final var started = nanoTime();
+
+        assertThatThrownBy(nowhere::inferenceServerInstances).isInstanceOf(WorkerConnectionException.class);
+        assertThat(Duration.ofNanos(nanoTime() - started)).isLessThan(TIMEOUT);
+    }
+
+    @Test
+    void anAnswerWithoutABodyIsOutsideTheContract() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get(INSTANCE_PATH).willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")));
+
+        assertThatThrownBy(() -> workerClient.inferenceServerInstance(INSTANCE_ID))
+                .isInstanceOf(WorkerContractException.class)
+                .hasMessage("Worker program at " + WORKER.baseUrl() + " answered outside its contract: no body");
+    }
+
+    @Test
+    void anAnswerThatDoesntParseIsOutsideTheContract() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get("/instances").willReturn(okJson("{\"instances\": [")));
+
+        assertThatThrownBy(workerClient::inferenceServerInstances).isInstanceOf(WorkerContractException.class);
+    }
+
+    /** A state a newer worker adds, which this client doesn't know, is outside the contract it was built for. */
+    @Test
+    void anUnknownStateIsOutsideTheContract() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get(INSTANCE_PATH).willReturn(okJson(RUNNING.replace("\"running\"", "\"paused\""))));
+
+        assertThatThrownBy(() -> workerClient.inferenceServerInstance(INSTANCE_ID)).isInstanceOf(WorkerContractException.class);
+    }
+
+    @Test
+    void aShareOutsideItsBoundsIsOutsideTheContract() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get(INSTANCE_PATH).willReturn(okJson(RUNNING.replace("0.55", "1.5"))));
+
+        assertThatThrownBy(() -> workerClient.inferenceServerInstance(INSTANCE_ID))
+                .isInstanceOf(WorkerContractException.class)
+                .rootCause()
+                .hasMessage("A share must be above 0 and at most 1, not 1.5");
+    }
+
+    @Test
+    void anEndpointNeverShowsItsKey() {
+        assertThat(new WorkerEndpoint(WORKER.baseUrl(), WORKER_KEY)).hasToString(WORKER.baseUrl());
+    }
+
+    private static ResponseDefinitionBuilder error(final int status, final String body) {
+        return aResponse().withStatus(status).withHeader("Content-Type", "application/json").withBody(body);
+    }
+}

@@ -2,7 +2,7 @@ package com.strgmai.worker.controller;
 
 import static org.springframework.http.HttpStatus.ACCEPTED;
 
-import com.strgmai.types.InstanceId;
+import com.strgmai.types.ModelInstanceId;
 import com.strgmai.worker.api.model.Instance;
 import com.strgmai.worker.api.model.InstanceStart;
 import com.strgmai.worker.api.model.Instances;
@@ -41,13 +41,13 @@ public class WorkerApiController implements StatusApi, InstancesApi {
     }
 
     @Override
-    public ResponseEntity<Instance> getInstance(final InstanceId instanceId) {
+    public ResponseEntity<Instance> getInstance(final ModelInstanceId instanceId) {
         return ResponseEntity.ok(WorkerApiMapper.instance(instanceService.instance(instanceId)));
     }
 
     @Override
     public ResponseEntity<Instance> startInstance(
-            final InstanceId instanceId,
+            final ModelInstanceId instanceId,
             final InstanceStart instanceStart
     ) {
         final var started = instanceService.start(instanceId, WorkerApiMapper.instanceRequest(InstanceStartChecks.checked(instanceStart)));
@@ -57,7 +57,7 @@ public class WorkerApiController implements StatusApi, InstancesApi {
     }
 
     @Override
-    public ResponseEntity<Instance> stopInstance(final InstanceId instanceId) {
+    public ResponseEntity<Instance> stopInstance(final ModelInstanceId instanceId) {
         return ResponseEntity.status(ACCEPTED).body(WorkerApiMapper.instance(instanceService.stop(instanceId)));
     }
 }

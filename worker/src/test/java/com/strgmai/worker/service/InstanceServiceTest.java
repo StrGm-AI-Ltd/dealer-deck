@@ -9,7 +9,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
-import com.strgmai.types.InstanceId;
+import com.strgmai.types.InferenceServerAddress;
+import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.WorkerFixtures;
 import com.strgmai.worker.api.model.InstanceRole;
@@ -55,11 +56,11 @@ import tools.jackson.databind.json.JsonMapper;
 class InstanceServiceTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration WAIT = Duration.ofSeconds(5);
-    private static final InstanceId FIRST = instanceId(1);
-    private static final InstanceId SECOND = instanceId(2);
+    private static final ModelInstanceId FIRST = instanceId(1);
+    private static final ModelInstanceId SECOND = instanceId(2);
     private static final InstanceRequest SMALL_MODEL = new InstanceRequest(InstanceRole.MAIN, QWEN_8B, 32768, 1.0, List.of());
     private static final InstanceRequest SPLIT_MAIN = new InstanceRequest(InstanceRole.MAIN, QWEN_35B, 65536, 0.55,
-            List.of(new HelperRef("10.0.0.2:50052", 0.45)));
+            List.of(new HelperRef(new InferenceServerAddress("10.0.0.2:50052"), 0.45)));
     private static final InstanceRequest HELPER = new InstanceRequest(InstanceRole.HELPER, QWEN_35B, null, 0.45, List.of());
 
     @TempDir
@@ -81,15 +82,15 @@ class InstanceServiceTest {
         return new InstanceService(properties, launcher, readinessProbe, new InstanceStore(properties, JSON));
     }
 
-    private static InstanceId instanceId(final int number) {
-        return new InstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d" + String.format("%02d", number)));
+    private static ModelInstanceId instanceId(final int number) {
+        return new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d" + String.format("%02d", number)));
     }
 
-    private void awaitState(final InstanceId instanceId, final InstanceState state) {
+    private void awaitState(final ModelInstanceId instanceId, final InstanceState state) {
         await().atMost(WAIT).untilAsserted(() -> assertThat(service.instance(instanceId).state()).isEqualTo(state));
     }
 
-    private void awaitGone(final InstanceId instanceId) {
+    private void awaitGone(final ModelInstanceId instanceId) {
         await().atMost(WAIT).untilAsserted(() -> assertThatThrownBy(() -> service.instance(instanceId)).isInstanceOf(UnknownInstanceException.class));
     }
 
@@ -104,7 +105,7 @@ class InstanceServiceTest {
         ready.set(true);
 
         awaitState(FIRST, InstanceState.RUNNING);
-        assertThat(service.instance(FIRST).address()).isEqualTo("192.0.2.11:" + FIRST_MAIN_PORT);
+        assertThat(service.instance(FIRST).address()).hasToString("192.0.2.11:" + FIRST_MAIN_PORT);
         assertThat(service.instances()).extracting(snapshot -> snapshot.id()).containsExactly(FIRST);
     }
 
@@ -131,7 +132,7 @@ class InstanceServiceTest {
         service.start(FIRST, HELPER);
 
         awaitState(FIRST, InstanceState.RUNNING);
-        assertThat(service.instance(FIRST).address()).isEqualTo("10.0.0.1:" + FIRST_HELPER_PORT);
+        assertThat(service.instance(FIRST).address()).hasToString("10.0.0.1:" + FIRST_HELPER_PORT);
     }
 
     @Test
@@ -254,7 +255,7 @@ class InstanceServiceTest {
         service = restartedService();
 
         assertThat(service.instance(FIRST).state()).isEqualTo(InstanceState.RUNNING);
-        assertThat(service.instance(FIRST).address()).isEqualTo("192.0.2.11:" + FIRST_MAIN_PORT);
+        assertThat(service.instance(FIRST).address()).hasToString("192.0.2.11:" + FIRST_MAIN_PORT);
         assertThat(service.instance(SECOND).state()).isEqualTo(InstanceState.FAILED);
         assertThat(service.instance(SECOND).failure()).isEqualTo("The inference server stopped while the worker wasn't running");
         launcher.process(FIRST).end(9);
@@ -339,13 +340,13 @@ class InstanceServiceTest {
         assertThat(service.instance(FIRST).state()).isEqualTo(InstanceState.STARTING);
     }
 
-    private record Launch(InstanceId instanceId, InstanceRequest request, int port) {}
+    private record Launch(ModelInstanceId instanceId, InstanceRequest request, int port) {}
 
     /** Starts fake servers, and finds those still alive by their id and start time, as the real launcher does. */
     private static final class FakeLauncher implements InferenceServerLauncher {
         final List<Launch> started = new CopyOnWriteArrayList<>();
         final Map<Long, FakeProcess> processes = new ConcurrentHashMap<>();
-        final Map<InstanceId, FakeProcess> latestByInstance = new ConcurrentHashMap<>();
+        final Map<ModelInstanceId, FakeProcess> latestByInstance = new ConcurrentHashMap<>();
         final Map<Long, Launch> launchesByPid = new ConcurrentHashMap<>();
         final List<Long> foundPids = new CopyOnWriteArrayList<>();
         private final AtomicLong nextPid = new AtomicLong(1000);
@@ -354,7 +355,7 @@ class InstanceServiceTest {
 
         @Override
         public InferenceServerProcess start(
-                final InstanceId instanceId,
+                final ModelInstanceId instanceId,
                 final InstanceRequest request,
                 final int port
         ) throws IOException {
@@ -396,7 +397,7 @@ class InstanceServiceTest {
             return unrelated;
         }
 
-        FakeProcess process(final InstanceId instanceId) {
+        FakeProcess process(final ModelInstanceId instanceId) {
             return requireNonNull(latestByInstance.get(instanceId), "a started instance's process");
         }
     }

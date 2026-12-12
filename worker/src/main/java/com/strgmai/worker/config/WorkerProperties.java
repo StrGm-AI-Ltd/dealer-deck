@@ -1,5 +1,6 @@
 package com.strgmai.worker.config;
 
+import com.strgmai.types.IpAddress;
 import com.strgmai.types.WorkerModelName;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -16,7 +17,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *
  * @param keyFile the file holding the worker's own key, which only its DECK server has
  * @param inferenceKeyFile the file holding the key its main instances answer to
- * @param host the address a main instance listens on, and reports
+ * @param host the IP address a main instance listens on, and reports
  * @param link the link a split model's parts reach each other on, where helpers listen
  * @param gpu what the worker reports of its GPU
  * @param storageReadBytesPerSecond how fast the drive that holds the models reads them, measured beforehand
@@ -34,7 +35,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 public record WorkerProperties(
         Path keyFile,
         Path inferenceKeyFile,
-        String host,
+        IpAddress host,
         Link link,
         Gpu gpu,
         long storageReadBytesPerSecond,
@@ -51,7 +52,7 @@ public record WorkerProperties(
         @DefaultValue Map<WorkerModelName, WorkerModel> models
 ) {
     /** The link a worker uses for inference: its address on it, and its speed each way, measured beforehand. */
-    public record Link(String address, long bytesPerSecond) {}
+    public record Link(IpAddress address, long bytesPerSecond) {}
 
     /**
      * The GPU: the memory models can use, its bandwidth and performance, measured beforehand, and what says how much

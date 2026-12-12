@@ -4,6 +4,7 @@ import static com.strgmai.worker.WorkerFixtures.QWEN_35B;
 import static com.strgmai.worker.WorkerFixtures.QWEN_8B;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.worker.WorkerFixtures;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.model.HelperRef;
@@ -29,7 +30,7 @@ class LlamaCppCommandsTest {
     @Test
     void aSplitModelsMainPartNamesItsHelpersButNeverTheShares() {
         final var request = new InstanceRequest(InstanceRole.MAIN, QWEN_35B, 65536, 0.55,
-                List.of(new HelperRef("10.0.0.2:50052", 0.25), new HelperRef("10.0.0.3:50052", 0.2)));
+                List.of(new HelperRef(new InferenceServerAddress("10.0.0.2:50052"), 0.25), new HelperRef(new InferenceServerAddress("10.0.0.3:50052"), 0.2)));
 
         final var command = LlamaCppCommands.command(WorkerFixtures.properties(DIRECTORY), request, 8101);
 

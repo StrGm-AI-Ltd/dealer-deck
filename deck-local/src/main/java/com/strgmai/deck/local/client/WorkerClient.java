@@ -1,0 +1,187 @@
+package com.strgmai.deck.local.client;
+
+import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
+import static org.springframework.http.HttpHeaders.AUTHORIZATION;
+import static org.springframework.http.HttpStatus.CONFLICT;
+import static org.springframework.http.HttpStatus.NOT_FOUND;
+
+import com.strgmai.deck.local.client.config.WorkerEndpoint;
+import com.strgmai.deck.local.client.config.WorkerTimeouts;
+import com.strgmai.deck.local.client.exception.UnknownInferenceServerException;
+import com.strgmai.deck.local.client.exception.WorkerConnectionException;
+import com.strgmai.deck.local.client.exception.WorkerContractException;
+import com.strgmai.deck.local.client.exception.InferenceServerConflictException;
+import com.strgmai.deck.local.client.exception.WorkerResponseException;
+import com.strgmai.deck.local.client.model.InferenceServer;
+import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
+import com.strgmai.deck.local.client.model.WorkerResources;
+import com.strgmai.types.ModelInstanceId;
+import com.strgmai.types.Share;
+import com.strgmai.util.AuthorizationHeaders;
+import com.strgmai.worker.api.client.InstancesApi;
+import com.strgmai.worker.api.client.StatusApi;
+import com.strgmai.worker.api.model.Instance;
+import com.strgmai.worker.api.model.InstanceHelper;
+import com.strgmai.worker.api.model.InstanceStart;
+import com.strgmai.worker.api.model.WorkerStatus;
+import java.time.Instant;
+import java.util.List;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.client.support.RestClientAdapter;
+import org.springframework.web.service.invoker.HttpServiceProxyFactory;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * DECK's client of one worker's program (worker.yaml), which starts, lists and stops inference servers on its board,
+ * with the worker's own key. Each worker gets its own, with its own HTTP client. Its failures are its own exceptions:
+ * {@link WorkerConnectionException}, {@link WorkerContractException} for an answer outside worker.yaml, and
+ * {@link WorkerResponseException} with its subclasses for an unknown inference server and a conflicting start.
+ */
+public final class WorkerClient {
+    private static final Logger log = LoggerFactory.getLogger(WorkerClient.class);
+    /**
+     * Leaves a field without a value out, as worker.yaml expects: a helper has no context window, and a model on one
+     * worker has no helpers, and neither may be null. A field a newer worker adds is ignored.
+     */
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder()
+            .changeDefaultPropertyInclusion(inclusion -> inclusion.withValueInclusion(NON_NULL))
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .build();
+
+    private final WorkerEndpoint endpoint;
+    private final InstancesApi instancesApi;
+    private final StatusApi statusApi;
+
+    public WorkerClient(final WorkerEndpoint endpoint, final WorkerTimeouts timeouts) {
+        this.endpoint = endpoint;
+        // HttpURLConnection, as the worker's own readiness probe: the JDK's HttpClient brings a TLS stack and a selector
+        // thread for plain HTTP calls on the LAN
+        final var requests = new SimpleClientHttpRequestFactory();
+        requests.setConnectTimeout(timeouts.connect());
+        requests.setReadTimeout(timeouts.read());
+        final var restClient = RestClient.builder()
+                .requestFactory(requests)
+                .configureMessageConverters(converters -> converters.withJsonConverter(new JacksonJsonHttpMessageConverter(JSON_MAPPER)))
+                .baseUrl(endpoint.baseUrl())
+                .defaultHeader(AUTHORIZATION, AuthorizationHeaders.forApiKey(endpoint.workerKey()))
+                .build();
+        final var apis = HttpServiceProxyFactory.builderFor(RestClientAdapter.create(restClient)).build();
+        this.instancesApi = apis.createClient(InstancesApi.class);
+        this.statusApi = apis.createClient(StatusApi.class);
+    }
+
+    /** What the worker has for models: its GPU memory and how much is free, its link to the other boards, and its storage. */
+    public WorkerResources workerResources() {
+        return call(statusApi::getWorkerStatus, WorkerClient::workerResources);
+    }
+
+    private static WorkerResources workerResources(final WorkerStatus workerStatus) {
+        final var gpu = workerStatus.getGpu();
+        return new WorkerResources(gpu.getMemoryBytes(), gpu.getFreeMemoryBytes(), gpu.getMemoryBandwidthBytesPerSecond(), gpu.getFp16Teraflops(),
+                workerStatus.getLink().getAddress(), workerStatus.getLink().getBytesPerSecond(), workerStatus.getStorage().getReadBytesPerSecond());
+    }
+
+    /** Every inference server the worker runs, starting or stopping, each with the id of the model instance it's a part of. */
+    public List<InferenceServer> inferenceServerInstances() {
+        return call(instancesApi::listInstances, instances -> instances.getInstances().stream()
+                .map(WorkerClient::inferenceServer)
+                .toList());
+    }
+
+    /**
+     * The inference server the worker runs for model instance {@code instanceId}. Throws
+     * {@link UnknownInferenceServerException} if it runs none.
+     */
+    public InferenceServer inferenceServerInstance(final ModelInstanceId instanceId) {
+        return call(() -> instancesApi.getInstance(instanceId), WorkerClient::inferenceServer);
+    }
+
+    /**
+     * Starts an inference server for model instance {@code instanceId} as {@code startRequest} says, without waiting
+     * for its model to load; if the worker already runs one for it, started the same way, that one is returned
+     * unchanged, so a start whose answer was lost can be repeated. Throws {@link InferenceServerConflictException} if it
+     * was started differently. After a {@link WorkerConnectionException}, whether it started is unknown: repeat the
+     * start, or read it with {@link #inferenceServerInstance}.
+     */
+    public InferenceServer startInferenceServerInstance(
+            final ModelInstanceId instanceId,
+            final InferenceServerStartRequest startRequest
+    ) {
+        final var inferenceServer = call(() -> instancesApi.startInstance(instanceId, instanceStart(startRequest)), WorkerClient::inferenceServer);
+        log.debug("Worker {} is starting the {} part of instance {}: {}, share {}", endpoint, startRequest.role().getValue(), instanceId, startRequest.model(),
+                startRequest.share());
+        return inferenceServer;
+    }
+
+    /**
+     * Stops the inference server for model instance {@code instanceId}, whatever its state, without waiting: it's
+     * stopping until its memory is free, then it's gone. Throws {@link UnknownInferenceServerException} if the worker runs
+     * none. After a
+     * {@link WorkerConnectionException}, whether it's stopping is unknown: repeat the stop, which changes nothing the
+     * second time.
+     */
+    public InferenceServer stopInferenceServerInstance(final ModelInstanceId instanceId) {
+        final var inferenceServer = call(() -> instancesApi.stopInstance(instanceId), WorkerClient::inferenceServer);
+        log.debug("Worker {} is stopping its part of instance {}", endpoint, instanceId);
+        return inferenceServer;
+    }
+
+    private static InstanceStart instanceStart(final InferenceServerStartRequest startRequest) {
+        // no helpers rather than an empty list, as the document's examples show it
+        final var helpers = startRequest.helpers().isEmpty() ? null : startRequest.helpers().stream()
+                .map(helper -> new InstanceHelper(helper.address(), helper.share().value()))
+                .toList();
+        return new InstanceStart(startRequest.role(), startRequest.model())
+                .contextWindow(startRequest.contextWindow())
+                .share(startRequest.share().value())
+                .helpers(helpers);
+    }
+
+    private static InferenceServer inferenceServer(final Instance instance) {
+        return new InferenceServer(instance.getId(), instance.getRole(), instance.getModel(), new Share(instance.getShare()), instance.getState(),
+                instance.getAddress(), instance.getFailure(), Instant.ofEpochMilli(instance.getCreatedAtMs()));
+    }
+
+    /**
+     * Makes a request and maps its body, turning an error status, a connection failure, and an answer outside worker.yaml
+     * into this client's exceptions.
+     */
+    private <B, T> T call(final Supplier<ResponseEntity<B>> request, final Function<B, T> mapper) {
+        try {
+            final var body = request.get().getBody();
+            if (body == null) {
+                throw new WorkerContractException(endpoint.baseUrl(), "no body");
+            }
+            return mapper.apply(body);
+        } catch (RestClientResponseException exception) {
+            throw responseException(exception.getStatusCode().value(), exception.getResponseBodyAsString());
+        } catch (ResourceAccessException exception) {
+            throw new WorkerConnectionException(endpoint.baseUrl(), exception);
+        } catch (RestClientException | IllegalArgumentException exception) {
+            // a body that doesn't parse, or a value worker.yaml doesn't allow, such as a share above 1 or a state a newer
+            // program adds; the mapper's microtypes throw IllegalArgumentException
+            throw new WorkerContractException(endpoint.baseUrl(), exception);
+        }
+    }
+
+    private static WorkerResponseException responseException(final int status, final String body) {
+        if (status == NOT_FOUND.value()) {
+            return new UnknownInferenceServerException(status, body);
+        }
+        if (status == CONFLICT.value()) {
+            return new InferenceServerConflictException(status, body);
+        }
+        return new WorkerResponseException(status, body);
+    }
+}
