@@ -48,6 +48,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
@@ -89,6 +90,8 @@ public class LocalServer extends AbstractDeckServer {
     private final WorkerPrograms workerPrograms;
     /** The workers and their instances. Guarded by {@link #lock}, as the leases are. */
     private final LocalCapacity capacity = new LocalCapacity();
+    /** The profiles already warned about for lacking their engine and memory: DEALER reads the offer every few seconds. */
+    private final Set<ProfileId> warnedWithoutNeeds = ConcurrentHashMap.newKeySet();
 
     public LocalServer(
             final DeckProperties properties,
@@ -111,13 +114,28 @@ public class LocalServer extends AbstractDeckServer {
     @Override
     protected ModelProfile profileOnOffer(final ProfileId profileId) {
         return modelProfileRepository.profileOnOffer(profileId, now())
-                .filter(profile -> profile.localNeeds() != null)
+                .filter(this::hasLocalNeeds)
                 .orElseThrow(() -> new UnknownProfileException(profileId));
+    }
+
+    /**
+     * Whether {@code profile} says which engine it needs and how much memory, so a worker can be chosen for it. One that
+     * doesn't is hidden, with a warning the first time, so an operator learns why it isn't offered.
+     */
+    private boolean hasLocalNeeds(final ModelProfile profile) {
+        if (profile.localNeeds() != null) {
+            return true;
+        }
+        if (warnedWithoutNeeds.add(profile.id())) {
+            log.warn("Profile {} isn't offered: it doesn't say which engine it needs and how much memory, so no worker can be chosen for it",
+                    profile.id());
+        }
+        return false;
     }
 
     private List<OfferedProfile> offeredProfiles() {
         final var profiles = modelProfileRepository.profilesOnOffer(now()).stream()
-                .filter(profile -> profile.localNeeds() != null)
+                .filter(this::hasLocalNeeds)
                 .toList();
         synchronized (lock) {
             return profiles.stream()

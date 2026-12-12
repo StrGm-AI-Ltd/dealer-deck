@@ -41,16 +41,21 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The LOCAL server, over its real repositories on PostgreSQL and simulated workers' programs: where a lease's instance
  * goes, how it starts, fails and ends, and how reconciliation brings DECK's records in line with the boards.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class LocalServerTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration WAIT = Duration.ofSeconds(10);
@@ -476,6 +481,18 @@ class LocalServerTest {
         assertThat(offered(SMALL).readiness()).isEqualTo(Readiness.UNLOADED);
         assertThat(server.state().profiles()).hasSize(3);
         assertThatThrownBy(() -> server.acquireLease(EXTERNAL, SESSION_A)).isInstanceOf(UnknownProfileException.class);
+    }
+
+    /** A LOCAL profile whose deployment left out its engine and memory is hidden, and the log says why, once. */
+    @Test
+    void aProfileWithoutItsNeedsIsHiddenWithOneWarning(final CapturedOutput output) {
+        server.modelProfiles();
+        server.state();
+        assertThatThrownBy(() -> server.acquireLease(EXTERNAL, SESSION_A)).isInstanceOf(UnknownProfileException.class);
+
+        final var warning = "Profile " + EXTERNAL + " isn't offered: it doesn't say which engine it needs and how much memory";
+        assertThat(output.getOut()).contains("WARN").contains(warning);
+        assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
     }
 
     @Test
