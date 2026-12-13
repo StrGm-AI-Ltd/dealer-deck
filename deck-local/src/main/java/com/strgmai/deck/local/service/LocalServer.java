@@ -168,6 +168,7 @@ public class LocalServer extends AbstractDeckServer {
     }
 
     /** {@code profile} as DEALER sees it: loaded while an instance of it runs. Under the lock. */
+    // TODO(#171): the free leases, and the mark of a profile that needs several workers
     private OfferedProfile offeredProfile(final ModelProfile profile) {
         return new OfferedProfile(profile.id(), profile.modelName(), null, profile.contextWindow(), null,
                 capacity.isLoaded(profile.id()) ? LOADED : UNLOADED,
@@ -194,6 +195,7 @@ public class LocalServer extends AbstractDeckServer {
         }
         final var placement = capacity.placementFor(needs)
                 .orElseThrow(() -> new LeaseConflictException("No worker has room for " + profile.id(), capacity.leasesInTheWay(needs)));
+        // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
         final var lease = registerLease(profile, sessionRef, LOADING);
         final var instance = capacity.reserve(placement, profile.id(), needs.memoryBytes(), lease, now());
         log.info("Lease {} on {} gets a new instance on worker {}, after stopping {} idle ones", lease.id(), profile.id(), placement.worker().name(),

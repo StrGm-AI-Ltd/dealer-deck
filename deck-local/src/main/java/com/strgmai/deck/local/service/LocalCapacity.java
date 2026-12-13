@@ -123,6 +123,7 @@ final class LocalCapacity {
     }
 
     /** A free instance of {@code profileId} for a new lease, on active workers only: the one unused longest. */
+    // TODO(#171): prefer the instance the lease's session used last
     Optional<LiveModelInstance> freeInstanceOf(final ProfileId profileId) {
         return instances.stream()
                 .filter(instance -> instance.profileId().equals(profileId) && instance.isFree() && isOnActiveWorkers(instance))
@@ -166,6 +167,7 @@ final class LocalCapacity {
      * Where a new instance that needs {@code needs} goes: the first candidate worker with that much memory free;
      * otherwise the first on which stopping idle instances, the one unused longest first, would free it.
      */
+    // TODO(#171): as few workers as it can, then the fewest models in use, not the first with room
     Optional<Placement> placementFor(final LocalProfileNeeds needs) {
         final var candidates = candidatesFor(needs);
         final var withRoom = candidates.stream()
