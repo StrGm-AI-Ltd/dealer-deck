@@ -161,7 +161,7 @@ final class LocalCapacity {
             final Instant now
     ) {
         placement.victims().forEach(victim -> {
-            victim.moveTo(ModelInstanceState.STOPPING);
+            victim.setState(ModelInstanceState.STOPPING);
             victim.startWork();
         });
         final var instance = LiveModelInstance.planned(profileId, new ModelInstancePart(placement.worker().id(), InstanceRole.MAIN, memoryBytes, Share.WHOLE),

@@ -226,7 +226,7 @@ public class LocalServer extends AbstractDeckServer {
             }
             modelInstanceRepository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, now());
             synchronized (lock) {
-                instance.moveTo(ModelInstanceState.STARTING);
+                instance.setState(ModelInstanceState.STARTING);
             }
             log.info("Instance {} of {} is starting on worker {}", instanceId, profile.id(), worker.name());
             startOnWorker(worker, instanceId, startRequest(profile));
@@ -308,7 +308,7 @@ public class LocalServer extends AbstractDeckServer {
     ) {
         modelInstanceRepository.markModelInstanceRunning(instanceId, address);
         synchronized (lock) {
-            instance.moveTo(ModelInstanceState.RUNNING);
+            instance.setState(ModelInstanceState.RUNNING);
             final var lease = instance.lease();
             if (lease != null) {
                 markReady(lease);

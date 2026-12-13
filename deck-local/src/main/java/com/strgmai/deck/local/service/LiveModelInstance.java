@@ -148,7 +148,7 @@ final class LiveModelInstance {
         id = newId;
     }
 
-    void moveTo(final ModelInstanceState newState) {
+    void setState(final ModelInstanceState newState) {
         state = newState;
     }
 
