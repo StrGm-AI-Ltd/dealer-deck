@@ -47,7 +47,7 @@ class LocalCapacityTest {
 
     @Test
     void aNewInstanceGoesOnTheFirstActiveBoardRunningItsEngineWithRoom() {
-        capacity.replace(List.of(worker(BOARD_1, "board-1", LifecycleState.DISABLED, true), worker(BOARD_2, "board-2", LifecycleState.ACTIVE, true)),
+        refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.DISABLED, true), worker(BOARD_2, "board-2", LifecycleState.ACTIVE, true)),
                 List.of());
 
         assertThat(capacity.placementFor(SIX_GIB)).hasValueSatisfying(placement -> {
@@ -58,7 +58,7 @@ class LocalCapacityTest {
 
     @Test
     void aBoardWithoutTheEngineOrTooSmallTakesNothing() {
-        capacity.replace(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, false)), List.of());
+        refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, false)), List.of());
 
         assertThat(capacity.placementFor(SIX_GIB)).isEmpty();
         assertThat(capacity.placementFor(new LocalProfileNeeds(Engine.LLAMA_CPP, 20 * GIB))).isEmpty();
@@ -68,7 +68,7 @@ class LocalCapacityTest {
     void anInstanceWithALeaseKeepsItsMemoryAndIdleOnesAreStoppedTheOneUnusedLongestFirst() {
         final var recentlyUsed = record(1, SMALL, EARLIER, LATER);
         final var unusedLongest = record(2, SMALL, EARLIER, EARLIER);
-        capacity.replace(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(recentlyUsed, unusedLongest));
+        refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(recentlyUsed, unusedLongest));
 
         // 14 GiB, with two idle 6 GiB instances: one must go for 6 GiB more, and both for 10
         assertThat(capacity.placementFor(SIX_GIB).orElseThrow().victims())
@@ -81,14 +81,15 @@ class LocalCapacityTest {
         capacity.freeInstanceOf(SMALL).orElseThrow().attach(lease(SMALL));
         capacity.freeInstanceOf(SMALL).orElseThrow().attach(lease(SMALL));
         assertThat(capacity.placementFor(SIX_GIB)).isEmpty();
-        assertThat(capacity.leasesInTheWay(SIX_GIB)).hasSize(2);
+        // ending one of the two leases is enough
+        assertThat(capacity.leasesInTheWay(SIX_GIB)).hasSize(1);
     }
 
     @Test
     void aLeaseReusesTheFreeInstanceOfItsProfileUnusedLongest() {
         final var recentlyUsed = record(1, SMALL, EARLIER, LATER);
         final var unusedLongest = record(2, SMALL, EARLIER, null);
-        capacity.replace(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(recentlyUsed, unusedLongest, record(3, LARGE, EARLIER, null)));
+        refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(recentlyUsed, unusedLongest, record(3, LARGE, EARLIER, null)));
 
         assertThat(capacity.freeInstanceOf(SMALL)).map(LiveModelInstance::id).contains(unusedLongest.id());
         assertThat(capacity.freeInstanceOf(new ProfileId("boards/other"))).isEmpty();
@@ -97,7 +98,7 @@ class LocalCapacityTest {
     @Test
     void aReservationMarksItsVictimsStoppingAndEveryoneBusy() {
         final var idle = record(1, SMALL, EARLIER, null);
-        capacity.replace(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(idle, record(2, SMALL, EARLIER, null)));
+        refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(idle, record(2, SMALL, EARLIER, null)));
         final var placement = capacity.placementFor(TEN_GIB).orElseThrow();
         final var lease = lease(LARGE);
 
@@ -117,14 +118,14 @@ class LocalCapacityTest {
     void aRefreshKeepsWorkUnderWayAndLeasesAndReturnsTheLeasesOfInstancesThatHaveGone() {
         final var kept = record(1, SMALL, EARLIER, null);
         final var gone = record(2, LARGE, EARLIER, null);
-        capacity.replace(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(kept, gone));
+        refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(kept, gone));
         final var keptLease = lease(SMALL);
         final var goneLease = lease(LARGE);
         capacity.freeInstanceOf(SMALL).orElseThrow().attach(keptLease);
         capacity.freeInstanceOf(LARGE).orElseThrow().attach(goneLease);
         final var underWay = capacity.reserve(new Placement(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true), List.of()), SMALL, 6 * GIB, lease(SMALL), NOW);
 
-        final var goneLeases = capacity.replace(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(running(kept)));
+        final var goneLeases = refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(running(kept)));
 
         assertThat(goneLeases).containsExactly(goneLease);
         assertThat(capacity.instances()).contains(underWay);
@@ -133,21 +134,156 @@ class LocalCapacityTest {
         assertThat(capacity.isLoaded(LARGE)).isFalse();
     }
 
+    /** One left stopping with nothing under way, as a make-room stop that timed out leaves it, holds its memory (#401). */
     @Test
-    void anInstanceTakesItsRecordsStateOnlyWhenItsFurtherAlong() {
-        final var instance = LiveModelInstance.fromRecord(running(record(1, SMALL, EARLIER, null)));
+    void anInstanceThatIsNeitherIdleNorLeasedKeepsItsMemory() {
+        refresh(List.of(board1()), List.of(stopping(record(1, LARGE, EARLIER, null))));
 
-        instance.catchUpWith(ModelInstanceState.STARTING);
+        assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
+        assertThat(capacity.placementFor(new LocalProfileNeeds(Engine.LLAMA_CPP, 4 * GIB))).isPresent();
+    }
+
+    /** 14 GiB, with 6 GiB stopping and 6 GiB idle: stopping the idle one frees 8 GiB, not 10, so nothing is placed (#401). */
+    @Test
+    void idleInstancesThatWouldntFreeEnoughAreLeftRunning() {
+        refresh(List.of(board1()), List.of(stopping(record(1, SMALL, EARLIER, null)), running(record(2, SMALL, EARLIER, null))));
+
+        assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
+    }
+
+    /** A start that finished after reconciliation read the records isn't undone by them (#406). */
+    @Test
+    void aRefreshLeavesAnInstanceChangedSinceTheRecordsWereReadAsTheServerKnowsIt() {
+        final var starting = record(1, SMALL, EARLIER, null);
+        refresh(List.of(board1()), List.of(starting));
+        final var readAfter = capacity.lastChange();
+        final var instance = capacity.instances().getFirst();
+        instance.setState(ModelInstanceState.RUNNING);
+
+        capacity.replace(List.of(board1()), List.of(starting), readAfter);
         assertThat(instance.state()).isEqualTo(ModelInstanceState.RUNNING);
-        instance.catchUpWith(ModelInstanceState.STOPPED);
-        assertThat(instance.state()).isEqualTo(ModelInstanceState.STOPPED);
-        assertThat(instance.isFree()).isFalse();
-        assertThat(instance.isIdle()).isFalse();
+
+        // records read after every change are taken as they are
+        refresh(List.of(board1()), List.of(stopping(starting)));
+        assertThat(instance.state()).isEqualTo(ModelInstanceState.STOPPING);
+    }
+
+    /** A start whose work finished after the records were read counts as a change: its record may not show it yet (#406). */
+    @Test
+    void anInstanceWhoseWorkFinishedSinceTheRecordsWereReadIsLeftAsTheServerKnowsIt() {
+        final var starting = record(1, SMALL, EARLIER, null);
+        refresh(List.of(board1()), List.of(starting));
+        final var instance = capacity.instances().getFirst();
+        instance.startWork();
+        instance.setState(ModelInstanceState.RUNNING);
+        final var readAfter = capacity.lastChange();
+        instance.finishWork();
+
+        capacity.replace(List.of(board1()), List.of(starting), readAfter);
+
+        assertThat(instance.state()).isEqualTo(ModelInstanceState.RUNNING);
+    }
+
+    /** An instance a failed start removed after reconciliation read the records isn't added back from them (#406). */
+    @Test
+    void aRefreshDoesntBringBackAnInstanceRemovedSinceTheRecordsWereRead() {
+        final var failed = record(1, SMALL, EARLIER, null);
+        refresh(List.of(board1()), List.of(failed));
+        final var readAfter = capacity.lastChange();
+        capacity.remove(capacity.instances().getFirst());
+
+        capacity.replace(List.of(board1()), List.of(failed), readAfter);
+
+        assertThat(capacity.instances()).isEmpty();
+    }
+
+    /** A victim marked stopping whose stop was never asked for, after a failed make-room, is in line with its record again (#404). */
+    @Test
+    void aRefreshBringsAnInstanceThatDriftedFromItsRecordBackInLine() {
+        final var victimRecord = running(record(1, LARGE, EARLIER, null));
+        refresh(List.of(board1()), List.of(victimRecord));
+        final var placement = capacity.placementFor(TEN_GIB).orElseThrow();
+        final var reserved = capacity.reserve(placement, LARGE, 10 * GIB, lease(LARGE), NOW);
+        // the make-room failed before it reached the victim
+        capacity.remove(reserved);
+        placement.victims().getFirst().finishWork();
+
+        refresh(List.of(board1()), List.of(victimRecord));
+
+        assertThat(capacity.instances()).singleElement()
+                .satisfies(instance -> {
+                    assertThat(instance.state()).isEqualTo(ModelInstanceState.RUNNING);
+                    assertThat(instance.isIdle()).isTrue();
+                });
+    }
+
+    /** Board 1 holds two 6 GiB leases and board 2 one 10 GiB lease: ending board 2's alone makes room for 10 GiB (#405). */
+    @Test
+    void theLeasesInTheWayAreTheFewestOnOneBoard() {
+        refresh(List.of(board1(), board2()), List.of(running(record(1, SMALL, EARLIER, null)), running(record(2, SMALL, EARLIER, null)),
+                onBoard2(running(record(3, LARGE, EARLIER, null)))));
+        capacity.instances().forEach(instance -> instance.attach(lease(instance.profileId())));
+        final var largeLease = capacity.instances().stream()
+                .filter(instance -> instance.profileId().equals(LARGE))
+                .findFirst()
+                .map(LiveModelInstance::lease)
+                .orElseThrow();
+
+        assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
+        assertThat(capacity.leasesInTheWay(TEN_GIB)).containsExactly(largeLease.id());
+    }
+
+    /** 14 GiB with a 6 GiB lease and a 6 GiB idle instance: ending the lease and stopping both frees 10 GiB (#405). */
+    @Test
+    void theLeasesInTheWayCountTheIdleInstancesThatWouldBeStoppedToo() {
+        refresh(List.of(board1()), List.of(running(record(1, SMALL, EARLIER, null)), running(record(2, SMALL, EARLIER, null))));
+        capacity.instances().getFirst().attach(lease(SMALL));
+
+        assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
+        assertThat(capacity.leasesInTheWay(TEN_GIB)).hasSize(1);
+    }
+
+    /** A lease whose instance is still loading frees nothing when it ends, so it isn't named (#405). */
+    @Test
+    void aLeaseWhoseInstanceIsStillLoadingIsntInTheWay() {
+        refresh(List.of(board1()), List.of());
+        capacity.reserve(new Placement(board1(), List.of()), LARGE, 10 * GIB, lease(LARGE), NOW);
+
+        assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
+        assertThat(capacity.leasesInTheWay(TEN_GIB)).isEmpty();
+    }
+
+    /** A profile needing more than any board has fits nowhere, and no lease's end would help (#405). */
+    @Test
+    void aProfileNoBoardCanHoldFitsNowhereAndNamesNoLeases() {
+        refresh(List.of(board1()), List.of(running(record(1, SMALL, EARLIER, null))));
+        capacity.instances().getFirst().attach(lease(SMALL));
+        final var twentyGib = new LocalProfileNeeds(Engine.LLAMA_CPP, 20 * GIB);
+
+        assertThat(capacity.fitsOneWorker(twentyGib)).isFalse();
+        assertThat(capacity.fitsOneWorker(TEN_GIB)).isTrue();
+        assertThat(capacity.leasesInTheWay(twentyGib)).isEmpty();
+    }
+
+    /** An instance on a disabled board takes no new lease, and reconciliation is to take it off the board (#407). */
+    @Test
+    void anInstanceOnADisabledBoardTakesNoNewLeaseAndIsToLeaveIt() {
+        final var instanceRecord = running(record(1, SMALL, EARLIER, null));
+        refresh(List.of(board1()), List.of(instanceRecord));
+        assertThat(capacity.freeInstanceOf(SMALL)).isPresent();
+        assertThat(capacity.onDisabledWorkers()).isEmpty();
+
+        refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.DISABLED, true)), List.of(instanceRecord));
+
+        assertThat(capacity.freeInstanceOf(SMALL)).isEmpty();
+        assertThat(capacity.onDisabledWorkers())
+                .extracting(LiveModelInstance::id)
+                .containsExactly(instanceRecord.id());
     }
 
     @Test
     void anEndedLeaseFreesItsInstanceAndRecordsItsUse() {
-        capacity.replace(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(record(1, SMALL, EARLIER, null)));
+        refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(record(1, SMALL, EARLIER, null)));
         final var instance = capacity.freeInstanceOf(SMALL).orElseThrow();
         instance.attach(lease(SMALL));
 
@@ -155,7 +291,34 @@ class LocalCapacityTest {
 
         assertThat(instance.isFree()).isTrue();
         assertThat(instance.lastUsedAt()).isEqualTo(NOW);
-        assertThat(instance.holdsMemory()).isFalse();
+        assertThat(instance.isIdle()).isTrue();
+    }
+
+    /** Reconciliation's refresh, with records read after every change so far. */
+    private List<LeaseRecord> refresh(
+            final List<Worker> workers,
+            final List<ModelInstance> records
+    ) {
+        return capacity.replace(workers, records, capacity.lastChange());
+    }
+
+    private static Worker board1() {
+        return worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true);
+    }
+
+    private static Worker board2() {
+        return worker(BOARD_2, "board-2", LifecycleState.ACTIVE, true);
+    }
+
+    private static ModelInstance stopping(final ModelInstance record) {
+        return new ModelInstance(record.id(), record.profileId(), ModelInstanceState.STOPPING, null, record.createdAt(), record.lastUsedAt(), null,
+                record.parts());
+    }
+
+    private static ModelInstance onBoard2(final ModelInstance record) {
+        final var part = record.parts().getFirst();
+        return new ModelInstance(record.id(), record.profileId(), record.state(), record.address(), record.createdAt(), record.lastUsedAt(),
+                record.stoppedAt(), List.of(new ModelInstancePart(BOARD_2, part.role(), part.memoryBytes(), part.share())));
     }
 
     private static Worker worker(

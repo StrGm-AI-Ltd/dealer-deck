@@ -17,6 +17,14 @@ public enum ModelInstanceState {
         return nextStates().contains(next);
     }
 
+    /** Whether an instance in this state can serve a lease: it runs, or it's on its way there. */
+    public boolean canServe() {
+        return switch (this) {
+            case PLANNED, STARTING, RUNNING -> true;
+            case STOPPING, STOPPED -> false;
+        };
+    }
+
     /** The states the domain model's state machine lets an instance in this state move to: a new state must say. */
     private Set<ModelInstanceState> nextStates() {
         return switch (this) {

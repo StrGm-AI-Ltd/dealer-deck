@@ -1,36 +1,54 @@
 package com.strgmai.deck.local.service;
 
+import static com.strgmai.deck.model.LifecycleState.ACTIVE;
+import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
+import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.util.Comparator.comparing;
+import static java.util.Comparator.comparingInt;
+import static java.util.Comparator.comparingLong;
+import static java.util.Objects.requireNonNull;
 
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstancePart;
-import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ProfileId;
 import com.strgmai.types.Share;
-import com.strgmai.worker.api.model.InstanceRole;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The LOCAL server's view of its workers and the instances on them, and where a new instance goes (the domain model's
  * "Choosing workers for a lease", without splits in v0.6: #171). Not thread-safe: the server's lock guards it. It never
  * reads the database or calls a worker, so a decision and the reservation it makes happen together.
+ * <p>
+ * A worker's memory is free, idle or taken: an idle instance (no lease, nothing under way, starting or running) is the
+ * only kind that may be stopped to make room. Any other holds its memory, including one left stopping, which keeps it
+ * until reconciliation finds it gone.
  */
 final class LocalCapacity {
+    private static final Logger log = LoggerFactory.getLogger(LocalCapacity.class);
+
+    private final ChangeCounter changes = new ChangeCounter();
     private List<Worker> workers = List.of();
     private final List<LiveModelInstance> instances = new ArrayList<>();
+    /** The change at which each instance removed lately went: records read before then don't bring it back. */
+    private final Map<ModelInstanceId, Long> removedAt = new HashMap<>();
 
     List<Worker> workers() {
         return workers;
@@ -40,27 +58,44 @@ final class LocalCapacity {
         return List.copyOf(instances);
     }
 
+    /** The number of the latest change to this view, which reconciliation notes before it reads the records. */
+    long lastChange() {
+        return changes.last();
+    }
+
     /**
-     * Takes the workers and the live instances' records as reconciliation left them. Instances under way are kept as the
-     * server knows them, and known ones keep their leases. Returns the leases whose instances have gone.
+     * Takes the workers, and the live instances' records, which reconciliation read once change {@code readAfter} had
+     * happened. An instance with work under way, or changed since, is left as the server knows it, since its record may
+     * be older; every other takes its record's state, or goes if it has none. A record the view doesn't know is added,
+     * unless its instance was removed since. Returns the leases whose instances have gone.
      */
-    List<LeaseRecord> replace(final List<Worker> newWorkers, final List<ModelInstance> records) {
+    List<LeaseRecord> replace(
+            final List<Worker> newWorkers,
+            final List<ModelInstance> records,
+            final long readAfter
+    ) {
         workers = List.copyOf(newWorkers);
         final Map<ModelInstanceId, ModelInstance> recordsById = records.stream()
                 .collect(Collectors.toMap(ModelInstance::id, Function.identity()));
-        final var gone = instances.stream()
-                .filter(instance -> !instance.isBusy() && recordOf(instance, recordsById).isEmpty())
-                .toList();
-        instances.removeAll(gone);
+        final List<LiveModelInstance> gone = new ArrayList<>();
         instances.stream()
                 .filter(instance -> !instance.isBusy())
-                .forEach(instance -> recordOf(instance, recordsById).ifPresent(record -> instance.catchUpWith(record.state())));
-        final var knownIds = instances.stream()
+                .forEach(instance -> {
+                    if (instance.changedSince(readAfter)) {
+                        log.debug("Instance {} changed after reconciliation read the records: left for the next one", instance.id());
+                    } else {
+                        recordOf(instance, recordsById).ifPresentOrElse(record -> takeRecordState(instance, record), () -> gone.add(instance));
+                    }
+                });
+        gone.forEach(this::remove);
+        removedAt.values().removeIf(change -> change <= readAfter);
+        final Set<ModelInstanceId> knownIds = instances.stream()
                 .flatMap(instance -> Optional.ofNullable(instance.id()).stream())
-                .collect(Collectors.toSet());
+                .collect(Collectors.toCollection(HashSet::new));
+        knownIds.addAll(removedAt.keySet());
         records.stream()
                 .filter(record -> !knownIds.contains(record.id()))
-                .map(LiveModelInstance::fromRecord)
+                .map(record -> LiveModelInstance.fromRecord(changes, record))
                 .forEach(instances::add);
         return gone.stream()
                 .flatMap(instance -> Optional.ofNullable(instance.lease()).stream())
@@ -76,41 +111,93 @@ final class LocalCapacity {
                 .map(recordsById::get);
     }
 
-    /** A free instance of {@code profileId} for a new lease: the one unused longest. */
+    /** {@code instance}, unchanged since its record was read, takes the record's state: what reconciliation settled. */
+    private static void takeRecordState(
+            final LiveModelInstance instance,
+            final ModelInstance record
+    ) {
+        if (instance.state() != record.state()) {
+            log.debug("Instance {} takes its record's state, {}, in place of {}", record.id(), record.state(), instance.state());
+        }
+        instance.setState(record.state());
+    }
+
+    /** A free instance of {@code profileId} for a new lease, on active workers only: the one unused longest. */
     Optional<LiveModelInstance> freeInstanceOf(final ProfileId profileId) {
         return instances.stream()
-                .filter(instance -> instance.profileId().equals(profileId) && instance.isFree())
+                .filter(instance -> instance.profileId().equals(profileId) && instance.isFree() && isOnActiveWorkers(instance))
                 .min(comparing(LiveModelInstance::lastUsedAt));
     }
 
-    /**
-     * Where a new instance that needs {@code needs} goes: the first active worker running its engine with that much
-     * memory free; otherwise the first on which stopping idle instances, the one unused longest first, would free it.
-     */
-    Optional<Placement> placementFor(final LocalProfileNeeds needs) {
-        final var candidates = workers.stream()
+    /** Whether every worker {@code instance} has a part on is active: one on a disabled worker takes no new lease. */
+    private boolean isOnActiveWorkers(final LiveModelInstance instance) {
+        return instance.parts().stream()
+                .allMatch(part -> worker(part.workerId())
+                        .map(worker -> worker.state() == ACTIVE)
+                        .orElse(false));
+    }
+
+    private Optional<Worker> worker(final WorkerId workerId) {
+        return workers.stream()
+                .filter(worker -> worker.id().equals(workerId))
+                .findFirst();
+    }
+
+    /** The instances on a disabled worker with nothing under way that can still serve, which reconciliation stops. */
+    List<LiveModelInstance> onDisabledWorkers() {
+        return instances.stream()
+                .filter(instance -> !instance.isBusy() && instance.state().canServe() && !isOnActiveWorkers(instance))
+                .toList();
+    }
+
+    /** Whether some worker could hold an instance that needs {@code needs} on its own. */
+    boolean fitsOneWorker(final LocalProfileNeeds needs) {
+        return !candidatesFor(needs).isEmpty();
+    }
+
+    /** The workers that could ever hold an instance needing {@code needs}: active, running its engine, and large enough. */
+    private List<Worker> candidatesFor(final LocalProfileNeeds needs) {
+        return workers.stream()
                 .filter(worker -> worker.runs(needs.engine()) && worker.memoryBytes() >= needs.memoryBytes())
                 .toList();
+    }
+
+    /**
+     * Where a new instance that needs {@code needs} goes: the first candidate worker with that much memory free;
+     * otherwise the first on which stopping idle instances, the one unused longest first, would free it.
+     */
+    Optional<Placement> placementFor(final LocalProfileNeeds needs) {
+        final var candidates = candidatesFor(needs);
         final var withRoom = candidates.stream()
-                .filter(worker -> worker.memoryBytes() - usedMemory(worker.id()) >= needs.memoryBytes())
+                .filter(worker -> freeMemoryOn(worker) >= needs.memoryBytes())
                 .findFirst();
         if (withRoom.isPresent()) {
             return Optional.of(new Placement(withRoom.get(), List.of()));
         }
         return candidates.stream()
-                .filter(worker -> worker.memoryBytes() - heldMemory(worker.id()) >= needs.memoryBytes())
-                .findFirst()
-                .map(worker -> new Placement(worker, victimsOn(worker, needs.memoryBytes())));
+                .flatMap(worker -> placementMakingRoomOn(worker, needs.memoryBytes()).stream())
+                .findFirst();
     }
 
-    /** The idle instances on {@code worker} to stop, the one unused longest first, until it has {@code memoryBytes} free. */
-    private List<LiveModelInstance> victimsOn(final Worker worker, final long memoryBytes) {
+    private Optional<Placement> placementMakingRoomOn(final Worker worker, final long memoryBytes) {
+        return victimsOn(worker, memoryBytes)
+                .map(victims -> new Placement(worker, victims));
+    }
+
+    /**
+     * The idle instances on {@code worker} to stop, the one unused longest first, for it to have {@code memoryBytes}
+     * free; none if stopping all of them wouldn't be enough.
+     */
+    private Optional<List<LiveModelInstance>> victimsOn(
+            final Worker worker,
+            final long memoryBytes
+    ) {
         final var idleOnWorker = instances.stream()
                 .filter(instance -> instance.isIdle() && instance.memoryOn(worker.id()) > 0)
                 .sorted(comparing(LiveModelInstance::lastUsedAt))
                 .toList();
         final List<LiveModelInstance> victims = new ArrayList<>();
-        long freeMemory = worker.memoryBytes() - usedMemory(worker.id());
+        long freeMemory = freeMemoryOn(worker);
         for (final var idle : idleOnWorker) {
             if (freeMemory >= memoryBytes) {
                 break;
@@ -118,35 +205,53 @@ final class LocalCapacity {
             victims.add(idle);
             freeMemory += idle.memoryOn(worker.id());
         }
-        return victims;
+        return freeMemory >= memoryBytes ? Optional.of(List.copyOf(victims)) : Optional.empty();
     }
 
-    /** The memory the live instances take on {@code workerId}. */
-    private long usedMemory(final WorkerId workerId) {
-        return instances.stream()
-                .mapToLong(instance -> instance.memoryOn(workerId))
+    /** {@code worker}'s memory that no instance takes. */
+    private long freeMemoryOn(final Worker worker) {
+        return worker.memoryBytes() - instances.stream()
+                .mapToLong(instance -> instance.memoryOn(worker.id()))
                 .sum();
     }
 
-    /** The memory on {@code workerId} that leases and work under way hold, which stopping idle instances can't free. */
-    private long heldMemory(final WorkerId workerId) {
+    /** {@code worker}'s memory that idle instances take, which stopping them would free. */
+    private long idleMemoryOn(final Worker worker) {
         return instances.stream()
-                .filter(LiveModelInstance::holdsMemory)
-                .mapToLong(instance -> instance.memoryOn(workerId))
+                .filter(LiveModelInstance::isIdle)
+                .mapToLong(instance -> instance.memoryOn(worker.id()))
                 .sum();
     }
 
-    /** The leases on the instances of the workers that run {@code needs}'s engine: the ones that ending would make room. */
+    /**
+     * The leases whose end would make room for {@code needs}: the fewest on one candidate worker, the largest first,
+     * which with its free memory and idle instances would then free enough. None if no worker can make room that way. An
+     * ended lease's instance goes on running, idle, so the next attempt can stop it; one still loading can't be, so its
+     * lease isn't named.
+     */
+    // TODO(#172): DECK ends the leases DEALER allows itself, as few as it can, instead of naming them
     List<LeaseId> leasesInTheWay(final LocalProfileNeeds needs) {
-        final Set<WorkerId> workerIds = workers.stream()
-                .filter(worker -> worker.runs(needs.engine()))
-                .map(Worker::id)
-                .collect(Collectors.toSet());
-        return instances.stream()
-                .filter(instance -> workerIds.stream().anyMatch(workerId -> instance.memoryOn(workerId) > 0))
-                .flatMap(instance -> Optional.ofNullable(instance.lease()).stream())
-                .map(LeaseRecord::id)
+        return candidatesFor(needs).stream()
+                .flatMap(worker -> leasesToEndOn(worker, needs.memoryBytes()).stream())
+                .min(comparingInt(List::size))
+                .orElse(List.of());
+    }
+
+    private Optional<List<LeaseId>> leasesToEndOn(final Worker worker, final long memoryBytes) {
+        final var leasedOnWorker = instances.stream()
+                .filter(instance -> instance.lease() != null && !instance.isBusy() && instance.memoryOn(worker.id()) > 0)
+                .sorted(comparingLong((LiveModelInstance instance) -> instance.memoryOn(worker.id())).reversed())
                 .toList();
+        final List<LeaseId> leaseIds = new ArrayList<>();
+        long freeMemory = freeMemoryOn(worker) + idleMemoryOn(worker);
+        for (final var leased : leasedOnWorker) {
+            if (freeMemory >= memoryBytes) {
+                break;
+            }
+            leaseIds.add(requireNonNull(leased.lease(), "only instances with a lease").id());
+            freeMemory += leased.memoryOn(worker.id());
+        }
+        return freeMemory >= memoryBytes ? Optional.of(List.copyOf(leaseIds)) : Optional.empty();
     }
 
     /**
@@ -161,17 +266,22 @@ final class LocalCapacity {
             final Instant now
     ) {
         placement.victims().forEach(victim -> {
-            victim.setState(ModelInstanceState.STOPPING);
+            victim.setState(STOPPING);
             victim.startWork();
         });
-        final var instance = LiveModelInstance.planned(profileId, new ModelInstancePart(placement.worker().id(), InstanceRole.MAIN, memoryBytes, Share.WHOLE),
+        final var instance = LiveModelInstance.planned(changes, profileId, new ModelInstancePart(placement.worker().id(), MAIN, memoryBytes, Share.WHOLE),
                 lease, now);
         instances.add(instance);
         return instance;
     }
 
+    /** Takes {@code instance} out of the view, once nothing of it is left on its workers. */
     void remove(final LiveModelInstance instance) {
         instances.remove(instance);
+        final var instanceId = instance.id();
+        if (instanceId != null) {
+            removedAt.put(instanceId, changes.next());
+        }
     }
 
     /** The instance {@code leaseId} uses, if any. */
@@ -192,6 +302,6 @@ final class LocalCapacity {
     /** Whether an instance of {@code profileId} is running: its profile is loaded. */
     boolean isLoaded(final ProfileId profileId) {
         return instances.stream()
-                .anyMatch(instance -> instance.profileId().equals(profileId) && instance.state() == ModelInstanceState.RUNNING);
+                .anyMatch(instance -> instance.profileId().equals(profileId) && instance.state() == RUNNING);
     }
 }

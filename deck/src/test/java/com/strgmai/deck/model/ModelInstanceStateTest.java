@@ -28,4 +28,12 @@ class ModelInstanceStateTest {
                         .as("%s to %s", from, to)
                         .isEqualTo(ALLOWED.getOrDefault(from, Set.of()).contains(to))));
     }
+
+    @Test
+    void anInstanceCanServeALeaseWhileItRunsOrIsOnItsWayThere() {
+        assertThat(Arrays.stream(ModelInstanceState.values())
+                .filter(ModelInstanceState::canServe)
+                .toList())
+                .containsExactlyInAnyOrder(PLANNED, STARTING, RUNNING);
+    }
 }

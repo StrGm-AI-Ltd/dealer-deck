@@ -41,6 +41,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.jspecify.annotations.Nullable;
@@ -69,6 +71,8 @@ class LocalServerTest {
     private static final ProfileId LARGE = new ProfileId("boards/qwen3.8-27b");
     private static final ProfileId OTHER_LARGE = new ProfileId("boards/qwen3-30b");
     private static final ProfileId EXTERNAL = new ProfileId("nebius/qwen3-30b");
+    /** 20 GiB: more than a board has, until #171 splits a model across boards. */
+    private static final ProfileId HUGE = new ProfileId("boards/qwen4-35b-a3b");
     private static final SessionRef SESSION_A = new SessionRef("agent-a/s-1");
     private static final SessionRef SESSION_B = new SessionRef("agent-b/s-1");
     private static final SessionRef SESSION_C = new SessionRef("agent-c/s-1");
@@ -78,10 +82,14 @@ class LocalServerTest {
     private LocalServer server = newServer();
 
     private LocalServer newServer() {
+        return newServer(modelInstanceRepository);
+    }
+
+    private LocalServer newServer(final ModelInstanceRepository instanceRepository) {
         final var dslContext = TestDatabase.dslContext();
         return new LocalServer(new DeckProperties(new ServerName("boards"), "deck-key", 30),
                 new LocalProperties(Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ofMillis(10), Duration.ofSeconds(3), Duration.ofSeconds(3)),
-                new ModelProfileRepository(dslContext), new WorkerRepository(dslContext), modelInstanceRepository, workers, JSON);
+                new ModelProfileRepository(dslContext), new WorkerRepository(dslContext), instanceRepository, workers, JSON);
     }
 
     @BeforeEach
@@ -147,17 +155,38 @@ class LocalServerTest {
                 .containsExactlyInAnyOrder(BOARD_1, BOARD_2);
     }
 
+    /** Each board holds one 10 GiB lease: ending one of them makes room, so only one is named (#405). */
     @Test
-    void withNoRoomLeftALeaseIsRefusedNamingTheLeasesInTheWay() {
+    void withNoRoomLeftALeaseIsRefusedNamingTheFewestLeasesInTheWayOnOneBoard() {
         final var first = server.acquireLease(LARGE, SESSION_A).lease();
         final var second = server.acquireLease(LARGE, SESSION_B).lease();
+        awaitReady(first.id());
+        awaitReady(second.id());
 
         assertThatThrownBy(() -> server.acquireLease(OTHER_LARGE, SESSION_C))
                 .isInstanceOf(LeaseConflictException.class)
                 .hasMessage("No worker has room for " + OTHER_LARGE)
                 .extracting(exception -> ((LeaseConflictException) exception).blockers())
                 .asInstanceOf(InstanceOfAssertFactories.LIST)
-                .containsExactlyInAnyOrder(first.id(), second.id());
+                .containsExactly(first.id());
+    }
+
+    /** A profile no single board can hold is hidden until #171 splits models, and the log says why, once (#405). */
+    @Test
+    void aProfileNoSingleBoardCanHoldIsHiddenWithOneWarning(final CapturedOutput output) {
+        insertProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+
+        server.modelProfiles();
+        server.state();
+        assertThatThrownBy(() -> server.acquireLease(HUGE, SESSION_A)).isInstanceOf(UnknownProfileException.class);
+
+        final var warning = "Profile " + HUGE + " isn't offered: it needs " + 20 * GIB + " bytes of memory with LLAMA_CPP";
+        assertThat(output.getOut()).contains("WARN").contains(warning);
+        assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
+        // until reconciliation has found the workers, none is hidden for its size
+        assertThat(newServer().modelProfiles().profiles())
+                .extracting(OfferedProfile::id)
+                .contains(HUGE);
     }
 
     /** A stopping instance keeps its memory until it's gone, as on a real board: the new one waits for it. */
@@ -202,7 +231,7 @@ class LocalServerTest {
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
         awaitState(lease.id(), LeaseState.EVICTED);
-        assertThat(modelInstanceRepository.liveModelInstances()).isEmpty();
+        awaitNoLiveInstances();
         assertThat(workers.stopped()).hasSize(1);
         assertThat(workers.runningOn(BOARD_1)).isEmpty();
     }
@@ -214,7 +243,7 @@ class LocalServerTest {
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
         awaitState(lease.id(), LeaseState.EVICTED);
-        assertThat(modelInstanceRepository.liveModelInstances()).isEmpty();
+        awaitNoLiveInstances();
     }
 
     @Test
@@ -224,7 +253,67 @@ class LocalServerTest {
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
         awaitState(lease.id(), LeaseState.EVICTED);
+        awaitNoLiveInstances();
+    }
+
+    /** A model that failed to load keeps its memory until the board has let it go: the next one waits for it (#402). */
+    @Test
+    void aFailedStartKeepsItsMemoryUntilTheBoardHasLetItGo() {
+        disable(BOARD_2);
+        workers.pollsToStop = 100;
+        workers.failNextLoad(BOARD_1);
+        final var failed = server.acquireLease(LARGE, SESSION_A).lease();
+        awaitState(failed.id(), LeaseState.EVICTED);
+
+        assertThatThrownBy(() -> server.acquireLease(OTHER_LARGE, SESSION_B)).isInstanceOf(LeaseConflictException.class);
+        assertThat(modelInstanceRepository.liveModelInstances())
+                .extracting(ModelInstance::state)
+                .containsExactly(ModelInstanceState.STOPPING);
+
+        awaitNoLiveInstances();
+        awaitReady(server.acquireLease(OTHER_LARGE, SESSION_B).lease().id());
+    }
+
+    @Test
+    void aWorkerThatLosesAnInstanceWhileItLoadsFailsItsLease() {
+        workers.pollsToLoad = Integer.MAX_VALUE;
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+        await().atMost(WAIT).until(() -> !workers.runningOn(BOARD_1).isEmpty());
+
+        workers.crashes(BOARD_1, workers.runningOn(BOARD_1).iterator().next());
+
+        awaitState(lease.id(), LeaseState.EVICTED);
+        awaitNoLiveInstances();
+    }
+
+    /** No worker was asked to start an instance whose start couldn't be recorded: it's forgotten (#403). */
+    @Test
+    void aStartThatCantBeRecordedFailsItsLeaseAndForgetsItsPlan() {
+        server = newServer(new FailingFirstMove(ModelInstanceState.PLANNED, ModelInstanceState.STARTING));
+        server.reconcile();
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitState(lease.id(), LeaseState.EVICTED);
         assertThat(modelInstanceRepository.liveModelInstances()).isEmpty();
+        assertThat(workers.startRequests()).isEmpty();
+    }
+
+    /** A failed start whose stop can't be recorded is settled by reconciliation once the board has let it go (#403). */
+    @Test
+    void aFailedStartWhoseStopCantBeRecordedIsSettledByReconciliation(final CapturedOutput output) {
+        server = newServer(new FailingFirstMove(ModelInstanceState.STARTING, ModelInstanceState.STOPPING));
+        server.reconcile();
+        workers.failNextLoad(BOARD_1);
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitState(lease.id(), LeaseState.EVICTED);
+        await().atMost(WAIT).until(() -> {
+            server.reconcile();
+            return modelInstanceRepository.liveModelInstances().isEmpty();
+        });
+        assertThat(output.getOut()).contains("stop couldn't be recorded; reconciliation will settle it");
     }
 
     @Test
@@ -269,20 +358,34 @@ class LocalServerTest {
         awaitState(lease.id(), LeaseState.EVICTED);
     }
 
+    /**
+     * A worker that goes silent while its instance loads fails the lease. The instance, recorded stopping, keeps its
+     * memory until the worker is back and has let it go (#402).
+     */
     @Test
-    void aWorkerThatGoesSilentWhileItsInstanceLoadsFailsItsLeaseAndReconciliationStopsItLater() {
+    void aWorkerThatGoesSilentWhileItsInstanceLoadsFailsItsLeaseAndItsInstanceIsStoppedOnceItsBack() {
         workers.pollsToLoad = Integer.MAX_VALUE;
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
         await().atMost(WAIT).until(() -> !workers.runningOn(BOARD_1).isEmpty());
         workers.makeUnreachable(BOARD_1);
 
         awaitState(lease.id(), LeaseState.EVICTED);
-        await().atMost(WAIT).until(() -> modelInstanceRepository.liveModelInstances().isEmpty());
+        assertThat(modelInstanceRepository.liveModelInstances())
+                .extracting(ModelInstance::state)
+                .containsExactly(ModelInstanceState.STOPPING);
         assertThat(workers.runningOn(BOARD_1)).hasSize(1);
+
+        workers.makeReachable(BOARD_1);
+        await().atMost(WAIT).until(() -> {
+            server.reconcile();
+            return modelInstanceRepository.liveModelInstances().isEmpty();
+        });
+        assertThat(workers.runningOn(BOARD_1)).isEmpty();
     }
 
+    /** The next attempt, as DEALER makes one, waits: the idle instance that won't stop keeps its memory (#401). */
     @Test
-    void anIdleInstanceThatWontStopFailsTheLeaseThatNeededItsRoom() {
+    void anIdleInstanceThatWontStopFailsTheLeaseThatNeededItsRoomAndKeepsItsMemory() {
         disable(BOARD_2);
         final var first = server.acquireLease(LARGE, SESSION_A).lease();
         awaitReady(first.id());
@@ -295,6 +398,75 @@ class LocalServerTest {
         assertThat(modelInstanceRepository.liveModelInstances())
                 .extracting(ModelInstance::state)
                 .containsExactly(ModelInstanceState.STOPPING);
+        assertThatThrownBy(() -> server.acquireLease(OTHER_LARGE, SESSION_B)).isInstanceOf(LeaseConflictException.class);
+        assertThat(workers.startRequests()).hasSize(1);
+    }
+
+    /** A make-room that fails never reaches its second victim; reconciliation puts it back in line, and it serves again (#404). */
+    @Test
+    void aVictimThatAFailedMakeRoomNeverReachedServesAgainAfterReconciliation() {
+        disable(BOARD_2);
+        final var unusedLongest = recordRunning(Instant.parse("2026-12-01T00:00:00Z"));
+        final var usedLater = recordRunning(Instant.parse("2026-12-02T00:00:00Z"));
+        workers.ignoreStopsOf(unusedLongest);
+        server.reconcile();
+
+        // 14 GiB with two idle 6 GiB instances: 10 GiB more needs both stopped, and the first won't stop
+        final var lease = server.acquireLease(LARGE, SESSION_A).lease();
+        awaitState(lease.id(), LeaseState.EVICTED);
+        server.reconcile();
+
+        assertThat(server.acquireLease(SMALL, SESSION_B).lease().state()).isEqualTo(LeaseState.READY);
+        assertThat(workers.stopped()).doesNotContain(usedLater);
+        assertThat(workers.startRequests()).isEmpty();
+    }
+
+    @Test
+    void aWorkerSilentForAWhileDuringAStopIsAskedAgain() {
+        disable(BOARD_2);
+        final var first = server.acquireLease(LARGE, SESSION_A).lease();
+        awaitReady(first.id());
+        final var idleId = modelInstanceRepository.liveModelInstances().getFirst().id();
+        server.releaseLease(first.id());
+        workers.silenceFor(BOARD_1, 2);
+
+        awaitReady(server.acquireLease(OTHER_LARGE, SESSION_B).lease().id());
+
+        assertThat(modelInstanceRepository.modelInstance(idleId).orElseThrow().state()).isEqualTo(ModelInstanceState.STOPPED);
+    }
+
+    /** Disabling a board ends its leases and stops its instances; the next lease goes elsewhere (#407). */
+    @Test
+    void aDisabledBoardsInstancesEndTheirLeasesAndAreStopped() {
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitReady(lease.id());
+        final var instanceId = modelInstanceRepository.liveModelInstances().getFirst().id();
+
+        disable(BOARD_1);
+
+        assertThat(server.lease(lease.id()).state()).isEqualTo(LeaseState.EVICTED);
+        assertThat(offered(SMALL).readiness()).isEqualTo(Readiness.UNLOADED);
+        assertThat(workers.stopped()).containsExactly(instanceId);
+        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STOPPING);
+        await().atMost(WAIT).until(() -> {
+            server.reconcile();
+            return modelInstanceRepository.modelInstance(instanceId).orElseThrow().state() == ModelInstanceState.STOPPED;
+        });
+        awaitReady(server.acquireLease(SMALL, SESSION_B).lease().id());
+        assertThat(modelInstanceRepository.liveModelInstances())
+                .extracting(instance -> instance.parts().getFirst().workerId())
+                .containsExactly(BOARD_2);
+    }
+
+    @Test
+    void anEvictedLeaseRecordsItsInstancesLastUse() {
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitReady(lease.id());
+
+        server.evictLease(lease.id());
+
+        assertThat(modelInstanceRepository.liveModelInstances()).singleElement()
+                .satisfies(instance -> assertThat(instance.lastUsedAt()).isNotNull());
     }
 
     @Test
@@ -346,30 +518,41 @@ class LocalServerTest {
         assertThat(workers.stopped()).isEmpty();
     }
 
+    /** A start under way records its instance, and the worker runs it, between reconciliation's read and its question (#403). */
     @Test
     void reconciliationKeepsAnInferenceServerRecordedSinceItReadTheRecords() {
-        final var instanceId = recordInstance(ModelInstanceState.STARTING);
-        workers.runs(BOARD_1, instanceId, InstanceState.RUNNING);
-        final var workersList = new WorkerRepository(TestDatabase.dslContext()).workers();
+        final List<ModelInstanceId> recordedMeanwhile = new CopyOnWriteArrayList<>();
+        workers.onNextList(BOARD_1, () -> {
+            final var instanceId = recordInstance(ModelInstanceState.STARTING);
+            workers.runs(BOARD_1, instanceId, InstanceState.RUNNING);
+            recordedMeanwhile.add(instanceId);
+        });
 
-        // as if the records had been read before this instance was recorded
-        TestDatabase.dslContext().transaction(callersConfiguration -> server.reconcile());
+        server.reconcile();
+
+        assertThat(recordedMeanwhile).hasSize(1);
         assertThat(workers.stopped()).isEmpty();
-        assertThat(workersList).hasSize(2);
     }
 
+    /** A worker that can't take a stop keeps its servers, and is asked again at the next reconciliation (#403). */
     @Test
-    void anUnreachableWorkerKeepsAnInferenceServerItCantBeAskedToStop() {
+    void aStopTheWorkerCantTakeIsAskedForAgainAtTheNextReconciliation(final CapturedOutput output) {
         final var unknown = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d98"));
         workers.runs(BOARD_1, unknown, InstanceState.FAILED);
         final var instanceId = recordInstance(ModelInstanceState.STARTING);
         workers.runs(BOARD_1, instanceId, InstanceState.FAILED);
-        workers.ignoreStops(BOARD_1);
+        workers.refuseStops(BOARD_1);
 
         server.reconcile();
 
         assertThat(workers.runningOn(BOARD_1)).contains(unknown, instanceId);
         assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STOPPED);
+        assertThat(output.getOut()).contains("couldn't stop inference server " + unknown + "; the next reconciliation will ask again");
+
+        workers.allowStops(BOARD_1);
+        server.reconcile();
+
+        assertThat(workers.stopped()).containsExactlyInAnyOrder(unknown, instanceId);
     }
 
     @Test
@@ -516,6 +699,46 @@ class LocalServerTest {
 
     private void awaitState(final LeaseId leaseId, final LeaseState state) {
         await().atMost(WAIT).until(() -> server.lease(leaseId).state() == state);
+    }
+
+    /** Waits for every instance's end to be recorded: a failed one's is, once its worker has let it go. */
+    private void awaitNoLiveInstances() {
+        await().atMost(WAIT).until(() -> modelInstanceRepository.liveModelInstances().isEmpty());
+    }
+
+    /** A 6 GiB instance of the small profile on board 1, recorded and running, last used at {@code lastUsedAt}. */
+    private ModelInstanceId recordRunning(final Instant lastUsedAt) {
+        final var instanceId = recordInstance(ModelInstanceState.STARTING);
+        modelInstanceRepository.markModelInstanceRunning(instanceId, new InferenceServerAddress("192.0.2.11:20000"));
+        modelInstanceRepository.markModelInstanceUsed(instanceId, lastUsedAt);
+        workers.runs(BOARD_1, instanceId, InstanceState.RUNNING);
+        return instanceId;
+    }
+
+    /** A repository whose first move from {@code from} to {@code to} fails, as it would with the database gone. */
+    private static final class FailingFirstMove extends ModelInstanceRepository {
+        private final ModelInstanceState from;
+        private final ModelInstanceState to;
+        private final AtomicBoolean failed = new AtomicBoolean();
+
+        private FailingFirstMove(final ModelInstanceState from, final ModelInstanceState to) {
+            super(TestDatabase.dslContext());
+            this.from = from;
+            this.to = to;
+        }
+
+        @Override
+        public boolean changeModelInstanceState(
+                final ModelInstanceId instanceId,
+                final ModelInstanceState moveFrom,
+                final ModelInstanceState moveTo,
+                final Instant at
+        ) {
+            if (moveFrom == from && moveTo == to && failed.compareAndSet(false, true)) {
+                throw new IllegalStateException("simulated database failure");
+            }
+            return super.changeModelInstanceState(instanceId, moveFrom, moveTo, at);
+        }
     }
 
     private static ModelInstancePart onBoard1() {

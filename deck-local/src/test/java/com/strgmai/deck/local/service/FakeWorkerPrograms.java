@@ -68,6 +68,9 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Set<WorkerId> failingNextLoad = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingNextStart = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> ignoringStops = ConcurrentHashMap.newKeySet();
+    private final Set<ModelInstanceId> ignoredStops = ConcurrentHashMap.newKeySet();
+    private final Set<WorkerId> refusingStops = ConcurrentHashMap.newKeySet();
+    private final Map<WorkerId, Runnable> beforeNextList = new ConcurrentHashMap<>();
     private final Map<WorkerId, AtomicInteger> silentCalls = new ConcurrentHashMap<>();
     private final List<InferenceServerStartRequest> startRequests = new CopyOnWriteArrayList<>();
     private final List<ModelInstanceId> stopped = new CopyOnWriteArrayList<>();
@@ -93,6 +96,10 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     @Override
     public synchronized List<InferenceServer> inferenceServerInstances(final Worker worker) {
+        final var action = beforeNextList.remove(worker.id());
+        if (action != null) {
+            action.run();
+        }
         answerOrThrow(worker);
         return serversOn(worker.id()).values().stream()
                 .map(FakeServer::report)
@@ -146,7 +153,10 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             final ModelInstanceId instanceId
     ) {
         answerOrThrow(worker);
-        if (ignoringStops.contains(worker.id())) {
+        if (refusingStops.contains(worker.id())) {
+            throw new WorkerUnavailableException(worker.name(), "stop refused (simulated)", new IllegalStateException("simulated"));
+        }
+        if (ignoringStops.contains(worker.id()) || ignoredStops.contains(instanceId)) {
             return;
         }
         final var server = serversOn(worker.id()).get(instanceId);
@@ -206,6 +216,25 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         ignoringStops.add(workerId);
     }
 
+    /** Stops of {@code instanceId}'s inference server are answered, but nothing stops. */
+    void ignoreStopsOf(final ModelInstanceId instanceId) {
+        ignoredStops.add(instanceId);
+    }
+
+    /** {@code worker} answers every question but a stop, which fails as if the worker had gone. */
+    void refuseStops(final WorkerId workerId) {
+        refusingStops.add(workerId);
+    }
+
+    void allowStops(final WorkerId workerId) {
+        refusingStops.remove(workerId);
+    }
+
+    /** Runs {@code action} when {@code worker} is next asked for its inference servers, before it answers. */
+    void onNextList(final WorkerId workerId, final Runnable action) {
+        beforeNextList.put(workerId, action);
+    }
+
     /** The next {@code calls} questions to {@code worker} about one of its inference servers get no answer. */
     void silenceFor(final WorkerId workerId, final int calls) {
         silentCalls.put(workerId, new AtomicInteger(calls));
@@ -213,6 +242,10 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     void makeUnreachable(final WorkerId workerId) {
         unreachable.add(workerId);
+    }
+
+    void makeReachable(final WorkerId workerId) {
+        unreachable.remove(workerId);
     }
 
     void refuseStarts(final WorkerId workerId) {
