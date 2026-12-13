@@ -9,6 +9,9 @@ import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static com.strgmai.deck.model.Engine.LLAMA_CPP;
+import static com.strgmai.deck.model.LifecycleState.ACTIVE;
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -16,15 +19,12 @@ import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
-import com.strgmai.deck.model.Engine;
-import com.strgmai.deck.model.LifecycleState;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
-import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.api.model.InstanceState;
 import java.io.IOException;
 import java.net.URI;
@@ -65,7 +65,7 @@ class WorkerRegistryTest {
     void aWorkerWithAKeyFile() throws IOException {
         Files.writeString(directory.resolve("board-1.key"), "the-worker-key\n");
         worker = new Worker(new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1")), new WorkerName("board-1"), URI.create(WORKER.baseUrl()),
-                directory.resolve("board-1.key"), 14L << 30, LifecycleState.ACTIVE, Map.of(Engine.LLAMA_CPP, directory.resolve("inference.key")));
+                directory.resolve("board-1.key"), 14L << 30, ACTIVE, Map.of(LLAMA_CPP, directory.resolve("inference.key")));
     }
 
     @Test
@@ -112,7 +112,7 @@ class WorkerRegistryTest {
 
         assertThat(registry.inferenceServerInstance(worker, INSTANCE_ID)).hasValueSatisfying(inferenceServer ->
                 assertThat(inferenceServer.address()).hasToString("192.0.2.11:20000"));
-        assertThat(registry.startInferenceServerInstance(worker, INSTANCE_ID, new InferenceServerStartRequest(InstanceRole.MAIN,
+        assertThat(registry.startInferenceServerInstance(worker, INSTANCE_ID, new InferenceServerStartRequest(MAIN,
                 new WorkerModelName("qwen3-8b"), 32768, Share.WHOLE, List.of())).state()).isEqualTo(InstanceState.STARTING);
         registry.stopInferenceServerInstance(worker, INSTANCE_ID);
     }

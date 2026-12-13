@@ -1,14 +1,19 @@
 package com.strgmai.deck.local.service;
 
+import static com.strgmai.deck.api.model.Implementation.LOCAL;
+import static com.strgmai.deck.api.model.LeaseState.EVICTED;
+import static com.strgmai.deck.api.model.LeaseState.LOADING;
+import static com.strgmai.deck.api.model.LeaseState.READY;
+import static com.strgmai.deck.api.model.Readiness.LOADED;
+import static com.strgmai.deck.api.model.Readiness.UNLOADED;
 import static com.strgmai.util.Nulls.mapNullable;
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.lang.Math.toIntExact;
 import static java.lang.Thread.currentThread;
 import static java.time.Instant.now;
 import static java.util.Objects.requireNonNull;
 
-import com.strgmai.deck.api.model.Implementation;
 import com.strgmai.deck.api.model.LeaseState;
-import com.strgmai.deck.api.model.Readiness;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.exception.UnknownProfileException;
@@ -41,7 +46,6 @@ import com.strgmai.types.ProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
-import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.api.model.InstanceState;
 import java.time.Duration;
 import java.time.Instant;
@@ -85,7 +89,7 @@ public class LocalServer extends AbstractDeckServer {
      * evicted lease's session again, which is what the domain model asks for a failed one.
      */
     // TODO(#175): FAILED, once DECK's API has it
-    private static final LeaseState FAILED_LEASE = LeaseState.EVICTED;
+    private static final LeaseState FAILED_LEASE = EVICTED;
 
     private final LocalProperties localProperties;
     private final ModelProfileRepository modelProfileRepository;
@@ -166,19 +170,19 @@ public class LocalServer extends AbstractDeckServer {
     /** {@code profile} as DEALER sees it: loaded while an instance of it runs. Under the lock. */
     private OfferedProfile offeredProfile(final ModelProfile profile) {
         return new OfferedProfile(profile.id(), profile.modelName(), null, profile.contextWindow(), null,
-                capacity.isLoaded(profile.id()) ? Readiness.LOADED : Readiness.UNLOADED,
+                capacity.isLoaded(profile.id()) ? LOADED : UNLOADED,
                 mapNullable(profile.loadingTime(), loadingTime -> toIntExact(loadingTime.toMillis())), List.of(), Prices.of(profile.prices()), null,
                 activeLeaseIds(profile.id()).size(), List.of());
     }
 
     @Override
     public OfferedProfiles modelProfiles() {
-        return new OfferedProfiles(properties.serverName(), Implementation.LOCAL, offeredProfiles());
+        return new OfferedProfiles(properties.serverName(), LOCAL, offeredProfiles());
     }
 
     @Override
     public ServerState state() {
-        return new ServerState(properties.serverName(), Implementation.LOCAL, null, offeredProfiles(), recentLeases(), List.of(), spendUsd());
+        return new ServerState(properties.serverName(), LOCAL, null, offeredProfiles(), recentLeases(), List.of(), spendUsd());
     }
 
     @Override
@@ -190,7 +194,7 @@ public class LocalServer extends AbstractDeckServer {
         }
         final var placement = capacity.placementFor(needs)
                 .orElseThrow(() -> new LeaseConflictException("No worker has room for " + profile.id(), capacity.leasesInTheWay(needs)));
-        final var lease = registerLease(profile, sessionRef, LeaseState.LOADING);
+        final var lease = registerLease(profile, sessionRef, LOADING);
         final var instance = capacity.reserve(placement, profile.id(), needs.memoryBytes(), lease, now());
         log.info("Lease {} on {} gets a new instance on worker {}, after stopping {} idle ones", lease.id(), profile.id(), placement.worker().name(),
                 placement.victims().size());
@@ -205,7 +209,7 @@ public class LocalServer extends AbstractDeckServer {
             final LiveModelInstance instance
     ) {
         final var running = instance.state() == ModelInstanceState.RUNNING;
-        final var lease = registerLease(profile, sessionRef, running ? LeaseState.READY : LeaseState.LOADING);
+        final var lease = registerLease(profile, sessionRef, running ? READY : LOADING);
         instance.attach(lease);
         log.info("Lease {} on {} uses instance {}, {}", lease.id(), profile.id(), instance.id(), instance.state());
         if (!running && !instance.isBusy()) {
@@ -258,7 +262,7 @@ public class LocalServer extends AbstractDeckServer {
      * it, which a LOCAL profile keeps as its upstream model name (D403).
      */
     private static InferenceServerStartRequest startRequest(final ModelProfile profile) {
-        return new InferenceServerStartRequest(InstanceRole.MAIN, new WorkerModelName(profile.upstreamModelName().value()), profile.contextWindow(),
+        return new InferenceServerStartRequest(MAIN, new WorkerModelName(profile.upstreamModelName().value()), profile.contextWindow(),
                 Share.WHOLE, List.of());
     }
 
@@ -583,7 +587,7 @@ public class LocalServer extends AbstractDeckServer {
             final var lease = instance.lease();
             if (lease != null) {
                 // TODO(#160): once chats go through DECK, a lease on a disabled worker ends when its current answers finish
-                lease.end(LeaseState.EVICTED);
+                lease.end(EVICTED);
                 instance.detach(at);
                 endedLeases.add(lease);
             }

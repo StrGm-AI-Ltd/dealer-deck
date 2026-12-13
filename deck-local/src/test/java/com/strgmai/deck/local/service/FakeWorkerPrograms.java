@@ -1,5 +1,11 @@
 package com.strgmai.deck.local.service;
 
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static com.strgmai.worker.api.model.InstanceState.FAILED;
+import static com.strgmai.worker.api.model.InstanceState.RUNNING;
+import static com.strgmai.worker.api.model.InstanceState.STARTING;
+import static com.strgmai.worker.api.model.InstanceState.STOPPING;
+
 import com.strgmai.deck.local.client.model.InferenceServer;
 import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
@@ -10,7 +16,6 @@ import com.strgmai.types.IpAddress;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
-import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.api.model.InstanceState;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -40,7 +45,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         private final ModelInstanceId instanceId;
         private final InferenceServerStartRequest startRequest;
         private final InferenceServerAddress address;
-        private InstanceState state = InstanceState.STARTING;
+        private InstanceState state = STARTING;
         private @Nullable String failure;
         private int polls;
         /** How many more questions it's stopping for before it's gone; negative while it isn't being stopped. */
@@ -58,7 +63,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
         private InferenceServer report() {
             return new InferenceServer(instanceId, startRequest.role(), startRequest.model(), startRequest.share(), state,
-                    state == InstanceState.RUNNING ? address : null, failure, CREATED_AT);
+                    state == RUNNING ? address : null, failure, CREATED_AT);
         }
     }
 
@@ -120,12 +125,12 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         if (server == null) {
             return Optional.empty();
         }
-        if (server.state == InstanceState.STARTING && ++server.polls >= pollsToLoad) {
+        if (server.state == STARTING && ++server.polls >= pollsToLoad) {
             if (failingNextLoad.remove(worker.id())) {
-                server.state = InstanceState.FAILED;
+                server.state = FAILED;
                 server.failure = "The inference server stopped with exit code 137";
             } else {
-                server.state = InstanceState.RUNNING;
+                server.state = RUNNING;
             }
         }
         return Optional.of(server.report());
@@ -162,7 +167,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         final var server = serversOn(worker.id()).get(instanceId);
         // stopping a stopping server again changes nothing, as worker.yaml says
         if (server != null && server.questionsUntilGone < 0) {
-            server.state = InstanceState.STOPPING;
+            server.state = STOPPING;
             server.failure = null;
             server.questionsUntilGone = pollsToStop;
             stopped.add(instanceId);
@@ -175,10 +180,10 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             final ModelInstanceId instanceId,
             final InstanceState state
     ) {
-        final var server = new FakeServer(instanceId, new InferenceServerStartRequest(InstanceRole.MAIN, new WorkerModelName("qwen3-8b"), 32768,
+        final var server = new FakeServer(instanceId, new InferenceServerStartRequest(MAIN, new WorkerModelName("qwen3-8b"), 32768,
                 Share.WHOLE, List.of()), InferenceServerAddress.of(new IpAddress("192.0.2.11"), nextPort.getAndIncrement()));
         server.state = state;
-        if (state == InstanceState.FAILED) {
+        if (state == FAILED) {
             server.failure = "The inference server stopped with exit code 137";
         }
         serversOn(workerId).put(instanceId, server);
@@ -188,7 +193,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     synchronized Set<ModelInstanceId> runningOn(final WorkerId workerId) {
         final Set<ModelInstanceId> running = new HashSet<>();
         serversOn(workerId).forEach((instanceId, server) -> {
-            if (server.state != InstanceState.STOPPING) {
+            if (server.state != STOPPING) {
                 running.add(instanceId);
             }
         });
@@ -204,7 +209,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     synchronized void stopsByItself(final WorkerId workerId, final ModelInstanceId instanceId) {
         final var server = serversOn(workerId).get(instanceId);
         if (server != null) {
-            server.state = InstanceState.STOPPING;
+            server.state = STOPPING;
         }
     }
 

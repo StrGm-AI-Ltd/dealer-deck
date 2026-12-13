@@ -1,15 +1,20 @@
 package com.strgmai.deck.local.service;
 
+import static com.strgmai.deck.api.model.LeaseState.LOADING;
+import static com.strgmai.deck.model.Engine.LLAMA_CPP;
+import static com.strgmai.deck.model.LifecycleState.ACTIVE;
+import static com.strgmai.deck.model.LifecycleState.DISABLED;
+import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
+import static com.strgmai.deck.model.ModelInstanceState.STARTING;
+import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.strgmai.deck.api.model.LeaseState;
-import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LifecycleState;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstancePart;
-import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
@@ -20,7 +25,6 @@ import com.strgmai.types.ProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
 import com.strgmai.types.TokenPrices;
-import com.strgmai.worker.api.model.InstanceRole;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -40,14 +44,14 @@ class LocalCapacityTest {
     private static final WorkerId BOARD_2 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2"));
     private static final ProfileId SMALL = new ProfileId("boards/qwen3-8b");
     private static final ProfileId LARGE = new ProfileId("boards/qwen3.8-27b");
-    private static final LocalProfileNeeds SIX_GIB = new LocalProfileNeeds(Engine.LLAMA_CPP, 6 * GIB);
-    private static final LocalProfileNeeds TEN_GIB = new LocalProfileNeeds(Engine.LLAMA_CPP, 10 * GIB);
+    private static final LocalProfileNeeds SIX_GIB = new LocalProfileNeeds(LLAMA_CPP, 6 * GIB);
+    private static final LocalProfileNeeds TEN_GIB = new LocalProfileNeeds(LLAMA_CPP, 10 * GIB);
 
     private final LocalCapacity capacity = new LocalCapacity();
 
     @Test
     void aNewInstanceGoesOnTheFirstActiveBoardRunningItsEngineWithRoom() {
-        refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.DISABLED, true), worker(BOARD_2, "board-2", LifecycleState.ACTIVE, true)),
+        refresh(List.of(worker(BOARD_1, "board-1", DISABLED, true), worker(BOARD_2, "board-2", ACTIVE, true)),
                 List.of());
 
         assertThat(capacity.placementFor(SIX_GIB)).hasValueSatisfying(placement -> {
@@ -58,17 +62,17 @@ class LocalCapacityTest {
 
     @Test
     void aBoardWithoutTheEngineOrTooSmallTakesNothing() {
-        refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, false)), List.of());
+        refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, false)), List.of());
 
         assertThat(capacity.placementFor(SIX_GIB)).isEmpty();
-        assertThat(capacity.placementFor(new LocalProfileNeeds(Engine.LLAMA_CPP, 20 * GIB))).isEmpty();
+        assertThat(capacity.placementFor(new LocalProfileNeeds(LLAMA_CPP, 20 * GIB))).isEmpty();
     }
 
     @Test
     void anInstanceWithALeaseKeepsItsMemoryAndIdleOnesAreStoppedTheOneUnusedLongestFirst() {
         final var recentlyUsed = record(1, SMALL, EARLIER, LATER);
         final var unusedLongest = record(2, SMALL, EARLIER, EARLIER);
-        refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(recentlyUsed, unusedLongest));
+        refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(recentlyUsed, unusedLongest));
 
         // 14 GiB, with two idle 6 GiB instances: one must go for 6 GiB more, and both for 10
         assertThat(capacity.placementFor(SIX_GIB).orElseThrow().victims())
@@ -89,7 +93,7 @@ class LocalCapacityTest {
     void aLeaseReusesTheFreeInstanceOfItsProfileUnusedLongest() {
         final var recentlyUsed = record(1, SMALL, EARLIER, LATER);
         final var unusedLongest = record(2, SMALL, EARLIER, null);
-        refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(recentlyUsed, unusedLongest, record(3, LARGE, EARLIER, null)));
+        refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(recentlyUsed, unusedLongest, record(3, LARGE, EARLIER, null)));
 
         assertThat(capacity.freeInstanceOf(SMALL)).map(LiveModelInstance::id).contains(unusedLongest.id());
         assertThat(capacity.freeInstanceOf(new ProfileId("boards/other"))).isEmpty();
@@ -98,7 +102,7 @@ class LocalCapacityTest {
     @Test
     void aReservationMarksItsVictimsStoppingAndEveryoneBusy() {
         final var idle = record(1, SMALL, EARLIER, null);
-        refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(idle, record(2, SMALL, EARLIER, null)));
+        refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(idle, record(2, SMALL, EARLIER, null)));
         final var placement = capacity.placementFor(TEN_GIB).orElseThrow();
         final var lease = lease(LARGE);
 
@@ -108,7 +112,7 @@ class LocalCapacityTest {
         assertThat(reserved.lease()).isSameAs(lease);
         assertThat(capacity.instanceLeasedBy(lease.id())).contains(reserved);
         assertThat(placement.victims()).allSatisfy(victim -> {
-            assertThat(victim.state()).isEqualTo(ModelInstanceState.STOPPING);
+            assertThat(victim.state()).isEqualTo(STOPPING);
             assertThat(victim.isBusy()).isTrue();
         });
         assertThat(capacity.busyIds()).containsExactlyInAnyOrderElementsOf(placement.victims().stream().map(LiveModelInstance::id).toList());
@@ -118,18 +122,18 @@ class LocalCapacityTest {
     void aRefreshKeepsWorkUnderWayAndLeasesAndReturnsTheLeasesOfInstancesThatHaveGone() {
         final var kept = record(1, SMALL, EARLIER, null);
         final var gone = record(2, LARGE, EARLIER, null);
-        refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(kept, gone));
+        refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(kept, gone));
         final var keptLease = lease(SMALL);
         final var goneLease = lease(LARGE);
         capacity.freeInstanceOf(SMALL).orElseThrow().attach(keptLease);
         capacity.freeInstanceOf(LARGE).orElseThrow().attach(goneLease);
-        final var underWay = capacity.reserve(new Placement(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true), List.of()), SMALL, 6 * GIB, lease(SMALL), NOW);
+        final var underWay = capacity.reserve(new Placement(worker(BOARD_1, "board-1", ACTIVE, true), List.of()), SMALL, 6 * GIB, lease(SMALL), NOW);
 
-        final var goneLeases = refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(running(kept)));
+        final var goneLeases = refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(running(kept)));
 
         assertThat(goneLeases).containsExactly(goneLease);
         assertThat(capacity.instances()).contains(underWay);
-        assertThat(capacity.instanceLeasedBy(keptLease.id())).hasValueSatisfying(instance -> assertThat(instance.state()).isEqualTo(ModelInstanceState.RUNNING));
+        assertThat(capacity.instanceLeasedBy(keptLease.id())).hasValueSatisfying(instance -> assertThat(instance.state()).isEqualTo(RUNNING));
         assertThat(capacity.isLoaded(SMALL)).isTrue();
         assertThat(capacity.isLoaded(LARGE)).isFalse();
     }
@@ -140,7 +144,7 @@ class LocalCapacityTest {
         refresh(List.of(board1()), List.of(stopping(record(1, LARGE, EARLIER, null))));
 
         assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
-        assertThat(capacity.placementFor(new LocalProfileNeeds(Engine.LLAMA_CPP, 4 * GIB))).isPresent();
+        assertThat(capacity.placementFor(new LocalProfileNeeds(LLAMA_CPP, 4 * GIB))).isPresent();
     }
 
     /** 14 GiB, with 6 GiB stopping and 6 GiB idle: stopping the idle one frees 8 GiB, not 10, so nothing is placed (#401). */
@@ -158,14 +162,14 @@ class LocalCapacityTest {
         refresh(List.of(board1()), List.of(starting));
         final var readAfter = capacity.lastChange();
         final var instance = capacity.instances().getFirst();
-        instance.setState(ModelInstanceState.RUNNING);
+        instance.setState(RUNNING);
 
         capacity.replace(List.of(board1()), List.of(starting), readAfter);
-        assertThat(instance.state()).isEqualTo(ModelInstanceState.RUNNING);
+        assertThat(instance.state()).isEqualTo(RUNNING);
 
         // records read after every change are taken as they are
         refresh(List.of(board1()), List.of(stopping(starting)));
-        assertThat(instance.state()).isEqualTo(ModelInstanceState.STOPPING);
+        assertThat(instance.state()).isEqualTo(STOPPING);
     }
 
     /** A start whose work finished after the records were read counts as a change: its record may not show it yet (#406). */
@@ -175,13 +179,13 @@ class LocalCapacityTest {
         refresh(List.of(board1()), List.of(starting));
         final var instance = capacity.instances().getFirst();
         instance.startWork();
-        instance.setState(ModelInstanceState.RUNNING);
+        instance.setState(RUNNING);
         final var readAfter = capacity.lastChange();
         instance.finishWork();
 
         capacity.replace(List.of(board1()), List.of(starting), readAfter);
 
-        assertThat(instance.state()).isEqualTo(ModelInstanceState.RUNNING);
+        assertThat(instance.state()).isEqualTo(RUNNING);
     }
 
     /** An instance a failed start removed after reconciliation read the records isn't added back from them (#406). */
@@ -212,7 +216,7 @@ class LocalCapacityTest {
 
         assertThat(capacity.instances()).singleElement()
                 .satisfies(instance -> {
-                    assertThat(instance.state()).isEqualTo(ModelInstanceState.RUNNING);
+                    assertThat(instance.state()).isEqualTo(RUNNING);
                     assertThat(instance.isIdle()).isTrue();
                 });
     }
@@ -258,7 +262,7 @@ class LocalCapacityTest {
     void aProfileNoBoardCanHoldFitsNowhereAndNamesNoLeases() {
         refresh(List.of(board1()), List.of(running(record(1, SMALL, EARLIER, null))));
         capacity.instances().getFirst().attach(lease(SMALL));
-        final var twentyGib = new LocalProfileNeeds(Engine.LLAMA_CPP, 20 * GIB);
+        final var twentyGib = new LocalProfileNeeds(LLAMA_CPP, 20 * GIB);
 
         assertThat(capacity.fitsOneWorker(twentyGib)).isFalse();
         assertThat(capacity.fitsOneWorker(TEN_GIB)).isTrue();
@@ -273,7 +277,7 @@ class LocalCapacityTest {
         assertThat(capacity.freeInstanceOf(SMALL)).isPresent();
         assertThat(capacity.onDisabledWorkers()).isEmpty();
 
-        refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.DISABLED, true)), List.of(instanceRecord));
+        refresh(List.of(worker(BOARD_1, "board-1", DISABLED, true)), List.of(instanceRecord));
 
         assertThat(capacity.freeInstanceOf(SMALL)).isEmpty();
         assertThat(capacity.onDisabledWorkers())
@@ -283,7 +287,7 @@ class LocalCapacityTest {
 
     @Test
     void anEndedLeaseFreesItsInstanceAndRecordsItsUse() {
-        refresh(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(record(1, SMALL, EARLIER, null)));
+        refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(record(1, SMALL, EARLIER, null)));
         final var instance = capacity.freeInstanceOf(SMALL).orElseThrow();
         instance.attach(lease(SMALL));
 
@@ -303,15 +307,15 @@ class LocalCapacityTest {
     }
 
     private static Worker board1() {
-        return worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true);
+        return worker(BOARD_1, "board-1", ACTIVE, true);
     }
 
     private static Worker board2() {
-        return worker(BOARD_2, "board-2", LifecycleState.ACTIVE, true);
+        return worker(BOARD_2, "board-2", ACTIVE, true);
     }
 
     private static ModelInstance stopping(final ModelInstance record) {
-        return new ModelInstance(record.id(), record.profileId(), ModelInstanceState.STOPPING, null, record.createdAt(), record.lastUsedAt(), null,
+        return new ModelInstance(record.id(), record.profileId(), STOPPING, null, record.createdAt(), record.lastUsedAt(), null,
                 record.parts());
     }
 
@@ -328,7 +332,7 @@ class LocalCapacityTest {
             final boolean runsLlamaCpp
     ) {
         return new Worker(workerId, new WorkerName(name), URI.create("http://192.0.2.11:8083"), Path.of("/etc/deck/" + name + ".key"), 14 * GIB, state,
-                runsLlamaCpp ? Map.of(Engine.LLAMA_CPP, Path.of("/etc/deck/inference.key")) : Map.of());
+                runsLlamaCpp ? Map.of(LLAMA_CPP, Path.of("/etc/deck/inference.key")) : Map.of());
     }
 
     private static ModelInstance record(
@@ -338,17 +342,17 @@ class LocalCapacityTest {
             final @Nullable Instant lastUsedAt
     ) {
         final var memory = profileId.equals(SMALL) ? 6 * GIB : 10 * GIB;
-        return new ModelInstance(new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d0" + number)), profileId, ModelInstanceState.STARTING,
-                null, createdAt, lastUsedAt, null, List.of(new ModelInstancePart(BOARD_1, InstanceRole.MAIN, memory, Share.WHOLE)));
+        return new ModelInstance(new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d0" + number)), profileId, STARTING,
+                null, createdAt, lastUsedAt, null, List.of(new ModelInstancePart(BOARD_1, MAIN, memory, Share.WHOLE)));
     }
 
     private static ModelInstance running(final ModelInstance record) {
-        return new ModelInstance(record.id(), record.profileId(), ModelInstanceState.RUNNING, null, record.createdAt(), record.lastUsedAt(), null,
+        return new ModelInstance(record.id(), record.profileId(), RUNNING, null, record.createdAt(), record.lastUsedAt(), null,
                 record.parts());
     }
 
     private static LeaseRecord lease(final ProfileId profileId) {
         return new LeaseRecord(new ModelProfile(profileId, new ModelName("Qwen3"), 32768, null, null, new ModelName("qwen3-8b"),
-                new TokenPrices(0, 0, 0), new LocalProfileNeeds(Engine.LLAMA_CPP, 6 * GIB)), new SessionRef("agent-a/s-1"), LeaseState.LOADING);
+                new TokenPrices(0, 0, 0), new LocalProfileNeeds(LLAMA_CPP, 6 * GIB)), new SessionRef("agent-a/s-1"), LOADING);
     }
 }

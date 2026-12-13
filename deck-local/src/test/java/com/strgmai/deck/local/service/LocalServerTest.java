@@ -1,17 +1,22 @@
 package com.strgmai.deck.local.service;
 
+import static com.strgmai.deck.api.model.LeaseState.EVICTED;
+import static com.strgmai.deck.api.model.LeaseState.LOADING;
+import static com.strgmai.deck.api.model.LeaseState.READY;
+import static com.strgmai.deck.api.model.Readiness.LOADED;
+import static com.strgmai.deck.api.model.Readiness.UNLOADED;
 import static com.strgmai.deck.jooq.Tables.MODEL_DEFINITION;
 import static com.strgmai.deck.jooq.Tables.MODEL_PROFILE;
 import static com.strgmai.deck.jooq.Tables.PROFILE_PRICE;
 import static com.strgmai.deck.jooq.Tables.WORKER;
 import static com.strgmai.deck.jooq.Tables.WORKER_ENGINE;
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import com.strgmai.deck.api.model.LeaseState;
-import com.strgmai.deck.api.model.Readiness;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.exception.UnknownProfileException;
@@ -34,7 +39,6 @@ import com.strgmai.types.ServerName;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
-import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.api.model.InstanceState;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -110,11 +114,11 @@ class LocalServerTest {
     void aLeaseStartsAnInstanceOnTheFirstBoardWithRoomAndIsReadyOnceItRuns() {
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
-        assertThat(lease.state()).isEqualTo(LeaseState.LOADING);
+        assertThat(lease.state()).isEqualTo(LOADING);
         awaitReady(lease.id());
         assertThat(workers.startRequests()).singleElement()
                 .satisfies(startRequest -> {
-                    assertThat(startRequest.role()).isEqualTo(InstanceRole.MAIN);
+                    assertThat(startRequest.role()).isEqualTo(MAIN);
                     // a LOCAL profile's upstream model name is its workers' name for the model (D403)
                     assertThat(startRequest.model()).isEqualTo(new WorkerModelName("qwen3-8b"));
                     assertThat(startRequest.contextWindow()).isEqualTo(32768);
@@ -125,9 +129,9 @@ class LocalServerTest {
                 .satisfies(instance -> {
                     assertThat(instance.state()).isEqualTo(ModelInstanceState.RUNNING);
                     assertThat(instance.address()).isNotNull();
-                    assertThat(instance.parts()).containsExactly(new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 6 * GIB, Share.WHOLE));
+                    assertThat(instance.parts()).containsExactly(new ModelInstancePart(BOARD_1, MAIN, 6 * GIB, Share.WHOLE));
                 });
-        assertThat(offered(SMALL).readiness()).isEqualTo(Readiness.LOADED);
+        assertThat(offered(SMALL).readiness()).isEqualTo(LOADED);
         assertThat(offered(SMALL).activeLeases()).isEqualTo(1);
     }
 
@@ -139,7 +143,7 @@ class LocalServerTest {
 
         final var second = server.acquireLease(SMALL, SESSION_B).lease();
 
-        assertThat(second.state()).isEqualTo(LeaseState.READY);
+        assertThat(second.state()).isEqualTo(READY);
         assertThat(workers.startRequests()).hasSize(1);
         assertThat(modelInstanceRepository.liveModelInstances()).singleElement()
                 .satisfies(instance -> assertThat(instance.lastUsedAt()).isNotNull());
@@ -230,7 +234,7 @@ class LocalServerTest {
 
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
-        awaitState(lease.id(), LeaseState.EVICTED);
+        awaitState(lease.id(), EVICTED);
         awaitNoLiveInstances();
         assertThat(workers.stopped()).hasSize(1);
         assertThat(workers.runningOn(BOARD_1)).isEmpty();
@@ -242,7 +246,7 @@ class LocalServerTest {
 
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
-        awaitState(lease.id(), LeaseState.EVICTED);
+        awaitState(lease.id(), EVICTED);
         awaitNoLiveInstances();
     }
 
@@ -252,7 +256,7 @@ class LocalServerTest {
 
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
-        awaitState(lease.id(), LeaseState.EVICTED);
+        awaitState(lease.id(), EVICTED);
         awaitNoLiveInstances();
     }
 
@@ -263,7 +267,7 @@ class LocalServerTest {
         workers.pollsToStop = 100;
         workers.failNextLoad(BOARD_1);
         final var failed = server.acquireLease(LARGE, SESSION_A).lease();
-        awaitState(failed.id(), LeaseState.EVICTED);
+        awaitState(failed.id(), EVICTED);
 
         assertThatThrownBy(() -> server.acquireLease(OTHER_LARGE, SESSION_B)).isInstanceOf(LeaseConflictException.class);
         assertThat(modelInstanceRepository.liveModelInstances())
@@ -282,7 +286,7 @@ class LocalServerTest {
 
         workers.crashes(BOARD_1, workers.runningOn(BOARD_1).iterator().next());
 
-        awaitState(lease.id(), LeaseState.EVICTED);
+        awaitState(lease.id(), EVICTED);
         awaitNoLiveInstances();
     }
 
@@ -294,7 +298,7 @@ class LocalServerTest {
 
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
-        awaitState(lease.id(), LeaseState.EVICTED);
+        awaitState(lease.id(), EVICTED);
         assertThat(modelInstanceRepository.liveModelInstances()).isEmpty();
         assertThat(workers.startRequests()).isEmpty();
     }
@@ -308,7 +312,7 @@ class LocalServerTest {
 
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
-        awaitState(lease.id(), LeaseState.EVICTED);
+        awaitState(lease.id(), EVICTED);
         await().atMost(WAIT).until(() -> {
             server.reconcile();
             return modelInstanceRepository.liveModelInstances().isEmpty();
@@ -326,7 +330,7 @@ class LocalServerTest {
 
         awaitReady(second.id());
         assertThat(workers.startRequests()).hasSize(1);
-        assertThat(server.lease(first.id()).state()).isEqualTo(LeaseState.EVICTED);
+        assertThat(server.lease(first.id()).state()).isEqualTo(EVICTED);
     }
 
     @Test
@@ -355,7 +359,7 @@ class LocalServerTest {
 
         workers.stopsByItself(BOARD_1, workers.runningOn(BOARD_1).iterator().next());
 
-        awaitState(lease.id(), LeaseState.EVICTED);
+        awaitState(lease.id(), EVICTED);
     }
 
     /**
@@ -369,7 +373,7 @@ class LocalServerTest {
         await().atMost(WAIT).until(() -> !workers.runningOn(BOARD_1).isEmpty());
         workers.makeUnreachable(BOARD_1);
 
-        awaitState(lease.id(), LeaseState.EVICTED);
+        awaitState(lease.id(), EVICTED);
         assertThat(modelInstanceRepository.liveModelInstances())
                 .extracting(ModelInstance::state)
                 .containsExactly(ModelInstanceState.STOPPING);
@@ -394,7 +398,7 @@ class LocalServerTest {
 
         final var second = server.acquireLease(OTHER_LARGE, SESSION_B).lease();
 
-        awaitState(second.id(), LeaseState.EVICTED);
+        awaitState(second.id(), EVICTED);
         assertThat(modelInstanceRepository.liveModelInstances())
                 .extracting(ModelInstance::state)
                 .containsExactly(ModelInstanceState.STOPPING);
@@ -413,10 +417,10 @@ class LocalServerTest {
 
         // 14 GiB with two idle 6 GiB instances: 10 GiB more needs both stopped, and the first won't stop
         final var lease = server.acquireLease(LARGE, SESSION_A).lease();
-        awaitState(lease.id(), LeaseState.EVICTED);
+        awaitState(lease.id(), EVICTED);
         server.reconcile();
 
-        assertThat(server.acquireLease(SMALL, SESSION_B).lease().state()).isEqualTo(LeaseState.READY);
+        assertThat(server.acquireLease(SMALL, SESSION_B).lease().state()).isEqualTo(READY);
         assertThat(workers.stopped()).doesNotContain(usedLater);
         assertThat(workers.startRequests()).isEmpty();
     }
@@ -444,8 +448,8 @@ class LocalServerTest {
 
         disable(BOARD_1);
 
-        assertThat(server.lease(lease.id()).state()).isEqualTo(LeaseState.EVICTED);
-        assertThat(offered(SMALL).readiness()).isEqualTo(Readiness.UNLOADED);
+        assertThat(server.lease(lease.id()).state()).isEqualTo(EVICTED);
+        assertThat(offered(SMALL).readiness()).isEqualTo(UNLOADED);
         assertThat(workers.stopped()).containsExactly(instanceId);
         assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STOPPING);
         await().atMost(WAIT).until(() -> {
@@ -575,7 +579,7 @@ class LocalServerTest {
         assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow())
                 .extracting(ModelInstance::state, instance -> instance.address() != null)
                 .containsExactly(ModelInstanceState.RUNNING, true);
-        assertThat(offered(SMALL).readiness()).isEqualTo(Readiness.LOADED);
+        assertThat(offered(SMALL).readiness()).isEqualTo(LOADED);
     }
 
     @Test
@@ -627,7 +631,7 @@ class LocalServerTest {
 
         server.reconcile();
 
-        assertThat(server.lease(lease.id()).state()).isEqualTo(LeaseState.EVICTED);
+        assertThat(server.lease(lease.id()).state()).isEqualTo(EVICTED);
         assertThat(modelInstanceRepository.liveModelInstances()).isEmpty();
     }
 
@@ -639,7 +643,7 @@ class LocalServerTest {
         server.reconcile();
         final var lease = server.acquireLease(SMALL, SESSION_B).lease();
 
-        assertThat(lease.state()).isEqualTo(LeaseState.READY);
+        assertThat(lease.state()).isEqualTo(READY);
         assertThat(workers.startRequests()).hasSize(1);
     }
 
@@ -651,7 +655,7 @@ class LocalServerTest {
 
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
-        assertThat(lease.state()).isEqualTo(LeaseState.LOADING);
+        assertThat(lease.state()).isEqualTo(LOADING);
         awaitReady(lease.id());
         assertThat(workers.startRequests()).isEmpty();
     }
@@ -661,7 +665,7 @@ class LocalServerTest {
         assertThat(server.modelProfiles().profiles())
                 .extracting(OfferedProfile::id)
                 .containsExactlyInAnyOrder(SMALL, LARGE, OTHER_LARGE);
-        assertThat(offered(SMALL).readiness()).isEqualTo(Readiness.UNLOADED);
+        assertThat(offered(SMALL).readiness()).isEqualTo(UNLOADED);
         assertThat(server.state().profiles()).hasSize(3);
         assertThatThrownBy(() -> server.acquireLease(EXTERNAL, SESSION_A)).isInstanceOf(UnknownProfileException.class);
     }
@@ -694,7 +698,7 @@ class LocalServerTest {
     }
 
     private void awaitReady(final LeaseId leaseId) {
-        awaitState(leaseId, LeaseState.READY);
+        awaitState(leaseId, READY);
     }
 
     private void awaitState(final LeaseId leaseId, final LeaseState state) {
@@ -742,7 +746,7 @@ class LocalServerTest {
     }
 
     private static ModelInstancePart onBoard1() {
-        return new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 6 * GIB, Share.WHOLE);
+        return new ModelInstancePart(BOARD_1, MAIN, 6 * GIB, Share.WHOLE);
     }
 
     /** An instance of the small profile on board 1, recorded as in {@code state}, starting or later. */
