@@ -300,9 +300,9 @@ class LocalServerTest {
     @Test
     void anIdleInstanceFoundStartingIsStoppedToMakeRoomToo() {
         disable(BOARD_2);
-        final var starting = recordedInstance(ModelInstanceState.STARTING);
+        final var starting = recordInstance(ModelInstanceState.STARTING);
         workers.runs(BOARD_1, starting, InstanceState.STARTING);
-        final var otherStarting = recordedInstance(ModelInstanceState.STARTING);
+        final var otherStarting = recordInstance(ModelInstanceState.STARTING);
         workers.runs(BOARD_1, otherStarting, InstanceState.STARTING);
         server.reconcile();
 
@@ -313,7 +313,7 @@ class LocalServerTest {
 
     @Test
     void reconciliationStopsAgainAnInstanceRecordedStoppingThatStillRuns() {
-        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        final var instanceId = recordInstance(ModelInstanceState.STARTING);
         modelInstanceRepository.changeModelInstanceState(instanceId, ModelInstanceState.STARTING, ModelInstanceState.STOPPING, Instant.now());
         workers.runs(BOARD_1, instanceId, InstanceState.RUNNING);
 
@@ -337,7 +337,7 @@ class LocalServerTest {
 
     @Test
     void reconciliationLeavesAStoppingInferenceServerAlone() {
-        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        final var instanceId = recordInstance(ModelInstanceState.STARTING);
         workers.runs(BOARD_1, instanceId, InstanceState.STOPPING);
 
         server.reconcile();
@@ -348,7 +348,7 @@ class LocalServerTest {
 
     @Test
     void reconciliationKeepsAnInferenceServerRecordedSinceItReadTheRecords() {
-        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        final var instanceId = recordInstance(ModelInstanceState.STARTING);
         workers.runs(BOARD_1, instanceId, InstanceState.RUNNING);
         final var workersList = new WorkerRepository(TestDatabase.dslContext()).workers();
 
@@ -362,7 +362,7 @@ class LocalServerTest {
     void anUnreachableWorkerKeepsAnInferenceServerItCantBeAskedToStop() {
         final var unknown = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d98"));
         workers.runs(BOARD_1, unknown, InstanceState.FAILED);
-        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        final var instanceId = recordInstance(ModelInstanceState.STARTING);
         workers.runs(BOARD_1, instanceId, InstanceState.FAILED);
         workers.ignoreStops(BOARD_1);
 
@@ -384,7 +384,7 @@ class LocalServerTest {
 
     @Test
     void reconciliationFindsAStartingInstanceRunning() {
-        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        final var instanceId = recordInstance(ModelInstanceState.STARTING);
         workers.runs(BOARD_1, instanceId, InstanceState.RUNNING);
 
         server.reconcile();
@@ -397,7 +397,7 @@ class LocalServerTest {
 
     @Test
     void reconciliationRecordsAnInstanceWhoseServerHasGoneAsStopped() {
-        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        final var instanceId = recordInstance(ModelInstanceState.STARTING);
         modelInstanceRepository.markModelInstanceRunning(instanceId, new InferenceServerAddress("192.0.2.11:20000"));
 
         server.reconcile();
@@ -416,7 +416,7 @@ class LocalServerTest {
 
     @Test
     void reconciliationRecordsAFailedInferenceServerAsStoppedAndClearsIt() {
-        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        final var instanceId = recordInstance(ModelInstanceState.STARTING);
         workers.runs(BOARD_1, instanceId, InstanceState.FAILED);
 
         server.reconcile();
@@ -427,7 +427,7 @@ class LocalServerTest {
 
     @Test
     void reconciliationLeavesAnUnreachableWorkersRecordsAsTheyAre() {
-        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        final var instanceId = recordInstance(ModelInstanceState.STARTING);
         workers.makeUnreachable(BOARD_1);
 
         server.reconcile();
@@ -462,7 +462,7 @@ class LocalServerTest {
 
     @Test
     void aLeaseOnAnInstanceFoundStartingIsReadyOnceItRuns() {
-        final var instanceId = recordedInstance(ModelInstanceState.STARTING);
+        final var instanceId = recordInstance(ModelInstanceState.STARTING);
         workers.runs(BOARD_1, instanceId, InstanceState.STARTING);
         server.reconcile();
 
@@ -523,7 +523,7 @@ class LocalServerTest {
     }
 
     /** An instance of the small profile on board 1, recorded as in {@code state}, starting or later. */
-    private ModelInstanceId recordedInstance(final ModelInstanceState state) {
+    private ModelInstanceId recordInstance(final ModelInstanceState state) {
         final var instanceId = modelInstanceRepository.plan(SMALL, List.of(onBoard1()), Instant.now()).id();
         modelInstanceRepository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, state, Instant.now());
         return instanceId;

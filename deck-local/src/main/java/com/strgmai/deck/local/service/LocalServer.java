@@ -15,7 +15,7 @@ import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.local.client.model.InferenceServer;
 import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.config.LocalProperties;
-import com.strgmai.deck.local.exception.InstanceStartFailedException;
+import com.strgmai.deck.local.exception.ModelInstanceStartFailedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LeaseSnapshot;
@@ -183,7 +183,7 @@ public class LocalServer extends AbstractDeckServer {
     private LeaseRecord leaseOnFreeInstance(
             final ModelProfile profile,
             final SessionRef sessionRef,
-            final LiveInstance instance
+            final LiveModelInstance instance
     ) {
         final var running = instance.state() == ModelInstanceState.RUNNING;
         final var lease = registerLease(profile, sessionRef, running ? LeaseState.READY : LeaseState.LOADING);
@@ -200,7 +200,7 @@ public class LocalServer extends AbstractDeckServer {
     }
 
     /** The worker {@code instance}'s MAIN part is on. Under the lock. */
-    private Worker workerOf(final LiveInstance instance) {
+    private Worker workerOf(final LiveModelInstance instance) {
         return capacity.workers().stream()
                 .filter(worker -> worker.id().equals(instance.mainWorkerId()))
                 .findFirst()
@@ -209,7 +209,7 @@ public class LocalServer extends AbstractDeckServer {
 
     /** Makes room, records the new instance, and starts it on its worker: in the background, outside the lock. */
     private void start(
-            final LiveInstance instance,
+            final LiveModelInstance instance,
             final Placement placement,
             final ModelProfile profile
     ) {
@@ -260,7 +260,7 @@ public class LocalServer extends AbstractDeckServer {
 
     /** Waits for the instance's inference server to run, then records it and readies its lease; throws if it doesn't. */
     private void awaitRunning(
-            final LiveInstance instance,
+            final LiveModelInstance instance,
             final Worker worker,
             final ModelProfile profile
     ) {
@@ -277,22 +277,22 @@ public class LocalServer extends AbstractDeckServer {
             } catch (WorkerUnavailableException exception) {
                 log.debug("Worker {} didn't say how instance {} is doing; asking again", worker.name(), instanceId, exception);
                 if (now().isAfter(deadline)) {
-                    throw new InstanceStartFailedException(instanceId, "worker " + worker.name() + " didn't answer within " + localProperties.loadTimeout());
+                    throw new ModelInstanceStartFailedException(instanceId, "worker " + worker.name() + " didn't answer within " + localProperties.loadTimeout());
                 }
                 continue;
             }
-            final var server = inferenceServer.orElseThrow(() -> new InstanceStartFailedException(instanceId,
+            final var server = inferenceServer.orElseThrow(() -> new ModelInstanceStartFailedException(instanceId,
                     "worker " + worker.name() + " runs no inference server for it"));
             switch (server.state()) {
                 case RUNNING -> {
                     markRunning(instance, instanceId, worker, profile, requireNonNull(server.address(), "a running inference server has an address"));
                     return;
                 }
-                case FAILED -> throw new InstanceStartFailedException(instanceId, String.valueOf(server.failure()));
-                case STOPPING -> throw new InstanceStartFailedException(instanceId, "its inference server is stopping");
+                case FAILED -> throw new ModelInstanceStartFailedException(instanceId, String.valueOf(server.failure()));
+                case STOPPING -> throw new ModelInstanceStartFailedException(instanceId, "its inference server is stopping");
                 case STARTING -> {
                     if (now().isAfter(deadline)) {
-                        throw new InstanceStartFailedException(instanceId, "it didn't load within " + localProperties.loadTimeout());
+                        throw new ModelInstanceStartFailedException(instanceId, "it didn't load within " + localProperties.loadTimeout());
                     }
                 }
             }
@@ -300,7 +300,7 @@ public class LocalServer extends AbstractDeckServer {
     }
 
     private void markRunning(
-            final LiveInstance instance,
+            final LiveModelInstance instance,
             final ModelInstanceId instanceId,
             final Worker worker,
             final ModelProfile profile,
@@ -319,7 +319,7 @@ public class LocalServer extends AbstractDeckServer {
     }
 
     /** Stops an idle instance on {@code worker} and waits for its memory to be free. */
-    private void stopToMakeRoom(final LiveInstance victim, final Worker worker) {
+    private void stopToMakeRoom(final LiveModelInstance victim, final Worker worker) {
         final var victimId = requireNonNull(victim.id(), "an idle instance has a record");
         // its record says starting or running: only one of the two moves applies
         if (!modelInstanceRepository.changeModelInstanceState(victimId, ModelInstanceState.RUNNING, ModelInstanceState.STOPPING, now())) {
@@ -356,10 +356,10 @@ public class LocalServer extends AbstractDeckServer {
      * fails, and its victims are left to reconciliation. A broad catch: each instance's start is work of its own.
      */
     private void runOrFail(
-            final LiveInstance instance,
+            final LiveModelInstance instance,
             final Worker worker,
             final ModelProfile profile,
-            final List<LiveInstance> victims,
+            final List<LiveModelInstance> victims,
             final Runnable work
     ) {
         try {
@@ -370,10 +370,10 @@ public class LocalServer extends AbstractDeckServer {
     }
 
     private void fail(
-            final LiveInstance instance,
+            final LiveModelInstance instance,
             final Worker worker,
             final ModelProfile profile,
-            final List<LiveInstance> victims,
+            final List<LiveModelInstance> victims,
             final RuntimeException exception
     ) {
         final @Nullable ModelInstanceId instanceId;
@@ -393,7 +393,7 @@ public class LocalServer extends AbstractDeckServer {
             if (lease != null) {
                 lease.end(FAILED_LEASE);
             }
-            victims.forEach(LiveInstance::finishWork);
+            victims.forEach(LiveModelInstance::finishWork);
         }
         if (lease != null) {
             log.warn("Lease {} on {} failed with its instance", lease.id(), profile.id());

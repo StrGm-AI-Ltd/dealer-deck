@@ -160,7 +160,11 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     }
 
     /** An inference server already on {@code worker}, as if started before: running, or in {@code state}. */
-    synchronized void runs(final WorkerId workerId, final ModelInstanceId instanceId, final InstanceState state) {
+    synchronized void runs(
+            final WorkerId workerId,
+            final ModelInstanceId instanceId,
+            final InstanceState state
+    ) {
         final var server = new FakeServer(instanceId, new InferenceServerStartRequest(InstanceRole.MAIN, new WorkerModelName("qwen3-8b"), 32768,
                 Share.WHOLE, List.of()), InferenceServerAddress.of(new IpAddress("192.0.2.11"), nextPort.getAndIncrement()));
         server.state = state;

@@ -30,13 +30,13 @@ import java.util.stream.Collectors;
  */
 final class LocalCapacity {
     private List<Worker> workers = List.of();
-    private final List<LiveInstance> instances = new ArrayList<>();
+    private final List<LiveModelInstance> instances = new ArrayList<>();
 
     List<Worker> workers() {
         return workers;
     }
 
-    List<LiveInstance> instances() {
+    List<LiveModelInstance> instances() {
         return List.copyOf(instances);
     }
 
@@ -60,7 +60,7 @@ final class LocalCapacity {
                 .collect(Collectors.toSet());
         records.stream()
                 .filter(record -> !knownIds.contains(record.id()))
-                .map(LiveInstance::recorded)
+                .map(LiveModelInstance::fromRecord)
                 .forEach(instances::add);
         return gone.stream()
                 .flatMap(instance -> Optional.ofNullable(instance.lease()).stream())
@@ -69,7 +69,7 @@ final class LocalCapacity {
 
     /** {@code instance}'s record among {@code recordsById}: none for a new instance not yet planned, or one that's gone. */
     private static Optional<ModelInstance> recordOf(
-            final LiveInstance instance,
+            final LiveModelInstance instance,
             final Map<ModelInstanceId, ModelInstance> recordsById
     ) {
         return Optional.ofNullable(instance.id())
@@ -77,10 +77,10 @@ final class LocalCapacity {
     }
 
     /** A free instance of {@code profileId} for a new lease: the one unused longest. */
-    Optional<LiveInstance> freeInstanceOf(final ProfileId profileId) {
+    Optional<LiveModelInstance> freeInstanceOf(final ProfileId profileId) {
         return instances.stream()
                 .filter(instance -> instance.profileId().equals(profileId) && instance.isFree())
-                .min(comparing(LiveInstance::lastUsedAt));
+                .min(comparing(LiveModelInstance::lastUsedAt));
     }
 
     /**
@@ -104,12 +104,12 @@ final class LocalCapacity {
     }
 
     /** The idle instances on {@code worker} to stop, the one unused longest first, until it has {@code memoryBytes} free. */
-    private List<LiveInstance> victimsOn(final Worker worker, final long memoryBytes) {
+    private List<LiveModelInstance> victimsOn(final Worker worker, final long memoryBytes) {
         final var idleOnWorker = instances.stream()
                 .filter(instance -> instance.isIdle() && instance.memoryOn(worker.id()) > 0)
-                .sorted(comparing(LiveInstance::lastUsedAt))
+                .sorted(comparing(LiveModelInstance::lastUsedAt))
                 .toList();
-        final List<LiveInstance> victims = new ArrayList<>();
+        final List<LiveModelInstance> victims = new ArrayList<>();
         long freeMemory = worker.memoryBytes() - usedMemory(worker.id());
         for (final var idle : idleOnWorker) {
             if (freeMemory >= memoryBytes) {
@@ -131,7 +131,7 @@ final class LocalCapacity {
     /** The memory on {@code workerId} that leases and work under way hold, which stopping idle instances can't free. */
     private long heldMemory(final WorkerId workerId) {
         return instances.stream()
-                .filter(LiveInstance::holdsMemory)
+                .filter(LiveModelInstance::holdsMemory)
                 .mapToLong(instance -> instance.memoryOn(workerId))
                 .sum();
     }
@@ -153,23 +153,29 @@ final class LocalCapacity {
      * Reserves {@code placement} for a new instance of {@code profileId} for {@code lease}, needing {@code memoryBytes}: its
      * victims are marked stopping, and every one is busy until its work is done.
      */
-    LiveInstance reserve(final Placement placement, final ProfileId profileId, final long memoryBytes, final LeaseRecord lease, final Instant now) {
+    LiveModelInstance reserve(
+            final Placement placement,
+            final ProfileId profileId,
+            final long memoryBytes,
+            final LeaseRecord lease,
+            final Instant now
+    ) {
         placement.victims().forEach(victim -> {
             victim.moveTo(ModelInstanceState.STOPPING);
             victim.startWork();
         });
-        final var instance = LiveInstance.planned(profileId, new ModelInstancePart(placement.worker().id(), InstanceRole.MAIN, memoryBytes, Share.WHOLE),
+        final var instance = LiveModelInstance.planned(profileId, new ModelInstancePart(placement.worker().id(), InstanceRole.MAIN, memoryBytes, Share.WHOLE),
                 lease, now);
         instances.add(instance);
         return instance;
     }
 
-    void remove(final LiveInstance instance) {
+    void remove(final LiveModelInstance instance) {
         instances.remove(instance);
     }
 
     /** The instance {@code leaseId} uses, if any. */
-    Optional<LiveInstance> instanceLeasedBy(final LeaseId leaseId) {
+    Optional<LiveModelInstance> instanceLeasedBy(final LeaseId leaseId) {
         return instances.stream()
                 .filter(instance -> instance.isLeasedBy(leaseId))
                 .findFirst();
@@ -178,7 +184,7 @@ final class LocalCapacity {
     /** The ids of the instances with a start or a stop under way, which reconciliation leaves alone. */
     Set<ModelInstanceId> busyIds() {
         return instances.stream()
-                .filter(LiveInstance::isBusy)
+                .filter(LiveModelInstance::isBusy)
                 .flatMap(instance -> Optional.ofNullable(instance.id()).stream())
                 .collect(Collectors.toSet());
     }

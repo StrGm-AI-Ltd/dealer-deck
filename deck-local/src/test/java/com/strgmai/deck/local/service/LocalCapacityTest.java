@@ -72,10 +72,10 @@ class LocalCapacityTest {
 
         // 14 GiB, with two idle 6 GiB instances: one must go for 6 GiB more, and both for 10
         assertThat(capacity.placementFor(SIX_GIB).orElseThrow().victims())
-                .extracting(LiveInstance::id)
+                .extracting(LiveModelInstance::id)
                 .containsExactly(unusedLongest.id());
         assertThat(capacity.placementFor(TEN_GIB).orElseThrow().victims())
-                .extracting(LiveInstance::id)
+                .extracting(LiveModelInstance::id)
                 .containsExactly(unusedLongest.id(), recentlyUsed.id());
 
         capacity.freeInstanceOf(SMALL).orElseThrow().attach(lease(SMALL));
@@ -90,7 +90,7 @@ class LocalCapacityTest {
         final var unusedLongest = record(2, SMALL, EARLIER, null);
         capacity.replace(List.of(worker(BOARD_1, "board-1", LifecycleState.ACTIVE, true)), List.of(recentlyUsed, unusedLongest, record(3, LARGE, EARLIER, null)));
 
-        assertThat(capacity.freeInstanceOf(SMALL)).map(LiveInstance::id).contains(unusedLongest.id());
+        assertThat(capacity.freeInstanceOf(SMALL)).map(LiveModelInstance::id).contains(unusedLongest.id());
         assertThat(capacity.freeInstanceOf(new ProfileId("boards/other"))).isEmpty();
     }
 
@@ -110,7 +110,7 @@ class LocalCapacityTest {
             assertThat(victim.state()).isEqualTo(ModelInstanceState.STOPPING);
             assertThat(victim.isBusy()).isTrue();
         });
-        assertThat(capacity.busyIds()).containsExactlyInAnyOrderElementsOf(placement.victims().stream().map(LiveInstance::id).toList());
+        assertThat(capacity.busyIds()).containsExactlyInAnyOrderElementsOf(placement.victims().stream().map(LiveModelInstance::id).toList());
     }
 
     @Test
@@ -135,7 +135,7 @@ class LocalCapacityTest {
 
     @Test
     void anInstanceTakesItsRecordsStateOnlyWhenItsFurtherAlong() {
-        final var instance = LiveInstance.recorded(running(record(1, SMALL, EARLIER, null)));
+        final var instance = LiveModelInstance.fromRecord(running(record(1, SMALL, EARLIER, null)));
 
         instance.catchUpWith(ModelInstanceState.STARTING);
         assertThat(instance.state()).isEqualTo(ModelInstanceState.RUNNING);
