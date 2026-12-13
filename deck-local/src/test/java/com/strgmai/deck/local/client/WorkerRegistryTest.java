@@ -50,6 +50,9 @@ class WorkerRegistryTest {
 
     @RegisterExtension
     static final WireMockExtension WORKER = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
+    /** The same worker's program, after the worker has moved to another address. */
+    @RegisterExtension
+    static final WireMockExtension MOVED_WORKER = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
 
     @TempDir
     private Path directory;
@@ -83,6 +86,20 @@ class WorkerRegistryTest {
         registry.inferenceServerInstances(worker);
 
         WORKER.verify(getRequestedFor(urlEqualTo("/instances")).withHeader("Authorization", equalTo("Bearer a-new-worker-key")));
+    }
+
+    @Test
+    void aWorkerMovedToAnotherAddressIsCalledThereFromTheNextCall() {
+        WORKER.stubFor(get("/instances").willReturn(okJson("{\"instances\": []}")));
+        MOVED_WORKER.stubFor(get("/instances").willReturn(okJson("{\"instances\": [" + RUNNING + "]}")));
+        registry.inferenceServerInstances(worker);
+
+        final var movedWorker = new Worker(worker.id(), worker.name(), URI.create(MOVED_WORKER.baseUrl()), worker.keyFile(), worker.memoryBytes(),
+                worker.state(), worker.inferenceKeyFiles());
+
+        assertThat(registry.inferenceServerInstances(movedWorker)).hasSize(1);
+        WORKER.verify(1, getRequestedFor(urlEqualTo("/instances")));
+        MOVED_WORKER.verify(getRequestedFor(urlEqualTo("/instances")).withHeader("Authorization", equalTo("Bearer the-worker-key")));
     }
 
     @Test

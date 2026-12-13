@@ -37,6 +37,11 @@ public class WorkerRegistry implements WorkerPrograms {
 
     /** A worker's client, with the address and key it was made for. */
     private record CachedClient(URI address, String workerKey, WorkerClient workerClient) {
+        /** Whether it still fits its worker: the worker is at the same address, with the same key. */
+        boolean isFor(final URI workerAddress, final String currentKey) {
+            return address.equals(workerAddress) && workerKey.equals(currentKey);
+        }
+
         @Override
         public String toString() {
             return "CachedClient[" + address + "]";
@@ -105,8 +110,8 @@ public class WorkerRegistry implements WorkerPrograms {
 
     private WorkerClient clientOf(final Worker worker) {
         final var workerKey = workerKeyOf(worker);
-        final var cachedClient = clients.compute(worker.id(), (workerId, cached) -> cached != null && cached.address().equals(worker.address())
-                && cached.workerKey().equals(workerKey) ? cached : newClient(worker, workerKey));
+        final var cachedClient = clients.compute(worker.id(), (workerId, cached) ->
+                cached != null && cached.isFor(worker.address(), workerKey) ? cached : newClient(worker, workerKey));
         return cachedClient.workerClient();
     }
 
