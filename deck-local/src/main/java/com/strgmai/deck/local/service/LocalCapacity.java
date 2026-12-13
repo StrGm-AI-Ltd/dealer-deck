@@ -181,18 +181,21 @@ final class LocalCapacity {
                 .findFirst();
     }
 
-    private Optional<Placement> placementMakingRoomOn(final Worker worker, final long memoryBytes) {
-        return victimsOn(worker, memoryBytes)
+    private Optional<Placement> placementMakingRoomOn(
+            final Worker worker,
+            final long neededMemoryBytes
+    ) {
+        return victimsOn(worker, neededMemoryBytes)
                 .map(victims -> new Placement(worker, victims));
     }
 
     /**
-     * The idle instances on {@code worker} to stop, the one unused longest first, for it to have {@code memoryBytes}
-     * free; none if stopping all of them wouldn't be enough.
+     * The idle instances on {@code worker} to stop, the one unused longest first, for it to have
+     * {@code neededMemoryBytes} free; none if stopping all of them wouldn't be enough.
      */
     private Optional<List<LiveModelInstance>> victimsOn(
             final Worker worker,
-            final long memoryBytes
+            final long neededMemoryBytes
     ) {
         final var idleOnWorker = instances.stream()
                 .filter(instance -> instance.isIdle() && instance.memoryOn(worker.id()) > 0)
@@ -201,13 +204,13 @@ final class LocalCapacity {
         final List<LiveModelInstance> victims = new ArrayList<>();
         long freeMemory = freeMemoryOn(worker);
         for (final var idle : idleOnWorker) {
-            if (freeMemory >= memoryBytes) {
+            if (freeMemory >= neededMemoryBytes) {
                 break;
             }
             victims.add(idle);
             freeMemory += idle.memoryOn(worker.id());
         }
-        return freeMemory >= memoryBytes ? Optional.of(List.copyOf(victims)) : Optional.empty();
+        return freeMemory >= neededMemoryBytes ? Optional.of(List.copyOf(victims)) : Optional.empty();
     }
 
     /** {@code worker}'s memory that no instance takes. */
@@ -239,7 +242,10 @@ final class LocalCapacity {
                 .orElse(List.of());
     }
 
-    private Optional<List<LeaseId>> leasesToEndOn(final Worker worker, final long memoryBytes) {
+    private Optional<List<LeaseId>> leasesToEndOn(
+            final Worker worker,
+            final long neededMemoryBytes
+    ) {
         final var leasedOnWorker = instances.stream()
                 .filter(instance -> instance.lease() != null && !instance.isBusy() && instance.memoryOn(worker.id()) > 0)
                 .sorted(comparingLong((LiveModelInstance instance) -> instance.memoryOn(worker.id())).reversed())
@@ -247,23 +253,23 @@ final class LocalCapacity {
         final List<LeaseId> leaseIds = new ArrayList<>();
         long freeMemory = freeMemoryOn(worker) + idleMemoryOn(worker);
         for (final var leased : leasedOnWorker) {
-            if (freeMemory >= memoryBytes) {
+            if (freeMemory >= neededMemoryBytes) {
                 break;
             }
             leaseIds.add(requireNonNull(leased.lease(), "only instances with a lease").id());
             freeMemory += leased.memoryOn(worker.id());
         }
-        return freeMemory >= memoryBytes ? Optional.of(List.copyOf(leaseIds)) : Optional.empty();
+        return freeMemory >= neededMemoryBytes ? Optional.of(List.copyOf(leaseIds)) : Optional.empty();
     }
 
     /**
-     * Reserves {@code placement} for a new instance of {@code profileId} for {@code lease}, needing {@code memoryBytes}: its
-     * victims are marked stopping, and every one is busy until its work is done.
+     * Reserves {@code placement} for a new instance of {@code profileId} for {@code lease}, which needs
+     * {@code neededMemoryBytes}: its victims are marked stopping, and every one is busy until its work is done.
      */
     LiveModelInstance reserve(
             final Placement placement,
             final ProfileId profileId,
-            final long memoryBytes,
+            final long neededMemoryBytes,
             final LeaseRecord lease,
             final Instant now
     ) {
@@ -271,7 +277,7 @@ final class LocalCapacity {
             victim.setState(STOPPING);
             victim.startWork();
         });
-        final var instance = LiveModelInstance.planned(changes, profileId, new ModelInstancePart(placement.worker().id(), MAIN, memoryBytes, Share.WHOLE),
+        final var instance = LiveModelInstance.planned(changes, profileId, new ModelInstancePart(placement.worker().id(), MAIN, neededMemoryBytes, Share.WHOLE),
                 lease, now);
         instances.add(instance);
         return instance;
