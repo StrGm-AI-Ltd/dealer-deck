@@ -217,7 +217,13 @@ public class LocalServer extends AbstractDeckServer {
         final var running = instance.state() == ModelInstanceState.RUNNING;
         final var lease = registerLease(profile, sessionRef, running ? READY : LOADING);
         instance.attach(lease);
-        log.info("Lease {} on {} uses instance {}, {}", lease.id(), profile.id(), instance.id(), instance.state());
+        if (instance.id() == null) {
+            // a new instance gets its id once its start has stopped its victims and recorded its plan
+            log.info("Lease {} on {} uses the new instance on worker {}, whose record doesn't exist yet", lease.id(), profile.id(),
+                    workerOf(instance).name());
+        } else {
+            log.info("Lease {} on {} uses instance {}, {}", lease.id(), profile.id(), instance.id(), instance.state());
+        }
         if (!running && !instance.isBusy()) {
             // found starting by reconciliation, with nothing waiting for it: wait for it now
             instance.startWork();

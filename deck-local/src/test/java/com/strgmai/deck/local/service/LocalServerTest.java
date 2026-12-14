@@ -333,6 +333,25 @@ class LocalServerTest {
         assertThat(server.lease(first.id()).state()).isEqualTo(EVICTED);
     }
 
+    /** A lease that takes a new instance before its record exists is logged with the instance's worker: it has no id yet. */
+    @Test
+    void aLeaseOnANewInstanceWhoseRecordDoesntExistYetIsLoggedWithItsWorker(final CapturedOutput output) {
+        final var heldPlan = new HeldPlan();
+        server = newServer(heldPlan);
+        server.reconcile();
+        final var first = server.acquireLease(SMALL, SESSION_A).lease();
+        server.releaseLease(first.id());
+
+        final var second = server.acquireLease(SMALL, SESSION_B).lease();
+        heldPlan.letPlanBeRecorded();
+
+        awaitReady(second.id());
+        assertThat(output.getOut())
+                .contains("Lease " + second.id() + " on " + SMALL + " uses the new instance on worker board-1, whose record doesn't exist yet")
+                .doesNotContain("uses instance null");
+        assertThat(workers.startRequests()).hasSize(1);
+    }
+
     @Test
     void aStartWhoseAnswerIsLostIsAskedAgain() {
         workers.refuseNextStart(BOARD_1);
@@ -742,6 +761,29 @@ class LocalServerTest {
                 throw new IllegalStateException("simulated database failure");
             }
             return super.changeModelInstanceState(instanceId, moveFrom, moveTo, at);
+        }
+    }
+
+    /** A repository that records a new instance's plan only once the test lets it, so the instance has no id until then. */
+    private static final class HeldPlan extends ModelInstanceRepository {
+        private final AtomicBoolean planMayBeRecorded = new AtomicBoolean();
+
+        private HeldPlan() {
+            super(TestDatabase.dslContext());
+        }
+
+        void letPlanBeRecorded() {
+            planMayBeRecorded.set(true);
+        }
+
+        @Override
+        public ModelInstance plan(
+                final ProfileId profileId,
+                final List<ModelInstancePart> parts,
+                final Instant at
+        ) {
+            await().atMost(WAIT).untilTrue(planMayBeRecorded);
+            return super.plan(profileId, parts, at);
         }
     }
 
