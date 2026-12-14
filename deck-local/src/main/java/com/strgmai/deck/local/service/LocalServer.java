@@ -67,9 +67,13 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * DECK's LOCAL server: it runs its profiles' models on its workers' boards, through each board's worker program.
  * <ul>
- *   <li>A lease uses a free instance of its profile if there is one; otherwise a new instance goes on the first worker
- *   with room, after its idle instances are stopped if that's what it takes ({@link LocalCapacity}). A lease is LOADING
- *   until its instance runs, then READY.</li>
+ *   <li>A lease uses a free instance of its profile if there is one. Otherwise a new instance goes on the first worker
+ *   with enough free memory, or, if none has, on the first where stopping idle instances makes room
+ *   ({@link LocalCapacity}).</li>
+ *   <li>If no worker can make room that way, the lease is refused. Its blockers are the fewest leases on one worker whose
+ *   end would make room, for DEALER to evict; none if ending leases wouldn't make room either.</li>
+ *   <li>A lease is LOADING until its instance runs, then READY. If its instance fails to start, or goes, the lease fails
+ *   with it, as EVICTED until DECK's API has a failed state (#175).</li>
  *   <li>A new instance is recorded, and committed, before any worker is asked to start it, so its parts are checked
  *   first and DECK finds it again after a restart.</li>
  *   <li>An instance goes on running after its lease ends, for the next lease on its profile.</li>
