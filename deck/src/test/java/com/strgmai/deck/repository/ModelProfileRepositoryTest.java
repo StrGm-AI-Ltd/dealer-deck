@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
+import org.jooq.conf.Settings;
 import org.jooq.exception.DataAccessException;
 import org.jooq.exception.IntegrityConstraintViolationException;
 import org.jooq.types.YearToSecond;
@@ -37,6 +38,8 @@ class ModelProfileRepositoryTest {
     private static final int CONTEXT_WINDOW = 262144;
     private static final String[] QWEN_CAPABILITIES = {"CODING", "TOOL_CALLING"};
     private static final TokenPrices NEBIUS_PRICES = new TokenPrices(0.1, 0.05, 0.3);
+    /** How long a query may run in a test that checks it ends. */
+    private static final int QUERY_TIME_LIMIT_SECONDS = 5;
 
     private final ModelProfileRepository repository = new ModelProfileRepository(TestDatabase.dslContext());
 
@@ -174,6 +177,46 @@ class ModelProfileRepositoryTest {
         setDefinitionState(QWEN_ID, "DISABLED");
         assertThat(repository.profilesOnOffer(NOW)).isEmpty();
         assertThat(repository.profileOnOffer(new ProfileId(NEBIUS_QWEN + "-FP8"), NOW)).isEmpty();
+    }
+
+    /**
+     * A loop of parents is an error in the deployment's data, which the database doesn't prevent. A disabled definition
+     * in one still hides its profiles and those below it, and the query ends (#419).
+     */
+    @Test
+    void aDisabledDefinitionInALoopOfParentsHidesTheLoopsProfilesAndTheQueryEnds() {
+        final var llamaId = UUID.fromString("019b0c2e-4f1a-7b3c-8d2e-1a2b3c4d5e71");
+        final var llamaFp8Id = UUID.fromString("019b0c2e-4f1a-7b3c-8d2e-1a2b3c4d5e72");
+        TestDatabase.dslContext()
+                .insertInto(MODEL_DEFINITION)
+                .set(MODEL_DEFINITION.ID, llamaId)
+                .set(MODEL_DEFINITION.NAME, "Llama-3.3-70B")
+                .execute();
+        TestDatabase.dslContext()
+                .insertInto(MODEL_DEFINITION)
+                .set(MODEL_DEFINITION.ID, llamaFp8Id)
+                .set(MODEL_DEFINITION.NAME, "Llama-3.3-70B-FP8")
+                .set(MODEL_DEFINITION.PARENT_ID, llamaId)
+                .execute();
+        TestDatabase.dslContext()
+                .update(MODEL_DEFINITION)
+                .set(MODEL_DEFINITION.PARENT_ID, llamaFp8Id)
+                .where(MODEL_DEFINITION.ID.eq(llamaId))
+                .execute();
+        setDefinitionState(llamaId, "DISABLED");
+        insertPrice(insertProfile(NEBIUS_QWEN), LAST_MONTH, NEBIUS_PRICES);
+        insertPrice(insertProfile("nebius/llama-3.3-70b-fp8", llamaFp8Id), LAST_MONTH, NEBIUS_PRICES);
+        // each query has a time limit, so one that never ends fails the test instead of hanging the build
+        final var timedRepository = new ModelProfileRepository(TestDatabase.dslContext()
+                .configuration()
+                .derive(new Settings().withQueryTimeout(QUERY_TIME_LIMIT_SECONDS))
+                .dsl());
+
+        assertThat(timedRepository.profilesOnOffer(NOW))
+                .extracting(ModelProfile::id)
+                .containsExactly(new ProfileId(NEBIUS_QWEN));
+        assertThat(timedRepository.profileOnOffer(new ProfileId(NEBIUS_QWEN), NOW)).isPresent();
+        assertThat(timedRepository.profileOnOffer(new ProfileId("nebius/llama-3.3-70b-fp8"), NOW)).isEmpty();
     }
 
     @Test

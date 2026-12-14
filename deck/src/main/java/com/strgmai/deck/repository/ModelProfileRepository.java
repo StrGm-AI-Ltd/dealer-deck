@@ -73,7 +73,8 @@ public class ModelProfileRepository {
         final var unavailableDefinition = name(UNAVAILABLE_DEFINITION).fields(ID).as(select(MODEL_DEFINITION.ID)
                 .from(MODEL_DEFINITION)
                 .where(MODEL_DEFINITION.STATE.eq(DISABLED))
-                .unionAll(select(childDefinition.ID)
+                // UNION drops the definitions found already, so a loop of parents ends the recursion (#419)
+                .union(select(childDefinition.ID)
                         .from(childDefinition)
                         .join(table(name(UNAVAILABLE_DEFINITION)))
                         .on(childDefinition.PARENT_ID.eq(unavailableDefinitionId))));
