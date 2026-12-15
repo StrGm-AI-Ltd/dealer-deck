@@ -46,6 +46,7 @@ import com.strgmai.deck.model.OfferedProfile.Prices;
 import com.strgmai.deck.model.OfferedProfiles;
 import com.strgmai.deck.model.ServerState;
 import com.strgmai.deck.model.Worker;
+import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
 import com.strgmai.deck.repository.ModelInstanceRepository;
 import com.strgmai.deck.repository.ModelProfileRepository;
@@ -122,6 +123,8 @@ public class LocalServer extends AbstractDeckServer {
     private final Set<ModelProfileId> profilesWarnedWithoutNeeds = ConcurrentHashMap.newKeySet();
     /** The profiles already warned about for needing more memory than any one worker has. */
     private final Set<ModelProfileId> profilesWarnedTooLarge = ConcurrentHashMap.newKeySet();
+    /** The workers that didn't answer at their last reconciliation, so each move between answering and not is logged once. */
+    private final Set<WorkerId> unansweringWorkers = ConcurrentHashMap.newKeySet();
 
     public LocalServer(
             final DeckProperties properties,
@@ -910,19 +913,29 @@ public class LocalServer extends AbstractDeckServer {
         }
     }
 
-    /** Reconciles {@code worker}'s inference servers with DECK's records; false if it couldn't answer. */
+    /**
+     * Reconciles {@code worker}'s inference servers with DECK's records; false if it couldn't answer. A worker that stops
+     * answering is logged once, with the reason, and once again when it answers, never at every reconciliation.
+     */
     private boolean reconcileWith(final Worker worker, final List<ModelInstance> records) {
         final List<InferenceServer> inferenceServers;
         try {
             inferenceServers = workerPrograms.inferenceServerInstances(worker);
         } catch (WorkerUnavailableException exception) {
-            log.warn(
-                    "Worker {} couldn't be reconciled: {}",
-                    worker.name(),
-                    exception.getMessage(),
-                    exception
-            );
+            if (unansweringWorkers.add(worker.id())) {
+                log.warn(
+                        "Worker {} doesn't answer, so its records stay as they are until it does: {}",
+                        worker.name(),
+                        exception.getMessage(),
+                        exception
+                );
+            } else {
+                log.debug("Worker {} still doesn't answer: {}", worker.name(), exception.getMessage());
+            }
             return false;
+        }
+        if (unansweringWorkers.remove(worker.id())) {
+            log.info("Worker {} answers again", worker.name());
         }
         // under the lock, since other threads add, remove and finish instances as this runs; read after the worker answered:
         // an instance it lists that a start has just recorded is busy by now
@@ -935,7 +948,7 @@ public class LocalServer extends AbstractDeckServer {
                 .collect(toMap(ModelInstance::id, Function.identity()));
         inferenceServers.stream()
                 .filter(inferenceServer -> !busyIds.contains(inferenceServer.instanceId()))
-                .forEach(inferenceServer -> settleInferenceServer(
+                .forEach(inferenceServer -> settleOrLeaveForNextTime(
                         worker,
                         inferenceServer,
                         recordsOnWorker.get(inferenceServer.instanceId())
@@ -945,11 +958,48 @@ public class LocalServer extends AbstractDeckServer {
                 .collect(toSet());
         recordsOnWorker.values().stream()
                 .filter(record -> !listedIds.contains(record.id()) && !busyIds.contains(record.id()))
-                .forEach(record -> {
-                    log.warn("Instance {} has gone from worker {}", record.id(), worker.name());
-                    recordEnd(record);
-                });
+                .forEach(record -> recordGoneFrom(worker, record));
         return true;
+    }
+
+    /**
+     * Settles one inference server. One that can't be settled, say one reported outside worker.yaml or a record that
+     * can't be written, is logged and left for the next reconciliation, so the others and the refresh still go on (#409).
+     * A broad catch: each inference server's settling is work of its own.
+     */
+    private void settleOrLeaveForNextTime(
+            final Worker worker,
+            final InferenceServer inferenceServer,
+            final @Nullable ModelInstance record
+    ) {
+        try {
+            settleInferenceServer(worker, inferenceServer, record);
+        } catch (RuntimeException exception) {
+            log.warn(
+                    "Inference server {} on worker {} couldn't be settled; the next reconciliation tries again: {}",
+                    inferenceServer.instanceId(),
+                    worker.name(),
+                    exception.getMessage(),
+                    exception
+            );
+        }
+    }
+
+    /**
+     * Records the end of an instance {@code worker} no longer runs. One whose end can't be recorded is left for the next
+     * reconciliation, as {@link #settleOrLeaveForNextTime} leaves an inference server.
+     */
+    private void recordGoneFrom(final Worker worker, final ModelInstance record) {
+        log.warn("Instance {} has gone from worker {}", record.id(), worker.name());
+        try {
+            recordEnd(record);
+        } catch (RuntimeException exception) {
+            log.warn(
+                    "Instance {}'s end couldn't be recorded; the next reconciliation tries again",
+                    record.id(),
+                    exception
+            );
+        }
     }
 
     /** Brings a record in line with the inference server {@code worker} runs for it, or stops one DECK doesn't know. */

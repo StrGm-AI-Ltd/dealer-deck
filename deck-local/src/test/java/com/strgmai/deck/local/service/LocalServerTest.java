@@ -927,6 +927,44 @@ class LocalServerTest {
         assertThat(workers.stopped()).containsExactly(instanceId);
     }
 
+    /**
+     * An inference server reported outside worker.yaml, running with no address, fails only its own settling: the
+     * worker's other records, the other workers and the refresh still go on (#409).
+     */
+    @Test
+    void oneBadAnswerLeavesTheRestOfAReconciliationToGoOn(final CapturedOutput output) {
+        final var badlyReported = recordInstance(STARTING);
+        workers.runsWithoutAddress(BOARD_1, badlyReported);
+        final var gone = recordInstance(STARTING);
+        final var unknown = newInstanceId();
+        workers.runs(BOARD_2, unknown, InstanceState.RUNNING);
+
+        server.reconcile();
+
+        assertThat(output.getOut()).contains(
+                "Inference server " + badlyReported + " on worker board-1 couldn't be settled"
+        );
+        assertThat(stateOf(badlyReported)).isEqualTo(STARTING);
+        assertThat(stateOf(gone)).isEqualTo(STOPPED);
+        assertThat(workers.stopped()).containsExactly(unknown);
+    }
+
+    /** A worker that stops answering is logged once, with the reason, and once when it answers again: not at every run (#409). */
+    @Test
+    void aWorkerThatStopsAnsweringIsLoggedOnceEachWay(final CapturedOutput output) {
+        workers.makeUnreachable(BOARD_1);
+        server.reconcile();
+        server.reconcile();
+        workers.makeReachable(BOARD_1);
+        server.reconcile();
+        server.reconcile();
+
+        final var stoppedAnswering = "Worker board-1 doesn't answer, so its records stay as they are until it does: "
+                + "Worker board-1 is unavailable: unreachable (simulated)";
+        assertThat(output.getOut().split(Pattern.quote(stoppedAnswering), -1)).hasSize(2);
+        assertThat(output.getOut().split(Pattern.quote("Worker board-1 answers again"), -1)).hasSize(2);
+    }
+
     @Test
     void reconciliationLeavesAnUnreachableWorkersRecordsAsTheyAre() {
         final var instanceId = recordInstance(STARTING);

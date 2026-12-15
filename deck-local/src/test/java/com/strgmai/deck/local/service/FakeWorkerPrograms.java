@@ -5,6 +5,7 @@ import static com.strgmai.worker.api.model.InstanceState.FAILED;
 import static com.strgmai.worker.api.model.InstanceState.RUNNING;
 import static com.strgmai.worker.api.model.InstanceState.STARTING;
 import static com.strgmai.worker.api.model.InstanceState.STOPPING;
+import static java.util.Objects.requireNonNull;
 
 import com.strgmai.deck.local.client.model.InferenceServer;
 import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
@@ -48,6 +49,8 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         private InstanceState state = STARTING;
         private @Nullable String failure;
         private int polls;
+        /** It reports itself running with no address, outside worker.yaml. */
+        private boolean reportsNoAddress;
         /** How many more questions it's stopping for before it's gone; negative while it isn't being stopped. */
         private int questionsUntilGone = -1;
 
@@ -68,7 +71,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
                     startRequest.model(),
                     startRequest.share(),
                     state,
-                    state == RUNNING ? address : null,
+                    state == RUNNING && !reportsNoAddress ? address : null,
                     failure,
                     CREATED_AT
             );
@@ -211,6 +214,12 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             server.failure = "The inference server stopped with exit code 137";
         }
         serversOn(workerId).put(instanceId, server);
+    }
+
+    /** An inference server already on {@code worker} that reports itself running with no address, outside worker.yaml. */
+    synchronized void runsWithoutAddress(final WorkerId workerId, final ModelInstanceId instanceId) {
+        runs(workerId, instanceId, RUNNING);
+        requireNonNull(serversOn(workerId).get(instanceId), "just added").reportsNoAddress = true;
     }
 
     /** The inference servers {@code worker} runs that aren't being stopped. */
