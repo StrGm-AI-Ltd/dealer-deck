@@ -1,14 +1,14 @@
-package com.strgmai.deck.openai.client;
+package com.strgmai.openai.client;
 
-import static com.strgmai.deck.openai.model.ProviderChatEvent.Kind.CHUNK;
-import static com.strgmai.deck.openai.model.ProviderChatEvent.Kind.DONE;
-import static com.strgmai.deck.openai.model.ProviderChatEvent.Kind.ERROR;
+import static com.strgmai.openai.client.model.OpenAiChatEvent.Kind.CHUNK;
+import static com.strgmai.openai.client.model.OpenAiChatEvent.Kind.DONE;
+import static com.strgmai.openai.client.model.OpenAiChatEvent.Kind.ERROR;
 import static com.strgmai.util.Nulls.mapNullable;
 import static java.util.stream.Collectors.joining;
 
-import com.strgmai.deck.exception.ProviderStreamFailedException;
-import com.strgmai.deck.openai.model.ProviderChatEvent;
-import com.strgmai.deck.openai.model.ProviderUsage;
+import com.strgmai.openai.client.exception.OpenAiStreamBrokeOffException;
+import com.strgmai.openai.client.model.OpenAiChatEvent;
+import com.strgmai.openai.client.model.OpenAiUsage;
 import com.strgmai.types.ModelName;
 import com.strgmai.util.JsonFields;
 import com.strgmai.util.ServerSentEvent;
@@ -21,10 +21,10 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * The provider's server-sent events for one chat completion, read one event at a time. Each chunk names the model by
- * its definition's name, which replaces the provider's own: that never leaves DECK. Close it to release the connection.
+ * An OpenAI-compatible server's server-sent events for one chat completion, read one event at a time. Each chunk names
+ * the model by the name it's served under, which replaces the server's own. Close it to release the connection.
  */
-public final class ProviderChatStream implements AutoCloseable {
+public final class OpenAiChatStream implements AutoCloseable {
     /** The data of the event that ends a successful completion. */
     private static final String DONE_DATA = "[DONE]";
     private static final String DATA_LINE_PREFIX = "data:";
@@ -32,34 +32,34 @@ public final class ProviderChatStream implements AutoCloseable {
 
     private final ServerSentEventReader events;
     private final ObjectMapper mapper;
-    /** Names the provider in errors, e.g. "Provider nebius". */
-    private final String providerLabel;
-    /** The name DEALER knows the model by: its definition's. */
+    /** Names the server in errors, e.g. "Provider nebius". */
+    private final String serverLabel;
+    /** The name the model is served under, which replaces the server's own in each chunk. */
     private final ModelName servedModelName;
 
-    ProviderChatStream(
+    OpenAiChatStream(
             final InputStream events,
             final ObjectMapper mapper,
-            final String providerLabel,
+            final String serverLabel,
             final ModelName servedModelName
     ) {
         this.events = new ServerSentEventReader(events);
         this.mapper = mapper;
-        this.providerLabel = providerLabel;
+        this.serverLabel = serverLabel;
         this.servedModelName = servedModelName;
     }
 
     /**
-     * The next event, or null once the provider has ended the stream. Throws {@link ProviderStreamFailedException} when
+     * The next event, or null once the server has ended the stream. Throws {@link OpenAiStreamBrokeOffException} when
      * the stream breaks off.
      */
-    public @Nullable ProviderChatEvent nextEvent() {
+    public @Nullable OpenAiChatEvent nextEvent() {
         final ServerSentEvent event;
         try {
             event = events.nextEvent();
         } catch (IOException exception) {
-            throw new ProviderStreamFailedException(
-                    providerLabel + "'s stream broke off",
+            throw new OpenAiStreamBrokeOffException(
+                    serverLabel + "'s stream broke off",
                     exception
             );
         }
@@ -67,9 +67,9 @@ public final class ProviderChatStream implements AutoCloseable {
             return null;
         }
         if (event.data().contains(DONE_DATA)) {
-            return new ProviderChatEvent(event.text(), DONE, null, 0);
+            return new OpenAiChatEvent(event.text(), DONE, null, 0);
         }
-        // a provider sends one chunk per event; if an event carried several, the last one to report usage would count
+        // a server sends one chunk per event; if an event carried several, the last one to report usage would count
         final var chunks = event.data().stream()
                 .filter(eventData -> eventData.startsWith("{"))
                 .map(mapper::readTree)
@@ -84,10 +84,10 @@ public final class ProviderChatStream implements AutoCloseable {
                 .sum();
         final var kind = chunks.stream().anyMatch(chunk -> chunk.path("error").isObject()) ? ERROR : CHUNK;
         final var text = chunks.stream().anyMatch(chunk -> chunk.has(MODEL_FIELD)) ? withServedModelName(event.text()) : event.text();
-        return new ProviderChatEvent(
+        return new OpenAiChatEvent(
                 text,
                 kind,
-                mapNullable(usageChunk, chunk -> providerUsage(chunk.path("usage"))),
+                mapNullable(usageChunk, chunk -> usage(chunk.path("usage"))),
                 contentChars
         );
     }
@@ -115,8 +115,8 @@ public final class ProviderChatStream implements AutoCloseable {
         return DATA_LINE_PREFIX + " " + chunk;
     }
 
-    private static ProviderUsage providerUsage(final JsonNode usage) {
-        return new ProviderUsage(
+    private static OpenAiUsage usage(final JsonNode usage) {
+        return new OpenAiUsage(
                 JsonFields.number(usage.path("prompt_tokens")),
                 JsonFields.number(usage.path("prompt_tokens_details").path("cached_tokens")),
                 JsonFields.number(usage.path("completion_tokens"))

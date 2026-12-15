@@ -4,10 +4,8 @@ import static com.strgmai.deck.api.model.Implementation.EXTERNAL;
 import static com.strgmai.deck.api.model.Implementation.LOCAL;
 import static com.strgmai.deck.api.model.LeaseState.READY;
 import static com.strgmai.deck.api.model.Readiness.LOADED;
-import static com.strgmai.deck.openai.model.ProviderChatEvent.Kind.CHUNK;
 import static com.strgmai.util.Nulls.mapNullable;
 import static java.lang.Math.toIntExact;
-import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.time.Instant.now;
 
 import com.strgmai.deck.openai.client.ProviderClient;
@@ -15,7 +13,6 @@ import com.strgmai.deck.openai.model.UpstreamSettings;
 import com.strgmai.deck.service.AbstractDeckServer;
 import com.strgmai.deck.service.ChatStream;
 import com.strgmai.deck.config.DeckProperties;
-import com.strgmai.deck.util.TokenEstimates;
 import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.ModelProfile;
@@ -23,13 +20,10 @@ import com.strgmai.deck.model.OfferedProfile;
 import com.strgmai.deck.model.OfferedProfile.Prices;
 import com.strgmai.deck.model.OfferedProfiles;
 import com.strgmai.deck.exception.ProviderCredentialMissingException;
-import com.strgmai.deck.exception.ProviderStreamFailedException;
-import com.strgmai.deck.mapper.DeckApiMapper;
 import com.strgmai.deck.repository.ModelProfileRepository;
 import com.strgmai.deck.model.ServerState;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.api.model.Implementation;
-import com.strgmai.deck.openai.model.ProviderChatEvent;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelProfileId;
@@ -153,69 +147,13 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
         if (providerAuthorization == null || providerAuthorization.isBlank()) {
             throw new ProviderCredentialMissingException();
         }
+        final String credential = providerAuthorization;
         final var leaseRecord = activeLeaseRecord(leaseId);
-        final var providerEvents = providerClient.openChatStream(
-                providerAuthorization,
-                leaseRecord.profile(),
-                chatRequest
+        return relayCompletion(
+                leaseRecord,
+                chatRequest,
+                ProviderClient.providerLabel(upstreamSettings),
+                () -> providerClient.openChatStream(credential, leaseRecord.profile(), chatRequest)
         );
-        final var promptTokens = TokenEstimates.fromChars(chatRequest.promptChars());
-        // A provider stream that breaks off, or ends before the completion does, is a 502 before DECK has sent an
-        // event; after that, the status is sent, so it becomes an error event, and the stream ends without [DONE] (#116)
-        final ChatStream chatStream = out -> {
-            boolean sawUsage = false;
-            long completionChars = 0;
-            boolean sentEvent = false;
-            boolean completionEnded = false;
-            try (providerEvents) {
-                ProviderChatEvent event;
-                while ((event = providerEvents.nextEvent()) != null) {
-                    if (event.usage() != null) {
-                        sawUsage = true;
-                        addUsage(
-                                leaseRecord,
-                                event.usage().promptTokens(),
-                                event.usage().cachedTokens(),
-                                event.usage().completionTokens(),
-                                false
-                        );
-                    }
-                    completionChars += event.contentChars();
-                    out.write(event.text().getBytes(UTF_8));
-                    out.flush();
-                    sentEvent = true;
-                    if (event.kind() != CHUNK) {
-                        completionEnded = true;
-                    }
-                }
-                if (!completionEnded) {
-                    throw new ProviderStreamFailedException(
-                            "Provider " + upstreamSettings.provider() + "'s stream ended before the completion did"
-                    );
-                }
-            } catch (ProviderStreamFailedException exception) {
-                if (!sentEvent) {
-                    throw exception;
-                }
-                out.write(
-                        DeckApiMapper.errorEvent(mapper, exception.getMessage(), "upstream_error")
-                                .getBytes(UTF_8)
-                );
-                out.flush();
-            } finally {
-                // no flush here: each event is flushed as it's written, and a flush with nothing sent would commit an
-                // empty 200 before a failure's 502 could replace it
-                if (!sawUsage) {
-                    addUsage(
-                            leaseRecord,
-                            promptTokens,
-                            0,
-                            TokenEstimates.fromChars(completionChars),
-                            true
-                    );
-                }
-            }
-        };
-        return chatStream;
     }
 }

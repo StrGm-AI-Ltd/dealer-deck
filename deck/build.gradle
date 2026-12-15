@@ -14,6 +14,7 @@ dependencyManagement {
 // What every DECK server shares: the DECK API's web layer, the DeckServer interface and the lease store. The
 // servers themselves are the deck-openai and deck-stub applications.
 dependencies {
+    api project(':openai-client')
     api project(':api')
     api 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'

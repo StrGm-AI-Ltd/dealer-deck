@@ -1,0 +1,20 @@
+plugins {
+    id 'java-library'
+    id 'java-test-fixtures'
+    id 'io.spring.dependency-management'
+}
+
+dependencyManagement {
+    imports {
+        mavenBom 'org.springframework.boot:spring-boot-dependencies:4.1.3'
+    }
+}
+
+// A client of any OpenAI-compatible server's streamed chat completion: a provider, for deck-openai, or an inference
+// server on a board, for deck-local. It hides the HTTP underneath and throws its own exceptions, which each server turns
+// into its own.
+dependencies {
+    api project(':types')
+    api 'org.springframework:spring-web'
+    api 'tools.jackson.core:jackson-databind'
+}

@@ -3,23 +3,43 @@ package com.strgmai.deck.service;
 import static com.strgmai.deck.api.model.LeaseState.EVICTED;
 import static com.strgmai.deck.api.model.LeaseState.LOADING;
 import static com.strgmai.deck.api.model.LeaseState.RELEASED;
+import static com.strgmai.deck.exception.ProviderErrorException.Reason.CREDENTIAL_REJECTED;
+import static com.strgmai.deck.exception.ProviderErrorException.Reason.RATE_LIMITED;
+import static com.strgmai.deck.exception.ProviderErrorException.Reason.REQUEST_REJECTED;
+import static com.strgmai.deck.exception.ProviderErrorException.Reason.UNAVAILABLE;
+import static com.strgmai.deck.exception.ProviderErrorException.Reason.UNREADABLE;
+import static com.strgmai.openai.client.model.OpenAiChatEvent.Kind.CHUNK;
 import static java.lang.Math.max;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseInactiveException;
+import com.strgmai.deck.exception.ProviderErrorException;
+import com.strgmai.deck.exception.ProviderErrorException.Reason;
+import com.strgmai.deck.exception.ProviderStreamFailedException;
+import com.strgmai.deck.exception.ProviderUnreachableException;
 import com.strgmai.deck.exception.UnknownLeaseException;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.model.LeaseAcquisition;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LeaseSnapshot;
+import com.strgmai.deck.mapper.DeckApiMapper;
 import com.strgmai.deck.model.ModelProfile;
+import com.strgmai.deck.util.TokenEstimates;
+import com.strgmai.openai.client.OpenAiChatStream;
+import com.strgmai.openai.client.exception.OpenAiErrorResponseException;
+import com.strgmai.openai.client.exception.OpenAiStreamBrokeOffException;
+import com.strgmai.openai.client.exception.OpenAiUnreachableException;
+import com.strgmai.openai.client.model.OpenAiChatEvent;
+import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.ObjectMapper;
 
@@ -123,6 +143,104 @@ public abstract class AbstractDeckServer implements DeckServer {
         synchronized (lock) {
             leaseRecord.addUsage(promptTokens, cachedTokens, completionTokens, estimated);
         }
+    }
+
+    /**
+     * Relays an OpenAI-compatible server's streamed completion as lease {@code leaseRecord}'s chat: each event as the
+     * server sent it, its chunks naming the served model, with the tokens it reports added to the lease's usage, or an
+     * estimate from the characters when it reports none. {@code openStream} opens the server's stream, which
+     * {@code serverLabel} names in errors, e.g. "Provider nebius".
+     * <ul>
+     * <li>A server that refuses the chat is a {@link ProviderErrorException}, and one that can't be reached a
+     * {@link ProviderUnreachableException}.</li>
+     * <li>A stream that breaks off, or ends before the completion does, is a {@link ProviderStreamFailedException} before
+     * DECK has sent an event; after that, the status is sent, so it becomes an error event, and the stream ends without
+     * {@code [DONE]} (#116).</li>
+     * </ul>
+     */
+    protected ChatStream relayCompletion(
+            final LeaseRecord leaseRecord,
+            final ChatRequest chatRequest,
+            final String serverLabel,
+            final Supplier<OpenAiChatStream> openStream
+    ) {
+        final var upstreamEvents = openUpstreamStream(openStream);
+        final var promptTokens = TokenEstimates.fromChars(chatRequest.promptChars());
+        return out -> {
+            boolean sawUsage = false;
+            long completionChars = 0;
+            boolean sentEvent = false;
+            boolean completionEnded = false;
+            try (upstreamEvents) {
+                OpenAiChatEvent event;
+                while ((event = nextEvent(upstreamEvents)) != null) {
+                    final var usage = event.usage();
+                    if (usage != null) {
+                        sawUsage = true;
+                        addUsage(leaseRecord, usage.promptTokens(), usage.cachedTokens(), usage.completionTokens(), false);
+                    }
+                    completionChars += event.contentChars();
+                    out.write(event.text().getBytes(UTF_8));
+                    out.flush();
+                    sentEvent = true;
+                    if (event.kind() != CHUNK) {
+                        completionEnded = true;
+                    }
+                }
+                if (!completionEnded) {
+                    throw new ProviderStreamFailedException(serverLabel + "'s stream ended before the completion did");
+                }
+            } catch (ProviderStreamFailedException exception) {
+                if (!sentEvent) {
+                    throw exception;
+                }
+                out.write(DeckApiMapper.errorEvent(mapper, exception.getMessage(), "upstream_error").getBytes(UTF_8));
+                out.flush();
+            } finally {
+                // no flush here: each event is flushed as it's written, and a flush with nothing sent would commit an
+                // empty 200 before a failure's 502 could replace it
+                if (!sawUsage) {
+                    addUsage(leaseRecord, promptTokens, 0, TokenEstimates.fromChars(completionChars), true);
+                }
+            }
+        };
+    }
+
+    /** {@code openStream}'s stream, with the client's failures as DECK's own. */
+    private static OpenAiChatStream openUpstreamStream(final Supplier<OpenAiChatStream> openStream) {
+        try {
+            return openStream.get();
+        } catch (OpenAiErrorResponseException exception) {
+            throw new ProviderErrorException(
+                    reasonOf(exception.reason()),
+                    String.valueOf(exception.getMessage()),
+                    exception.errorBody(),
+                    exception.retryAfter(),
+                    exception.getCause()
+            );
+        } catch (OpenAiUnreachableException exception) {
+            throw new ProviderUnreachableException(String.valueOf(exception.getMessage()));
+        }
+    }
+
+    /** The stream's next event, or null once it has ended; one that broke off is a {@link ProviderStreamFailedException}. */
+    private static @Nullable OpenAiChatEvent nextEvent(final OpenAiChatStream upstreamEvents) {
+        try {
+            return upstreamEvents.nextEvent();
+        } catch (OpenAiStreamBrokeOffException exception) {
+            throw new ProviderStreamFailedException(String.valueOf(exception.getMessage()), exception);
+        }
+    }
+
+    /** What the server's refusal means for DECK's caller. */
+    private static Reason reasonOf(final OpenAiErrorResponseException.Reason reason) {
+        return switch (reason) {
+            case RATE_LIMITED -> RATE_LIMITED;
+            case CREDENTIAL_REJECTED -> CREDENTIAL_REJECTED;
+            case REQUEST_REJECTED -> REQUEST_REJECTED;
+            case UNAVAILABLE -> UNAVAILABLE;
+            case UNREADABLE -> UNREADABLE;
+        };
     }
 
     /** Every lease, oldest first. */
