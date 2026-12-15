@@ -100,13 +100,28 @@ public record WorkerProperties(
     }
 
     /**
-     * A model this worker may run: its file, and the arguments its engine's servers get for it, besides those the
-     * worker sets itself. They're llama.cpp's arguments, which {@code LlamaCppArguments} checks at startup.
+     * A model this worker may run: its file, the most context a main instance of it may hold, and the arguments its
+     * engine's servers get for it, besides those the worker sets itself. They're llama.cpp's arguments, which
+     * {@code LlamaCppArguments} checks at startup.
+     *
+     * @param maxContextWindow the most tokens of context DECK may ask for: the model's own limit, or less to bound the
+     *        memory it takes, since llama.cpp's fit to the board's memory never shrinks a context it's given. Every model
+     *        needs one, of at least 1, checked at startup
      */
     // TODO(#204): a model's arguments for each engine it runs on
     public record WorkerModel(
             Path file,
+            int maxContextWindow,
             @DefaultValue List<String> mainArgs,
             @DefaultValue List<String> helperArgs
-    ) {}
+    ) {
+        public WorkerModel {
+            if (maxContextWindow < 1) {
+                throw new IllegalArgumentException(
+                        "A model needs its max-context-window, the most tokens of context DECK may ask "
+                                + "for: at least 1, not " + maxContextWindow
+                );
+            }
+        }
+    }
 }

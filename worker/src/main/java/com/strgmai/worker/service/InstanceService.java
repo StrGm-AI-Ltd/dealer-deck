@@ -150,17 +150,28 @@ public class InstanceService {
 
     /** Starts the instance, or returns it unchanged if it exists and was started the same way. */
     public StartedInstance start(final ModelInstanceId instanceId, final InstanceRequest request) {
-        if (!properties.models().containsKey(request.model())) {
+        final var model = properties.models().get(request.model());
+        if (model == null) {
             throw new InvalidInstanceStartException(
                     "This worker isn't configured to run " + request.model(),
                     "model"
             );
         }
-        if (request.role() == MAIN && request.contextWindow() == null) {
-            throw new InvalidInstanceStartException(
-                    "A main instance needs a contextWindow",
-                    "contextWindow"
-            );
+        if (request.role() == MAIN) {
+            final var contextWindow = request.contextWindow();
+            if (contextWindow == null) {
+                throw new InvalidInstanceStartException(
+                        "A main instance needs a contextWindow",
+                        "contextWindow"
+                );
+            }
+            if (contextWindow > model.maxContextWindow()) {
+                throw new InvalidInstanceStartException(
+                        "Model " + request.model() + " takes at most " + model.maxContextWindow()
+                                + " tokens of context, not " + contextWindow,
+                        "contextWindow"
+                );
+            }
         }
         lock.lock();
         try {

@@ -118,7 +118,7 @@ class WorkerApiIntegrationTest {
         assertThat(address).startsWith("127.0.0.1:");
         assertThat(healthOf(address)).isEqualTo(200);
         assertThat(call(port, "PUT", path, SMALL_MODEL).status()).isEqualTo(200);
-        final var conflict = call(port, "PUT", path, SMALL_MODEL.replace("32768", "65536"));
+        final var conflict = call(port, "PUT", path, SMALL_MODEL.replace("32768", "16384"));
         assertThat(conflict.status()).isEqualTo(409);
         assertThat(conflict.json().path("error").path("type").asString())
                 .isEqualTo("instance_conflict");
@@ -250,6 +250,17 @@ class WorkerApiIntegrationTest {
                 "{\"role\": \"main\", \"model\": \"qwen3-8b\"}"
         );
         assertThat(noContext.json().path("error").path("param").asString())
+                .isEqualTo("contextWindow");
+        final var tooMuchContext = call(
+                port,
+                "PUT",
+                path,
+                "{\"role\": \"main\", \"model\": \"qwen3-8b\", \"contextWindow\": 65536}"
+        );
+        assertThat(tooMuchContext.status()).isEqualTo(400);
+        assertThat(tooMuchContext.json().path("error").path("message").asString())
+                .isEqualTo("Model qwen3-8b takes at most 32768 tokens of context, not 65536");
+        assertThat(tooMuchContext.json().path("error").path("param").asString())
                 .isEqualTo("contextWindow");
     }
 

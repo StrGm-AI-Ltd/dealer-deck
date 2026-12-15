@@ -88,7 +88,9 @@ public final class WorkerTestServer {
         properties.put("worker.readiness-interval", "100ms");
         properties.put("worker.stop-grace", "2s");
         properties.put("worker.models.qwen3-8b.file", "/models/qwen3-8b.gguf");
+        properties.put("worker.models.qwen3-8b.max-context-window", "32768");
         properties.put("worker.models.qwen4-35b-a3b.file", "/models/qwen4-35b-a3b.gguf");
+        properties.put("worker.models.qwen4-35b-a3b.max-context-window", "65536");
         return properties;
     }
 
