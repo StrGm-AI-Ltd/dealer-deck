@@ -4,9 +4,13 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static java.net.http.HttpClient.Version.HTTP_1_1;
@@ -14,6 +18,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
+import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.strgmai.api.contract.ApiContract;
 import com.strgmai.deck.local.service.LocalServer;
@@ -42,8 +48,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The LOCAL DECK server, whole, over HTTP, with a stand-in board (WireMock) whose worker program answers as worker.yaml
- * says: its deployment's workers and profiles, a lease that starts a model on the board, and the lease ready once it
- * runs. Every response DECK gives is checked against the DECK document.
+ * says, and a stand-in llama.cpp server on it: its deployment's workers and profiles, a lease that starts a model on the
+ * board, the lease ready once it runs, and its chats with the instance's inference server. Every response DECK gives is
+ * checked against the DECK document.
  */
 @SpringBootTest(classes = DeckLocalApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "deck.server-name=boards", "deck.api-key=" + DeckLocalIntegrationTest.DECK_KEY, "deck.local.readiness-interval=20ms",
@@ -52,6 +59,17 @@ import tools.jackson.databind.json.JsonMapper;
 class DeckLocalIntegrationTest {
     static final String DECK_KEY = "deck-key";
     private static final String WORKER_KEY = "the-worker-key";
+    private static final String INFERENCE_KEY = "the-inference-key";
+    private static final String CHAT = """
+            {"model": "Qwen3-8B", "stream": true, "messages": [{"role": "user", "content": "Hi"}]}""";
+    private static final String ANSWER = """
+            data: {"model":"qwen3-8b","choices":[{"index":0,"delta":{"content":"Hello"}}]}
+
+            data: {"model":"qwen3-8b","choices":[],"usage":{"prompt_tokens":5,"completion_tokens":1}}
+
+            data: [DONE]
+
+            """;
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().version(HTTP_1_1).build();
     private static final String RUNNING = """
@@ -62,6 +80,11 @@ class DeckLocalIntegrationTest {
     static final WireMockExtension BOARD = WireMockExtension.newInstance()
             .options(wireMockConfig().dynamicPort())
             .build();
+    /** The llama.cpp server the instance runs on the board, at the address the worker reports. */
+    @RegisterExtension
+    static final WireMockExtension INFERENCE_SERVER = WireMockExtension.newInstance()
+            .options(wireMockConfig().dynamicPort())
+            .build();
 
     /** The deployment's settings, its one worker (the stand-in) and one profile, written once the stand-in has an address. */
     @DynamicPropertySource
@@ -69,6 +92,7 @@ class DeckLocalIntegrationTest {
         final var deployment = Files.createTempDirectory("deck-local-deployment");
         final var workerKey = deployment.resolve("board-1.key");
         Files.writeString(workerKey, WORKER_KEY);
+        Files.writeString(deployment.resolve("inference.key"), INFERENCE_KEY);
         Files.writeString(
                 deployment.resolve("V1__deck_settings.sql"),
                 "INSERT INTO deck.deck_settings (server_type, currency) VALUES ('LOCAL', 'USD');\n"
@@ -108,18 +132,31 @@ class DeckLocalIntegrationTest {
         JsonNode json() {
             return JSON.readTree(body);
         }
+
+        String errorType() {
+            return json().path("error").path("type").asString();
+        }
+
+        String errorMessage() {
+            return json().path("error").path("message").asString();
+        }
     }
 
+    /** Sends a request with DECK's key, and {@code headers}, given as names and values in turn. */
     private Response send(
             final String method,
             final String path,
-            final @Nullable String body
+            final @Nullable String body,
+            final String... headers
     ) throws IOException, InterruptedException {
         final var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body))
                 .header("Authorization", "Bearer " + DECK_KEY);
         if (body != null) {
             request.header("Content-Type", "application/json");
+        }
+        for (int headerIndex = 0; headerIndex < headers.length; headerIndex += 2) {
+            request.header(headers[headerIndex], headers[headerIndex + 1]);
         }
         final var httpResponse = HTTP_CLIENT.send(request.build(), BodyHandlers.ofString(UTF_8));
         final var response = new Response(httpResponse.statusCode(), httpResponse.body());
@@ -182,5 +219,110 @@ class DeckLocalIntegrationTest {
                         .asString()
         )
                 .isEqualTo("loaded");
+    }
+
+    /**
+     * A chat on a ready lease goes to its instance's inference server, with the engine's key and the workers' name for
+     * the model, and comes back under the model's own name. The inference server's failures become the statuses the
+     * DECK document gives, naming the board's worker, never its address; a released lease takes no chat.
+     */
+    @Test
+    void aChatGoesToTheLeasesInferenceServerAndItsFailuresMapToTheDocumentsStatuses()
+            throws Exception {
+        BOARD.stubFor(get("/instances").willReturn(okJson("{\"instances\": []}")));
+        localServer.reconcile();
+        final var inferenceServerAddress = "localhost:" + INFERENCE_SERVER.getPort();
+        final var running = RUNNING.replace("192.0.2.11:20000", inferenceServerAddress);
+        BOARD.stubFor(
+                put(urlPathMatching("/instances/[0-9a-f-]+"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(201)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                running.replace("\"running\"", "\"starting\"")
+                                                        .replace(quoted(inferenceServerAddress), "null")
+                                        )
+                        )
+        );
+        BOARD.stubFor(get(urlPathMatching("/instances/[0-9a-f-]+")).willReturn(okJson(running)));
+        final var leaseId = send(
+                "POST",
+                "/leases",
+                "{\"profileId\": \"boards/qwen3-8b\", \"sessionRef\": \"agent-b/s-1\"}"
+        )
+                .json()
+                .path("id")
+                .asString();
+        await()
+                .atMost(Duration.ofSeconds(10))
+                .until(() -> "ready".equals(leaseState(leaseId)));
+
+        answerWith(aResponse().withHeader("Content-Type", "text/event-stream").withBody(ANSWER));
+        final var answered = chat(leaseId);
+        assertThat(answered.status()).isEqualTo(200);
+        assertThat(answered.body())
+                .contains("\"model\":\"Qwen3-8B\"")
+                .doesNotContain("\"model\":\"qwen3-8b\"")
+                .endsWith("data: [DONE]\n\n");
+        INFERENCE_SERVER.verify(postRequestedFor(urlEqualTo("/v1/chat/completions"))
+                .withHeader("Authorization", equalTo("Bearer " + INFERENCE_KEY))
+                .withRequestBody(matchingJsonPath("$.model", equalTo("qwen3-8b"))));
+
+        answerWith(jsonError(401, "Invalid API Key", "authentication_error"));
+        final var keyRejected = chat(leaseId);
+        assertThat(keyRejected.status()).isEqualTo(502);
+        assertThat(keyRejected.errorMessage())
+                .startsWith("Inference server on worker board-1 rejected DECK's key");
+
+        final var loading = jsonError(503, "Loading model", "unavailable_error");
+        answerWith(loading);
+        final var unavailable = chat(leaseId);
+        assertThat(unavailable.status()).isEqualTo(503);
+        assertThat(unavailable.json().path("error").path("message").asString()).isEqualTo("Loading model");
+
+        answerWith(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER));
+        final var dropped = chat(leaseId);
+        assertThat(dropped.status()).isEqualTo(502);
+        assertThat(dropped.errorType()).isEqualTo("upstream_error");
+        assertThat(dropped.errorMessage())
+                .startsWith("Inference server on worker board-1 unreachable")
+                .doesNotContain(inferenceServerAddress);
+
+        assertThat(send("DELETE", "/leases/" + leaseId, null).status()).isEqualTo(204);
+        final var afterRelease = chat(leaseId);
+        assertThat(afterRelease.status()).isEqualTo(409);
+        assertThat(afterRelease.errorType()).isEqualTo("lease_inactive");
+    }
+
+    private Response chat(final String leaseId) throws IOException, InterruptedException {
+        return send("POST", "/v1/chat/completions", CHAT, "X-Lease-Id", leaseId);
+    }
+
+    private String leaseState(final String leaseId) throws IOException, InterruptedException {
+        return send("GET", "/leases/" + leaseId, null)
+                .json()
+                .path("state")
+                .asString();
+    }
+
+    private static String quoted(final String text) {
+        return "\"" + text + "\"";
+    }
+
+    /** The inference server's error answer, as llama.cpp's server writes one. */
+    private static ResponseDefinitionBuilder jsonError(
+            final int status,
+            final String message,
+            final String type
+    ) {
+        return aResponse()
+                .withStatus(status)
+                .withHeader("Content-Type", "application/json")
+                .withBody("{\"error\": {\"message\": \"" + message + "\", \"type\": \"" + type + "\"}}");
+    }
+
+    private static void answerWith(final ResponseDefinitionBuilder response) {
+        INFERENCE_SERVER.stubFor(post("/v1/chat/completions").willReturn(response));
     }
 }
