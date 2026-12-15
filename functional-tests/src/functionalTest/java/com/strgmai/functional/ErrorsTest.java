@@ -59,11 +59,12 @@ class ErrorsTest extends FunctionalTest {
         }
     }
 
+    /** A provider that refuses the connection is a 502: only one that times out is a 504. */
     @Test
-    void anUnreachableProviderIsA504() throws Exception {
+    void aProviderThatRefusesTheConnectionIsA502() throws Exception {
         STACK.providerProxy().disable();
         try (var chat = Chats.open(AGENT_A_KEY, newSessionId(), STREAM_PROFILE, false, 50)) {
-            assertThat(chat.status()).isEqualTo(504);
+            assertThat(chat.status()).isEqualTo(502);
             final var error = errorOf(chat);
             assertThat(error.path("type").asString()).isEqualTo("upstream_error");
             // a refused connection has no message of its own: it's named instead of reading "null"

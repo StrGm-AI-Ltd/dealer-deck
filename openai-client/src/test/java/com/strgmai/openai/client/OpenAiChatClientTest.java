@@ -231,12 +231,15 @@ class OpenAiChatClientTest {
         }
     }
 
-    /** #426: however busy it is, a chat that runs past its cap is cut off. */
+    /**
+     * #426: however busy it is, a chat that runs past its cap is cut off. The answer starts within a second, a piece at a
+     * time, so the cap of 2.5 seconds falls well after its start, however slow the machine.
+     */
     @Test
     void aChatThatRunsPastItsCapIsCutOff() throws IOException {
-        answerSlowly(4, 3000);
+        answerSlowly(5, 5000);
 
-        try (var stream = openChatStream(clientOf(Duration.ofSeconds(2), Duration.ofSeconds(1)))) {
+        try (var stream = openChatStream(clientOf(Duration.ofSeconds(3), Duration.ofMillis(2500)))) {
             assertThatThrownBy(() -> eventsReadToTheEnd(stream))
                     .isInstanceOf(OpenAiStreamBrokeOffException.class)
                     .hasMessage(LABEL + "'s stream broke off");
