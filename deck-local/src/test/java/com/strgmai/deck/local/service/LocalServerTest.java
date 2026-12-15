@@ -409,7 +409,7 @@ class LocalServerTest {
         assertThat(workers.startRequests()).hasSize(1);
     }
 
-    /** Reconciliation while a new instance's plan is recorded, but before its worker is asked, leaves the plan alone. */
+    /** Reconciliation while a new instance's plan is recorded, but before its worker is asked, leaves the plan alone (#420). */
     @Test
     void reconciliationLeavesTheRecordedPlanOfAStartUnderWayAlone() {
         final var heldAfterPlan = new HeldAfterPlan();
@@ -437,6 +437,27 @@ class LocalServerTest {
         awaitState(lease.id(), EVICTED);
         assertThat(workers.startRequests()).isEmpty();
         assertThat(output.getOut()).contains("failed to start").doesNotContain("has stopped");
+    }
+
+    /** Reconciliation that can't reach a worker during a start's plan adds no second copy of the new instance (#420). */
+    @Test
+    void reconciliationAddsNoSecondCopyOfAnInstanceWhoseStartIsUnderWay() {
+        final var heldAfterPlan = new HeldAfterPlan();
+        server = newServer(heldAfterPlan);
+        server.reconcile();
+        final var first = server.acquireLease(SMALL, SESSION_A).lease();
+        await().atMost(WAIT).until(() -> !modelInstanceRepository.liveModelInstances().isEmpty());
+        workers.makeUnreachable(BOARD_1);
+        server.reconcile();
+        workers.makeReachable(BOARD_1);
+        heldAfterPlan.letStartGoOn();
+        awaitReady(first.id());
+
+        final var second = server.acquireLease(SMALL, SESSION_B).lease();
+
+        awaitReady(second.id());
+        assertThat(workers.startRequests()).hasSize(2);
+        assertThat(modelInstanceRepository.liveModelInstances()).hasSize(2);
     }
 
     @Test
