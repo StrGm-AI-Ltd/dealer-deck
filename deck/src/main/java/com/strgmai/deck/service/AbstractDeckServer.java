@@ -142,7 +142,7 @@ public abstract class AbstractDeckServer implements DeckServer {
      * e.g. "Provider nebius".
      * <ul>
      * <li>The adapter has already turned a server that refuses the chat into a {@link UpstreamRefusedException}, and one
-     * that can't be reached into a {@link UpstreamUnreachableException}, when it opened {@code upstreamEvents}.</li>
+     * that can't be reached into a {@link UpstreamUnreachableException}, when it opened {@code upstreamChatStream}.</li>
      * <li>A stream that breaks off, or ends before the completion does, is a {@link UpstreamStreamFailedException} before
      * DECK has sent an event; after that, the status is sent, so it becomes an error event, and the stream ends without
      * {@code [DONE]} (#116).</li>
@@ -152,7 +152,7 @@ public abstract class AbstractDeckServer implements DeckServer {
             final LeaseRecord leaseRecord,
             final ChatRequest chatRequest,
             final String serverLabel,
-            final UpstreamChatStream upstreamEvents
+            final UpstreamChatStream upstreamChatStream
     ) {
         final var promptTokens = TokenEstimates.fromChars(chatRequest.promptChars());
         return out -> {
@@ -160,9 +160,9 @@ public abstract class AbstractDeckServer implements DeckServer {
             long completionChars = 0;
             boolean sentEvent = false;
             boolean completionEnded = false;
-            try (upstreamEvents) {
+            try (upstreamChatStream) {
                 UpstreamChatEvent event;
-                while ((event = upstreamEvents.nextEvent()) != null) {
+                while ((event = upstreamChatStream.nextEvent()) != null) {
                     final var usage = event.usage();
                     if (usage != null) {
                         sawUsage = true;

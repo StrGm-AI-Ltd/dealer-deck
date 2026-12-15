@@ -118,7 +118,7 @@ class LocalServerTest {
     private static final SessionRef SESSION_C = new SessionRef("agent-c/s-1");
 
     private final FakeWorkerPrograms workers = new FakeWorkerPrograms();
-    private final FakeInferenceServerChats inferenceServers = new FakeInferenceServerChats();
+    private final FakeInferenceServerChats inferenceServerChats = new FakeInferenceServerChats();
     private final FakeModelProfileRepository profileRepository = new FakeModelProfileRepository();
     private final FakeWorkerRepository workerRepository = new FakeWorkerRepository();
     /** The instance records: a test that needs a call to fail, or to wait, puts its own here before it makes the server. */
@@ -147,7 +147,7 @@ class LocalServerTest {
                 workerRepository,
                 modelInstanceRepository,
                 workers,
-                inferenceServers,
+                inferenceServerChats,
                 JSON
         );
     }
@@ -989,7 +989,7 @@ class LocalServerTest {
         awaitReady(lease.id());
 
         assertThat(chat(lease.id())).isEqualTo(FakeInferenceServerChats.ANSWER);
-        assertThat(inferenceServers.chatTargets()).singleElement()
+        assertThat(inferenceServerChats.chatTargets()).singleElement()
                 .satisfies(chatTarget -> {
                     assertThat(chatTarget.workerName()).isEqualTo(new WorkerName("board-1"));
                     assertThat(chatTarget.address()).hasToString("192.0.2.11:20000");
@@ -1016,7 +1016,7 @@ class LocalServerTest {
         server.releaseLease(lease.id());
 
         assertThatThrownBy(() -> chat(lease.id())).isInstanceOf(LeaseInactiveException.class);
-        assertThat(inferenceServers.chatTargets()).isEmpty();
+        assertThat(inferenceServerChats.chatTargets()).isEmpty();
     }
 
     /** A chat whose instance doesn't run within the load timeout is refused as unavailable: the start is held meanwhile. */

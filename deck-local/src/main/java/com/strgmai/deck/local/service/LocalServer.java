@@ -116,7 +116,7 @@ public class LocalServer extends AbstractDeckServer {
     private final WorkerRepository workerRepository;
     private final ModelInstanceRepository modelInstanceRepository;
     private final WorkerPrograms workerPrograms;
-    private final InferenceServerChats inferenceServers;
+    private final InferenceServerChats inferenceServerChats;
     /** The workers and their instances. Guarded by {@link #lock}, as the leases are. */
     private final LocalCapacity capacity = new LocalCapacity();
     /** The profiles already warned about for lacking their engine and memory: DEALER reads the offer every few seconds. */
@@ -131,7 +131,7 @@ public class LocalServer extends AbstractDeckServer {
             final WorkerRepository workerRepository,
             final ModelInstanceRepository modelInstanceRepository,
             final WorkerPrograms workerPrograms,
-            final InferenceServerChats inferenceServers,
+            final InferenceServerChats inferenceServerChats,
             final ObjectMapper mapper
     ) {
         super(properties, mapper);
@@ -140,7 +140,7 @@ public class LocalServer extends AbstractDeckServer {
         this.workerRepository = workerRepository;
         this.modelInstanceRepository = modelInstanceRepository;
         this.workerPrograms = workerPrograms;
-        this.inferenceServers = inferenceServers;
+        this.inferenceServerChats = inferenceServerChats;
     }
 
     /** A profile on offer here can be placed: see {@link #canBePlaced}. */
@@ -776,7 +776,7 @@ public class LocalServer extends AbstractDeckServer {
                 chatTarget.leaseRecord(),
                 chatRequest,
                 inferenceServerLabel(chatTarget.workerName()),
-                inferenceServers.openChatStream(
+                inferenceServerChats.openChatStream(
                         chatTarget.instanceId(),
                         chatTarget.workerName(),
                         chatTarget.address(),
