@@ -15,6 +15,13 @@ dependencies {
     testImplementation testFixtures(project(':api'))
     testImplementation testFixtures(project(':deck'))
     testImplementation testFixtures(project(':openai-client'))
+    // the stories' acceptance tests (the code conventions' §15.24): Gherkin scenarios, run by Cucumber on the JUnit
+    // Platform, in the server's own Spring context
+    testImplementation platform('io.cucumber:cucumber-bom:8.1.0')
+    testImplementation 'io.cucumber:cucumber-java'
+    testImplementation 'io.cucumber:cucumber-spring'
+    testImplementation 'io.cucumber:cucumber-junit-platform-engine'
+    testImplementation 'org.junit.platform:junit-platform-suite'
 }
 
 def postgresImage = rootProject.postgresImage
@@ -23,6 +30,8 @@ tasks.named('test') {
 }
 pitest {
     jvmArgs = ["-Ddeck.test.postgres-image=${postgresImage}".toString()]
+    // the acceptance scenarios test a story through the whole server, not each mutant, and take seconds each
+    excludedTestClasses = ['com.strgmai.deck.local.acceptance.*']
 }
 
 bootJar { archiveFileName = 'deck-local.jar' }

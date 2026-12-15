@@ -1,0 +1,104 @@
+package com.strgmai.deck.local.acceptance;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.put;
+import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static java.util.stream.Collectors.joining;
+
+import com.github.tomakehurst.wiremock.WireMockServer;
+import java.net.URI;
+
+/**
+ * A board as the LOCAL DECK server sees it, played by WireMock: its worker program, as worker.yaml says it answers,
+ * which runs nothing at first, starts an instance when asked and reports it running at once, and lists the instances
+ * it runs; and the llama.cpp server that instance runs, at the board's own address, which answers every chat with
+ * "Hello".
+ */
+final class StandInBoard {
+    /** The model's name in the workers' configuration, which DECK sends the worker and the inference server. */
+    static final String WORKERS_MODEL_NAME = "qwen3-8b";
+    private static final String INSTANCES = "/instances/[0-9a-f-]+";
+    private static final String CHAT_COMPLETIONS = "/v1/chat/completions";
+    private static final String ANSWER = """
+            data: {"model":"qwen3-8b","choices":[{"index":0,"delta":{"content":"Hello"}}]}
+
+            data: {"model":"qwen3-8b","choices":[],"usage":{"prompt_tokens":5,"completion_tokens":1}}
+
+            data: [DONE]
+
+            """;
+
+    private final WireMockServer server = new WireMockServer(wireMockConfig().dynamicPort());
+
+    StandInBoard() {
+        server.start();
+        final var running = running("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10");
+        server.stubFor(get(urlEqualTo("/instances")).willReturn(okJson("{\"instances\": []}")));
+        server.stubFor(put(urlPathMatching(INSTANCES)).willReturn(aResponse()
+                .withStatus(201)
+                .withHeader("Content-Type", "application/json")
+                .withBody(running.replace("\"running\"", "\"starting\"")
+                        .replace("\"" + inferenceServerAddress() + "\"", "null"))));
+        server.stubFor(get(urlPathMatching(INSTANCES)).willReturn(okJson(running)));
+        server.stubFor(post(urlEqualTo(CHAT_COMPLETIONS)).willReturn(aResponse()
+                .withHeader("Content-Type", "text/event-stream")
+                .withBody(ANSWER)));
+    }
+
+    /** Where DECK reaches the board's worker program. */
+    URI workerAddress() {
+        return URI.create(server.baseUrl());
+    }
+
+    /** Where the board's worker reports that an instance's inference server answers. */
+    String inferenceServerAddress() {
+        return "localhost:" + server.port();
+    }
+
+    /** How many instances of {@code workersModelName} DECK has asked the board's worker to start. */
+    int instancesStarted(final String workersModelName) {
+        return server.findAll(putRequestedFor(urlPathMatching(INSTANCES))
+                        .withRequestBody(matchingJsonPath("$.model", equalTo(workersModelName))))
+                .size();
+    }
+
+    /** How many chats the board's inference server has answered with {@code inferenceKey} for {@code workersModelName}. */
+    int chatsAnswered(
+            final String inferenceKey,
+            final String workersModelName
+    ) {
+        return server.findAll(postRequestedFor(urlEqualTo(CHAT_COMPLETIONS))
+                        .withHeader("Authorization", equalTo("Bearer " + inferenceKey))
+                        .withRequestBody(matchingJsonPath("$.model", equalTo(workersModelName))))
+                .size();
+    }
+
+    /**
+     * Has the board's worker list the instances DECK has asked it to start, as a worker lists the inference servers it
+     * runs: what DECK finds when it next reconciles with the board.
+     */
+    void listsTheInstancesItRuns() {
+        final var instances = server.findAll(putRequestedFor(urlPathMatching(INSTANCES))).stream()
+                .map(request -> request.getUrl().substring(request.getUrl().lastIndexOf('/') + 1))
+                .map(this::running)
+                .collect(joining(", ", "{\"instances\": [", "]}"));
+        server.stubFor(get(urlEqualTo("/instances")).willReturn(okJson(instances)));
+    }
+
+    /** Instance {@code instanceId}, as the board's worker reports it once it runs. */
+    private String running(final String instanceId) {
+        return """
+                {"id": "%s", "role": "main", "model": "%s", "share": 1.0,
+                 "state": "running", "address": "%s", "failure": null, "createdAtMs": 1796774400000}"""
+                .formatted(instanceId, WORKERS_MODEL_NAME, inferenceServerAddress());
+    }
+}

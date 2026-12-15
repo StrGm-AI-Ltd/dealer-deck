@@ -1,0 +1,307 @@
+package com.strgmai.deck.local.acceptance;
+
+import static com.strgmai.deck.local.acceptance.LocalDeckContext.GIB;
+import static com.strgmai.deck.local.acceptance.StandInBoard.WORKERS_MODEL_NAME;
+import static com.strgmai.deck.model.Engine.LLAMA_CPP;
+import static java.net.http.HttpClient.Version.HTTP_1_1;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.time.Instant.now;
+import static java.util.UUID.randomUUID;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import com.strgmai.api.contract.ApiContract;
+import com.strgmai.deck.local.service.LocalServer;
+import com.strgmai.deck.repository.ModelProfileRepository;
+import com.strgmai.deck.repository.TestDatabase;
+import com.strgmai.deck.repository.WorkerRepository;
+import io.cucumber.java.After;
+import io.cucumber.java.Before;
+import io.cucumber.java.en.And;
+import io.cucumber.java.en.Given;
+import io.cucumber.java.en.Then;
+import io.cucumber.java.en.When;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse.BodyHandlers;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The steps of the LOCAL DECK server's scenarios, in the domain model's words: workers, profiles, sessions, leases,
+ * instances and chats. Each scenario gets its own instance, and counts the boards' requests from its start; every
+ * response DECK gives is checked against the DECK document, and the leases a scenario takes are released when it ends.
+ */
+public class LocalServerSteps {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
+            .version(HTTP_1_1)
+            .build();
+    private static final Duration WAIT = Duration.ofSeconds(10);
+    /** The id the third session's lease requests are sent under, so its refused request and its later one are one session's. */
+    private static final String THIRD_SESSION = "agent-a/third";
+    private static final String BOARD_2_WORKER_ID = "019b1a2c-3d4e-7f50-8a61-72b3c4d5e602";
+    private static final String CHAT = """
+            {"model": "Qwen3-8B", "stream": true, "messages": [{"role": "user", "content": "Hi"}]}""";
+
+    @Autowired
+    private WorkerRepository workerRepository;
+    @Autowired
+    private ModelProfileRepository modelProfileRepository;
+    @Autowired
+    private LocalServer localServer;
+    @Value("${local.server.port}")
+    private int port;
+
+    private final List<String> leaseIds = new ArrayList<>();
+    /** How many instances each board had been asked to start, and chats it had answered, when the scenario began. */
+    private final Map<String, Integer> instancesStartedBefore = new HashMap<>();
+    private final Map<String, Integer> chatsAnsweredBefore = new HashMap<>();
+    private @Nullable String leaseId;
+    private @Nullable JsonNode offeredProfile;
+
+    private record Response(int status, String body) {
+        JsonNode json() {
+            return JSON.readTree(body);
+        }
+    }
+
+    @Before
+    public void eachScenarioCountsItsOwnRequests() {
+        List.of("board-1", "board-2").forEach(workerName -> {
+            instancesStartedBefore.put(workerName, instancesStarted(workerName));
+            chatsAnsweredBefore.put(workerName, chatsAnswered(workerName));
+        });
+    }
+
+    @After
+    public void theScenariosLeasesAreReleased() throws IOException, InterruptedException {
+        for (final var heldLeaseId : leaseIds) {
+            send("DELETE", "/leases/" + heldLeaseId, null);
+        }
+    }
+
+    @Given("the LOCAL DECK server has worker {string}, with {int} GiB, which runs llama.cpp")
+    public void theServerHasWorker(
+            final String workerName,
+            final int memoryGib
+    ) {
+        assertThat(workerRepository.workers())
+                .anySatisfy(worker -> {
+                    assertThat(worker.name().value()).isEqualTo(workerName);
+                    assertThat(worker.memoryBytes().value()).isEqualTo(memoryGib * GIB);
+                    assertThat(worker.inferenceKeyFiles()).containsKey(LLAMA_CPP);
+                });
+    }
+
+    @And("it offers profile {string}, which needs {int} GiB on llama.cpp")
+    public void itOffersProfile(
+            final String profileName,
+            final int memoryGib
+    ) throws IOException, InterruptedException {
+        assertThat(modelProfileRepository.profilesOnOffer(now()))
+                .anySatisfy(profile -> {
+                    assertThat(profile.id().value()).isEqualTo(profileName);
+                    assertThat(profile.localNeeds()).isNotNull();
+                    assertThat(profile.localNeeds().engine()).isEqualTo(LLAMA_CPP);
+                    assertThat(profile.localNeeds().memoryBytes().value()).isEqualTo(memoryGib * GIB);
+                });
+        offeredProfile = offeredProfile(profileName);
+        assertThat(offeredProfile).isNotNull();
+    }
+
+    @When("a session takes a lease on {string}")
+    public void aSessionTakesALease(final String profileName) throws IOException, InterruptedException {
+        leaseId = takeLease(profileName, newSessionRef());
+    }
+
+    @Then("DECK starts an instance of the model on {string}")
+    public void deckStartsAnInstanceOn(final String workerName) {
+        await()
+                .atMost(WAIT)
+                .until(() -> instancesStartedInTheScenario(workerName) == 1);
+    }
+
+    @Then("the lease is ready once the instance runs")
+    public void theLeaseIsReady() {
+        awaitReady(requiredLeaseId());
+    }
+
+    @Then("a chat on the lease is answered by the instance's inference server")
+    public void aChatIsAnswered() throws IOException, InterruptedException {
+        final var answer = send(
+                "POST",
+                "/v1/chat/completions",
+                CHAT,
+                "X-Lease-Id",
+                requiredLeaseId()
+        );
+        assertThat(answer.status()).isEqualTo(200);
+        assertThat(answer.body())
+                .contains("\"content\":\"Hello\"")
+                .contains("\"model\":\"Qwen3-8B\"")
+                .endsWith("data: [DONE]\n\n");
+        assertThat(chatsAnswered("board-1") - chatsAnsweredBefore.getOrDefault("board-1", 0)).isEqualTo(1);
+    }
+
+    @Given("two sessions hold leases on {string}, which fill {string}")
+    public void twoSessionsHoldLeases(
+            final String profileName,
+            final String workerName
+    ) throws IOException, InterruptedException {
+        final var first = takeLease(profileName, newSessionRef());
+        final var second = takeLease(profileName, newSessionRef());
+        awaitReady(first);
+        awaitReady(second);
+        assertThat(workerRepository.workers())
+                .extracting(worker -> worker.name().value())
+                .containsExactly(workerName);
+    }
+
+    @And("a third session's lease on {string} is refused, as no worker has room for it")
+    public void aThirdSessionsLeaseIsRefused(
+            final String profileName
+    ) throws IOException, InterruptedException {
+        final var refusal = requestLease(profileName, THIRD_SESSION);
+        assertThat(refusal.status()).isEqualTo(409);
+        assertThat(refusal.json().path("error").path("type").asString()).isEqualTo("lease_conflict");
+    }
+
+    @When("the deployment adds worker {string}, with {int} GiB, which runs llama.cpp")
+    public void theDeploymentAddsWorker(
+            final String workerName,
+            final int memoryGib
+    ) {
+        // what the deployment's next migration runs, which DECK applies when it starts
+        TestDatabase.dslContext()
+                .execute(LocalDeckContext.workerMigration(workerName, BOARD_2_WORKER_ID, memoryGib));
+    }
+
+    @And("DECK reconciles with its workers")
+    public void deckReconciles() {
+        StandInBoards.listTheInstancesTheyRun();
+        localServer.reconcile();
+    }
+
+    @Then("the third session's lease on {string} starts its instance on {string}")
+    public void theThirdSessionsLeaseStartsItsInstanceOn(
+            final String profileName,
+            final String workerName
+    ) throws IOException, InterruptedException {
+        final var thirdLeaseId = takeLease(profileName, THIRD_SESSION);
+        await()
+                .atMost(WAIT)
+                .until(() -> instancesStartedInTheScenario(workerName) == 1);
+        awaitReady(thirdLeaseId);
+    }
+
+    @And("{string} is offered as before, so no client has to change")
+    public void theProfileIsOfferedAsBefore(
+            final String profileName
+    ) throws IOException, InterruptedException {
+        final var profileNow = offeredProfile(profileName);
+        final var profileBefore = offeredProfile;
+        assertThat(profileNow).isNotNull();
+        assertThat(profileBefore).isNotNull();
+        List.of("id", "modelName", "contextWindow", "capabilities", "prices")
+                .forEach(field -> assertThat(profileNow.path(field)).as(field).isEqualTo(profileBefore.path(field)));
+    }
+
+    private String takeLease(
+            final String profileName,
+            final String sessionRef
+    ) throws IOException, InterruptedException {
+        final var lease = requestLease(profileName, sessionRef);
+        assertThat(lease.status()).isEqualTo(201);
+        final var takenLeaseId = lease.json().path("id").asString();
+        leaseIds.add(takenLeaseId);
+        return takenLeaseId;
+    }
+
+    private Response requestLease(
+            final String profileName,
+            final String sessionRef
+    ) throws IOException, InterruptedException {
+        return send(
+                "POST",
+                "/leases",
+                "{\"profileId\": \"" + profileName + "\", \"sessionRef\": \"" + sessionRef + "\"}"
+        );
+    }
+
+    private void awaitReady(final String readyLeaseId) {
+        await()
+                .atMost(WAIT)
+                .until(() -> "ready".equals(send("GET", "/leases/" + readyLeaseId, null).json().path("state").asString()));
+    }
+
+    /** The profile as DECK offers it, or null if it doesn't. */
+    private @Nullable JsonNode offeredProfile(final String profileName) throws IOException, InterruptedException {
+        for (final var profile : send("GET", "/model-profiles", null).json().path("profiles")) {
+            if (profileName.equals(profile.path("id").asString())) {
+                return profile;
+            }
+        }
+        return null;
+    }
+
+    private int instancesStartedInTheScenario(final String workerName) {
+        return instancesStarted(workerName) - instancesStartedBefore.getOrDefault(workerName, 0);
+    }
+
+    private static int instancesStarted(final String workerName) {
+        return StandInBoards.board(workerName).instancesStarted(WORKERS_MODEL_NAME);
+    }
+
+    private static int chatsAnswered(final String workerName) {
+        return StandInBoards.board(workerName).chatsAnswered(StandInBoards.INFERENCE_KEY, WORKERS_MODEL_NAME);
+    }
+
+    private String requiredLeaseId() {
+        assertThat(leaseId).as("the scenario's lease").isNotNull();
+        return String.valueOf(leaseId);
+    }
+
+    private static String newSessionRef() {
+        return "agent-a/" + randomUUID();
+    }
+
+    /** Sends a request with DECK's key, and {@code headers}, given as names and values in turn. */
+    private Response send(
+            final String method,
+            final String path,
+            final @Nullable String body,
+            final String... headers
+    ) throws IOException, InterruptedException {
+        final var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body))
+                .header("Authorization", "Bearer " + LocalDeckContext.DECK_KEY);
+        if (body != null) {
+            request.header("Content-Type", "application/json");
+        }
+        for (int headerIndex = 0; headerIndex < headers.length; headerIndex += 2) {
+            request.header(headers[headerIndex], headers[headerIndex + 1]);
+        }
+        final var httpResponse = HTTP_CLIENT.send(request.build(), BodyHandlers.ofString(UTF_8));
+        final var response = new Response(httpResponse.statusCode(), httpResponse.body());
+        ApiContract.DECK.assertResponse(
+                method,
+                path,
+                response.status(),
+                httpResponse.headers().firstValue("Content-Type").orElse(null),
+                response.body().isEmpty() ? null : response.body()
+        );
+        return response;
+    }
+}
