@@ -14,6 +14,7 @@ import com.strgmai.dealer.exception.LeaseUnavailableException;
 import com.strgmai.dealer.model.RequestPlacement;
 import com.strgmai.deck.client.DeckChatStream;
 import com.strgmai.deck.client.model.DeckChatEvent;
+import com.strgmai.util.IdleTimeoutException;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
@@ -213,6 +214,14 @@ public final class ChatRelay {
             // it's restored so that code added later can't lose the interrupt
             currentThread().interrupt();
             return;
+        } catch (IdleTimeoutException exception) {
+            final var silentSeconds = exception.idleTimeout().toSeconds();
+            streamEnd = new DeckFailed(
+                    new DeckStreamFailedException(
+                            "DECK server " + serverName() + " sent nothing for " + silentSeconds + " s",
+                            exception
+                    )
+            );
         } catch (IOException exception) {
             streamEnd = new DeckFailed(
                     new DeckStreamFailedException(

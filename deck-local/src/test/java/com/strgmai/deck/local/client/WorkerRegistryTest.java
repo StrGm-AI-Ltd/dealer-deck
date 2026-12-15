@@ -72,6 +72,7 @@ class WorkerRegistryTest {
             Duration.ofSeconds(1),
             Duration.ofSeconds(1),
             Duration.ofSeconds(5),
+            Duration.ofMinutes(1),
             Duration.ofMinutes(10)
     ));
     private Worker worker;

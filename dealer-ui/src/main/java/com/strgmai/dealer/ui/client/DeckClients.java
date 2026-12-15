@@ -23,6 +23,7 @@ public class DeckClients {
                 connectTimeout,
                 readTimeout,
                 connectTimeout,
+                readTimeout,
                 readTimeout
         );
         properties.decks().forEach(deckConfig -> clientsByName.put(deckConfig.name(),

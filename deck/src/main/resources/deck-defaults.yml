@@ -15,9 +15,11 @@ spring:
   # ("$user", public) puts DECK's own schema first for the user `deck` once the first migration has created it.
   flyway:
     default-schema: public
+  # A chat's streamed answer may last as long as the server behind DECK may take (its chat cap, 60 minutes), so that a
+  # failure there reaches DEALER as an error event (#426).
   mvc:
     async:
-      request-timeout: 10m
+      request-timeout: 61m
 deck:
   recent-leases: 30
   # deployment-migrations.locations: the deployment's own migrations, run after DECK's with a history table of their

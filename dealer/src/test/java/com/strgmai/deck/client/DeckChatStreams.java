@@ -6,6 +6,8 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.SequenceInputStream;
+import java.time.Duration;
+import com.strgmai.util.IdleTimeoutException;
 import tools.jackson.databind.json.JsonMapper;
 
 /** DECK streams for DEALER's tests, whose constructor is the client's own. */
@@ -22,6 +24,22 @@ public final class DeckChatStreams {
     /** A stream that reads DECK's events from {@code events}. */
     public static DeckChatStream of(final InputStream events) {
         return new DeckChatStream(events, JSON);
+    }
+
+    /** A stream that sends {@code events}, then goes silent for longer than {@code idleTimeout}, so it's cut off. */
+    public static DeckChatStream goingSilentAfter(
+            final String events,
+            final Duration idleTimeout
+    ) {
+        final InputStream silent = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IdleTimeoutException(idleTimeout);
+            }
+        };
+        return of(
+                new SequenceInputStream(new ByteArrayInputStream(events.getBytes(UTF_8)), silent)
+        );
     }
 
     /** A stream that sends {@code events}, then breaks off. */

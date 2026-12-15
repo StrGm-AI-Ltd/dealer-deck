@@ -29,7 +29,8 @@ public class ProviderClient {
                 providerLabel(upstreamSettings),
                 upstreamSettings.baseUrl(),
                 Duration.ofSeconds(upstreamProperties.connectTimeoutSeconds()),
-                Duration.ofMinutes(upstreamProperties.requestTimeoutMinutes()),
+                Duration.ofSeconds(upstreamProperties.chatIdleSeconds()),
+                Duration.ofMinutes(upstreamProperties.chatMaxMinutes()),
                 mapper
         );
     }

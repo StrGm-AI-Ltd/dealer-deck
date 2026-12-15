@@ -16,4 +16,5 @@ deck:
   # own migrations insert them (deployment-example).
   upstream:
     connect-timeout-seconds: 10
-    request-timeout-minutes: 5
+    chat-idle-seconds: 300
+    chat-max-minutes: 60

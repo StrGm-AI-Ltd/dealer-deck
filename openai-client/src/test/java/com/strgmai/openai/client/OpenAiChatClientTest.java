@@ -20,9 +20,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.strgmai.openai.client.exception.OpenAiErrorResponseException;
 import com.strgmai.openai.client.exception.OpenAiErrorResponseException.Reason;
+import com.strgmai.openai.client.exception.OpenAiStreamBrokeOffException;
 import com.strgmai.openai.client.exception.OpenAiUnreachableException;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.ModelName;
+import com.strgmai.util.IdleTimeoutException;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.URI;
@@ -40,6 +42,9 @@ class OpenAiChatClientTest {
     private static final ModelName UPSTREAM_MODEL_NAME = new ModelName("Qwen/Qwen3-30B-A3B");
     private static final ModelName SERVED_MODEL_NAME = new ModelName("Qwen3-30B");
     private static final Duration TIMEOUT = Duration.ofSeconds(2);
+    /** Four events of a completion, which a slow server sends one at a time. */
+    private static final String FOUR_EVENTS =
+            "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n".repeat(3) + "data: [DONE]\n\n";
 
     @RegisterExtension
     static final WireMockExtension SERVER = WireMockExtension.newInstance()
@@ -47,7 +52,42 @@ class OpenAiChatClientTest {
             .build();
 
     private static OpenAiChatClient clientOf(final String baseUrl) {
-        return new OpenAiChatClient(LABEL, URI.create(baseUrl), TIMEOUT, TIMEOUT, JSON);
+        return new OpenAiChatClient(LABEL, URI.create(baseUrl), TIMEOUT, TIMEOUT, TIMEOUT, JSON);
+    }
+
+    /** A client of the stand-in server with an idle timeout and a cap on the whole chat. */
+    private static OpenAiChatClient clientOf(
+            final Duration idleTimeout,
+            final Duration maxChatDuration
+    ) {
+        return new OpenAiChatClient(
+                LABEL,
+                URI.create(SERVER.baseUrl() + "/v1"),
+                TIMEOUT,
+                idleTimeout,
+                maxChatDuration,
+                JSON
+        );
+    }
+
+    /** The stand-in server sends {@code FOUR_EVENTS} in {@code chunks} pieces, spread over {@code totalMillis}. */
+    private static void answerSlowly(
+            final int chunks,
+            final int totalMillis
+    ) {
+        SERVER.stubFor(post("/v1/chat/completions").willReturn(aResponse()
+                .withHeader("Content-Type", "text/event-stream")
+                .withBody(FOUR_EVENTS)
+                .withChunkedDribbleDelay(chunks, totalMillis)));
+    }
+
+    /** Reads the stream to its end, and says how many events it had. */
+    private static int eventsReadToTheEnd(final OpenAiChatStream stream) {
+        int events = 0;
+        while (stream.nextEvent() != null) {
+            events++;
+        }
+        return events;
     }
 
     private static OpenAiChatStream openChatStream(final OpenAiChatClient client) {
@@ -146,5 +186,40 @@ class OpenAiChatClientTest {
         assertThatThrownBy(() -> openChatStream(clientOf("http://localhost:" + freePort + "/v1")))
                 .isInstanceOf(OpenAiUnreachableException.class)
                 .hasMessageStartingWith(LABEL + " unreachable: ");
+    }
+
+    /** #426: an answer that keeps sending, a piece every 500 ms, outlasts a 1-second idle timeout. */
+    @Test
+    void anAnswerThatKeepsSendingOutlastsTheIdleTimeout() throws IOException {
+        answerSlowly(4, 2000);
+
+        try (var stream = openChatStream(clientOf(Duration.ofSeconds(1), Duration.ofSeconds(10)))) {
+            assertThat(eventsReadToTheEnd(stream)).isEqualTo(4);
+        }
+    }
+
+    /** #426: an answer that sends nothing for longer than the idle timeout is cut off, and says so. */
+    @Test
+    void anAnswerThatGoesSilentIsCutOffAfterTheIdleTimeout() throws IOException {
+        answerSlowly(2, 4000);
+
+        try (var stream = openChatStream(clientOf(Duration.ofSeconds(1), Duration.ofSeconds(10)))) {
+            assertThatThrownBy(() -> eventsReadToTheEnd(stream))
+                    .isInstanceOf(OpenAiStreamBrokeOffException.class)
+                    .hasMessage(LABEL + " sent nothing for 1 s")
+                    .hasCauseInstanceOf(IdleTimeoutException.class);
+        }
+    }
+
+    /** #426: however busy it is, a chat that runs past its cap is cut off. */
+    @Test
+    void aChatThatRunsPastItsCapIsCutOff() throws IOException {
+        answerSlowly(4, 3000);
+
+        try (var stream = openChatStream(clientOf(Duration.ofSeconds(2), Duration.ofSeconds(1)))) {
+            assertThatThrownBy(() -> eventsReadToTheEnd(stream))
+                    .isInstanceOf(OpenAiStreamBrokeOffException.class)
+                    .hasMessage(LABEL + "'s stream broke off");
+        }
     }
 }

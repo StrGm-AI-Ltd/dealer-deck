@@ -68,7 +68,8 @@ public class OpenAiCompatibleInferenceServers implements InferenceServerChatApi 
                 inferenceServerLabel(workerName),
                 URI.create("http://" + address + "/v1"),
                 localProperties.workerConnectTimeout(),
-                localProperties.chatTimeout(),
+                localProperties.chatIdleTimeout(),
+                localProperties.chatMaxDuration(),
                 mapper
         );
     }

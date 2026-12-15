@@ -10,6 +10,7 @@ import com.strgmai.openai.client.exception.OpenAiStreamBrokeOffException;
 import com.strgmai.openai.client.model.OpenAiChatEvent;
 import com.strgmai.openai.client.model.OpenAiUsage;
 import com.strgmai.types.ModelName;
+import com.strgmai.util.IdleTimeoutException;
 import com.strgmai.util.JsonFields;
 import com.strgmai.util.ServerSentEvent;
 import com.strgmai.util.ServerSentEventReader;
@@ -57,6 +58,11 @@ public final class OpenAiChatStream implements AutoCloseable {
         final ServerSentEvent event;
         try {
             event = events.nextEvent();
+        } catch (IdleTimeoutException exception) {
+            throw new OpenAiStreamBrokeOffException(
+                    serverLabel + " sent nothing for " + exception.idleTimeout().toSeconds() + " s",
+                    exception
+            );
         } catch (IOException exception) {
             throw new OpenAiStreamBrokeOffException(
                     serverLabel + "'s stream broke off",

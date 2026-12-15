@@ -14,6 +14,7 @@ import com.strgmai.openai.client.exception.OpenAiErrorResponseException.Reason;
 import com.strgmai.openai.client.exception.OpenAiUnreachableException;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.ModelName;
+import com.strgmai.util.IdleTimeoutInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -41,23 +42,34 @@ import tools.jackson.databind.node.ObjectNode;
  */
 public class OpenAiChatClient {
     private final String serverLabel;
+    private final Duration idleTimeout;
     private final ObjectMapper mapper;
     private final OpenAiChatApi chatApi;
 
-    /** A client of the server at {@code baseUrl}, which {@code serverLabel} names in errors, e.g. "Provider nebius". */
+    /**
+     * A client of the server at {@code baseUrl}, which {@code serverLabel} names in errors, e.g. "Provider nebius" (#426).
+     * <ul>
+     * <li>{@code idleTimeout}: how long a chat's answer may send nothing once it has started, before it's cut off.</li>
+     * <li>{@code maxChatDuration}: the most a chat may take, from its request to its answer's end, however busy it is.
+     * It also bounds the wait for the answer to start, which the idle timeout doesn't cover: Spring's read timeout, the
+     * only bound on that wait, is a deadline on the whole response.</li>
+     * </ul>
+     */
     public OpenAiChatClient(
             final String serverLabel,
             final URI baseUrl,
             final Duration connectTimeout,
-            final Duration readTimeout,
+            final Duration idleTimeout,
+            final Duration maxChatDuration,
             final ObjectMapper mapper
     ) {
         this.serverLabel = serverLabel;
+        this.idleTimeout = idleTimeout;
         this.mapper = mapper;
         final var requests = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(connectTimeout)
                 .build());
-        requests.setReadTimeout(readTimeout);
+        requests.setReadTimeout(maxChatDuration);
         // the chat path is relative to the base URL, which may or may not end in a slash
         final var address = baseUrl.toString();
         final var restClient = RestClient.builder()
@@ -90,8 +102,9 @@ public class OpenAiChatClient {
         try {
             final var events = chatApi.openChatStream(authorization, upstreamRequest.toString());
             // an empty body is a stream that ended at once, before the completion did
+            final var answer = events == null ? InputStream.nullInputStream() : events;
             return new OpenAiChatStream(
-                    events == null ? InputStream.nullInputStream() : events,
+                    new IdleTimeoutInputStream(answer, idleTimeout),
                     mapper,
                     serverLabel,
                     servedModelName

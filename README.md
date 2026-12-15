@@ -181,18 +181,23 @@ or changed lines are less than 90% covered.
     - how often DEALER refreshes the DECK servers' model profiles;
     - how long DECK may be silent before DEALER writes a keep-alive comment to the client: a write is
       also how DEALER notices that a client has gone, and frees its lease;
-  - `dealer.timeouts`: the connect and read timeouts of DEALER's calls to DECK, and of a forwarded chat
-    request, whose time limit covers its whole stream;
+  - `dealer.timeouts`: the connect and read timeouts of DEALER's calls to DECK; and for a forwarded chat, how long its
+    answer may send nothing before it's cut off, and the most the whole chat may take. Both are longer than DECK's own,
+    so DECK reports a failure behind it first (#426);
   - `dealer.eviction-history`: how many eviction events `/metrics/state` keeps;
   - `spring.datasource`: DEALER's PostgreSQL, from `DEALER_DB_URL` (default
     `jdbc:postgresql://localhost:5432/dealer`), `DEALER_DB_USERNAME` (default `dealer`) and `DEALER_DB_PASSWORD`,
     which has no default. Flyway applies the migrations in `dealer/src/main/resources/db/migration` at startup, and
     the build generates jOOQ's classes from them, against a PostgreSQL container.
-- **DECK** (`application.yml` in `deck-stub` and `deck-openai`, and the shared `deck-defaults.yml`):
+- **DECK** (`application.yml` in `deck-stub`, `deck-openai` and `deck-local`, and the shared `deck-defaults.yml`):
   - the DECK key;
   - how many recent leases `/metrics/state` reports;
   - for the stub: its time factor, and how long a chat request waits for a lease that's still loading;
-  - under `deck.upstream`: the timeouts of a chat request to the provider.
+  - under `deck.upstream`: the timeouts of a chat request to the provider: to connect, how long its answer may send
+    nothing before it's cut off, and the most the whole chat may take (#426);
+  - under `deck.local`, for the LOCAL server: the timeouts of its calls to the workers' programs, how often it asks
+    about a starting or stopping instance, how long a load and a stop may take, a chat's idle timeout and cap with a
+    board's inference server, and how often it reconciles its records with the boards.
 
   A DECK server's profiles and their prices are in its database, which the deployment's own migrations fill
   (`DECK_DEPLOYMENTMIGRATIONS_LOCATIONS`): first its settings, then its models (a copy of the definitions it serves),

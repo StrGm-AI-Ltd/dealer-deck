@@ -77,7 +77,7 @@ class DeckRegistryTest {
                 new DealerProperties(
                         "metrics-key",
                         new Timers(10, 10, 5, 5, 500, 1000, 5),
-                        new Timeouts(1, 2, 1, 1),
+                        new Timeouts(1, 2, 1, 60, 1),
                         10,
                         List.of(),
                         servers

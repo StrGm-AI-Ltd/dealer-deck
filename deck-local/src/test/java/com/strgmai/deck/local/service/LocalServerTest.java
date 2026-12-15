@@ -139,6 +139,7 @@ class LocalServerTest {
                         LOAD_TIMEOUT,
                         STOP_TIMEOUT,
                         Duration.ofSeconds(5),
+                        Duration.ofMinutes(1),
                         RECONCILE_INTERVAL
                 ),
                 profileRepository,
