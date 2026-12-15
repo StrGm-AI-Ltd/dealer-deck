@@ -63,7 +63,10 @@ public class InferenceServerProbe implements ReadinessProbe {
     private boolean acceptsConnection(final IpAddress host, final int port) {
         try (var socket = new Socket()) {
             // a literal, so it's parsed, never looked up
-            socket.connect(new InetSocketAddress(host.value(), port), (int) properties.probeTimeout().toMillis());
+            socket.connect(
+                    new InetSocketAddress(host.value(), port),
+                    (int) properties.probeTimeout().toMillis()
+            );
             return true;
         } catch (IOException exception) {
             // not listening yet: asked again at the next interval

@@ -28,7 +28,14 @@ class WorkerStatusServiceTest {
             final List<Path> usedMemoryFiles,
             final @Nullable Path memInfoFile
     ) {
-        return new WorkerStatusService(WorkerFixtures.properties(directory, new PortRange(8100, 8109), usedMemoryFiles, memInfoFile));
+        return new WorkerStatusService(
+                WorkerFixtures.properties(
+                        directory,
+                        new PortRange(8100, 8109),
+                        usedMemoryFiles,
+                        memInfoFile
+                )
+        );
     }
 
     private Path memInfo(final long availableKibibytes) throws IOException {
@@ -38,39 +45,76 @@ class WorkerStatusServiceTest {
 
     @Test
     void theFreeMemoryIsTheMemoryLessWhatTheFilesSayIsInUse() throws IOException {
-        final var vramUsed = Files.writeString(directory.resolve("mem_info_vram_used"), "536870912\n");
+        final var vramUsed = Files.writeString(
+                directory.resolve("mem_info_vram_used"),
+                "536870912\n"
+        );
         final var gttUsed = Files.writeString(directory.resolve("mem_info_gtt_used"), "1073741824");
 
-        assertThat(serviceReading(List.of(vramUsed, gttUsed), null).resources()).isEqualTo(new WorkerResources(GPU_MEMORY_BYTES,
-                GPU_MEMORY_BYTES - 536_870_912L - 1_073_741_824L, 448_000_000_000L, 14.0, new IpAddress("10.0.0.1"), 662_500_000L, 1_500_000_000L));
+        assertThat(serviceReading(List.of(vramUsed, gttUsed), null).resources())
+                .isEqualTo(
+                        new WorkerResources(
+                                GPU_MEMORY_BYTES,
+                                GPU_MEMORY_BYTES - 536_870_912L - 1_073_741_824L,
+                                448_000_000_000L,
+                                14.0,
+                                new IpAddress("10.0.0.1"),
+                                662_500_000L,
+                                1_500_000_000L
+                        )
+                );
     }
 
     /** On unified memory, the GPU's counters don't see what the system uses: what it has available caps the free memory. */
     @Test
     void theFreeMemoryIsNoMoreThanTheSystemHasAvailable() throws IOException {
-        final var gttUsed = Files.writeString(directory.resolve("mem_info_gtt_used"), String.valueOf(GIB));
+        final var gttUsed = Files.writeString(
+                directory.resolve("mem_info_gtt_used"),
+                String.valueOf(GIB)
+        );
 
-        assertThat(serviceReading(List.of(gttUsed), memInfo(2 * 1024 * 1024)).resources().freeMemoryBytes()).isEqualTo(2 * GIB);
-        assertThat(serviceReading(List.of(gttUsed), memInfo(64L * 1024 * 1024)).resources().freeMemoryBytes()).isEqualTo(GPU_MEMORY_BYTES - GIB);
+        assertThat(
+                serviceReading(List.of(gttUsed), memInfo(2 * 1024 * 1024))
+                        .resources()
+                        .freeMemoryBytes()
+        )
+                .isEqualTo(2 * GIB);
+        assertThat(
+                serviceReading(List.of(gttUsed), memInfo(64L * 1024 * 1024))
+                        .resources()
+                        .freeMemoryBytes()
+        )
+                .isEqualTo(GPU_MEMORY_BYTES - GIB);
     }
 
     @Test
     void theFreeMemoryIsNeverBelowNothing() throws IOException {
-        final var overcommitted = Files.writeString(directory.resolve("mem_info_gtt_used"), String.valueOf(GPU_MEMORY_BYTES + 1));
+        final var overcommitted = Files.writeString(
+                directory.resolve("mem_info_gtt_used"),
+                String.valueOf(GPU_MEMORY_BYTES + 1)
+        );
 
-        assertThat(serviceReading(List.of(overcommitted), null).resources().freeMemoryBytes()).isZero();
+        assertThat(serviceReading(List.of(overcommitted), null).resources().freeMemoryBytes())
+                .isZero();
     }
 
     @Test
     void aFileThatCantBeReadFailsWithItsPath() throws IOException {
         final var gttUsed = Files.writeString(directory.resolve("mem_info_gtt_used"), "0");
-        assertThatThrownBy(() -> serviceReading(List.of(directory.resolve("mem_info_vram_used")), null).resources())
+        assertThatThrownBy(
+                () -> serviceReading(List.of(directory.resolve("mem_info_vram_used")), null).resources()
+        )
                 .isInstanceOf(UncheckedIOException.class)
                 .hasMessageContaining("mem_info_vram_used");
-        assertThatThrownBy(() -> serviceReading(List.of(gttUsed), directory.resolve("no-meminfo")).resources())
+        assertThatThrownBy(
+                () -> serviceReading(List.of(gttUsed), directory.resolve("no-meminfo")).resources()
+        )
                 .isInstanceOf(UncheckedIOException.class)
                 .hasMessageContaining("no-meminfo");
-        final var withoutAvailable = Files.writeString(directory.resolve("meminfo"), "MemTotal: 16000000 kB\n");
+        final var withoutAvailable = Files.writeString(
+                directory.resolve("meminfo"),
+                "MemTotal: 16000000 kB\n"
+        );
         assertThatThrownBy(() -> serviceReading(List.of(gttUsed), withoutAvailable).resources())
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("MemAvailable");

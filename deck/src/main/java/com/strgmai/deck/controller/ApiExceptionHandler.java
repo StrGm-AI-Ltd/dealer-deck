@@ -134,7 +134,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         if (exception.reason() == ProviderErrorException.Reason.UNREADABLE) {
             return errorResponse(responseStatus, "upstream_error", message(exception), null);
         }
-        final var responseBuilder = ResponseEntity.status(responseStatus).contentType(APPLICATION_JSON);
+        final var responseBuilder = ResponseEntity.status(responseStatus)
+                .contentType(APPLICATION_JSON);
         final var retryAfter = exception.retryAfter();
         if (retryAfter != null) {
             responseBuilder.header("Retry-After", retryAfter);
@@ -185,8 +186,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         }
         if (cause instanceof JacksonException mismatch) {
             final var fieldPath = fieldPathOf(mismatch);
-            return invalidRequest(status, fieldPath == null ? "The request body doesn't match the expected schema"
-                    : "The request body doesn't match the expected schema at " + fieldPath, fieldPath);
+            return invalidRequest(
+                    status,
+                    fieldPath == null ? "The request body doesn't match the expected schema" : "The request body doesn't match the expected schema at " + fieldPath,
+                    fieldPath
+            );
         }
         return invalidRequest(status, "The request body is missing or unreadable", null);
     }
@@ -196,7 +200,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         final var fieldPath = new StringBuilder();
         exception.getPath().forEach(reference -> {
             if (reference.getPropertyName() != null) {
-                fieldPath.append(fieldPath.isEmpty() ? "" : ".").append(reference.getPropertyName());
+                fieldPath.append(fieldPath.isEmpty() ? "" : ".")
+                        .append(reference.getPropertyName());
             } else if (reference.getIndex() >= 0) {
                 fieldPath.append('[').append(reference.getIndex()).append(']');
             }
@@ -217,7 +222,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         final var details = errors.stream()
                 .map(fieldError -> fieldError.getField() + " " + fieldError.getDefaultMessage())
                 .collect(joining("; "));
-        return invalidRequest(status, "Invalid request body: " + details, errors.isEmpty() ? null : errors.getFirst().getField());
+        return invalidRequest(
+                status,
+                "Invalid request body: " + details,
+                errors.isEmpty() ? null : errors.getFirst().getField()
+        );
     }
 
     @Override
@@ -229,7 +238,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ) {
         final var parameterName = exception instanceof MethodArgumentTypeMismatchException mismatch ? mismatch.getName()
                 : exception.getPropertyName();
-        return invalidRequest(status, "Invalid value for " + parameterName + ": " + exception.getValue(), parameterName);
+        return invalidRequest(
+                status,
+                "Invalid value for " + parameterName + ": " + exception.getValue(),
+                parameterName
+        );
     }
 
     @Override
@@ -239,7 +252,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             final HttpStatusCode status,
             final WebRequest request
     ) {
-        return invalidRequest(status, "Missing required parameter " + exception.getParameterName(), exception.getParameterName());
+        return invalidRequest(
+                status,
+                "Missing required parameter " + exception.getParameterName(),
+                exception.getParameterName()
+        );
     }
 
     @Override
@@ -250,7 +267,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             final WebRequest request
     ) {
         if (exception instanceof MissingRequestHeaderException missingHeader) {
-            return invalidRequest(status, "Missing required header " + missingHeader.getHeaderName(), missingHeader.getHeaderName());
+            return invalidRequest(
+                    status,
+                    "Missing required header " + missingHeader.getHeaderName(),
+                    missingHeader.getHeaderName()
+            );
         }
         return invalidRequest(status, message(exception), null);
     }

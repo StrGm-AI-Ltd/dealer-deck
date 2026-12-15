@@ -13,6 +13,7 @@ import static com.strgmai.deck.TestMemory.gib;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static com.strgmai.worker.api.model.InstanceState.STARTING;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -42,7 +43,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** The LOCAL server's adapter to its workers' programs, against a stand-in worker: its key, its answers and its failures. */
 class WorkerRegistryTest {
-    private static final ModelInstanceId INSTANCE_ID = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10"));
+    private static final ModelInstanceId INSTANCE_ID = new ModelInstanceId(
+            UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10")
+    );
     private static final String INSTANCE_PATH = "/instances/" + INSTANCE_ID;
     private static final String RUNNING = """
             {"id": "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10", "role": "main", "model": "qwen3-8b", "share": 1.0, "state": "running",
@@ -50,10 +53,14 @@ class WorkerRegistryTest {
     private static final String UNKNOWN = "{\"error\": {\"message\": \"Unknown instance\", \"type\": \"not_found\", \"code\": null, \"param\": null}}";
 
     @RegisterExtension
-    static final WireMockExtension WORKER = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
+    static final WireMockExtension WORKER = WireMockExtension.newInstance()
+            .options(wireMockConfig().dynamicPort())
+            .build();
     /** The same worker's program, after the worker has moved to another address. */
     @RegisterExtension
-    static final WireMockExtension MOVED_WORKER = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
+    static final WireMockExtension MOVED_WORKER = WireMockExtension.newInstance()
+            .options(wireMockConfig().dynamicPort())
+            .build();
 
     @TempDir
     private Path directory;
@@ -88,7 +95,10 @@ class WorkerRegistryTest {
 
         assertThat(registry.inferenceServerInstances(worker)).singleElement()
                 .satisfies(inferenceServer -> assertThat(inferenceServer.state()).isEqualTo(InstanceState.RUNNING));
-        WORKER.verify(getRequestedFor(urlEqualTo("/instances")).withHeader("Authorization", equalTo("Bearer the-worker-key")));
+        WORKER.verify(
+                getRequestedFor(urlEqualTo("/instances"))
+                        .withHeader("Authorization", equalTo("Bearer the-worker-key"))
+        );
     }
 
     @Test
@@ -99,42 +109,108 @@ class WorkerRegistryTest {
         Files.writeString(directory.resolve("board-1.key"), "a-new-worker-key");
         registry.inferenceServerInstances(worker);
 
-        WORKER.verify(getRequestedFor(urlEqualTo("/instances")).withHeader("Authorization", equalTo("Bearer a-new-worker-key")));
+        WORKER.verify(
+                getRequestedFor(urlEqualTo("/instances"))
+                        .withHeader("Authorization", equalTo("Bearer a-new-worker-key"))
+        );
     }
 
     @Test
     void aWorkerMovedToAnotherAddressIsCalledThereFromTheNextCall() {
         WORKER.stubFor(get("/instances").willReturn(okJson("{\"instances\": []}")));
-        MOVED_WORKER.stubFor(get("/instances").willReturn(okJson("{\"instances\": [" + RUNNING + "]}")));
+        MOVED_WORKER.stubFor(
+                get("/instances").willReturn(okJson("{\"instances\": [" + RUNNING + "]}"))
+        );
         registry.inferenceServerInstances(worker);
 
-        final var movedWorker = new Worker(worker.id(), worker.name(), URI.create(MOVED_WORKER.baseUrl()), worker.keyFile(), worker.memoryBytes(),
-                worker.state(), worker.inferenceKeyFiles());
+        final var movedWorker = new Worker(
+                worker.id(),
+                worker.name(),
+                URI.create(MOVED_WORKER.baseUrl()),
+                worker.keyFile(),
+                worker.memoryBytes(),
+                worker.state(),
+                worker.inferenceKeyFiles()
+        );
 
         assertThat(registry.inferenceServerInstances(movedWorker)).hasSize(1);
         WORKER.verify(1, getRequestedFor(urlEqualTo("/instances")));
-        MOVED_WORKER.verify(getRequestedFor(urlEqualTo("/instances")).withHeader("Authorization", equalTo("Bearer the-worker-key")));
+        MOVED_WORKER.verify(
+                getRequestedFor(urlEqualTo("/instances"))
+                        .withHeader("Authorization", equalTo("Bearer the-worker-key"))
+        );
     }
 
     @Test
     void anInferenceServerIsReadStartedAndStopped() {
         WORKER.stubFor(get(INSTANCE_PATH).willReturn(okJson(RUNNING)));
-        WORKER.stubFor(put(INSTANCE_PATH).willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json")
-                .withBody(RUNNING.replace("running", "starting").replace("\"192.0.2.11:20000\"", "null"))));
-        WORKER.stubFor(delete(INSTANCE_PATH).willReturn(aResponse().withStatus(202).withHeader("Content-Type", "application/json")
-                .withBody(RUNNING.replace("running", "stopping").replace("\"192.0.2.11:20000\"", "null"))));
+        WORKER.stubFor(
+                put(INSTANCE_PATH)
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(201)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                RUNNING.replace("running", "starting")
+                                                        .replace("\"192.0.2.11:20000\"", "null")
+                                        )
+                        )
+        );
+        WORKER.stubFor(
+                delete(INSTANCE_PATH)
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(202)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                RUNNING.replace("running", "stopping")
+                                                        .replace("\"192.0.2.11:20000\"", "null")
+                                        )
+                        )
+        );
 
-        assertThat(registry.inferenceServerInstance(worker, INSTANCE_ID)).hasValueSatisfying(inferenceServer ->
-                assertThat(inferenceServer.address()).hasToString("192.0.2.11:20000"));
-        assertThat(registry.startInferenceServerInstance(worker, INSTANCE_ID, new InferenceServerStartRequest(MAIN,
-                new WorkerModelName("qwen3-8b"), 32768, Share.WHOLE, List.of())).state()).isEqualTo(InstanceState.STARTING);
+        assertThat(registry.inferenceServerInstance(worker, INSTANCE_ID))
+                .hasValueSatisfying(
+                        inferenceServer -> assertThat(inferenceServer.address()).hasToString("192.0.2.11:20000")
+                );
+        assertThat(
+                registry.startInferenceServerInstance(
+                        worker,
+                        INSTANCE_ID,
+                        new InferenceServerStartRequest(
+                                MAIN,
+                                new WorkerModelName("qwen3-8b"),
+                                32768,
+                                Share.WHOLE,
+                                List.of()
+                        )
+                )
+                        .state()
+        )
+                .isEqualTo(STARTING);
         registry.stopInferenceServerInstance(worker, INSTANCE_ID);
     }
 
     @Test
     void anInferenceServerTheWorkerDoesntRunIsNoneAndStoppingItChangesNothing() {
-        WORKER.stubFor(get(INSTANCE_PATH).willReturn(aResponse().withStatus(404).withHeader("Content-Type", "application/json").withBody(UNKNOWN)));
-        WORKER.stubFor(delete(INSTANCE_PATH).willReturn(aResponse().withStatus(404).withHeader("Content-Type", "application/json").withBody(UNKNOWN)));
+        WORKER.stubFor(
+                get(INSTANCE_PATH)
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(404)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(UNKNOWN)
+                        )
+        );
+        WORKER.stubFor(
+                delete(INSTANCE_PATH)
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(404)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(UNKNOWN)
+                        )
+        );
 
         assertThat(registry.inferenceServerInstance(worker, INSTANCE_ID)).isEmpty();
         registry.stopInferenceServerInstance(worker, INSTANCE_ID);
@@ -142,8 +218,17 @@ class WorkerRegistryTest {
 
     @Test
     void aWorkerThatFailsIsUnavailable() {
-        WORKER.stubFor(get("/instances").willReturn(aResponse().withStatus(500).withHeader("Content-Type", "application/json")
-                .withBody("{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"code\": null, \"param\": null}}")));
+        WORKER.stubFor(
+                get("/instances")
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(500)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                "{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"code\": null, \"param\": null}}"
+                                        )
+                        )
+        );
 
         assertThatThrownBy(() -> registry.inferenceServerInstances(worker))
                 .isInstanceOf(WorkerUnavailableException.class)
@@ -152,7 +237,15 @@ class WorkerRegistryTest {
 
     @Test
     void aWorkerWithoutAListIsUnavailable() {
-        WORKER.stubFor(get("/instances").willReturn(aResponse().withStatus(404).withHeader("Content-Type", "application/json").withBody(UNKNOWN)));
+        WORKER.stubFor(
+                get("/instances")
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(404)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(UNKNOWN)
+                        )
+        );
 
         assertThatThrownBy(() -> registry.inferenceServerInstances(worker))
                 .isInstanceOf(WorkerUnavailableException.class)

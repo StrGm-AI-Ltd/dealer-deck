@@ -59,20 +59,39 @@ public class DeckRegistry {
     private final Set<LeaseEnd> unconfirmedLeaseEnds = ConcurrentHashMap.newKeySet();
 
     public DeckRegistry(final DealerProperties properties, final ObjectMapper mapper) {
-        final var timeouts = new DeckTimeouts(Duration.ofSeconds(properties.timeouts().deckConnectSeconds()),
-                Duration.ofSeconds(properties.timeouts().deckReadSeconds()), Duration.ofSeconds(properties.timeouts().chatConnectSeconds()),
-                Duration.ofMinutes(properties.timeouts().chatRequestMinutes()));
+        final var timeouts = new DeckTimeouts(
+                Duration.ofSeconds(properties.timeouts().deckConnectSeconds()),
+                Duration.ofSeconds(properties.timeouts().deckReadSeconds()),
+                Duration.ofSeconds(properties.timeouts().chatConnectSeconds()),
+                Duration.ofMinutes(properties.timeouts().chatRequestMinutes())
+        );
         properties.servers().forEach(serverConfig -> {
-            final var credential = mapNullable(serverConfig.providerCredentialEnv(), System::getenv);
+            final var credential = mapNullable(
+                    serverConfig.providerCredentialEnv(),
+                    System::getenv
+            );
             servers.put(serverConfig.name(), new DeckServerRef(serverConfig));
-            deckClients.put(serverConfig.name(), new DeckClient(new DeckEndpoint(serverConfig.url(), serverConfig.key(),
-                    credential == null || credential.isBlank() ? null : credential), timeouts, mapper));
+            deckClients.put(
+                    serverConfig.name(),
+                    new DeckClient(
+                            new DeckEndpoint(
+                                    serverConfig.url(),
+                                    serverConfig.key(),
+                                    credential == null || credential.isBlank() ? null : credential
+                            ),
+                            timeouts,
+                            mapper
+                    )
+            );
         });
         refreshProfiles();
     }
 
     private DeckClient clientOf(final DeckServerRef serverRef) {
-        return requireNonNull(deckClients.get(serverRef.name()), "every configured DECK server has a client");
+        return requireNonNull(
+                deckClients.get(serverRef.name()),
+                "every configured DECK server has a client"
+        );
     }
 
     @Scheduled(fixedDelayString = "${dealer.timers.deck-refresh-millis}")
@@ -80,14 +99,20 @@ public class DeckRegistry {
         final List<ModelProfileRef> next = new ArrayList<>();
         servers.values().forEach(serverRef -> {
             try {
-                clientOf(serverRef).modelProfiles().forEach(profile -> next.add(new ModelProfileRef(serverRef, profile)));
+                clientOf(serverRef)
+                        .modelProfiles()
+                        .forEach(profile -> next.add(new ModelProfileRef(serverRef, profile)));
                 if (Boolean.FALSE.equals(reachable.put(serverRef.name(), true))) {
                     log.info("DECK server {} is reachable again", serverRef.name());
                 }
             } catch (RuntimeException exception) {
                 // one server's failure, whatever it is, mustn't keep the others' profiles from being refreshed
                 if (!Boolean.FALSE.equals(reachable.put(serverRef.name(), false))) {
-                    log.warn("DECK server {} can't be reached; keeping the profiles it last offered", serverRef.name(), exception);
+                    log.warn(
+                            "DECK server {} can't be reached; keeping the profiles it last offered",
+                            serverRef.name(),
+                            exception
+                    );
                 }
                 profiles.stream()
                         .filter(profileRef -> profileRef.serverRef() == serverRef)
@@ -114,7 +139,8 @@ public class DeckRegistry {
             final SessionRef sessionRef
     ) throws LeaseBlockedException {
         try {
-            return clientOf(profileRef.serverRef()).acquireLease(profileRef.profile().id(), sessionRef);
+            return clientOf(profileRef.serverRef())
+                    .acquireLease(profileRef.profile().id(), sessionRef);
         } catch (DeckLeaseConflictException exception) {
             throw new LeaseBlockedException(exception.blockers());
         }
@@ -130,7 +156,10 @@ public class DeckRegistry {
         } catch (DeckLeaseGoneException exception) {
             throw new LeaseLostException(serverRef.name(), leaseId, exception);
         } catch (DeckConnectionException exception) {
-            throw new DeckUnreachableException("DECK server " + serverRef.name() + " unreachable", exception);
+            throw new DeckUnreachableException(
+                    "DECK server " + serverRef.name() + " unreachable",
+                    exception
+            );
         } catch (DeckResponseException exception) {
             throw new DeckErrorException(exception.status(), exception.body(), exception);
         }
@@ -157,7 +186,10 @@ public class DeckRegistry {
         } catch (DeckLeaseGoneException exception) {
             throw new LeaseLostException(serverRef.name(), leaseId, exception);
         } catch (DeckConnectionException exception) {
-            throw new DeckUnreachableException("DECK server " + serverRef.name() + " unreachable", exception);
+            throw new DeckUnreachableException(
+                    "DECK server " + serverRef.name() + " unreachable",
+                    exception
+            );
         } catch (DeckResponseException exception) {
             throw new DeckErrorException(exception.status(), exception.body(), exception);
         }
@@ -180,7 +212,12 @@ public class DeckRegistry {
         unconfirmedLeaseEnds.forEach(leaseEnd -> {
             if (confirmedByDeck(leaseEnd, false)) {
                 unconfirmedLeaseEnds.remove(leaseEnd);
-                log.info("DECK server {} confirmed the {} of lease {} on a retry", leaseEnd.serverRef().name(), leaseEnd.kind().noun, leaseEnd.leaseId());
+                log.info(
+                        "DECK server {} confirmed the {} of lease {} on a retry",
+                        leaseEnd.serverRef().name(),
+                        leaseEnd.kind().noun,
+                        leaseEnd.leaseId()
+                );
             }
         });
     }
@@ -200,7 +237,11 @@ public class DeckRegistry {
             return true;
         } catch (DeckResponseException exception) {
             if (exception.status() == NOT_FOUND.value()) {
-                log.debug("Lease {} was already gone from DECK server {}", leaseEnd.leaseId(), serverName);
+                log.debug(
+                        "Lease {} was already gone from DECK server {}",
+                        leaseEnd.leaseId(),
+                        serverName
+                );
                 return true;
             }
             logUnconfirmed(leaseEnd, firstAttempt, exception);
@@ -217,11 +258,21 @@ public class DeckRegistry {
             final RuntimeException failure
     ) {
         if (firstAttempt) {
-            log.warn("DECK server {} couldn't {} lease {}, which it keeps holding; retrying", leaseEnd.serverRef().name(), leaseEnd.kind().verb,
-                    leaseEnd.leaseId(), failure);
+            log.warn(
+                    "DECK server {} couldn't {} lease {}, which it keeps holding; retrying",
+                    leaseEnd.serverRef().name(),
+                    leaseEnd.kind().verb,
+                    leaseEnd.leaseId(),
+                    failure
+            );
         } else {
-            log.debug("DECK server {} still couldn't {} lease {}: {}", leaseEnd.serverRef().name(), leaseEnd.kind().verb, leaseEnd.leaseId(),
-                    failure.getMessage());
+            log.debug(
+                    "DECK server {} still couldn't {} lease {}: {}",
+                    leaseEnd.serverRef().name(),
+                    leaseEnd.kind().verb,
+                    leaseEnd.leaseId(),
+                    failure.getMessage()
+            );
         }
     }
 

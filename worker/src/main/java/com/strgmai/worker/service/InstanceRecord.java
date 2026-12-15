@@ -1,6 +1,10 @@
 package com.strgmai.worker.service;
 
 import static com.strgmai.util.Nulls.mapNullable;
+import static com.strgmai.worker.api.model.InstanceState.FAILED;
+import static com.strgmai.worker.api.model.InstanceState.RUNNING;
+import static com.strgmai.worker.api.model.InstanceState.STARTING;
+import static com.strgmai.worker.api.model.InstanceState.STOPPING;
 
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
@@ -71,25 +75,32 @@ final class InstanceRecord {
 
     /** A starting instance is ready; one stopped, or failed, meanwhile stays so. */
     void markRunning() {
-        if (state == InstanceState.STARTING) {
-            state = InstanceState.RUNNING;
+        if (state == STARTING) {
+            state = RUNNING;
         }
     }
 
     /** The inference server couldn't start, or stopped by itself; its process, if it had one, has ended. */
     void markFailed(final String reason) {
-        state = InstanceState.FAILED;
+        state = FAILED;
         failure = reason;
         process = null;
     }
 
     void markStopping() {
-        state = InstanceState.STOPPING;
+        state = STOPPING;
     }
 
     /** The instance as it is now; {@code host} is where it listens, which its address names while it's running. */
     InstanceSnapshot snapshot(final IpAddress host) {
-        return new InstanceSnapshot(id, request, state, state == InstanceState.RUNNING ? InferenceServerAddress.of(host, port) : null, failure, createdAt);
+        return new InstanceSnapshot(
+                id,
+                request,
+                state,
+                state == RUNNING ? InferenceServerAddress.of(host, port) : null,
+                failure,
+                createdAt
+        );
     }
 
     /** The instance as the worker keeps it between runs. */

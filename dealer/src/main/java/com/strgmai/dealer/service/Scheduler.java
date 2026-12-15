@@ -1,5 +1,8 @@
 package com.strgmai.dealer.service;
 
+import static com.strgmai.deck.api.model.LeaseState.EVICTED;
+import static com.strgmai.deck.api.model.LeaseState.READY;
+import static com.strgmai.deck.api.model.LeaseState.RELEASED;
 import static com.strgmai.util.Nulls.mapNullable;
 import static java.lang.Integer.parseInt;
 import static java.lang.Thread.currentThread;
@@ -24,7 +27,6 @@ import com.strgmai.dealer.model.ModelProfileRef;
 import com.strgmai.dealer.model.RequestPlacement;
 import com.strgmai.dealer.model.Session;
 import com.strgmai.dealer.model.SessionSnapshot;
-import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.Priority;
@@ -74,7 +76,10 @@ public class Scheduler {
     /** An {@code auto-<N>k} model that isn't one of the {@link AutoTier}s needs N thousand tokens. */
     private static final int TOKENS_PER_K = 1000;
     /** The order dispatch places lease requests in: higher client priority first, then higher request priority, then first come. */
-    private static final Comparator<LeaseRequest> DISPATCH_ORDER = comparing((LeaseRequest queued) -> queued.session().clientConfig().priority(), reverseOrder())
+    private static final Comparator<LeaseRequest> DISPATCH_ORDER = comparing(
+            (LeaseRequest queued) -> queued.session().clientConfig().priority(),
+            reverseOrder()
+    )
             .thenComparing(LeaseRequest::requestPriority, reverseOrder())
             .thenComparingLong(LeaseRequest::arrivalOrder);
 
@@ -160,7 +165,10 @@ public class Scheduler {
     ) {
         final Session session;
         synchronized (lock) {
-            session = sessions.computeIfAbsent(sessionKey(clientConfig, sessionId), sessionRef -> new Session(clientConfig, sessionId));
+            session = sessions.computeIfAbsent(
+                    sessionKey(clientConfig, sessionId),
+                    sessionRef -> new Session(clientConfig, sessionId)
+            );
             session.recordRequest();
         }
         return placeRequest(session, modelName, requestPriority);
@@ -182,7 +190,12 @@ public class Scheduler {
         synchronized (lock) {
             if (lostRequestPlacement.session().clearLostLease(lostRequestPlacement.leaseId()) != null) {
                 // once per lost lease, not per request on it; a DECK restart loses every session's, so no stack trace
-                log.warn("{} ({}): placing {}'s requests again", loss.getMessage(), lossDetail(loss), lostRequestPlacement.session().ref());
+                log.warn(
+                        "{} ({}): placing {}'s requests again",
+                        loss.getMessage(),
+                        lossDetail(loss),
+                        lostRequestPlacement.session().ref()
+                );
             }
         }
         return placeRequest(lostRequestPlacement.session(), modelName, requestPriority);
@@ -218,7 +231,12 @@ public class Scheduler {
                 } else if (session.canReuseLease(modelName)) {
                     return session.reuseLease();
                 } else {
-                    leaseRequest = new LeaseRequest(session, modelName, requestPriority, nextArrivalOrder++);
+                    leaseRequest = new LeaseRequest(
+                            session,
+                            modelName,
+                            requestPriority,
+                            nextArrivalOrder++
+                    );
                     leaseRequests.add(leaseRequest);
                     session.queueLeaseRequest(leaseRequest);
                     queuedAhead = false;
@@ -267,7 +285,10 @@ public class Scheduler {
         try {
             leaseRequest.requestPlacement().get();
         } catch (CancellationException exception) {
-            log.debug("{}'s queued request was cancelled; the request waiting behind it tries again", leaseRequest.session().ref());
+            log.debug(
+                    "{}'s queued request was cancelled; the request waiting behind it tries again",
+                    leaseRequest.session().ref()
+            );
         } catch (ExecutionException exception) {
             throw new IllegalStateException("A placement completed with a failure", exception);
         } catch (InterruptedException exception) {
@@ -279,7 +300,8 @@ public class Scheduler {
     private void cancel(final LeaseRequest leaseRequest) {
         synchronized (lock) {
             leaseRequests.remove(leaseRequest);
-            reservations.values().removeIf(reservingLeaseRequest -> reservingLeaseRequest == leaseRequest);
+            reservations.values()
+                    .removeIf(reservingLeaseRequest -> reservingLeaseRequest == leaseRequest);
             leaseRequest.session().forgetQueuedLeaseRequest(leaseRequest);
             // wakes the requests waiting for it; a placement made just before the cancel is undone
             if (!leaseRequest.requestPlacement().cancel(false)) {
@@ -294,21 +316,30 @@ public class Scheduler {
      * (#118): it ended it, or doesn't know it.
      */
     public void awaitReady(final RequestPlacement requestPlacement) {
-        final var deadline = now().plus(Duration.ofSeconds(properties.timers().readinessTimeoutSeconds()));
+        final var deadline = now()
+                .plus(Duration.ofSeconds(properties.timers().readinessTimeoutSeconds()));
         while (now().isBefore(deadline)) {
             if (currentThread().isInterrupted()) {
-                throw new LeaseUnavailableException("Stopped waiting for lease " + requestPlacement.leaseId() + ": interrupted");
+                throw new LeaseUnavailableException(
+                        "Stopped waiting for lease " + requestPlacement.leaseId() + ": interrupted"
+                );
             }
             synchronized (lock) {
                 if (requestPlacement.session().isReady()) {
                     return;
                 }
             }
-            final var lease = decks.lease(requestPlacement.profileRef().serverRef(), requestPlacement.leaseId());
-            if (lease.state() == LeaseState.RELEASED || lease.state() == LeaseState.EVICTED) {
-                throw new LeaseLostException(requestPlacement.profileRef().serverRef().name(), requestPlacement.leaseId());
+            final var lease = decks.lease(
+                    requestPlacement.profileRef().serverRef(),
+                    requestPlacement.leaseId()
+            );
+            if (lease.state() == RELEASED || lease.state() == EVICTED) {
+                throw new LeaseLostException(
+                        requestPlacement.profileRef().serverRef().name(),
+                        requestPlacement.leaseId()
+                );
             }
-            if (lease.state() == LeaseState.READY) {
+            if (lease.state() == READY) {
                 synchronized (lock) {
                     requestPlacement.session().markReady(lease);
                 }
@@ -316,7 +347,9 @@ public class Scheduler {
             }
             sleep(properties.timers().readinessPollMillis());
         }
-        throw new LeaseUnavailableException("Lease " + requestPlacement.leaseId() + " never became ready");
+        throw new LeaseUnavailableException(
+                "Lease " + requestPlacement.leaseId() + " never became ready"
+        );
     }
 
     /** Called when a request's stream ends: accounts usage and applies a pending eviction. */
@@ -327,7 +360,13 @@ public class Scheduler {
             final long completionTokens
     ) {
         synchronized (lock) {
-            requestPlacement.session().endRequest(promptTokens, cachedTokens, completionTokens, requestPlacement.profileRef().profile().prices());
+            requestPlacement.session()
+                    .endRequest(
+                            promptTokens,
+                            cachedTokens,
+                            completionTokens,
+                            requestPlacement.profileRef().profile().prices()
+                    );
             if (requestPlacement.session().evictionDue()) {
                 evictLeaseNow(requestPlacement.session());
             }
@@ -391,11 +430,23 @@ public class Scheduler {
                     }
                     try {
                         final var lease = decks.acquireLease(candidate, session.ref());
-                        final var requestPlacement = session.placeOnLease(leaseRequest, candidate, lease);
+                        final var requestPlacement = session.placeOnLease(
+                                leaseRequest,
+                                candidate,
+                                lease
+                        );
                         queue.remove();
-                        reservations.values().removeIf(reservingLeaseRequest -> reservingLeaseRequest == leaseRequest);
+                        reservations.values()
+                                .removeIf(
+                                        reservingLeaseRequest -> reservingLeaseRequest == leaseRequest
+                                );
                         leaseRequest.requestPlacement().complete(requestPlacement);
-                        log.info("Placed {} on {} ({})", session.ref(), candidate.key(), lease.state().getValue());
+                        log.info(
+                                "Placed {} on {} ({})",
+                                session.ref(),
+                                candidate.key(),
+                                lease.state().getValue()
+                        );
                         placed = true;
                         break;
                     } catch (LeaseBlockedException exception) {
@@ -432,14 +483,29 @@ public class Scheduler {
         final var minLease = Duration.ofSeconds(properties.timers().minLeaseSeconds());
         victims.forEach(victim -> {
             if (victim.markEvicting(now, minLease)) {
-                evictions.addLast(new Eviction(now, victim.clientConfig().name(), victim.id(), target.serverRef().name(),
-                        mapNullable(victim.heldLease(), victimLease -> victimLease.profileRef().profile().id()),
-                        leaseRequest.session().clientConfig().name(),
-                        "priority " + leaseRequest.session().clientConfig().priority() + " > " + victim.clientConfig().priority() + " needs " + target.profile().id()));
+                evictions.addLast(
+                        new Eviction(
+                                now,
+                                victim.clientConfig().name(),
+                                victim.id(),
+                                target.serverRef().name(),
+                                mapNullable(
+                                        victim.heldLease(),
+                                        victimLease -> victimLease.profileRef().profile().id()
+                                ),
+                                leaseRequest.session().clientConfig().name(),
+                                "priority " + leaseRequest.session().clientConfig().priority() + " > " + victim.clientConfig().priority() + " needs " + target.profile().id()
+                        )
+                );
                 while (evictions.size() > properties.evictionHistory()) {
                     evictions.removeFirst();
                 }
-                log.info("Evicting {} for {} (needs {})", victim.ref(), leaseRequest.session().ref(), target.key());
+                log.info(
+                        "Evicting {} for {} (needs {})",
+                        victim.ref(),
+                        leaseRequest.session().ref(),
+                        target.key()
+                );
                 if (victim.inFlight() == 0) {
                     evictLeaseNow(victim);
                 }
@@ -470,7 +536,11 @@ public class Scheduler {
                 final var releasedLease = session.clearLeaseIfIdle(now, idle);
                 if (releasedLease != null) {
                     decks.releaseLease(releasedLease.profileRef().serverRef(), releasedLease.id());
-                    log.info("Released idle lease of {} on {}", session.ref(), releasedLease.profileRef().key());
+                    log.info(
+                            "Released idle lease of {} on {}",
+                            session.ref(),
+                            releasedLease.profileRef().key()
+                    );
                 }
             });
         }

@@ -2,11 +2,12 @@ package com.strgmai.deck.repository;
 
 import static com.strgmai.deck.jooq.Tables.WORKER;
 import static com.strgmai.deck.jooq.Tables.WORKER_ENGINE;
+import static com.strgmai.deck.model.Engine.LLAMA_CPP;
+import static com.strgmai.deck.model.LifecycleState.ACTIVE;
+import static com.strgmai.deck.model.LifecycleState.DISABLED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.strgmai.deck.model.Engine;
-import com.strgmai.deck.model.LifecycleState;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
@@ -50,8 +51,8 @@ class JooqWorkerRepositoryTest {
                         URI.create("http://192.0.2.11:8083"),
                         Path.of("/etc/deck/board-1.key"),
                         new MemoryBytes(BOARD_MEMORY),
-                        LifecycleState.ACTIVE,
-                        Map.of(Engine.LLAMA_CPP, Path.of("/etc/deck/board-1-llama-cpp.key"))
+                        ACTIVE,
+                        Map.of(LLAMA_CPP, Path.of("/etc/deck/board-1-llama-cpp.key"))
                 ),
                 new Worker(
                         new WorkerId(BOARD_2_ID),
@@ -59,7 +60,7 @@ class JooqWorkerRepositoryTest {
                         URI.create("http://192.0.2.11:8083"),
                         Path.of("/etc/deck/board-2.key"),
                         new MemoryBytes(BOARD_MEMORY),
-                        LifecycleState.DISABLED,
+                        DISABLED,
                         Map.of()
                 ));
     }
@@ -68,14 +69,16 @@ class JooqWorkerRepositoryTest {
     void namesAreUniqueIgnoringCase() {
         insertWorker(BOARD_1_ID, "board-1", "ACTIVE");
 
-        assertThatThrownBy(() -> insertWorker(BOARD_2_ID, "BOARD-1", "ACTIVE")).isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> insertWorker(BOARD_2_ID, "BOARD-1", "ACTIVE"))
+                .isInstanceOf(DataAccessException.class);
     }
 
     @Test
     void aWorkerRunsOnlyEnginesDeckCanDrive() {
         insertWorker(BOARD_1_ID, "board-1", "ACTIVE");
 
-        assertThatThrownBy(() -> insertEngine(BOARD_1_ID, "VLLM")).isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> insertEngine(BOARD_1_ID, "VLLM"))
+                .isInstanceOf(DataAccessException.class);
     }
 
     @Test

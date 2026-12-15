@@ -38,7 +38,9 @@ class MicroTypeEqualityTest {
     private static final Long MEMORY_VALUE = 6L << 30;
     private static final Long OTHER_MEMORY_VALUE = 10L << 30;
     private static final UUID UUID_VALUE = UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10");
-    private static final UUID OTHER_UUID_VALUE = UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d11");
+    private static final UUID OTHER_UUID_VALUE = UUID.fromString(
+            "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d11"
+    );
     private static final String MAPPED = "mapped";
 
     /** Two instances of one microtype that hold the same value, and one that holds another. */
@@ -70,7 +72,14 @@ class MicroTypeEqualityTest {
             final T value,
             final T otherValue
     ) {
-        return Named.of(typeName, new Samples(constructor.apply(value), constructor.apply(value), constructor.apply(otherValue)));
+        return Named.of(
+                typeName,
+                new Samples(
+                        constructor.apply(value),
+                        constructor.apply(value),
+                        constructor.apply(otherValue)
+                )
+        );
     }
 
     @ParameterizedTest
@@ -121,9 +130,14 @@ class MicroTypeEqualityTest {
         final List<Object> microTypes = oneOfEveryType();
         assertEquals(microTypes.size(), new HashSet<>(microTypes).size());
         final Map<Object, String> typeNames = new HashMap<>();
-        microTypes.forEach(microType -> typeNames.put(microType, microType.getClass().getSimpleName()));
+        microTypes.forEach(
+                microType -> typeNames.put(microType, microType.getClass().getSimpleName())
+        );
         assertEquals(microTypes.size(), typeNames.size());
-        oneOfEveryType().forEach(microType -> assertEquals(microType.getClass().getSimpleName(), typeNames.get(microType)));
+        oneOfEveryType()
+                .forEach(
+                        microType -> assertEquals(microType.getClass().getSimpleName(), typeNames.get(microType))
+                );
     }
 
     /** One instance of each microtype, typed as {@code Object}; the string microtypes all hold {@link #VALUE}. */

@@ -1,5 +1,6 @@
 package com.strgmai.worker;
 
+import static java.lang.Thread.currentThread;
 import static java.net.http.HttpClient.Version.HTTP_1_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -41,7 +42,10 @@ public final class WorkerTestServer {
             Files.writeString(directory.resolve("worker.key"), WORKER_KEY + "\n");
             Files.writeString(directory.resolve("inference.key"), "inference-key");
             Files.writeString(directory.resolve("mem_info_gtt_used"), "1073741824");
-            Files.writeString(directory.resolve("meminfo"), "MemTotal:       16000000 kB\nMemAvailable:   12000000 kB\n");
+            Files.writeString(
+                    directory.resolve("meminfo"),
+                    "MemTotal:       16000000 kB\nMemAvailable:   12000000 kB\n"
+            );
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
@@ -64,14 +68,20 @@ public final class WorkerTestServer {
         properties.put("worker.inference-key-file", directory.resolve("inference.key").toString());
         properties.put("worker.host", "127.0.0.1");
         properties.put("worker.link.address", "127.0.0.1");
-        properties.put("worker.llama-cpp.llama-server", directory.resolve("llama-server").toString());
+        properties.put(
+                "worker.llama-cpp.llama-server",
+                directory.resolve("llama-server").toString()
+        );
         properties.put("worker.llama-cpp.rpc-server", directory.resolve("rpc-server").toString());
         properties.put("worker.llama-cpp.library-path", directory.toString());
         properties.put("worker.main-ports.first", firstMainPort);
         properties.put("worker.main-ports.last", firstMainPort + PORTS_PER_ROLE - 1);
         properties.put("worker.helper-ports.first", firstHelperPort());
         properties.put("worker.helper-ports.last", firstHelperPort() + PORTS_PER_ROLE - 1);
-        properties.put("worker.gpu.used-memory-files", directory.resolve("mem_info_gtt_used").toString());
+        properties.put(
+                "worker.gpu.used-memory-files",
+                directory.resolve("mem_info_gtt_used").toString()
+        );
         properties.put("worker.gpu.mem-info-file", directory.resolve("meminfo").toString());
         properties.put("worker.state-file", directory.resolve("instances.json").toString());
         properties.put("worker.log-directory", directory.resolve("logs").toString());
@@ -107,10 +117,21 @@ public final class WorkerTestServer {
             final String path,
             final @Nullable String body
     ) {
-        final var headers = Map.of("Authorization", AuthorizationHeaders.forApiKey(WORKER_KEY), "Content-Type", "application/json");
+        final var headers = Map.of(
+                "Authorization",
+                AuthorizationHeaders.forApiKey(WORKER_KEY),
+                "Content-Type",
+                "application/json"
+        );
         ApiContract.WORKER.assertRequest(method, path, headers, body);
         final var response = send(port, method, path, headers, body);
-        ApiContract.WORKER.assertResponse(method, path, response.status(), response.contentType(), response.body());
+        ApiContract.WORKER.assertResponse(
+                method,
+                path,
+                response.status(),
+                response.contentType(),
+                response.body()
+        );
         return response;
     }
 
@@ -127,12 +148,16 @@ public final class WorkerTestServer {
         headers.forEach(request::header);
         try {
             final var response = HTTP_CLIENT.send(request.build(), BodyHandlers.ofString());
-            return new Response(response.statusCode(), response.headers().firstValue("Content-Type").orElse(null), response.body(),
-                    response.headers());
+            return new Response(
+                    response.statusCode(),
+                    response.headers().firstValue("Content-Type").orElse(null),
+                    response.body(),
+                    response.headers()
+            );
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
+            currentThread().interrupt();
             throw new IllegalStateException(exception);
         }
     }

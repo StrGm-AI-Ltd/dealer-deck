@@ -1,5 +1,6 @@
 package com.strgmai.dealer.ui.view;
 
+import static com.strgmai.deck.api.model.Readiness.UNLOADED;
 import static java.time.Instant.now;
 import static java.util.Objects.requireNonNull;
 import static java.util.Objects.requireNonNullElse;
@@ -13,7 +14,6 @@ import com.strgmai.dealer.ui.model.DealerSnapshot;
 import com.strgmai.dealer.ui.model.Eviction;
 import com.strgmai.dealer.ui.model.LeaseRequestSnapshot;
 import com.strgmai.dealer.ui.model.SessionSnapshot;
-import com.strgmai.deck.api.model.Readiness;
 import com.strgmai.deck.client.model.DeckProfileState;
 import com.strgmai.deck.client.model.DeckServerState;
 import com.strgmai.deck.client.model.DeckWorker;
@@ -40,7 +40,8 @@ import org.jspecify.annotations.Nullable;
 @PageTitle("DEALER + DECK")
 public class DashboardView extends VerticalLayout {
     private static final double MILLIS_PER_SECOND = 1000.0;
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss")
+            .withZone(ZoneId.systemDefault());
 
     private final DealerClient dealerClient;
     private final DeckClients deckClients;
@@ -73,15 +74,24 @@ public class DashboardView extends VerticalLayout {
         sessions.addColumn(session -> session.deckServer() == null ? "-"
                 : session.deckServer() + (session.serverType() == null ? "" : " (" + session.serverType().getValue() + ")"))
                 .setHeader("DECK server").setAutoWidth(true);
-        sessions.addColumn(session -> session.profileId() == null ? "-" : session.profileId()).setHeader("Profile").setAutoWidth(true);
+        sessions.addColumn(session -> session.profileId() == null ? "-" : session.profileId())
+                .setHeader("Profile")
+                .setAutoWidth(true);
         sessions.addColumn(SessionSnapshot::leaseState).setHeader("Lease").setAutoWidth(true);
-        sessions.addColumn(session -> seconds(session.leaseAge())).setHeader("Lease age").setAutoWidth(true);
+        sessions.addColumn(session -> seconds(session.leaseAge()))
+                .setHeader("Lease age")
+                .setAutoWidth(true);
         sessions.addColumn(session -> seconds(session.idle())).setHeader("Idle").setAutoWidth(true);
         sessions.addColumn(SessionSnapshot::requests).setHeader("Requests").setAutoWidth(true);
-        sessions.addColumn(session -> session.promptTokens() + " / " + session.cachedTokens() + " / " + session.completionTokens())
-                .setHeader("Tokens (prompt / cached / completion)").setAutoWidth(true);
+        sessions.addColumn(
+                session -> session.promptTokens() + " / " + session.cachedTokens() + " / " + session.completionTokens()
+        )
+                .setHeader("Tokens (prompt / cached / completion)")
+                .setAutoWidth(true);
         // TODO(#104): format money in its own currency, which the API doesn't carry yet; "$" is assumed
-        sessions.addColumn(session -> String.format("$%.6f", session.costUsd())).setHeader("Cost").setAutoWidth(true);
+        sessions.addColumn(session -> String.format("$%.6f", session.costUsd()))
+                .setHeader("Cost")
+                .setAutoWidth(true);
         sessions.setAllRowsVisible(true);
 
         queue.addColumn(LeaseRequestSnapshot::client).setHeader("Client");
@@ -90,33 +100,62 @@ public class DashboardView extends VerticalLayout {
         queue.addColumn(LeaseRequestSnapshot::clientPriority).setHeader("Client priority");
         queue.addColumn(LeaseRequestSnapshot::requestPriority).setHeader("Request priority");
         queue.addColumn(leaseRequest -> seconds(leaseRequest.waiting())).setHeader("Waiting");
-        queue.addColumn(leaseRequest -> leaseRequest.reservedProfile() == null ? "-" : leaseRequest.reservedProfile()).setHeader("Reserved (draining)");
+        queue.addColumn(
+                leaseRequest -> leaseRequest.reservedProfile() == null ? "-" : leaseRequest.reservedProfile()
+        )
+                .setHeader("Reserved (draining)");
         queue.setAllRowsVisible(true);
 
-        evictions.addColumn(eviction -> TIME.format(eviction.createdAt())).setHeader("Time").setAutoWidth(true);
-        evictions.addColumn(eviction -> eviction.victimClient() + " / " + eviction.victimSession()).setHeader("Evicted").setAutoWidth(true);
-        evictions.addColumn(eviction -> eviction.profileId() == null ? eviction.deckServer().value() : eviction.deckServer() + "/" + eviction.profileId())
-                .setHeader("From").setAutoWidth(true);
+        evictions.addColumn(eviction -> TIME.format(eviction.createdAt()))
+                .setHeader("Time")
+                .setAutoWidth(true);
+        evictions.addColumn(eviction -> eviction.victimClient() + " / " + eviction.victimSession())
+                .setHeader("Evicted")
+                .setAutoWidth(true);
+        evictions.addColumn(
+                eviction -> eviction.profileId() == null ? eviction.deckServer().value() : eviction.deckServer() + "/" + eviction.profileId()
+        )
+                .setHeader("From")
+                .setAutoWidth(true);
         evictions.addColumn(Eviction::byClient).setHeader("For").setAutoWidth(true);
         evictions.addColumn(Eviction::reason).setHeader("Why").setAutoWidth(true);
         evictions.setAllRowsVisible(true);
 
         clientGrid.addColumn(ConfiguredClient::name).setHeader("Client");
         clientGrid.addColumn(ConfiguredClient::priority).setHeader("Priority");
-        clientGrid.addColumn(client -> client.externalRouting() ? "allowed" : "local only").setHeader("External routing");
+        clientGrid.addColumn(client -> client.externalRouting() ? "allowed" : "local only")
+                .setHeader("External routing");
         clientGrid.setAllRowsVisible(true);
 
-        add(new H3("Sessions and leases"), sessions, new H3("Queue"), queue, new H3("Evictions"), evictions);
+        add(
+                new H3("Sessions and leases"),
+                sessions,
+                new H3("Queue"),
+                queue,
+                new H3("Evictions"),
+                evictions
+        );
         final var decks = new HorizontalLayout();
         decks.setWidthFull();
         deckClients.clientsByName().keySet().forEach(deckName -> {
             final var profiles = new Grid<DeckProfileState>();
             profiles.addColumn(DeckProfileState::id).setHeader("Profile").setAutoWidth(true);
-            profiles.addColumn(profile -> profile.readiness().getValue() + (profile.readiness() != Readiness.UNLOADED || profile.loadingTime() == null
-                    ? "" : " (" + seconds(profile.loadingTime()) + " to load)")).setHeader("Readiness").setAutoWidth(true);
-            profiles.addColumn(profile -> profile.activeLeases() + " / " + (profile.maxLeases() == null ? "∞" : profile.maxLeases())).setHeader("Leases / budget").setAutoWidth(true);
-            profiles.addColumn(DeckProfileState::contextWindow).setHeader("Window").setAutoWidth(true);
-            profiles.addColumn(DashboardView::leaseReductions).setHeader("Lease reductions").setAutoWidth(true);
+            profiles.addColumn(
+                    profile -> profile.readiness().getValue() + (profile.readiness() != UNLOADED || profile.loadingTime() == null ? "" : " (" + seconds(profile.loadingTime()) + " to load)")
+            )
+                    .setHeader("Readiness")
+                    .setAutoWidth(true);
+            profiles.addColumn(
+                    profile -> profile.activeLeases() + " / " + (profile.maxLeases() == null ? "∞" : profile.maxLeases())
+            )
+                    .setHeader("Leases / budget")
+                    .setAutoWidth(true);
+            profiles.addColumn(DeckProfileState::contextWindow)
+                    .setHeader("Window")
+                    .setAutoWidth(true);
+            profiles.addColumn(DashboardView::leaseReductions)
+                    .setHeader("Lease reductions")
+                    .setAutoWidth(true);
             profiles.setAllRowsVisible(true);
             final var workers = new Grid<DeckWorker>();
             workers.addColumn(DeckWorker::id).setHeader("Worker");
@@ -127,7 +166,12 @@ public class DashboardView extends VerticalLayout {
             profileGrids.put(deckName, profiles);
             workerGrids.put(deckName, workers);
             deckStatus.put(deckName, statusLabel);
-            final var column = new VerticalLayout(new H3("DECK: " + deckName), statusLabel, profiles, workers);
+            final var column = new VerticalLayout(
+                    new H3("DECK: " + deckName),
+                    statusLabel,
+                    profiles,
+                    workers
+            );
             column.setPadding(false);
             decks.add(column);
         });
@@ -181,7 +225,13 @@ public class DashboardView extends VerticalLayout {
             } catch (RuntimeException exception) {
                 // one server's failure, whatever it is, mustn't keep the others from showing: its status line says why
                 decks.put(deckName, null);
-                deckErrors.put(deckName, requireNonNullElse(exception.getMessage(), exception.getClass().getSimpleName()));
+                deckErrors.put(
+                        deckName,
+                        requireNonNullElse(
+                                exception.getMessage(),
+                                exception.getClass().getSimpleName()
+                        )
+                );
             }
         });
         return new RefreshedMetrics(dealer, error, decks, deckErrors);
@@ -194,19 +244,32 @@ public class DashboardView extends VerticalLayout {
             queue.setItems(dealerSnapshot.queue());
             evictions.setItems(dealerSnapshot.evictions().reversed());
             clientGrid.setItems(dealerSnapshot.clients());
-            dealerStatus.setText("DEALER: " + dealerSnapshot.sessions().size() + " sessions, " + dealerSnapshot.queue().size() + " queued, "
-                    + dealerSnapshot.evictions().size() + " evictions · " + TIME.format(now()));
+            dealerStatus.setText(
+                    "DEALER: " + dealerSnapshot.sessions().size() + " sessions, " + dealerSnapshot.queue().size() + " queued, " + dealerSnapshot.evictions().size() + " evictions · " + TIME.format(
+                            now()
+                    )
+            );
         } else {
             dealerStatus.setText("DEALER unreachable: " + refreshedMetrics.dealerError());
         }
         refreshedMetrics.decks().forEach((deckName, deck) -> {
-            final var statusLabel = requireNonNull(deckStatus.get(deckName), "every configured DECK server has a status label");
+            final var statusLabel = requireNonNull(
+                    deckStatus.get(deckName),
+                    "every configured DECK server has a status label"
+            );
             if (deck == null) {
                 statusLabel.setText(refreshedMetrics.deckErrors().get(deckName));
                 return;
             }
-            requireNonNull(profileGrids.get(deckName), "every configured DECK server has a profile grid").setItems(deck.profiles());
-            final var workerGrid = requireNonNull(workerGrids.get(deckName), "every configured DECK server has a worker grid");
+            requireNonNull(
+                    profileGrids.get(deckName),
+                    "every configured DECK server has a profile grid"
+            )
+                    .setItems(deck.profiles());
+            final var workerGrid = requireNonNull(
+                    workerGrids.get(deckName),
+                    "every configured DECK server has a worker grid"
+            );
             workerGrid.setItems(deck.workers());
             workerGrid.setVisible(!deck.workers().isEmpty());
             statusLabel.setText(deck.implementation().getValue()

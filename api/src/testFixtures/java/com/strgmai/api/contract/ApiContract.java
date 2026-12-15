@@ -56,7 +56,8 @@ public final class ApiContract {
         this.validator = OpenApiInteractionValidator.createForSpecificationUrl(documentUrl).build();
         final var parseOptions = new ParseOptions();
         parseOptions.setResolve(true);
-        this.api = new OpenApiLoader().loadApi(SpecSource.specUrl(documentUrl), List.of(), parseOptions);
+        this.api = new OpenApiLoader()
+                .loadApi(SpecSource.specUrl(documentUrl), List.of(), parseOptions);
         this.schemaValidator = new SchemaValidator(api, new MessageResolver());
     }
 
@@ -123,16 +124,27 @@ public final class ApiContract {
         final var events = eventData(stream);
         final var what = "stream of the response to " + method + " " + path;
         if (events.isEmpty() || !(events.getLast().equals(DONE) || isError(events.getLast()))) {
-            throw new AssertionError("The " + what + " breaks " + document + ": it must end with [DONE] or an error event, but ends with "
-                    + (events.isEmpty() ? "nothing" : events.getLast()));
+            throw new AssertionError(
+                    "The " + what + " breaks " + document + ": it must end with [DONE] or an error event, but ends with " + (events.isEmpty() ? "nothing" : events.getLast())
+            );
         }
-        final var eventSchema = api.getPaths().get(pathOnly(path)).readOperationsMap().get(HttpMethod.valueOf(method))
-                .getResponses().get(String.valueOf(status)).getContent().get(EVENT_STREAM).getSchema();
+        final var eventSchema = api.getPaths()
+                .get(pathOnly(path))
+                .readOperationsMap()
+                .get(HttpMethod.valueOf(method))
+                .getResponses()
+                .get(String.valueOf(status))
+                .getContent()
+                .get(EVENT_STREAM)
+                .getSchema();
         events.forEach(eventData -> {
             if (isError(eventData)) {
                 assertResponse(method, path, ERROR_EVENT_STATUS, JSON, eventData);
             } else if (!eventData.equals(DONE)) {
-                assertValid("event " + eventData + " of the " + what, schemaValidator.validate(eventData, eventSchema, "response.body"));
+                assertValid(
+                        "event " + eventData + " of the " + what,
+                        schemaValidator.validate(eventData, eventSchema, "response.body")
+                );
             }
         });
     }
@@ -169,10 +181,12 @@ public final class ApiContract {
 
     private void assertValid(final String what, final ValidationReport report) {
         if (report.hasErrors()) {
-            throw new AssertionError("The " + what + " breaks " + document + ":\n" + report.getMessages().stream()
-                    .filter(message -> message.getLevel() == ValidationReport.Level.ERROR)
-                    .map(message -> "  - " + message.getKey() + ": " + message.getMessage())
-                    .collect(joining("\n")));
+            throw new AssertionError(
+                    "The " + what + " breaks " + document + ":\n" + report.getMessages().stream()
+                            .filter(message -> message.getLevel() == ValidationReport.Level.ERROR)
+                            .map(message -> "  - " + message.getKey() + ": " + message.getMessage())
+                            .collect(joining("\n"))
+            );
         }
     }
 

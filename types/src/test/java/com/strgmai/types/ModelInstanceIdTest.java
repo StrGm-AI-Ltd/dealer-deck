@@ -11,11 +11,13 @@ class ModelInstanceIdTest {
 
     @Test
     void itReadsFromItsText() {
-        assertThat(ModelInstanceId.valueOf(TEXT)).isEqualTo(new ModelInstanceId(UUID.fromString(TEXT)));
+        assertThat(ModelInstanceId.valueOf(TEXT))
+                .isEqualTo(new ModelInstanceId(UUID.fromString(TEXT)));
     }
 
     @Test
     void textThatIsntAUuidIsRefused() {
-        assertThatThrownBy(() -> ModelInstanceId.valueOf("instance-1")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ModelInstanceId.valueOf("instance-1"))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

@@ -91,10 +91,15 @@ public final class DeckClient {
         this.leasesApi = apis.createClient(LeasesApi.class);
         this.metricsApi = apis.createClient(MetricsApi.class);
         // a chat completion has timeouts of its own: its response may start only once a model has loaded
-        final var chatRequests = new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(timeouts.chatConnect()).build());
+        final var chatRequests = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(timeouts.chatConnect()).build()
+        );
         chatRequests.setReadTimeout(timeouts.chatResponse());
         this.chatStreamApi = proxyFactory(endpoint, chatRequests).createClient(ChatStreamApi.class);
-        this.providerAuthorization = mapNullable(endpoint.providerCredential(), AuthorizationHeaders::forProviderCredential);
+        this.providerAuthorization = mapNullable(
+                endpoint.providerCredential(),
+                AuthorizationHeaders::forProviderCredential
+        );
         this.mapper = mapper;
     }
 
@@ -102,14 +107,19 @@ public final class DeckClient {
             final DeckEndpoint endpoint,
             final ClientHttpRequestFactory requestFactory
     ) {
-        final var restClient = RestClient.builder().requestFactory(requestFactory).baseUrl(endpoint.baseUrl())
-                .defaultHeader("Authorization", AuthorizationHeaders.forApiKey(endpoint.apiKey())).build();
+        final var restClient = RestClient.builder()
+                .requestFactory(requestFactory)
+                .baseUrl(endpoint.baseUrl())
+                .defaultHeader("Authorization", AuthorizationHeaders.forApiKey(endpoint.apiKey()))
+                .build();
         return HttpServiceProxyFactory.builderFor(RestClientAdapter.create(restClient)).build();
     }
 
     /** The model profiles the server offers. */
     public List<DeckProfile> modelProfiles() {
-        final var offeredProfiles = call(() -> requireNonNull(modelProfilesApi.getModelProfiles().getBody(), "no model profiles in the response"));
+        final var offeredProfiles = call(
+                () -> requireNonNull(modelProfilesApi.getModelProfiles().getBody(), "no model profiles in the response")
+        );
         return offeredProfiles.getProfiles().stream()
                 .map(DeckClient::deckProfile)
                 .toList();
@@ -125,13 +135,21 @@ public final class DeckClient {
     }
 
     private static DeckLease deckLease(final Lease lease) {
-        return new DeckLease(lease.getId(), lease.getState(), mapNullable(lease.getReadyAtMs(), Instant::ofEpochMilli));
+        return new DeckLease(
+                lease.getId(),
+                lease.getState(),
+                mapNullable(lease.getReadyAtMs(), Instant::ofEpochMilli)
+        );
     }
 
     /** Acquires a lease on {@code profileId} for {@code sessionRef}. Throws {@link DeckLeaseConflictException} when active leases are in the way. */
     public DeckLease acquireLease(final ModelProfileId profileId, final SessionRef sessionRef) {
         try {
-            return deckLease(call(() -> requireNonNull(leasesApi.acquireLease(new LeaseRequest(profileId, sessionRef)).getBody(), "no lease in the response")));
+            return deckLease(
+                    call(
+                            () -> requireNonNull(leasesApi.acquireLease(new LeaseRequest(profileId, sessionRef)).getBody(), "no lease in the response")
+                    )
+            );
         } catch (DeckResponseException exception) {
             if (exception.status() == CONFLICT.value()) {
                 throw new DeckLeaseConflictException(exception.status(), exception.body(),
@@ -144,7 +162,11 @@ public final class DeckClient {
     /** A lease, as DECK reports it; {@link DeckLeaseGoneException} if DECK doesn't know it, e.g. after a restart. */
     public DeckLease lease(final LeaseId leaseId) {
         try {
-            return deckLease(call(() -> requireNonNull(leasesApi.getLease(leaseId).getBody(), "no lease in the response")));
+            return deckLease(
+                    call(
+                            () -> requireNonNull(leasesApi.getLease(leaseId).getBody(), "no lease in the response")
+                    )
+            );
         } catch (DeckResponseException exception) {
             if (exception.status() == NOT_FOUND.value()) {
                 throw new DeckLeaseGoneException(exception.status(), exception.body());
@@ -163,23 +185,40 @@ public final class DeckClient {
 
     /** The server's state: what it is, what it has spent, and its profiles and workers. */
     public DeckServerState state() {
-        final DeckState deckState = call(() -> requireNonNull(metricsApi.getDeckState().getBody(), "no state in the response"));
+        final DeckState deckState = call(
+                () -> requireNonNull(metricsApi.getDeckState().getBody(), "no state in the response")
+        );
         final var profiles = deckState.getProfiles().stream()
                 .map(DeckClient::deckProfileState)
                 .toList();
         final var workers = deckState.getWorkers().stream()
                 .map(worker -> new DeckWorker(worker.getId(), worker.getLoadedProfile(), worker.getState()))
                 .toList();
-        return new DeckServerState(deckState.getImplementation(), deckState.getProvider(), deckState.getSpendUsd(), profiles, workers);
+        return new DeckServerState(
+                deckState.getImplementation(),
+                deckState.getProvider(),
+                deckState.getSpendUsd(),
+                profiles,
+                workers
+        );
     }
 
     private static DeckProfileState deckProfileState(final ModelProfile profile) {
         final var reductions = profile.getLimitations().getLeaseReductions().stream()
                 .map(reduction -> new Reduction(reduction.getProfileId(), reduction.getLeases()))
                 .toList();
-        return new DeckProfileState(profile.getId(), profile.getContextWindow(), profile.getReadiness(),
-                mapNullable(profile.getLoadingTimeMs(), loadingTimeMs -> Duration.ofMillis(loadingTimeMs)), profile.getActiveLeases(),
-                profile.getMaxLeases(), reductions);
+        return new DeckProfileState(
+                profile.getId(),
+                profile.getContextWindow(),
+                profile.getReadiness(),
+                mapNullable(
+                        profile.getLoadingTimeMs(),
+                        loadingTimeMs -> Duration.ofMillis(loadingTimeMs)
+                ),
+                profile.getActiveLeases(),
+                profile.getMaxLeases(),
+                reductions
+        );
     }
 
     /**
@@ -196,7 +235,9 @@ public final class DeckClient {
         deckRequest.putObject("stream_options").put("include_usage", true);
         final InputStream events;
         try {
-            events = call(() -> chatStreamApi.openChatStream(leaseId, providerAuthorization, deckRequest.toString()));
+            events = call(
+                    () -> chatStreamApi.openChatStream(leaseId, providerAuthorization, deckRequest.toString())
+            );
         } catch (DeckResponseException exception) {
             if (leaseGone(exception)) {
                 throw new DeckLeaseGoneException(exception.status(), exception.body());
@@ -227,7 +268,10 @@ public final class DeckClient {
         try {
             return request.get();
         } catch (RestClientResponseException exception) {
-            throw new DeckResponseException(exception.getStatusCode().value(), exception.getResponseBodyAsString());
+            throw new DeckResponseException(
+                    exception.getStatusCode().value(),
+                    exception.getResponseBodyAsString()
+            );
         } catch (ResourceAccessException exception) {
             throw new DeckConnectionException(baseUrl, exception);
         }

@@ -19,7 +19,9 @@ public record Priority(Integer value) implements MicroType<Integer>, Comparable<
     public Priority {
         requireNonNull(value, "value");
         if (value < MIN || value > MAX) {
-            throw new IllegalArgumentException("A priority must be between " + MIN + " and " + MAX + ", not " + value);
+            throw new IllegalArgumentException(
+                    "A priority must be between " + MIN + " and " + MAX + ", not " + value
+            );
         }
     }
 

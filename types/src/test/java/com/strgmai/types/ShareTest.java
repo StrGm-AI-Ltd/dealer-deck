@@ -16,9 +16,12 @@ class ShareTest {
 
     @Test
     void aShareOutsideItsBoundsOrNaNIsRefused() {
-        assertThatThrownBy(() -> new Share(0.0)).isInstanceOf(IllegalArgumentException.class).hasMessage("A share must be above 0 and at most 1, not 0.0");
+        assertThatThrownBy(() -> new Share(0.0))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("A share must be above 0 and at most 1, not 0.0");
         assertThatThrownBy(() -> new Share(1.01)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new Share(-0.5)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new Share(Double.NaN)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new Share(Double.NaN))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

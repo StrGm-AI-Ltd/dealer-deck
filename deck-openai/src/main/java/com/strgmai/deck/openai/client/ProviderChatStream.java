@@ -1,11 +1,13 @@
 package com.strgmai.deck.openai.client;
 
+import static com.strgmai.deck.openai.model.ProviderChatEvent.Kind.CHUNK;
+import static com.strgmai.deck.openai.model.ProviderChatEvent.Kind.DONE;
+import static com.strgmai.deck.openai.model.ProviderChatEvent.Kind.ERROR;
 import static com.strgmai.util.Nulls.mapNullable;
 import static java.util.stream.Collectors.joining;
 
 import com.strgmai.deck.exception.ProviderStreamFailedException;
 import com.strgmai.deck.openai.model.ProviderChatEvent;
-import com.strgmai.deck.openai.model.ProviderChatEvent.Kind;
 import com.strgmai.deck.openai.model.ProviderUsage;
 import com.strgmai.types.ModelName;
 import com.strgmai.util.JsonFields;
@@ -56,13 +58,16 @@ public final class ProviderChatStream implements AutoCloseable {
         try {
             event = events.nextEvent();
         } catch (IOException exception) {
-            throw new ProviderStreamFailedException(providerLabel + "'s stream broke off", exception);
+            throw new ProviderStreamFailedException(
+                    providerLabel + "'s stream broke off",
+                    exception
+            );
         }
         if (event == null) {
             return null;
         }
         if (event.data().contains(DONE_DATA)) {
-            return new ProviderChatEvent(event.text(), Kind.DONE, null, 0);
+            return new ProviderChatEvent(event.text(), DONE, null, 0);
         }
         // a provider sends one chunk per event; if an event carried several, the last one to report usage would count
         final var chunks = event.data().stream()
@@ -77,9 +82,14 @@ public final class ProviderChatStream implements AutoCloseable {
                 .flatMap(chunk -> chunk.path("choices").valueStream())
                 .mapToLong(choice -> JsonFields.text(choice.path("delta").path("content")).length())
                 .sum();
-        final var kind = chunks.stream().anyMatch(chunk -> chunk.path("error").isObject()) ? Kind.ERROR : Kind.CHUNK;
+        final var kind = chunks.stream().anyMatch(chunk -> chunk.path("error").isObject()) ? ERROR : CHUNK;
         final var text = chunks.stream().anyMatch(chunk -> chunk.has(MODEL_FIELD)) ? withServedModelName(event.text()) : event.text();
-        return new ProviderChatEvent(text, kind, mapNullable(usageChunk, chunk -> providerUsage(chunk.path("usage"))), contentChars);
+        return new ProviderChatEvent(
+                text,
+                kind,
+                mapNullable(usageChunk, chunk -> providerUsage(chunk.path("usage"))),
+                contentChars
+        );
     }
 
     /** The event's text, each chunk that names a model naming the served one instead; its other lines as they were. */
@@ -106,8 +116,11 @@ public final class ProviderChatStream implements AutoCloseable {
     }
 
     private static ProviderUsage providerUsage(final JsonNode usage) {
-        return new ProviderUsage(JsonFields.number(usage.path("prompt_tokens")), JsonFields.number(usage.path("prompt_tokens_details").path("cached_tokens")),
-                JsonFields.number(usage.path("completion_tokens")));
+        return new ProviderUsage(
+                JsonFields.number(usage.path("prompt_tokens")),
+                JsonFields.number(usage.path("prompt_tokens_details").path("cached_tokens")),
+                JsonFields.number(usage.path("completion_tokens"))
+        );
     }
 
     @Override

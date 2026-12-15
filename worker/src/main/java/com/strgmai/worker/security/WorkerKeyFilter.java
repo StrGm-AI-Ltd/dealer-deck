@@ -38,12 +38,23 @@ public class WorkerKeyFilter extends OncePerRequestFilter {
         try {
             this.workerKey = Files.readString(properties.keyFile()).strip().getBytes(UTF_8);
         } catch (IOException exception) {
-            throw new UncheckedIOException("The worker's key can't be read from " + properties.keyFile(), exception);
+            throw new UncheckedIOException(
+                    "The worker's key can't be read from " + properties.keyFile(),
+                    exception
+            );
         }
         if (workerKey.length == 0) {
-            throw new IllegalStateException("The worker's key file " + properties.keyFile() + " is empty");
+            throw new IllegalStateException(
+                    "The worker's key file " + properties.keyFile() + " is empty"
+            );
         }
-        this.unauthorizedBody = mapper.writeValueAsString(WorkerApiMapper.errorResponse("Missing or invalid worker key", "authentication_error", null));
+        this.unauthorizedBody = mapper.writeValueAsString(
+                WorkerApiMapper.errorResponse(
+                        "Missing or invalid worker key",
+                        "authentication_error",
+                        null
+                )
+        );
     }
 
     @Override
@@ -58,11 +69,18 @@ public class WorkerKeyFilter extends OncePerRequestFilter {
             final HttpServletResponse response,
             final FilterChain chain
     ) throws ServletException, IOException {
-        final var presentedKey = AuthorizationHeaders.apiKeyIn(request.getHeader(HttpHeaders.AUTHORIZATION));
+        final var presentedKey = AuthorizationHeaders.apiKeyIn(
+                request.getHeader(HttpHeaders.AUTHORIZATION)
+        );
         if (presentedKey == null || !MessageDigest.isEqual(workerKey, presentedKey.getBytes(UTF_8))) {
             // never the key itself: only that one was missing or wrong
-            log.warn("Refused {} {} from {}: {} worker key", request.getMethod(), request.getRequestURI(), request.getRemoteAddr(),
-                    presentedKey == null ? "no" : "a wrong");
+            log.warn(
+                    "Refused {} {} from {}: {} worker key",
+                    request.getMethod(),
+                    request.getRequestURI(),
+                    request.getRemoteAddr(),
+                    presentedKey == null ? "no" : "a wrong"
+            );
             response.setStatus(UNAUTHORIZED.value());
             response.setHeader(HttpHeaders.WWW_AUTHENTICATE, BEARER);
             response.setContentType(APPLICATION_JSON_VALUE);

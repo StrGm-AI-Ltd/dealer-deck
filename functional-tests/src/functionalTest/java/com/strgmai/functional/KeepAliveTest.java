@@ -16,7 +16,8 @@ class KeepAliveTest extends FunctionalTest {
         try (var chat = Chats.open(AGENT_A_KEY, newSessionId(), FAKE + "/" + STREAM_MODEL, false, 50)) {
             assertThat(chat.status()).isEqualTo(200);
             final var events = chat.remainingEvents();
-            assertThat(events.stream().takeWhile(ArrivedEvent::keepAlive).count()).isGreaterThanOrEqualTo(2);
+            assertThat(events.stream().takeWhile(ArrivedEvent::keepAlive).count())
+                    .isGreaterThanOrEqualTo(2);
             assertThat(events.getLast().done()).isTrue();
         }
     }

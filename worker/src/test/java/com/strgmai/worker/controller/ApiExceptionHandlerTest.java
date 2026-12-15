@@ -14,15 +14,24 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 class ApiExceptionHandlerTest {
     @Test
     void aRefusedStartIsAWarningWithItsReason(final CapturedOutput output) {
-        final var response = new ApiExceptionHandler().handle(new InvalidInstanceStartException("This worker isn't configured to run qwen5", "model"));
+        final var response = new ApiExceptionHandler()
+                .handle(
+                        new InvalidInstanceStartException(
+                                "This worker isn't configured to run qwen5",
+                                "model"
+                        )
+                );
 
         assertThat(response.getStatusCode().value()).isEqualTo(400);
-        assertThat(output.getOut()).contains("WARN").contains("Refused a start request: This worker isn't configured to run qwen5");
+        assertThat(output.getOut())
+                .contains("WARN")
+                .contains("Refused a start request: This worker isn't configured to run qwen5");
     }
 
     @Test
     void anUnexpectedFailureIsA500WithoutItsDetails() {
-        final var response = new ApiExceptionHandler().handle(new IllegalStateException("/var/lib/deck-worker is full"));
+        final var response = new ApiExceptionHandler()
+                .handle(new IllegalStateException("/var/lib/deck-worker is full"));
 
         assertThat(response.getStatusCode().value()).isEqualTo(500);
         assertThat(response.getBody()).isInstanceOfSatisfying(ErrorResponse.class, body -> {

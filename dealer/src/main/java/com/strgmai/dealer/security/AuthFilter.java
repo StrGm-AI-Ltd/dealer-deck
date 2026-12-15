@@ -25,8 +25,9 @@ public class AuthFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(final HttpServletRequest request) {
         final var path = request.getRequestURI();
-        return path.startsWith("/actuator") || path.startsWith("/swagger-ui") || path.startsWith("/v3/api-docs")
-                || path.startsWith("/openapi/") || path.equals("/error") || path.equals("/favicon.ico");
+        return path.startsWith("/actuator") || path.startsWith("/swagger-ui") || path.startsWith("/v3/api-docs") || path.startsWith("/openapi/") || path.equals("/error") || path.equals(
+                "/favicon.ico"
+        );
     }
 
     @Override
@@ -47,7 +48,10 @@ public class AuthFilter extends OncePerRequestFilter {
         } else {
             response.setStatus(UNAUTHORIZED.value());
             response.setContentType("application/json");
-            response.getWriter().write("{\"error\":{\"message\":\"Invalid API key\",\"type\":\"authentication_error\"}}");
+            response.getWriter()
+                    .write(
+                            "{\"error\":{\"message\":\"Invalid API key\",\"type\":\"authentication_error\"}}"
+                    );
         }
     }
 }

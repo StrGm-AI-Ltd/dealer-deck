@@ -4,6 +4,11 @@ import static com.strgmai.worker.WorkerFixtures.FIRST_HELPER_PORT;
 import static com.strgmai.worker.WorkerFixtures.FIRST_MAIN_PORT;
 import static com.strgmai.worker.WorkerFixtures.QWEN_35B;
 import static com.strgmai.worker.WorkerFixtures.QWEN_8B;
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static com.strgmai.worker.api.model.InstanceState.FAILED;
+import static com.strgmai.worker.api.model.InstanceState.RUNNING;
+import static com.strgmai.worker.api.model.InstanceState.STARTING;
+import static com.strgmai.worker.api.model.InstanceState.STOPPING;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -58,10 +63,27 @@ class InstanceServiceTest {
     private static final Duration WAIT = Duration.ofSeconds(5);
     private static final ModelInstanceId FIRST = instanceId(1);
     private static final ModelInstanceId SECOND = instanceId(2);
-    private static final InstanceRequest SMALL_MODEL = new InstanceRequest(InstanceRole.MAIN, QWEN_8B, 32768, 1.0, List.of());
-    private static final InstanceRequest SPLIT_MAIN = new InstanceRequest(InstanceRole.MAIN, QWEN_35B, 65536, 0.55,
-            List.of(new HelperRef(new InferenceServerAddress("10.0.0.2:50052"), 0.45)));
-    private static final InstanceRequest HELPER = new InstanceRequest(InstanceRole.HELPER, QWEN_35B, null, 0.45, List.of());
+    private static final InstanceRequest SMALL_MODEL = new InstanceRequest(
+            MAIN,
+            QWEN_8B,
+            32768,
+            1.0,
+            List.of()
+    );
+    private static final InstanceRequest SPLIT_MAIN = new InstanceRequest(
+            MAIN,
+            QWEN_35B,
+            65536,
+            0.55,
+            List.of(new HelperRef(new InferenceServerAddress("10.0.0.2:50052"), 0.45))
+    );
+    private static final InstanceRequest HELPER = new InstanceRequest(
+            InstanceRole.HELPER,
+            QWEN_35B,
+            null,
+            0.45,
+            List.of()
+    );
 
     @TempDir
     private Path directory;
@@ -79,34 +101,54 @@ class InstanceServiceTest {
     }
 
     private InstanceService restartedService() {
-        return new InstanceService(properties, launcher, readinessProbe, new InstanceStore(properties, JSON));
+        return new InstanceService(
+                properties,
+                launcher,
+                readinessProbe,
+                new InstanceStore(properties, JSON)
+        );
     }
 
     private static ModelInstanceId instanceId(final int number) {
-        return new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d" + String.format("%02d", number)));
+        return new ModelInstanceId(
+                UUID.fromString(
+                        "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d" + String.format("%02d", number)
+                )
+        );
     }
 
     private void awaitState(final ModelInstanceId instanceId, final InstanceState state) {
-        await().atMost(WAIT).untilAsserted(() -> assertThat(service.instance(instanceId).state()).isEqualTo(state));
+        await()
+                .atMost(WAIT)
+                .untilAsserted(
+                        () -> assertThat(service.instance(instanceId).state()).isEqualTo(state)
+                );
     }
 
     private void awaitGone(final ModelInstanceId instanceId) {
-        await().atMost(WAIT).untilAsserted(() -> assertThatThrownBy(() -> service.instance(instanceId)).isInstanceOf(UnknownInstanceException.class));
+        await()
+                .atMost(WAIT)
+                .untilAsserted(
+                        () -> assertThatThrownBy(() -> service.instance(instanceId)).isInstanceOf(UnknownInstanceException.class)
+                );
     }
 
     @Test
     void aStartedInstanceRunsOnceItsServerAnswersAndThenHasAnAddress() {
         final var started = service.start(FIRST, SMALL_MODEL);
         assertThat(started.created()).isTrue();
-        assertThat(started.instance().state()).isEqualTo(InstanceState.STARTING);
+        assertThat(started.instance().state()).isEqualTo(STARTING);
         assertThat(started.instance().address()).isNull();
-        assertThat(launcher.started).containsExactly(new Launch(FIRST, SMALL_MODEL, FIRST_MAIN_PORT));
+        assertThat(launcher.started)
+                .containsExactly(new Launch(FIRST, SMALL_MODEL, FIRST_MAIN_PORT));
 
         ready.set(true);
 
-        awaitState(FIRST, InstanceState.RUNNING);
+        awaitState(FIRST, RUNNING);
         assertThat(service.instance(FIRST).address()).hasToString("192.0.2.11:" + FIRST_MAIN_PORT);
-        assertThat(service.instances()).extracting(snapshot -> snapshot.id()).containsExactly(FIRST);
+        assertThat(service.instances())
+                .extracting(snapshot -> snapshot.id())
+                .containsExactly(FIRST);
     }
 
     /** An operator follows an instance's life in the log: its start, its readiness, its stop and its end, by its id. */
@@ -114,7 +156,7 @@ class InstanceServiceTest {
     void anInstancesLifeIsLoggedByItsId(final CapturedOutput output) {
         service.start(FIRST, SMALL_MODEL);
         ready.set(true);
-        awaitState(FIRST, InstanceState.RUNNING);
+        awaitState(FIRST, RUNNING);
         service.stop(FIRST);
         launcher.process(FIRST).end(0);
         awaitGone(FIRST);
@@ -131,7 +173,7 @@ class InstanceServiceTest {
         ready.set(true);
         service.start(FIRST, HELPER);
 
-        awaitState(FIRST, InstanceState.RUNNING);
+        awaitState(FIRST, RUNNING);
         assertThat(service.instance(FIRST).address()).hasToString("10.0.0.1:" + FIRST_HELPER_PORT);
     }
 
@@ -143,18 +185,30 @@ class InstanceServiceTest {
         assertThat(again.created()).isFalse();
         assertThat(again.instance().request()).isEqualTo(SPLIT_MAIN);
         assertThat(launcher.started).hasSize(1);
-        assertThatThrownBy(() -> service.start(FIRST, new InstanceRequest(InstanceRole.MAIN, QWEN_35B, 65536, 0.6, SPLIT_MAIN.helpers())))
+        assertThatThrownBy(
+                () -> service.start(FIRST, new InstanceRequest(MAIN, QWEN_35B, 65536, 0.6, SPLIT_MAIN.helpers()))
+        )
                 .isInstanceOf(InstanceConflictException.class)
                 .hasMessage("Instance " + FIRST + " was started differently");
     }
 
     @Test
     void aModelTheWorkerIsntConfiguredForOrAMainInstanceWithoutAContextIsRefused() {
-        assertThatThrownBy(() -> service.start(FIRST, new InstanceRequest(InstanceRole.MAIN, new WorkerModelName("qwen5"), 32768, 1.0, List.of())))
-                .isInstanceOfSatisfying(InvalidInstanceStartException.class, refusal -> assertThat(refusal.param()).isEqualTo("model"))
+        assertThatThrownBy(
+                () -> service.start(FIRST, new InstanceRequest(MAIN, new WorkerModelName("qwen5"), 32768, 1.0, List.of()))
+        )
+                .isInstanceOfSatisfying(
+                        InvalidInstanceStartException.class,
+                        refusal -> assertThat(refusal.param()).isEqualTo("model")
+                )
                 .hasMessage("This worker isn't configured to run qwen5");
-        assertThatThrownBy(() -> service.start(FIRST, new InstanceRequest(InstanceRole.MAIN, QWEN_8B, null, 1.0, List.of())))
-                .isInstanceOfSatisfying(InvalidInstanceStartException.class, refusal -> assertThat(refusal.param()).isEqualTo("contextWindow"));
+        assertThatThrownBy(
+                () -> service.start(FIRST, new InstanceRequest(MAIN, QWEN_8B, null, 1.0, List.of()))
+        )
+                .isInstanceOfSatisfying(
+                        InvalidInstanceStartException.class,
+                        refusal -> assertThat(refusal.param()).isEqualTo("contextWindow")
+                );
         assertThat(launcher.started).isEmpty();
     }
 
@@ -163,7 +217,9 @@ class InstanceServiceTest {
         service.start(FIRST, SMALL_MODEL);
         service.start(SECOND, SPLIT_MAIN);
         service.start(instanceId(3), HELPER);
-        assertThat(launcher.started).extracting(Launch::port).containsExactly(FIRST_MAIN_PORT, FIRST_MAIN_PORT + 1, FIRST_HELPER_PORT);
+        assertThat(launcher.started)
+                .extracting(Launch::port)
+                .containsExactly(FIRST_MAIN_PORT, FIRST_MAIN_PORT + 1, FIRST_HELPER_PORT);
 
         service.stop(FIRST);
         launcher.process(FIRST).end(0);
@@ -175,11 +231,18 @@ class InstanceServiceTest {
 
     @Test
     void whenEveryPortIsTakenAStartFails() {
-        properties = WorkerFixtures.properties(directory, new PortRange(FIRST_MAIN_PORT, FIRST_MAIN_PORT), List.of(directory.resolve("used")), null);
+        properties = WorkerFixtures.properties(
+                directory,
+                new PortRange(FIRST_MAIN_PORT, FIRST_MAIN_PORT),
+                List.of(directory.resolve("used")),
+                null
+        );
         service = restartedService();
         service.start(FIRST, SMALL_MODEL);
 
-        assertThatThrownBy(() -> service.start(SECOND, SMALL_MODEL)).isInstanceOf(IllegalStateException.class).hasMessageContaining("in use");
+        assertThatThrownBy(() -> service.start(SECOND, SMALL_MODEL))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("in use");
     }
 
     @Test
@@ -188,8 +251,9 @@ class InstanceServiceTest {
 
         launcher.process(FIRST).end(137);
 
-        awaitState(FIRST, InstanceState.FAILED);
-        assertThat(service.instance(FIRST).failure()).isEqualTo("The inference server stopped with exit code 137");
+        awaitState(FIRST, FAILED);
+        assertThat(service.instance(FIRST).failure())
+                .isEqualTo("The inference server stopped with exit code 137");
         assertThat(service.instance(FIRST).address()).isNull();
     }
 
@@ -200,19 +264,20 @@ class InstanceServiceTest {
         final var started = service.start(FIRST, SMALL_MODEL);
 
         assertThat(started.created()).isTrue();
-        assertThat(started.instance().state()).isEqualTo(InstanceState.FAILED);
-        assertThat(started.instance().failure()).isEqualTo("The inference server couldn't be started: no such file");
+        assertThat(started.instance().state()).isEqualTo(FAILED);
+        assertThat(started.instance().failure())
+                .isEqualTo("The inference server couldn't be started: no such file");
     }
 
     @Test
     void aStoppedInstanceIsStoppingUntilItsServerEndsThenGone() {
         ready.set(true);
         service.start(FIRST, SMALL_MODEL);
-        awaitState(FIRST, InstanceState.RUNNING);
+        awaitState(FIRST, RUNNING);
 
-        assertThat(service.stop(FIRST).state()).isEqualTo(InstanceState.STOPPING);
+        assertThat(service.stop(FIRST).state()).isEqualTo(STOPPING);
         assertThat(launcher.process(FIRST).stopRequested).isTrue();
-        assertThat(service.stop(FIRST).state()).isEqualTo(InstanceState.STOPPING);
+        assertThat(service.stop(FIRST).state()).isEqualTo(STOPPING);
         assertThat(service.instance(FIRST).address()).isNull();
 
         launcher.process(FIRST).end(0);
@@ -236,10 +301,11 @@ class InstanceServiceTest {
     void stoppingAFailedInstanceRemovesItAtOnce() {
         service.start(FIRST, SMALL_MODEL);
         launcher.process(FIRST).end(1);
-        awaitState(FIRST, InstanceState.FAILED);
+        awaitState(FIRST, FAILED);
 
-        assertThat(service.stop(FIRST).state()).isEqualTo(InstanceState.STOPPING);
-        assertThatThrownBy(() -> service.instance(FIRST)).isInstanceOf(UnknownInstanceException.class);
+        assertThat(service.stop(FIRST).state()).isEqualTo(STOPPING);
+        assertThatThrownBy(() -> service.instance(FIRST))
+                .isInstanceOf(UnknownInstanceException.class);
     }
 
     /** What the worker lists after it restarts: its instances whose servers still run, and why the others failed. */
@@ -248,18 +314,19 @@ class InstanceServiceTest {
         ready.set(true);
         service.start(FIRST, SMALL_MODEL);
         service.start(SECOND, HELPER);
-        awaitState(FIRST, InstanceState.RUNNING);
-        awaitState(SECOND, InstanceState.RUNNING);
+        awaitState(FIRST, RUNNING);
+        awaitState(SECOND, RUNNING);
         launcher.process(SECOND).alive = false;
 
         service = restartedService();
 
-        assertThat(service.instance(FIRST).state()).isEqualTo(InstanceState.RUNNING);
+        assertThat(service.instance(FIRST).state()).isEqualTo(RUNNING);
         assertThat(service.instance(FIRST).address()).hasToString("192.0.2.11:" + FIRST_MAIN_PORT);
-        assertThat(service.instance(SECOND).state()).isEqualTo(InstanceState.FAILED);
-        assertThat(service.instance(SECOND).failure()).isEqualTo("The inference server stopped while the worker wasn't running");
+        assertThat(service.instance(SECOND).state()).isEqualTo(FAILED);
+        assertThat(service.instance(SECOND).failure())
+                .isEqualTo("The inference server stopped while the worker wasn't running");
         launcher.process(FIRST).end(9);
-        awaitState(FIRST, InstanceState.FAILED);
+        awaitState(FIRST, FAILED);
     }
 
     @Test
@@ -271,10 +338,10 @@ class InstanceServiceTest {
 
         service = restartedService();
 
-        assertThat(service.instance(FIRST).state()).isEqualTo(InstanceState.STARTING);
+        assertThat(service.instance(FIRST).state()).isEqualTo(STARTING);
         assertThat(launcher.process(SECOND).stopRequested).isTrue();
         ready.set(true);
-        awaitState(FIRST, InstanceState.RUNNING);
+        awaitState(FIRST, RUNNING);
         launcher.process(SECOND).end(0);
         awaitGone(SECOND);
     }
@@ -290,9 +357,11 @@ class InstanceServiceTest {
 
         service = restartedService();
 
-        assertThatThrownBy(() -> service.instance(FIRST)).isInstanceOf(UnknownInstanceException.class);
-        assertThat(service.instance(SECOND).state()).isEqualTo(InstanceState.FAILED);
-        assertThat(service.instance(SECOND).failure()).startsWith("The inference server couldn't be started");
+        assertThatThrownBy(() -> service.instance(FIRST))
+                .isInstanceOf(UnknownInstanceException.class);
+        assertThat(service.instance(SECOND).state()).isEqualTo(FAILED);
+        assertThat(service.instance(SECOND).failure())
+                .startsWith("The inference server couldn't be started");
     }
 
     /**
@@ -304,7 +373,7 @@ class InstanceServiceTest {
         service.start(FIRST, SMALL_MODEL);
         final var ended = launcher.process(FIRST);
         ended.end(137);
-        awaitState(FIRST, InstanceState.FAILED);
+        awaitState(FIRST, FAILED);
         final var unrelated = launcher.anotherProcessWithTheId(ended.pid());
 
         service = restartedService();
@@ -312,7 +381,8 @@ class InstanceServiceTest {
 
         assertThat(launcher.foundPids).doesNotContain(ended.pid());
         assertThat(unrelated.stopRequested).isFalse();
-        assertThatThrownBy(() -> service.instance(FIRST)).isInstanceOf(UnknownInstanceException.class);
+        assertThatThrownBy(() -> service.instance(FIRST))
+                .isInstanceOf(UnknownInstanceException.class);
     }
 
     /** #198's review: a server that has already ended when it's watched still fails its instance, never leaves it starting. */
@@ -322,8 +392,9 @@ class InstanceServiceTest {
 
         service.start(FIRST, SMALL_MODEL);
 
-        awaitState(FIRST, InstanceState.FAILED);
-        assertThat(service.instance(FIRST).failure()).isEqualTo("The inference server stopped with exit code 1");
+        awaitState(FIRST, FAILED);
+        assertThat(service.instance(FIRST).failure())
+                .isEqualTo("The inference server stopped with exit code 1");
     }
 
     @Test
@@ -337,7 +408,7 @@ class InstanceServiceTest {
 
         firstProcess.end(1);
 
-        assertThat(service.instance(FIRST).state()).isEqualTo(InstanceState.STARTING);
+        assertThat(service.instance(FIRST).state()).isEqualTo(STARTING);
     }
 
     private record Launch(ModelInstanceId instanceId, InstanceRequest request, int port) {}

@@ -1,5 +1,12 @@
 package com.strgmai.dealer.model;
 
+import static com.strgmai.dealer.api.model.SessionLeaseState.EVICTED;
+import static com.strgmai.dealer.api.model.SessionLeaseState.EVICTING;
+import static com.strgmai.dealer.api.model.SessionLeaseState.LOST;
+import static com.strgmai.dealer.api.model.SessionLeaseState.NONE;
+import static com.strgmai.dealer.api.model.SessionLeaseState.READY;
+import static com.strgmai.dealer.api.model.SessionLeaseState.RELEASED;
+import static com.strgmai.dealer.api.model.SessionLeaseState.RELEASED_IDLE;
 import static com.strgmai.util.Nulls.mapNullable;
 import static java.lang.Math.max;
 import static java.time.Instant.now;
@@ -32,7 +39,7 @@ public final class Session {
     /** The model of the session's lease, or of its last one. */
     private @Nullable ModelName modelName;
     private @Nullable HeldLease heldLease;
-    private SessionLeaseState leaseState = SessionLeaseState.NONE;
+    private SessionLeaseState leaseState = NONE;
     /** When the session's lease, or its last one, became ready; null until a lease of the session first is. */
     private @Nullable Instant leaseReadyAt;
     private Instant lastActivity = now();
@@ -130,11 +137,11 @@ public final class Session {
     }
 
     public boolean isReady() {
-        return leaseState == SessionLeaseState.READY;
+        return leaseState == READY;
     }
 
     public void markReady(final DeckLease readyLease) {
-        leaseState = SessionLeaseState.READY;
+        leaseState = READY;
         leaseReadyAt = readyLease.readyAt() == null ? now() : readyLease.readyAt();
     }
 
@@ -171,7 +178,7 @@ public final class Session {
             return false;
         }
         evictPending = true;
-        leaseState = SessionLeaseState.EVICTING;
+        leaseState = EVICTING;
         return true;
     }
 
@@ -180,12 +187,12 @@ public final class Session {
      * Null when the session holds another lease by now, which another of its requests placed after finding the loss.
      */
     public @Nullable HeldLease clearLostLease(final LeaseId lostLeaseId) {
-        return heldLease != null && heldLease.id().equals(lostLeaseId) ? clearLease(SessionLeaseState.LOST) : null;
+        return heldLease != null && heldLease.id().equals(lostLeaseId) ? clearLease(LOST) : null;
     }
 
     /** Clears the session's lease and returns it, for the caller to evict on DECK. */
     public @Nullable HeldLease clearLeaseForEviction() {
-        return clearLease(SessionLeaseState.EVICTED);
+        return clearLease(EVICTED);
     }
 
     /**
@@ -193,12 +200,12 @@ public final class Session {
      * release on DECK, so the session never holds two leases (#64). Null while it has requests in flight.
      */
     public @Nullable HeldLease clearLeaseForSwitch() {
-        return inFlight == 0 ? clearLease(SessionLeaseState.RELEASED) : null;
+        return inFlight == 0 ? clearLease(RELEASED) : null;
     }
 
     /** Clears the session's lease if it has been idle for longer than {@code idle}, and returns it, for release on DECK. */
     public @Nullable HeldLease clearLeaseIfIdle(final Instant now, final Duration idle) {
-        return inFlight == 0 && !evictPending && idleTime(now).compareTo(idle) > 0 ? clearLease(SessionLeaseState.RELEASED_IDLE) : null;
+        return inFlight == 0 && !evictPending && idleTime(now).compareTo(idle) > 0 ? clearLease(RELEASED_IDLE) : null;
     }
 
     /** Whether the session's lease became ready less than {@code minLease} before {@code now}, so it may not be evicted yet. */

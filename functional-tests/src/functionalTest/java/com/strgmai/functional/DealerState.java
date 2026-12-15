@@ -21,7 +21,10 @@ final class DealerState {
 
     /** DEALER's {@code /metrics/state}. */
     static JsonNode dealerState() {
-        return get(DealerDeckStack.stack().dealer().resolve("/metrics/state"), DealerDeckStack.METRICS_KEY);
+        return get(
+                DealerDeckStack.stack().dealer().resolve("/metrics/state"),
+                DealerDeckStack.METRICS_KEY
+        );
     }
 
     /** A session in DEALER's state report; a missing node if DEALER doesn't know it. */
@@ -35,14 +38,21 @@ final class DealerState {
     /** The leases the OpenAI-compatible DECK holds for a session. */
     static long deckOpenAiLeasesOf(final String client, final String sessionId) {
         final var sessionRef = client + "/" + sessionId;
-        return get(DealerDeckStack.stack().deckOpenAi().resolve("/leases"), DealerDeckStack.DECK_OPENAI_KEY).path("leases").valueStream()
+        return get(
+                DealerDeckStack.stack().deckOpenAi().resolve("/leases"),
+                DealerDeckStack.DECK_OPENAI_KEY
+        )
+                .path("leases")
+                .valueStream()
                 .filter(lease -> lease.path("sessionRef").asString().equals(sessionRef))
                 .count();
     }
 
     /** Ends a lease on the OpenAI-compatible DECK directly, as DECK's own API or another router could; DECK's status. */
     static int releaseOnDeckOpenAi(final String leaseId) {
-        final var request = HttpRequest.newBuilder(DealerDeckStack.stack().deckOpenAi().resolve("/leases/" + leaseId))
+        final var request = HttpRequest.newBuilder(
+                DealerDeckStack.stack().deckOpenAi().resolve("/leases/" + leaseId)
+        )
                 .header("Authorization", "Bearer " + DealerDeckStack.DECK_OPENAI_KEY)
                 .DELETE()
                 .build();

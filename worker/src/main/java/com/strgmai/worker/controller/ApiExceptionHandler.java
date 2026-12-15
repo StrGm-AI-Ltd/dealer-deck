@@ -44,13 +44,20 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             final String message,
             final @Nullable String param
     ) {
-        return ResponseEntity.status(status).contentType(APPLICATION_JSON).body(WorkerApiMapper.errorResponse(message, type, param));
+        return ResponseEntity.status(status)
+                .contentType(APPLICATION_JSON)
+                .body(WorkerApiMapper.errorResponse(message, type, param));
     }
 
     @ExceptionHandler(InvalidInstanceStartException.class)
     public ResponseEntity<Object> handle(final InvalidInstanceStartException exception) {
         log.warn("Refused a start request: {}", exception.getMessage());
-        return errorResponse(BAD_REQUEST, INVALID_REQUEST, String.valueOf(exception.getMessage()), exception.param());
+        return errorResponse(
+                BAD_REQUEST,
+                INVALID_REQUEST,
+                String.valueOf(exception.getMessage()),
+                exception.param()
+        );
     }
 
     @ExceptionHandler(UnknownInstanceException.class)
@@ -63,7 +70,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(InstanceConflictException.class)
     public ResponseEntity<Object> handle(final InstanceConflictException exception) {
         log.warn("Refused a start request: {}", exception.getMessage());
-        return errorResponse(CONFLICT, "instance_conflict", String.valueOf(exception.getMessage()), null);
+        return errorResponse(
+                CONFLICT,
+                "instance_conflict",
+                String.valueOf(exception.getMessage()),
+                null
+        );
     }
 
     /** Anything else: a 500, without the exception's details, which are logged. */
@@ -82,7 +94,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ) {
         if (exception.getMostSpecificCause() instanceof StreamReadException) {
             log.warn("Refused {}: the body isn't valid JSON", request.getDescription(false));
-            return errorResponse(status, INVALID_REQUEST, "The request body isn't valid JSON", null);
+            return errorResponse(
+                    status,
+                    INVALID_REQUEST,
+                    "The request body isn't valid JSON",
+                    null
+            );
         }
         final var field = fieldIn(exception);
         final var message = field == null ? "The request body is missing, or doesn't match the expected schema"
@@ -109,7 +126,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         final var parameterName = exception instanceof MethodArgumentTypeMismatchException mismatch ? mismatch.getName()
                 : String.valueOf(exception.getPropertyName());
         log.warn("Refused {}: {} isn't a UUID", request.getDescription(false), parameterName);
-        return errorResponse(status, INVALID_REQUEST, parameterName + " must be a UUID", parameterName);
+        return errorResponse(
+                status,
+                INVALID_REQUEST,
+                parameterName + " must be a UUID",
+                parameterName
+        );
     }
 
     /** Every other exception Spring MVC raises, e.g. an unknown path (404) or a wrong method (405). */
@@ -126,9 +148,20 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 : exception instanceof ErrorResponse errorResponse ? errorResponse.getBody().getDetail() : null;
         final var message = detail != null ? detail : HttpStatus.valueOf(status.value()).getReasonPhrase();
         if (status.is5xxServerError()) {
-            log.error("Failed {} with {}: {}", request.getDescription(false), status.value(), message, exception);
+            log.error(
+                    "Failed {} with {}: {}",
+                    request.getDescription(false),
+                    status.value(),
+                    message,
+                    exception
+            );
         } else {
-            log.warn("Refused {} with {}: {}", request.getDescription(false), status.value(), message);
+            log.warn(
+                    "Refused {} with {}: {}",
+                    request.getDescription(false),
+                    status.value(),
+                    message
+            );
         }
         return ResponseEntity.status(status).headers(headers).contentType(APPLICATION_JSON)
                 .body(WorkerApiMapper.errorResponse(message, type, null));

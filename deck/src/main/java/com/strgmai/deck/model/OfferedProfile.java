@@ -40,7 +40,11 @@ public record OfferedProfile(
 
         /** A profile's prices in force, as the API reports them. */
         public static Prices of(final TokenPrices tokenPrices) {
-            return new Prices(tokenPrices.inputPerMTok(), tokenPrices.cachedInputPerMTok(), tokenPrices.outputPerMTok());
+            return new Prices(
+                    tokenPrices.inputPerMTok(),
+                    tokenPrices.cachedInputPerMTok(),
+                    tokenPrices.outputPerMTok()
+            );
         }
     }
 

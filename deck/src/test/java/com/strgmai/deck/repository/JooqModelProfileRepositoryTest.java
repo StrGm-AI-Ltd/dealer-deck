@@ -4,11 +4,11 @@ import static com.strgmai.deck.TestMemory.gib;
 import static com.strgmai.deck.jooq.Tables.MODEL_DEFINITION;
 import static com.strgmai.deck.jooq.Tables.MODEL_PROFILE;
 import static com.strgmai.deck.jooq.Tables.PROFILE_PRICE;
+import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.types.ModelName;
@@ -77,8 +77,19 @@ class JooqModelProfileRepositoryTest {
                 .getId();
         insertPrice(profileId, LAST_MONTH, NEBIUS_PRICES);
 
-        assertThat(repository.profilesOnOffer(NOW)).containsExactly(new ModelProfile(new ModelProfileId(NEBIUS_QWEN), new ModelName(QWEN),
-                CONTEXT_WINDOW, Duration.ofSeconds(90), 2, new ModelName("Qwen/Qwen3-30B-A3B-Instruct-2507"), NEBIUS_PRICES, null));
+        assertThat(repository.profilesOnOffer(NOW))
+                .containsExactly(
+                        new ModelProfile(
+                                new ModelProfileId(NEBIUS_QWEN),
+                                new ModelName(QWEN),
+                                CONTEXT_WINDOW,
+                                Duration.ofSeconds(90),
+                                2,
+                                new ModelName("Qwen/Qwen3-30B-A3B-Instruct-2507"),
+                                NEBIUS_PRICES,
+                                null
+                        )
+                );
     }
 
     @Test
@@ -107,7 +118,7 @@ class JooqModelProfileRepositoryTest {
 
         assertThat(repository.profilesOnOffer(NOW))
                 .extracting(ModelProfile::localNeeds)
-                .containsExactly(new LocalProfileNeeds(Engine.LLAMA_CPP, gib(6)), null);
+                .containsExactly(new LocalProfileNeeds(LLAMA_CPP, gib(6)), null);
     }
 
     @Test
@@ -133,7 +144,11 @@ class JooqModelProfileRepositoryTest {
         final var profileId = insertProfile(NEBIUS_QWEN);
         final var lastMonthsPrices = new TokenPrices(0.2, 0.1, 0.6);
         final var nextMonthsPrices = new TokenPrices(0.05, 0.02, 0.15);
-        insertPrice(profileId, Instant.parse("2026-10-01T00:00:00Z"), new TokenPrices(0.4, 0.2, 1.2));
+        insertPrice(
+                profileId,
+                Instant.parse("2026-10-01T00:00:00Z"),
+                new TokenPrices(0.4, 0.2, 1.2)
+        );
         insertPrice(profileId, LAST_MONTH, lastMonthsPrices);
         insertPrice(profileId, NEXT_MONTH, nextMonthsPrices);
 
@@ -179,7 +194,8 @@ class JooqModelProfileRepositoryTest {
         setDefinitionState(QWEN_FP8_ID, "ACTIVE");
         setDefinitionState(QWEN_ID, "DISABLED");
         assertThat(repository.profilesOnOffer(NOW)).isEmpty();
-        assertThat(repository.profileOnOffer(new ModelProfileId(NEBIUS_QWEN + "-FP8"), NOW)).isEmpty();
+        assertThat(repository.profileOnOffer(new ModelProfileId(NEBIUS_QWEN + "-FP8"), NOW))
+                .isEmpty();
     }
 
     /**
@@ -208,7 +224,11 @@ class JooqModelProfileRepositoryTest {
                 .execute();
         setDefinitionState(llamaId, "DISABLED");
         insertPrice(insertProfile(NEBIUS_QWEN), LAST_MONTH, NEBIUS_PRICES);
-        insertPrice(insertProfile("nebius/llama-3.3-70b-fp8", llamaFp8Id), LAST_MONTH, NEBIUS_PRICES);
+        insertPrice(
+                insertProfile("nebius/llama-3.3-70b-fp8", llamaFp8Id),
+                LAST_MONTH,
+                NEBIUS_PRICES
+        );
         // each query has a time limit, so one that never ends fails the test instead of hanging the build
         final var timedRepository = new JooqModelProfileRepository(TestDatabase.dslContext()
                 .configuration()
@@ -218,8 +238,12 @@ class JooqModelProfileRepositoryTest {
         assertThat(timedRepository.profilesOnOffer(NOW))
                 .extracting(ModelProfile::id)
                 .containsExactly(new ModelProfileId(NEBIUS_QWEN));
-        assertThat(timedRepository.profileOnOffer(new ModelProfileId(NEBIUS_QWEN), NOW)).isPresent();
-        assertThat(timedRepository.profileOnOffer(new ModelProfileId("nebius/llama-3.3-70b-fp8"), NOW)).isEmpty();
+        assertThat(timedRepository.profileOnOffer(new ModelProfileId(NEBIUS_QWEN), NOW))
+                .isPresent();
+        assertThat(
+                timedRepository.profileOnOffer(new ModelProfileId("nebius/llama-3.3-70b-fp8"), NOW)
+        )
+                .isEmpty();
     }
 
     @Test
@@ -334,8 +358,10 @@ class JooqModelProfileRepositoryTest {
     void aProfilesNameIsUniqueOnTheServerIgnoringCase() {
         insertProfile(NEBIUS_QWEN);
 
-        assertThatThrownBy(() -> insertProfile(NEBIUS_QWEN)).isInstanceOf(IntegrityConstraintViolationException.class);
-        assertThatThrownBy(() -> insertProfile(NEBIUS_QWEN.toUpperCase(Locale.ROOT))).isInstanceOf(IntegrityConstraintViolationException.class);
+        assertThatThrownBy(() -> insertProfile(NEBIUS_QWEN))
+                .isInstanceOf(IntegrityConstraintViolationException.class);
+        assertThatThrownBy(() -> insertProfile(NEBIUS_QWEN.toUpperCase(Locale.ROOT)))
+                .isInstanceOf(IntegrityConstraintViolationException.class);
     }
 
     @Test

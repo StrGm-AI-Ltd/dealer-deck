@@ -1,5 +1,6 @@
 package com.strgmai.worker.service;
 
+import static java.lang.Long.parseLong;
 import static java.lang.Math.max;
 import static java.lang.Math.min;
 
@@ -37,18 +38,33 @@ public class WorkerStatusService {
                 .sum();
         final var freeOnTheGpu = max(0, gpu.memoryBytes() - usedMemoryBytes);
         final var freeMemoryBytes = gpu.memInfoFile() == null ? freeOnTheGpu : min(freeOnTheGpu, availableBytes(gpu.memInfoFile()));
-        log.debug("Free memory: {} bytes of {} ({} in use on the GPU, {} free by its counters)", freeMemoryBytes, gpu.memoryBytes(),
-                usedMemoryBytes, freeOnTheGpu);
-        return new WorkerResources(gpu.memoryBytes(), freeMemoryBytes, gpu.memoryBandwidthBytesPerSecond(), gpu.fp16Teraflops(),
-                properties.link().address(), properties.link().bytesPerSecond(), properties.storageReadBytesPerSecond());
+        log.debug(
+                "Free memory: {} bytes of {} ({} in use on the GPU, {} free by its counters)",
+                freeMemoryBytes,
+                gpu.memoryBytes(),
+                usedMemoryBytes,
+                freeOnTheGpu
+        );
+        return new WorkerResources(
+                gpu.memoryBytes(),
+                freeMemoryBytes,
+                gpu.memoryBandwidthBytesPerSecond(),
+                gpu.fp16Teraflops(),
+                properties.link().address(),
+                properties.link().bytesPerSecond(),
+                properties.storageReadBytesPerSecond()
+        );
     }
 
     /** A count of bytes, as a file such as amdgpu's {@code mem_info_gtt_used} holds it. */
     private static long bytesIn(final Path file) {
         try {
-            return Long.parseLong(Files.readString(file).strip());
+            return parseLong(Files.readString(file).strip());
         } catch (IOException exception) {
-            throw new UncheckedIOException("The GPU's memory in use can't be read from " + file, exception);
+            throw new UncheckedIOException(
+                    "The GPU's memory in use can't be read from " + file,
+                    exception
+            );
         }
     }
 
@@ -57,11 +73,14 @@ public class WorkerStatusService {
         try (var lines = Files.lines(memInfoFile)) {
             return lines.filter(line -> line.startsWith(MEMORY_AVAILABLE))
                     .map(line -> line.substring(MEMORY_AVAILABLE.length()).strip().split("\\s+")[0])
-                    .mapToLong(kibibytes -> Long.parseLong(kibibytes) * BYTES_PER_KIB)
+                    .mapToLong(kibibytes -> parseLong(kibibytes) * BYTES_PER_KIB)
                     .findFirst()
                     .orElseThrow(() -> new IllegalStateException(memInfoFile + " has no " + MEMORY_AVAILABLE + " line"));
         } catch (IOException exception) {
-            throw new UncheckedIOException("The system's available memory can't be read from " + memInfoFile, exception);
+            throw new UncheckedIOException(
+                    "The system's available memory can't be read from " + memInfoFile,
+                    exception
+            );
         }
     }
 }

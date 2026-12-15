@@ -76,7 +76,8 @@ public final class WorkerClient {
                 .baseUrl(endpoint.baseUrl())
                 .defaultHeader(AUTHORIZATION, AuthorizationHeaders.forApiKey(endpoint.workerKey()))
                 .build();
-        final var apis = HttpServiceProxyFactory.builderFor(RestClientAdapter.create(restClient)).build();
+        final var apis = HttpServiceProxyFactory.builderFor(RestClientAdapter.create(restClient))
+                .build();
         this.instancesApi = apis.createClient(InstancesApi.class);
         this.statusApi = apis.createClient(StatusApi.class);
     }
@@ -88,8 +89,15 @@ public final class WorkerClient {
 
     private static WorkerResources workerResources(final WorkerStatus workerStatus) {
         final var gpu = workerStatus.getGpu();
-        return new WorkerResources(gpu.getMemoryBytes(), gpu.getFreeMemoryBytes(), gpu.getMemoryBandwidthBytesPerSecond(), gpu.getFp16Teraflops(),
-                workerStatus.getLink().getAddress(), workerStatus.getLink().getBytesPerSecond(), workerStatus.getStorage().getReadBytesPerSecond());
+        return new WorkerResources(
+                gpu.getMemoryBytes(),
+                gpu.getFreeMemoryBytes(),
+                gpu.getMemoryBandwidthBytesPerSecond(),
+                gpu.getFp16Teraflops(),
+                workerStatus.getLink().getAddress(),
+                workerStatus.getLink().getBytesPerSecond(),
+                workerStatus.getStorage().getReadBytesPerSecond()
+        );
     }
 
     /** Every inference server the worker runs, starting or stopping, each with the id of the model instance it's a part of. */
@@ -118,9 +126,18 @@ public final class WorkerClient {
             final ModelInstanceId instanceId,
             final InferenceServerStartRequest startRequest
     ) {
-        final var inferenceServer = call(() -> instancesApi.startInstance(instanceId, instanceStart(startRequest)), WorkerClient::inferenceServer);
-        log.debug("Worker {} is starting the {} part of instance {}: {}, share {}", endpoint, startRequest.role().getValue(), instanceId, startRequest.model(),
-                startRequest.share());
+        final var inferenceServer = call(
+                () -> instancesApi.startInstance(instanceId, instanceStart(startRequest)),
+                WorkerClient::inferenceServer
+        );
+        log.debug(
+                "Worker {} is starting the {} part of instance {}: {}, share {}",
+                endpoint,
+                startRequest.role().getValue(),
+                instanceId,
+                startRequest.model(),
+                startRequest.share()
+        );
         return inferenceServer;
     }
 
@@ -132,7 +149,10 @@ public final class WorkerClient {
      * second time.
      */
     public InferenceServer stopInferenceServerInstance(final ModelInstanceId instanceId) {
-        final var inferenceServer = call(() -> instancesApi.stopInstance(instanceId), WorkerClient::inferenceServer);
+        final var inferenceServer = call(
+                () -> instancesApi.stopInstance(instanceId),
+                WorkerClient::inferenceServer
+        );
         log.debug("Worker {} is stopping its part of instance {}", endpoint, instanceId);
         return inferenceServer;
     }
@@ -149,8 +169,16 @@ public final class WorkerClient {
     }
 
     private static InferenceServer inferenceServer(final Instance instance) {
-        return new InferenceServer(instance.getId(), instance.getRole(), instance.getModel(), new Share(instance.getShare()), instance.getState(),
-                instance.getAddress(), instance.getFailure(), Instant.ofEpochMilli(instance.getCreatedAtMs()));
+        return new InferenceServer(
+                instance.getId(),
+                instance.getRole(),
+                instance.getModel(),
+                new Share(instance.getShare()),
+                instance.getState(),
+                instance.getAddress(),
+                instance.getFailure(),
+                Instant.ofEpochMilli(instance.getCreatedAtMs())
+        );
     }
 
     /**
@@ -165,7 +193,10 @@ public final class WorkerClient {
             }
             return mapper.apply(body);
         } catch (RestClientResponseException exception) {
-            throw responseException(exception.getStatusCode().value(), exception.getResponseBodyAsString());
+            throw responseException(
+                    exception.getStatusCode().value(),
+                    exception.getResponseBodyAsString()
+            );
         } catch (ResourceAccessException exception) {
             throw new WorkerConnectionException(endpoint.baseUrl(), exception);
         } catch (RestClientException | IllegalArgumentException exception) {

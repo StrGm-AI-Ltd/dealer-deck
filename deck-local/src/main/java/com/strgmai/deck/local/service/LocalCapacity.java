@@ -93,7 +93,10 @@ final class LocalCapacity {
                 .filter(instance -> !instance.isBusy())
                 .forEach(instance -> {
                     if (instance.changedSince(readAfter)) {
-                        log.debug("Instance {} changed after reconciliation read the records: left for the next one", instance.id());
+                        log.debug(
+                                "Instance {} changed after reconciliation read the records: left for the next one",
+                                instance.id()
+                        );
                     } else {
                         recordOf(instance, recordsById).ifPresentOrElse(
                                 record -> takeRecordState(instance, record),
@@ -130,7 +133,12 @@ final class LocalCapacity {
             final ModelInstance record
     ) {
         if (instance.state() != record.state()) {
-            log.debug("Instance {} takes its record's state, {}, in place of {}", record.id(), record.state(), instance.state());
+            log.debug(
+                    "Instance {} takes its record's state, {}, in place of {}",
+                    record.id(),
+                    record.state(),
+                    instance.state()
+            );
         }
         instance.setState(record.state());
     }

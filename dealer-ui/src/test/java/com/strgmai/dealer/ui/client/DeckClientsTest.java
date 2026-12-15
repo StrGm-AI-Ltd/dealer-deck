@@ -4,11 +4,11 @@ import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static com.strgmai.deck.api.model.Implementation.STUB;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.strgmai.deck.api.model.Implementation;
 import com.strgmai.deck.client.exception.DeckConnectionException;
 import com.strgmai.dealer.ui.config.UiProperties.Endpoint;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
@@ -23,7 +23,9 @@ class DeckClientsTest {
     private static final String CLOSED_URL = "http://127.0.0.1:1";
 
     @RegisterExtension
-    static final WireMockExtension DECK = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
+    static final WireMockExtension DECK = WireMockExtension.newInstance()
+            .options(wireMockConfig().dynamicPort())
+            .build();
 
     @Test
     void eachDeckServerHasItsOwnClient() {
@@ -34,9 +36,15 @@ class DeckClientsTest {
                 JsonMapper.builder().build());
         assertThat(deckClients.clientsByName()).containsOnlyKeys("stub", "nebius");
         assertThat(deckClients.clientsByName().keySet()).containsExactly("stub", "nebius");
-        final var stubClient = requireNonNull(deckClients.clientsByName().get("stub"), "the stub server is configured");
-        final var nebiusClient = requireNonNull(deckClients.clientsByName().get("nebius"), "the nebius server is configured");
-        assertThat(stubClient.state().implementation()).isEqualTo(Implementation.STUB);
+        final var stubClient = requireNonNull(
+                deckClients.clientsByName().get("stub"),
+                "the stub server is configured"
+        );
+        final var nebiusClient = requireNonNull(
+                deckClients.clientsByName().get("nebius"),
+                "the nebius server is configured"
+        );
+        assertThat(stubClient.state().implementation()).isEqualTo(STUB);
         assertThatThrownBy(nebiusClient::state).isInstanceOf(DeckConnectionException.class);
     }
 }

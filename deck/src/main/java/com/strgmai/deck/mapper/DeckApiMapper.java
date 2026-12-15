@@ -33,9 +33,11 @@ public final class DeckApiMapper {
     }
 
     public static ModelProfiles modelProfiles(final OfferedProfiles offeredProfiles) {
-        return new ModelProfiles(offeredProfiles.serverName(), offeredProfiles.implementation(), offeredProfiles.profiles().stream()
-                .map(DeckApiMapper::modelProfile)
-                .toList());
+        return new ModelProfiles(
+                offeredProfiles.serverName(),
+                offeredProfiles.implementation(),
+                offeredProfiles.profiles().stream().map(DeckApiMapper::modelProfile).toList()
+        );
     }
 
     /** The documented error body; {@code param} names the offending field or header, if any. */
@@ -69,12 +71,24 @@ public final class DeckApiMapper {
     }
 
     public static Lease lease(final LeaseSnapshot lease) {
-        return new Lease(lease.id(), lease.profileId(), lease.sessionRef(), lease.state(), lease.createdAt().toEpochMilli(),
-                mapNullable(lease.readyAt(), Instant::toEpochMilli), usage(lease.usage()));
+        return new Lease(
+                lease.id(),
+                lease.profileId(),
+                lease.sessionRef(),
+                lease.state(),
+                lease.createdAt().toEpochMilli(),
+                mapNullable(lease.readyAt(), Instant::toEpochMilli),
+                usage(lease.usage())
+        );
     }
 
     private static Usage usage(final TokenUsage usage) {
-        return new Usage(usage.promptTokens(), usage.cachedTokens(), usage.completionTokens(), usage.estimated());
+        return new Usage(
+                usage.promptTokens(),
+                usage.cachedTokens(),
+                usage.completionTokens(),
+                usage.estimated()
+        );
     }
 
     public static DeckState deckState(final ServerState state) {
@@ -87,7 +101,15 @@ public final class DeckApiMapper {
         final var workers = state.workers().stream()
                 .map(worker -> new Worker(worker.id(), worker.loadedProfile(), worker.state()))
                 .toList();
-        return new DeckState(state.serverName(), state.implementation(), state.provider(), workers, profiles, leases, state.spendUsd());
+        return new DeckState(
+                state.serverName(),
+                state.implementation(),
+                state.provider(),
+                workers,
+                profiles,
+                leases,
+                state.spendUsd()
+        );
     }
 
     private static ModelProfile modelProfile(final OfferedProfile profile) {
@@ -97,9 +119,28 @@ public final class DeckApiMapper {
         final var speeds = profile.speeds().stream()
                 .map(point -> new SpeedPoint(point.contextTokens(), point.prefillTokensPerSecond(), point.decodeTokensPerSecond()))
                 .toList();
-        final var quantization = mapNullable(profile.quantization(), offered -> new Quantization(offered.format(), offered.bitsPerWeight()));
-        final var prices = new Prices(profile.prices().inputPerMTok(), profile.prices().cachedInputPerMTok(), profile.prices().outputPerMTok());
-        return new ModelProfile(profile.id(), profile.modelName(), profile.provider(), profile.contextWindow(), quantization, profile.readiness(),
-                profile.loadingTimeMs(), new Limitations(leaseReductions), prices, profile.maxLeases(), profile.activeLeases(), speeds);
+        final var quantization = mapNullable(
+                profile.quantization(),
+                offered -> new Quantization(offered.format(), offered.bitsPerWeight())
+        );
+        final var prices = new Prices(
+                profile.prices().inputPerMTok(),
+                profile.prices().cachedInputPerMTok(),
+                profile.prices().outputPerMTok()
+        );
+        return new ModelProfile(
+                profile.id(),
+                profile.modelName(),
+                profile.provider(),
+                profile.contextWindow(),
+                quantization,
+                profile.readiness(),
+                profile.loadingTimeMs(),
+                new Limitations(leaseReductions),
+                prices,
+                profile.maxLeases(),
+                profile.activeLeases(),
+                speeds
+        );
     }
 }

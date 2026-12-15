@@ -32,6 +32,8 @@ public final class DeckChatStreams {
                 throw new IOException("connection reset");
             }
         };
-        return of(new SequenceInputStream(new ByteArrayInputStream(events.getBytes(UTF_8)), broken));
+        return of(
+                new SequenceInputStream(new ByteArrayInputStream(events.getBytes(UTF_8)), broken)
+        );
     }
 }

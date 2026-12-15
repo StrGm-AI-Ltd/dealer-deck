@@ -48,7 +48,10 @@ class DatabaseConfigurationTest {
     @Test
     void decksHistoryStaysInPublicWhateverTheConnectionsSchema() {
         assertThat(flyway.getConfiguration().getDefaultSchema()).isEqualTo("public");
-        assertThat(dslContext.meta().getSchemas("public").getFirst().getTable("flyway_schema_history")).isNotNull();
+        assertThat(
+                dslContext.meta().getSchemas("public").getFirst().getTable("flyway_schema_history")
+        )
+                .isNotNull();
     }
 
     @Test

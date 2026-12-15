@@ -29,16 +29,26 @@ class PriorityTest {
     @Test
     void itParsesFromText() {
         assertEquals(new Priority(HIGH), Priority.valueOf(String.valueOf(HIGH)));
-        assertThrows(IllegalArgumentException.class, () -> Priority.valueOf(String.valueOf(Priority.MAX + 1)));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> Priority.valueOf(String.valueOf(Priority.MAX + 1))
+        );
         assertThrows(NumberFormatException.class, () -> Priority.valueOf("high"));
     }
 
     @Test
     void higherValuesSortLater() {
-        final var sorted = Stream.of(new Priority(HIGH), new Priority(Priority.MIN), new Priority(LOW))
+        final var sorted = Stream.of(
+                new Priority(HIGH),
+                new Priority(Priority.MIN),
+                new Priority(LOW)
+        )
                 .sorted()
                 .toList();
-        assertEquals(List.of(new Priority(Priority.MIN), new Priority(LOW), new Priority(HIGH)), sorted);
+        assertEquals(
+                List.of(new Priority(Priority.MIN), new Priority(LOW), new Priority(HIGH)),
+                sorted
+        );
     }
 
     @Test

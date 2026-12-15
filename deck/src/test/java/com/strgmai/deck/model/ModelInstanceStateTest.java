@@ -23,10 +23,10 @@ class ModelInstanceStateTest {
 
     @Test
     void everyStateMovesOnlyWhereTheStateMachineAllows() {
-        Arrays.stream(ModelInstanceState.values()).forEach(from -> Arrays.stream(ModelInstanceState.values())
-                .forEach(to -> assertThat(from.canMoveTo(to))
-                        .as("%s to %s", from, to)
-                        .isEqualTo(ALLOWED.getOrDefault(from, Set.of()).contains(to))));
+        Arrays.stream(ModelInstanceState.values())
+                .forEach(
+                        from -> Arrays.stream(ModelInstanceState.values()).forEach(to -> assertThat(from.canMoveTo(to)).as("%s to %s", from, to).isEqualTo(ALLOWED.getOrDefault(from, Set.of()).contains(to)))
+                );
     }
 
     @Test

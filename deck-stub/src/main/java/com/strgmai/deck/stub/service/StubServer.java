@@ -1,5 +1,11 @@
 package com.strgmai.deck.stub.service;
 
+import static com.strgmai.deck.api.model.Implementation.STUB;
+import static com.strgmai.deck.api.model.LeaseState.READY;
+import static com.strgmai.deck.api.model.Readiness.LOADED;
+import static com.strgmai.deck.api.model.Readiness.UNLOADED;
+import static com.strgmai.deck.api.model.WorkerState.IDLE;
+import static com.strgmai.deck.api.model.WorkerState.LEASED;
 import static com.strgmai.util.Nulls.mapNullable;
 import static java.lang.Math.max;
 import static java.lang.Math.min;
@@ -26,9 +32,7 @@ import com.strgmai.deck.model.ServerState;
 import com.strgmai.deck.model.ServerState.Worker;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.repository.ModelProfileRepository;
-import com.strgmai.deck.api.model.Implementation;
 import com.strgmai.deck.api.model.LeaseState;
-import com.strgmai.deck.api.model.Readiness;
 import com.strgmai.deck.api.model.WorkerState;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
@@ -100,9 +104,8 @@ public class StubServer extends AbstractDeckServer {
             new ModelProfileId("small-b"), new Simulation(List.of("w2"), 500, SMALL_SPEEDS, "q4_k_m", 4),
             new ModelProfileId("large"), new Simulation(List.of("w1", "w2"), 900, LARGE_SPEEDS, "q8_0", 8));
 
-    private static final String[] WORDS = ("Here is a short answer from the simulated DECK stub. Prefer small, "
-            + "focused functions, name things for what they do, test the behaviour rather than the implementation, "
-            + "and keep side effects at the edges of the system so the core stays easy to reason about.").split(" ");
+    private static final String[] WORDS = ("Here is a short answer from the simulated DECK stub. Prefer small, " + "focused functions, name things for what they do, test the behaviour rather than the implementation, " + "and keep side effects at the edges of the system so the core stays easy to reason about.")
+            .split(" ");
 
     private final StubProperties stubProperties;
     private final ModelProfileRepository modelProfileRepository;
@@ -142,7 +145,11 @@ public class StubServer extends AbstractDeckServer {
 
     /** A speed point as the profile advertises it: faster by the time factor the stub runs at. */
     private SpeedPoint advertisedSpeed(final Speed speed) {
-        return new SpeedPoint(speed.contextTokens(), speed.prefillTps() / stubProperties.timeFactor(), speed.decodeTps() / stubProperties.timeFactor());
+        return new SpeedPoint(
+                speed.contextTokens(),
+                speed.prefillTps() / stubProperties.timeFactor(),
+                speed.decodeTps() / stubProperties.timeFactor()
+        );
     }
 
     /**
@@ -154,7 +161,9 @@ public class StubServer extends AbstractDeckServer {
             final long promptTokens,
             final Speed speed
     ) {
-        return scaled(profileDef.simulation().ttftMs()) + round(promptTokens * MILLIS_PER_SECOND / speed.prefillTps() * stubProperties.timeFactor());
+        return scaled(profileDef.simulation().ttftMs()) + round(
+                promptTokens * MILLIS_PER_SECOND / speed.prefillTps() * stubProperties.timeFactor()
+        );
     }
 
     /** The time between tokens at the profile's decode speed, scaled by the time factor. */
@@ -164,7 +173,13 @@ public class StubServer extends AbstractDeckServer {
 
     /** How many tokens the stub streams: the request's {@code max_tokens}, or the default when it names none, between one and the words it has. */
     private static int completionTokens(final ChatRequest chatRequest) {
-        return (int) max(1, min(chatRequest.maxTokens() == 0 ? DEFAULT_MAX_TOKENS : chatRequest.maxTokens(), WORDS.length));
+        return (int) max(
+                1,
+                min(
+                        chatRequest.maxTokens() == 0 ? DEFAULT_MAX_TOKENS : chatRequest.maxTokens(),
+                        WORDS.length
+                )
+        );
     }
 
     /** The profiles on offer now, each with its simulated hardware. */
@@ -182,7 +197,9 @@ public class StubServer extends AbstractDeckServer {
     private static Simulation simulationOf(final ModelProfileId profileId) {
         final var simulation = SIMULATIONS.get(profileId);
         if (simulation == null) {
-            throw new IllegalStateException("The stub simulates the hardware of profiles " + SIMULATIONS.keySet() + " only, not of " + profileId);
+            throw new IllegalStateException(
+                    "The stub simulates the hardware of profiles " + SIMULATIONS.keySet() + " only, not of " + profileId
+            );
         }
         return simulation;
     }
@@ -202,8 +219,7 @@ public class StubServer extends AbstractDeckServer {
             final var upperPoint = speedPoints.get(pointIndex);
             if (contextTokens <= upperPoint.contextTokens()) {
                 final var lowerPoint = speedPoints.get(pointIndex - 1);
-                final var fractionBetweenPoints = (double) (contextTokens - lowerPoint.contextTokens())
-                        / (upperPoint.contextTokens() - lowerPoint.contextTokens());
+                final var fractionBetweenPoints = (double) (contextTokens - lowerPoint.contextTokens()) / (upperPoint.contextTokens() - lowerPoint.contextTokens());
                 return new Speed((int) contextTokens,
                         lowerPoint.prefillTps() + fractionBetweenPoints * (upperPoint.prefillTps() - lowerPoint.prefillTps()),
                         lowerPoint.decodeTps() + fractionBetweenPoints * (upperPoint.decodeTps() - lowerPoint.decodeTps()));
@@ -232,7 +248,7 @@ public class StubServer extends AbstractDeckServer {
         final var profile = profileDef.profile();
         final var simulation = profileDef.simulation();
         return new OfferedProfile(profile.id(), profile.modelName(), null, profile.contextWindow(),
-                new Quantization(simulation.quantization(), simulation.bitsPerWeight()), isLoaded ? Readiness.LOADED : Readiness.UNLOADED,
+                new Quantization(simulation.quantization(), simulation.bitsPerWeight()), isLoaded ? LOADED : UNLOADED,
                 mapNullable(profile.loadingTime(), loadingTime -> (int) scaled(loadingTime.toMillis())), reductions, Prices.of(profile.prices()),
                 LEASES_PER_PROFILE, activeLeaseIds(profile.id()).size(), speeds);
     }
@@ -245,7 +261,7 @@ public class StubServer extends AbstractDeckServer {
 
     @Override
     public OfferedProfiles modelProfiles() {
-        return new OfferedProfiles(properties.serverName(), Implementation.STUB, offeredProfiles(profileDefs()));
+        return new OfferedProfiles(properties.serverName(), STUB, offeredProfiles(profileDefs()));
     }
 
     @Override
@@ -263,17 +279,26 @@ public class StubServer extends AbstractDeckServer {
                 .map(LeaseRecord::id)
                 .toList();
         if (!blockers.isEmpty()) {
-            throw new LeaseConflictException("Profile " + profile.id() + " is blocked by active leases", blockers);
+            throw new LeaseConflictException(
+                    "Profile " + profile.id() + " is blocked by active leases",
+                    blockers
+            );
         }
         final var isLoaded = profileDef.workers().stream()
                 .allMatch(worker -> profileDef.id().value().equals(loaded.get(worker)));
-        final var leaseRecord = registerLease(profile, sessionRef, isLoaded ? LeaseState.READY : LeaseState.LOADING);
+        final var leaseRecord = registerLease(
+                profile,
+                sessionRef,
+                isLoaded ? READY : LeaseState.LOADING
+        );
         if (!isLoaded) {
-            profileDef.workers().forEach(worker -> loaded.put(worker, LOADING_PREFIX + profileDef.id()));
+            profileDef.workers()
+                    .forEach(worker -> loaded.put(worker, LOADING_PREFIX + profileDef.id()));
             Thread.ofVirtual().start(() -> {
                 sleeper.accept(scaled(profileDef.loadMs()));
                 synchronized (lock) {
-                    profileDef.workers().forEach(worker -> loaded.put(worker, profileDef.id().value()));
+                    profileDef.workers()
+                            .forEach(worker -> loaded.put(worker, profileDef.id().value()));
                     markReady(leaseRecord);
                 }
             });
@@ -291,12 +316,23 @@ public class StubServer extends AbstractDeckServer {
                     .map(worker -> {
                         final var isLeased = activeLeaseRecords.stream()
                                 .anyMatch(leaseRecord -> profileDefOf(leaseRecord.profile()).workers().contains(worker.getKey()));
-                        return new Worker(worker.getKey(), worker.getValue(), worker.getValue().startsWith(LOADING_PREFIX) ? WorkerState.LOADING
-                                : isLeased ? WorkerState.LEASED : WorkerState.IDLE);
+                        return new Worker(
+                                worker.getKey(),
+                                worker.getValue(),
+                                worker.getValue().startsWith(LOADING_PREFIX) ? WorkerState.LOADING : isLeased ? LEASED : IDLE
+                        );
                     })
                     .toList();
         }
-        return new ServerState(properties.serverName(), Implementation.STUB, null, offeredProfiles(profileDefs), recentLeases(), workers, spendUsd());
+        return new ServerState(
+                properties.serverName(),
+                STUB,
+                null,
+                offeredProfiles(profileDefs),
+                recentLeases(),
+                workers,
+                spendUsd()
+        );
     }
 
     @Override
@@ -312,12 +348,19 @@ public class StubServer extends AbstractDeckServer {
         final var promptTokens = TokenEstimates.fromChars(chatRequest.promptChars());
         final var speed = speedAt(profileDef, promptTokens);
         final ChatStream chatStream = out -> {
-            final var deadline = now().plus(Duration.ofSeconds(stubProperties.loadingWaitSeconds()));
+            final var deadline = now()
+                    .plus(Duration.ofSeconds(stubProperties.loadingWaitSeconds()));
             while (isLoading(leaseRecord) && now().isBefore(deadline)) {
                 sleeper.accept(stubProperties.loadingPollMillis());
             }
             sleeper.accept(timeToFirstTokenMillis(profileDef, promptTokens, speed));
-            final var chunks = new ChatChunkWriter(out, mapper, "chatcmpl-" + leaseRecord.id(), now(), profileDef.profile().modelName());
+            final var chunks = new ChatChunkWriter(
+                    out,
+                    mapper,
+                    "chatcmpl-" + leaseRecord.id(),
+                    now(),
+                    profileDef.profile().modelName()
+            );
             for (int tokenIndex = 0; tokenIndex < completionTokens; tokenIndex++) {
                 chunks.writeContent(WORDS[tokenIndex] + " ", tokenIndex == 0);
                 sleeper.accept(millisPerToken(speed));

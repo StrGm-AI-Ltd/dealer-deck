@@ -13,22 +13,24 @@ import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static com.strgmai.deck.api.model.Implementation.STUB;
+import static com.strgmai.deck.api.model.LeaseState.LOADING;
+import static com.strgmai.deck.api.model.LeaseState.READY;
+import static com.strgmai.deck.api.model.Readiness.LOADED;
+import static com.strgmai.deck.api.model.WorkerState.LEASED;
+import static com.strgmai.deck.client.model.DeckChatEvent.Kind.CHUNK;
+import static com.strgmai.deck.client.model.DeckChatEvent.Kind.DONE;
 import static java.lang.System.nanoTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.strgmai.api.contract.ApiContract;
-import com.strgmai.deck.api.model.Implementation;
-import com.strgmai.deck.api.model.LeaseState;
-import com.strgmai.deck.api.model.Readiness;
-import com.strgmai.deck.api.model.WorkerState;
 import com.strgmai.deck.client.config.DeckEndpoint;
 import com.strgmai.deck.client.config.DeckTimeouts;
 import com.strgmai.deck.client.exception.DeckConnectionException;
 import com.strgmai.deck.client.exception.DeckLeaseConflictException;
 import com.strgmai.deck.client.exception.DeckLeaseGoneException;
 import com.strgmai.deck.client.exception.DeckResponseException;
-import com.strgmai.deck.client.model.DeckChatEvent.Kind;
 import com.strgmai.deck.client.model.DeckLease;
 import com.strgmai.deck.client.model.DeckProfile;
 import com.strgmai.deck.client.model.DeckProfileState;
@@ -59,7 +61,12 @@ import tools.jackson.databind.json.JsonMapper;
 class DeckClientTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
-    private static final DeckTimeouts TIMEOUTS = new DeckTimeouts(TIMEOUT, TIMEOUT, TIMEOUT, TIMEOUT);
+    private static final DeckTimeouts TIMEOUTS = new DeckTimeouts(
+            TIMEOUT,
+            TIMEOUT,
+            TIMEOUT,
+            TIMEOUT
+    );
     private static final Duration SHORT = Duration.ofMillis(300);
     private static final int SLOW_ANSWER_MILLIS = 8000;
     /** An address in a range no network routes (RFC 5737's TEST-NET-1), so a connection to it is never accepted. */
@@ -68,15 +75,24 @@ class DeckClientTest {
     private static final String PROVIDER_CREDENTIAL = "provider-secret";
     private static final LeaseId LEASE_ID = new LeaseId("lease-1");
     private static final ModelName CHAT_MODEL = new ModelName("stub/small-a");
-    private static final ChatRequest CHAT_REQUEST = ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON);
+    private static final ChatRequest CHAT_REQUEST = ChatRequest.parse(
+            "{\"stream\": true, \"messages\": []}",
+            JSON
+    );
     private static final String LEASE = """
             {"id": "lease-1", "profileId": "nebius/large", "sessionRef": "agent-a/s-1", "state": "ready", "createdAtMs": 1795545071000,
              "readyAtMs": 1795545074000, "usage": {"promptTokens": 0, "cachedTokens": 0, "completionTokens": 0, "estimated": false}}""";
 
     @RegisterExtension
-    static final WireMockExtension DECK = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
+    static final WireMockExtension DECK = WireMockExtension.newInstance()
+            .options(wireMockConfig().dynamicPort())
+            .build();
 
-    private final DeckClient deckClient = new DeckClient(new DeckEndpoint(DECK.baseUrl(), DECK_KEY, PROVIDER_CREDENTIAL), TIMEOUTS, JSON);
+    private final DeckClient deckClient = new DeckClient(
+            new DeckEndpoint(DECK.baseUrl(), DECK_KEY, PROVIDER_CREDENTIAL),
+            TIMEOUTS,
+            JSON
+    );
     /** A test that stubs a response the document doesn't allow, on purpose, to see how the client copes, turns this off. */
     private boolean responsesFollowTheContract = true;
 
@@ -85,17 +101,29 @@ class DeckClientTest {
         DECK.getAllServeEvents().forEach(served -> {
             final var request = served.getRequest();
             final var headers = new LinkedHashMap<String, String>();
-            request.getHeaders().all().forEach(header -> headers.put(header.key(), header.firstValue()));
+            request.getHeaders()
+                    .all()
+                    .forEach(header -> headers.put(header.key(), header.firstValue()));
             final var body = request.getBodyAsString();
-            ApiContract.DECK.assertRequest(request.getMethod().getName(), request.getUrl(), headers, body.isEmpty() ? null : body);
+            ApiContract.DECK.assertRequest(
+                    request.getMethod().getName(),
+                    request.getUrl(),
+                    headers,
+                    body.isEmpty() ? null : body
+            );
             if (!responsesFollowTheContract) {
                 return;
             }
             final var response = served.getResponse();
             final var contentType = response.getHeaders().getContentTypeHeader();
             final var responseBody = response.getBodyAsString();
-            ApiContract.DECK.assertResponse(request.getMethod().getName(), request.getUrl(), response.getStatus(),
-                    contentType.isPresent() ? contentType.mimeTypePart() : null, responseBody.isEmpty() ? null : responseBody);
+            ApiContract.DECK.assertResponse(
+                    request.getMethod().getName(),
+                    request.getUrl(),
+                    response.getStatus(),
+                    contentType.isPresent() ? contentType.mimeTypePart() : null,
+                    responseBody.isEmpty() ? null : responseBody
+            );
         });
     }
 
@@ -118,10 +146,23 @@ class DeckClientTest {
 
     @Test
     void aLeaseIsAcquiredForAProfileAndASession() {
-        DECK.stubFor(post("/leases").willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json")
-                .withHeader("Location", "/leases/lease-1").withBody(LEASE)));
-        assertThat(deckClient.acquireLease(new ModelProfileId("nebius/large"), new SessionRef("agent-a/s-1")))
-                .isEqualTo(new DeckLease(LEASE_ID, LeaseState.READY, Instant.ofEpochMilli(1795545074000L)));
+        DECK.stubFor(
+                post("/leases")
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(201)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withHeader("Location", "/leases/lease-1")
+                                        .withBody(LEASE)
+                        )
+        );
+        assertThat(
+                deckClient.acquireLease(
+                        new ModelProfileId("nebius/large"),
+                        new SessionRef("agent-a/s-1")
+                )
+        )
+                .isEqualTo(new DeckLease(LEASE_ID, READY, Instant.ofEpochMilli(1795545074000L)));
         DECK.verify(postRequestedFor(urlEqualTo("/leases"))
                 .withRequestBody(equalToJson("{\"profileId\": \"nebius/large\", \"sessionRef\": \"agent-a/s-1\"}")));
     }
@@ -141,7 +182,15 @@ class DeckClientTest {
     @Test
     void anErrorStatusBecomesADeckResponseExceptionWithDecksBody() {
         final var errorBody = "{\"error\": {\"message\": \"Unknown profile nebius/none\", \"type\": \"not_found\", \"code\": null, \"param\": null}}";
-        DECK.stubFor(post("/leases").willReturn(aResponse().withStatus(404).withHeader("Content-Type", "application/json").withBody(errorBody)));
+        DECK.stubFor(
+                post("/leases")
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(404)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(errorBody)
+                        )
+        );
         assertThatThrownBy(() -> deckClient.acquireLease(new ModelProfileId("nebius/none"), new SessionRef("agent-a/s-1")))
                 .isInstanceOfSatisfying(DeckResponseException.class, error -> {
                     assertThat(error).isNotInstanceOf(DeckLeaseConflictException.class);
@@ -163,19 +212,45 @@ class DeckClientTest {
             assertThat(gone.status()).isEqualTo(409);
             assertThat(gone.body()).isEqualTo(inactive);
         });
-        assertThatThrownBy(() -> deckClient.openChatStream(new LeaseId("lease-2"), CHAT_MODEL, CHAT_REQUEST))
-                .isInstanceOfSatisfying(DeckLeaseGoneException.class, gone -> assertThat(gone.status()).isEqualTo(404));
+        assertThatThrownBy(
+                () -> deckClient.openChatStream(new LeaseId("lease-2"), CHAT_MODEL, CHAT_REQUEST)
+        )
+                .isInstanceOfSatisfying(
+                        DeckLeaseGoneException.class,
+                        gone -> assertThat(gone.status()).isEqualTo(404)
+                );
     }
 
     /** A lease DECK doesn't know, e.g. after a restart, is gone (#118). */
     @Test
     void aLeaseDeckDoesntKnowIsGone() {
         final var unknown = "{\"error\": {\"message\": \"Unknown lease: lease-1\", \"type\": \"not_found\", \"code\": null, \"param\": null}}";
-        DECK.stubFor(get("/leases/lease-1").willReturn(aResponse().withStatus(404).withHeader("Content-Type", "application/json").withBody(unknown)));
-        assertThatThrownBy(() -> deckClient.lease(LEASE_ID)).isInstanceOfSatisfying(DeckLeaseGoneException.class, gone -> assertThat(gone.body()).isEqualTo(unknown));
+        DECK.stubFor(
+                get("/leases/lease-1")
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(404)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(unknown)
+                        )
+        );
+        assertThatThrownBy(() -> deckClient.lease(LEASE_ID))
+                .isInstanceOfSatisfying(
+                        DeckLeaseGoneException.class,
+                        gone -> assertThat(gone.body()).isEqualTo(unknown)
+                );
         // any other refusal stays an ordinary one
-        DECK.stubFor(get("/leases/lease-2").willReturn(aResponse().withStatus(500).withHeader("Content-Type", "application/json")
-                .withBody("{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"code\": null, \"param\": null}}")));
+        DECK.stubFor(
+                get("/leases/lease-2")
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(500)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                "{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"code\": null, \"param\": null}}"
+                                        )
+                        )
+        );
         assertThatThrownBy(() -> deckClient.lease(new LeaseId("lease-2")))
                 .isInstanceOfSatisfying(DeckResponseException.class, refusal -> assertThat(refusal).isNotInstanceOf(DeckLeaseGoneException.class));
     }
@@ -197,16 +272,34 @@ class DeckClientTest {
                     assertThat(refusal).isNotInstanceOf(DeckLeaseGoneException.class);
                     assertThat(refusal.body()).isEqualTo("<html>Conflict</html>");
                 });
-        DECK.stubFor(post("/v1/chat/completions").withHeader("X-Lease-Id", equalTo("lease-3")).willReturn(aResponse().withStatus(401)
-                .withHeader("Content-Type", "application/json")
-                .withBody("{\"error\": {\"message\": \"Missing X-Provider-Authorization\", \"type\": \"authentication_error\", \"code\": null, \"param\": null}}")));
-        assertThatThrownBy(() -> deckClient.openChatStream(new LeaseId("lease-3"), CHAT_MODEL, CHAT_REQUEST))
-                .isInstanceOfSatisfying(DeckResponseException.class, refusal -> assertThat(refusal).isNotInstanceOf(DeckLeaseGoneException.class));
+        DECK.stubFor(
+                post("/v1/chat/completions")
+                        .withHeader("X-Lease-Id", equalTo("lease-3"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(401)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                "{\"error\": {\"message\": \"Missing X-Provider-Authorization\", \"type\": \"authentication_error\", \"code\": null, \"param\": null}}"
+                                        )
+                        )
+        );
+        assertThatThrownBy(
+                () -> deckClient.openChatStream(new LeaseId("lease-3"), CHAT_MODEL, CHAT_REQUEST)
+        )
+                .isInstanceOfSatisfying(
+                        DeckResponseException.class,
+                        refusal -> assertThat(refusal).isNotInstanceOf(DeckLeaseGoneException.class)
+                );
     }
 
     @Test
     void aServerThatCantBeReachedIsADeckConnectionException() {
-        final var unreachable = new DeckClient(new DeckEndpoint("http://127.0.0.1:1", DECK_KEY, null), TIMEOUTS, JSON);
+        final var unreachable = new DeckClient(
+                new DeckEndpoint("http://127.0.0.1:1", DECK_KEY, null),
+                TIMEOUTS,
+                JSON
+        );
         assertThatThrownBy(unreachable::modelProfiles)
                 .isInstanceOf(DeckConnectionException.class)
                 .hasMessage("DECK server at http://127.0.0.1:1 unreachable");
@@ -215,17 +308,38 @@ class DeckClientTest {
     /** A DECK server that doesn't answer in time is as good as unreachable: the caller isn't held up. */
     @Test
     void aLeaseCallThatDoesntAnswerInTimeFails() {
-        DECK.stubFor(get("/leases/lease-1").willReturn(okJson(LEASE).withFixedDelay(SLOW_ANSWER_MILLIS)));
-        final var impatient = new DeckClient(new DeckEndpoint(DECK.baseUrl(), DECK_KEY, null), new DeckTimeouts(TIMEOUT, SHORT, TIMEOUT, TIMEOUT), JSON);
-        assertThatThrownBy(() -> impatient.lease(LEASE_ID)).isInstanceOf(DeckConnectionException.class);
+        DECK.stubFor(
+                get("/leases/lease-1").willReturn(okJson(LEASE).withFixedDelay(SLOW_ANSWER_MILLIS))
+        );
+        final var impatient = new DeckClient(
+                new DeckEndpoint(DECK.baseUrl(), DECK_KEY, null),
+                new DeckTimeouts(TIMEOUT, SHORT, TIMEOUT, TIMEOUT),
+                JSON
+        );
+        assertThatThrownBy(() -> impatient.lease(LEASE_ID))
+                .isInstanceOf(DeckConnectionException.class);
     }
 
     @Test
     void aChatCompletionThatDoesntStartInTimeFails() {
-        DECK.stubFor(post("/v1/chat/completions").willReturn(aResponse().withStatus(200).withHeader("Content-Type", "text/event-stream")
-                .withBody("data: [DONE]\n\n").withFixedDelay(SLOW_ANSWER_MILLIS)));
-        final var impatient = new DeckClient(new DeckEndpoint(DECK.baseUrl(), DECK_KEY, null), new DeckTimeouts(TIMEOUT, TIMEOUT, TIMEOUT, SHORT), JSON);
-        assertThatThrownBy(() -> impatient.openChatStream(LEASE_ID, new ModelName("stub/small-a"), ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON)))
+        DECK.stubFor(
+                post("/v1/chat/completions")
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(200)
+                                        .withHeader("Content-Type", "text/event-stream")
+                                        .withBody("data: [DONE]\n\n")
+                                        .withFixedDelay(SLOW_ANSWER_MILLIS)
+                        )
+        );
+        final var impatient = new DeckClient(
+                new DeckEndpoint(DECK.baseUrl(), DECK_KEY, null),
+                new DeckTimeouts(TIMEOUT, TIMEOUT, TIMEOUT, SHORT),
+                JSON
+        );
+        assertThatThrownBy(
+                () -> impatient.openChatStream(LEASE_ID, new ModelName("stub/small-a"), ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON))
+        )
                 .isInstanceOf(DeckConnectionException.class);
     }
 
@@ -235,20 +349,40 @@ class DeckClientTest {
         // a first call loads the HTTP stack and warms up WireMock, so the time measured is only the connection attempts'
         DECK.stubFor(get("/leases/lease-1").willReturn(okJson(LEASE)));
         deckClient.lease(LEASE_ID);
-        final var nowhere = new DeckClient(new DeckEndpoint(UNROUTABLE_URL, DECK_KEY, null), new DeckTimeouts(SHORT, TIMEOUT, SHORT, TIMEOUT), JSON);
+        final var nowhere = new DeckClient(
+                new DeckEndpoint(UNROUTABLE_URL, DECK_KEY, null),
+                new DeckTimeouts(SHORT, TIMEOUT, SHORT, TIMEOUT),
+                JSON
+        );
         final var started = nanoTime();
         assertThatThrownBy(nowhere::modelProfiles).isInstanceOf(DeckConnectionException.class);
-        assertThatThrownBy(() -> nowhere.openChatStream(LEASE_ID, new ModelName("stub/small-a"), ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON)))
+        assertThatThrownBy(
+                () -> nowhere.openChatStream(LEASE_ID, new ModelName("stub/small-a"), ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON))
+        )
                 .isInstanceOf(DeckConnectionException.class);
         assertThat(Duration.ofNanos(nanoTime() - started)).isLessThan(TIMEOUT);
     }
 
     @Test
     void aLeaseIsReadReleasedAndEvictedByItsId() {
-        DECK.stubFor(get("/leases/lease-1").willReturn(okJson(LEASE.replace("\"ready\"", "\"loading\"").replace("\"readyAtMs\": 1795545074000", "\"readyAtMs\": null"))));
+        DECK.stubFor(
+                get("/leases/lease-1")
+                        .willReturn(
+                                okJson(
+                                        LEASE.replace("\"ready\"", "\"loading\"")
+                                                .replace(
+                                                        "\"readyAtMs\": 1795545074000",
+                                                        "\"readyAtMs\": null"
+                                                )
+                                )
+                        )
+        );
         DECK.stubFor(delete("/leases/lease-1").willReturn(aResponse().withStatus(204)));
-        DECK.stubFor(post("/leases/lease-1/evict").willReturn(okJson(LEASE.replace("\"ready\"", "\"evicted\""))));
-        assertThat(deckClient.lease(LEASE_ID)).isEqualTo(new DeckLease(LEASE_ID, LeaseState.LOADING, null));
+        DECK.stubFor(
+                post("/leases/lease-1/evict")
+                        .willReturn(okJson(LEASE.replace("\"ready\"", "\"evicted\"")))
+        );
+        assertThat(deckClient.lease(LEASE_ID)).isEqualTo(new DeckLease(LEASE_ID, LOADING, null));
         deckClient.releaseLease(LEASE_ID);
         deckClient.evictLease(LEASE_ID);
         DECK.verify(deleteRequestedFor(urlEqualTo("/leases/lease-1")));
@@ -266,11 +400,21 @@ class DeckClientTest {
                                "prices": {"inputPerMTok": 0, "cachedInputPerMTok": 0, "outputPerMTok": 0},
                                "limitations": {"leaseReductions": [{"profileId": "large", "leases": 1}]}}]}""")));
         final var state = deckClient.state();
-        assertThat(state.implementation()).isEqualTo(Implementation.STUB);
+        assertThat(state.implementation()).isEqualTo(STUB);
         assertThat(state.spendUsd()).isEqualTo(0.25);
-        assertThat(state.workers()).containsExactly(new DeckWorker("w1", "small-a", WorkerState.LEASED));
-        assertThat(state.profiles()).containsExactly(new DeckProfileState(new ModelProfileId("small-a"), 32768, Readiness.LOADED, Duration.ofSeconds(3), 1, 2,
-                List.of(new Reduction(new ModelProfileId("large"), 1))));
+        assertThat(state.workers()).containsExactly(new DeckWorker("w1", "small-a", LEASED));
+        assertThat(state.profiles())
+                .containsExactly(
+                        new DeckProfileState(
+                                new ModelProfileId("small-a"),
+                                32768,
+                                LOADED,
+                                Duration.ofSeconds(3),
+                                1,
+                                2,
+                                List.of(new Reduction(new ModelProfileId("large"), 1))
+                        )
+                );
     }
 
     /** A server without workers or spend, and a profile without a budget or a loading time, read as none of either. */
@@ -284,21 +428,44 @@ class DeckClientTest {
         assertThat(state.provider()).isEqualTo("nebius");
         assertThat(state.spendUsd()).isZero();
         assertThat(state.workers()).isEmpty();
-        assertThat(state.profiles()).containsExactly(new DeckProfileState(new ModelProfileId("nebius/large"), 32768, Readiness.LOADED, null, 0, null, List.of()));
+        assertThat(state.profiles())
+                .containsExactly(
+                        new DeckProfileState(
+                                new ModelProfileId("nebius/large"),
+                                32768,
+                                LOADED,
+                                null,
+                                0,
+                                null,
+                                List.of()
+                        )
+                );
     }
 
     @Test
     void aChatCompletionIsSentOnTheLeaseForTheProfilesModelAskingForUsage() throws IOException {
-        DECK.stubFor(post("/v1/chat/completions").willReturn(aResponse().withStatus(200).withHeader("Content-Type", "text/event-stream")
-                .withBody("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"}}]}\n\ndata: [DONE]\n\n")));
-        final var chatRequest = ChatRequest.parse("{\"model\": \"auto-32k\", \"stream\": true, \"temperature\": 0.2, \"messages\": [{\"role\": \"user\", \"content\": \"Hi\"}]}", JSON);
+        DECK.stubFor(
+                post("/v1/chat/completions")
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(200)
+                                        .withHeader("Content-Type", "text/event-stream")
+                                        .withBody(
+                                                "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"}}]}\n\ndata: [DONE]\n\n"
+                                        )
+                        )
+        );
+        final var chatRequest = ChatRequest.parse(
+                "{\"model\": \"auto-32k\", \"stream\": true, \"temperature\": 0.2, \"messages\": [{\"role\": \"user\", \"content\": \"Hi\"}]}",
+                JSON
+        );
         try (var events = deckClient.openChatStream(LEASE_ID, new ModelName("Qwen3-235B"), chatRequest)) {
             final var first = events.nextEvent();
             assertThat(first).isNotNull();
-            assertThat(first.kind()).isEqualTo(Kind.CHUNK);
+            assertThat(first.kind()).isEqualTo(CHUNK);
             final var done = events.nextEvent();
             assertThat(done).isNotNull();
-            assertThat(done.kind()).isEqualTo(Kind.DONE);
+            assertThat(done.kind()).isEqualTo(DONE);
             assertThat(events.nextEvent()).isNull();
         }
         DECK.verify(postRequestedFor(urlEqualTo("/v1/chat/completions"))
@@ -314,11 +481,25 @@ class DeckClientTest {
     void anEmptyChatResponseIsAStreamWithoutEvents() throws IOException {
         // a broken DECK server: a stream must carry events
         responsesFollowTheContract = false;
-        DECK.stubFor(post("/v1/chat/completions").willReturn(aResponse().withStatus(200).withHeader("Content-Type", "text/event-stream")));
-        final var withoutCredential = new DeckClient(new DeckEndpoint(DECK.baseUrl(), DECK_KEY, null), TIMEOUTS, JSON);
+        DECK.stubFor(
+                post("/v1/chat/completions")
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(200)
+                                        .withHeader("Content-Type", "text/event-stream")
+                        )
+        );
+        final var withoutCredential = new DeckClient(
+                new DeckEndpoint(DECK.baseUrl(), DECK_KEY, null),
+                TIMEOUTS,
+                JSON
+        );
         try (var events = withoutCredential.openChatStream(LEASE_ID, new ModelName("stub/small-a"), ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON))) {
             assertThat(events.nextEvent()).isNull();
         }
-        DECK.verify(postRequestedFor(urlEqualTo("/v1/chat/completions")).withoutHeader("X-Provider-Authorization"));
+        DECK.verify(
+                postRequestedFor(urlEqualTo("/v1/chat/completions"))
+                        .withoutHeader("X-Provider-Authorization")
+        );
     }
 }

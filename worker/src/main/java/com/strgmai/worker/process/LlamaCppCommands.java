@@ -1,12 +1,12 @@
 package com.strgmai.worker.process;
 
+import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 
 import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.model.InstanceRequest;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * llama.cpp's command for an instance. A main instance is {@code llama-server}, answering with the inference key; a
@@ -22,13 +22,33 @@ public final class LlamaCppCommands {
             final InstanceRequest request,
             final int port
     ) {
-        final var workerModel = Objects.requireNonNull(properties.models().get(request.model()), "a model the worker runs");
+        final var workerModel = requireNonNull(
+                properties.models().get(request.model()),
+                "a model the worker runs"
+        );
         final var command = new ArrayList<>(properties.llamaCpp().launchPrefix());
         switch (request.role()) {
             case MAIN -> {
-                command.addAll(List.of(properties.llamaCpp().llamaServer().toString(), "-m", workerModel.file().toString(),
-                        "-c", String.valueOf(Objects.requireNonNull(request.contextWindow(), "a main instance's context window")),
-                        "--host", properties.host().value(), "--port", String.valueOf(port), "--api-key-file", properties.inferenceKeyFile().toString()));
+                command.addAll(
+                        List.of(
+                                properties.llamaCpp().llamaServer().toString(),
+                                "-m",
+                                workerModel.file().toString(),
+                                "-c",
+                                String.valueOf(
+                                        requireNonNull(
+                                                request.contextWindow(),
+                                                "a main instance's context window"
+                                        )
+                                ),
+                                "--host",
+                                properties.host().value(),
+                                "--port",
+                                String.valueOf(port),
+                                "--api-key-file",
+                                properties.inferenceKeyFile().toString()
+                        )
+                );
                 if (!request.helpers().isEmpty()) {
                     command.addAll(List.of("--rpc", request.helpers().stream()
                             .map(helper -> helper.address().value())
@@ -37,8 +57,15 @@ public final class LlamaCppCommands {
                 command.addAll(workerModel.mainArgs());
             }
             case HELPER -> {
-                command.addAll(List.of(properties.llamaCpp().rpcServer().toString(), "--host", properties.link().address().value(),
-                        "--port", String.valueOf(port)));
+                command.addAll(
+                        List.of(
+                                properties.llamaCpp().rpcServer().toString(),
+                                "--host",
+                                properties.link().address().value(),
+                                "--port",
+                                String.valueOf(port)
+                        )
+                );
                 command.addAll(workerModel.helperArgs());
             }
         }

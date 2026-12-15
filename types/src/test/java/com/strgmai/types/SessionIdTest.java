@@ -15,7 +15,10 @@ class SessionIdTest {
 
     @Test
     void aLongerSessionIdThrows() {
-        assertThrows(IllegalArgumentException.class, () -> new SessionId("s".repeat(SessionId.MAX_LENGTH + 1)));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new SessionId("s".repeat(SessionId.MAX_LENGTH + 1))
+        );
     }
 
     @Test

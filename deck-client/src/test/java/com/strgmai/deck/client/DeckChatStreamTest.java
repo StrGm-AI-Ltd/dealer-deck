@@ -1,5 +1,6 @@
 package com.strgmai.deck.client;
 
+import static com.strgmai.deck.client.model.DeckChatEvent.Kind.CHUNK;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -15,10 +16,8 @@ import tools.jackson.databind.json.JsonMapper;
 class DeckChatStreamTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String CONTENT = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"}}]}\n\n";
-    private static final String USAGE_ONLY = "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3,"
-            + "\"prompt_tokens_details\":{\"cached_tokens\":4}}}\n\n";
-    private static final String CONTENT_WITH_USAGE = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"}}],"
-            + "\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":1}}\n\n";
+    private static final String USAGE_ONLY = "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3," + "\"prompt_tokens_details\":{\"cached_tokens\":4}}}\n\n";
+    private static final String CONTENT_WITH_USAGE = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"}}]," + "\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":1}}\n\n";
     private static final String ERROR = "data: {\"error\":{\"message\":\"Provider nebius's stream broke off\",\"type\":\"upstream_error\"}}\n\n";
     private static final String DONE = "data: [DONE]\n\n";
 
@@ -32,7 +31,7 @@ class DeckChatStreamTest {
             final var content = stream.nextEvent();
             assertThat(content).isNotNull();
             assertThat(content.text()).isEqualTo(CONTENT);
-            assertThat(content.kind()).isEqualTo(Kind.CHUNK);
+            assertThat(content.kind()).isEqualTo(CHUNK);
             assertThat(content.usage()).isNull();
             final var usage = stream.nextEvent();
             assertThat(usage).isNotNull();
@@ -52,7 +51,7 @@ class DeckChatStreamTest {
         try (var stream = streamOf(CONTENT_WITH_USAGE)) {
             final var event = stream.nextEvent();
             assertThat(event).isNotNull();
-            assertThat(event.kind()).isEqualTo(Kind.CHUNK);
+            assertThat(event.kind()).isEqualTo(CHUNK);
             assertThat(event.usage()).isEqualTo(new ChatUsage(12, 0, 1));
         }
     }
@@ -83,7 +82,7 @@ class DeckChatStreamTest {
         try (var stream = streamOf(": keep-alive\n\n")) {
             final var event = stream.nextEvent();
             assertThat(event).isNotNull();
-            assertThat(event.kind()).isEqualTo(Kind.CHUNK);
+            assertThat(event.kind()).isEqualTo(CHUNK);
             assertThat(event.usage()).isNull();
         }
     }
@@ -94,7 +93,7 @@ class DeckChatStreamTest {
         try (var stream = streamOf("data: hello\n\n")) {
             final var event = stream.nextEvent();
             assertThat(event).isNotNull();
-            assertThat(event.kind()).isEqualTo(Kind.CHUNK);
+            assertThat(event.kind()).isEqualTo(CHUNK);
             assertThat(event.usage()).isNull();
         }
     }

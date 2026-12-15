@@ -39,21 +39,36 @@ class ChatErrorEventsTest {
     /** A body that isn't DECK's documented error is named by DECK's status; one that isn't JSON at all is logged, with why. */
     @Test
     void aDeckBodyThatIsntAnErrorIsNamedByDecksStatus(final CapturedOutput output) {
-        assertThat(errorEvent(new DeckErrorException(500, "{\"message\": \"no error object\"}"))).isEqualTo(serverError("DECK error 500"));
+        assertThat(errorEvent(new DeckErrorException(500, "{\"message\": \"no error object\"}")))
+                .isEqualTo(serverError("DECK error 500"));
         assertThat(output.getOut()).doesNotContain("isn't JSON");
-        assertThat(errorEvent(new DeckErrorException(503, "<html>Bad gateway</html>"))).isEqualTo(serverError("DECK error 503"));
-        assertThat(output.getOut()).contains("DECK's error body for status 503 isn't JSON").contains("Unexpected character ('<'");
+        assertThat(errorEvent(new DeckErrorException(503, "<html>Bad gateway</html>")))
+                .isEqualTo(serverError("DECK error 503"));
+        assertThat(output.getOut())
+                .contains("DECK's error body for status 503 isn't JSON")
+                .contains("Unexpected character ('<'");
     }
 
     @Test
     void dealersOwnFailuresAreServerErrorsWithTheirMessage() {
-        assertThat(errorEvent(new LeaseUnavailableException("Lease lease-1 never became ready"))).isEqualTo(serverError("Lease lease-1 never became ready"));
-        assertThat(errorEvent(new DeckUnreachableException("DECK server stub unreachable", new ConnectException("Connection refused")))).isEqualTo(serverError("DECK server stub unreachable"));
-        assertThat(errorEvent(new DeckStreamFailedException("DECK server stub's stream broke off"))).isEqualTo(serverError("DECK server stub's stream broke off"));
+        assertThat(errorEvent(new LeaseUnavailableException("Lease lease-1 never became ready")))
+                .isEqualTo(serverError("Lease lease-1 never became ready"));
+        assertThat(
+                errorEvent(
+                        new DeckUnreachableException(
+                                "DECK server stub unreachable",
+                                new ConnectException("Connection refused")
+                        )
+                )
+        )
+                .isEqualTo(serverError("DECK server stub unreachable"));
+        assertThat(errorEvent(new DeckStreamFailedException("DECK server stub's stream broke off")))
+                .isEqualTo(serverError("DECK server stub's stream broke off"));
     }
 
     @Test
     void anythingElseIsAnInternalErrorWithoutItsDetails() {
-        assertThat(errorEvent(new IllegalStateException("secret details"))).isEqualTo(serverError("Internal server error"));
+        assertThat(errorEvent(new IllegalStateException("secret details")))
+                .isEqualTo(serverError("Internal server error"));
     }
 }

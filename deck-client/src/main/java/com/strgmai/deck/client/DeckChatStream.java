@@ -1,8 +1,12 @@
 package com.strgmai.deck.client;
 
+import static com.strgmai.deck.client.model.DeckChatEvent.Kind.CHUNK;
+import static com.strgmai.deck.client.model.DeckChatEvent.Kind.DONE;
+import static com.strgmai.deck.client.model.DeckChatEvent.Kind.ERROR;
+import static com.strgmai.deck.client.model.DeckChatEvent.Kind.USAGE_ONLY;
+
 import com.strgmai.deck.client.model.ChatUsage;
 import com.strgmai.deck.client.model.DeckChatEvent;
-import com.strgmai.deck.client.model.DeckChatEvent.Kind;
 import com.strgmai.util.JsonFields;
 import com.strgmai.util.ServerSentEventReader;
 import java.io.IOException;
@@ -30,14 +34,14 @@ public final class DeckChatStream implements AutoCloseable {
             return null;
         }
         if (event.data().contains(DONE_DATA)) {
-            return new DeckChatEvent(event.text(), Kind.DONE, null);
+            return new DeckChatEvent(event.text(), DONE, null);
         }
         final var chunks = event.data().stream()
                 .filter(eventData -> eventData.startsWith("{"))
                 .map(mapper::readTree)
                 .toList();
         if (chunks.stream().anyMatch(chunk -> chunk.path("error").isObject())) {
-            return new DeckChatEvent(event.text(), Kind.ERROR, null);
+            return new DeckChatEvent(event.text(), ERROR, null);
         }
         // DECK sends one chunk per event; if an event carried several, the last one to report usage would count
         final var usageChunk = chunks.stream()
@@ -45,14 +49,22 @@ public final class DeckChatStream implements AutoCloseable {
                 .reduce((earlierChunk, laterChunk) -> laterChunk)
                 .orElse(null);
         if (usageChunk == null) {
-            return new DeckChatEvent(event.text(), Kind.CHUNK, null);
+            return new DeckChatEvent(event.text(), CHUNK, null);
         }
         final var usage = usageChunk.path("usage");
         // Nebius attaches usage to every chunk: only a usage-only chunk (no choices) is the one a client gets only
         // when it asks for usage
-        return new DeckChatEvent(event.text(), usageChunk.path("choices").isEmpty() ? Kind.USAGE_ONLY : Kind.CHUNK,
-                new ChatUsage(JsonFields.number(usage.path("prompt_tokens")), JsonFields.number(usage.path("prompt_tokens_details").path("cached_tokens")),
-                        JsonFields.number(usage.path("completion_tokens"))));
+        return new DeckChatEvent(
+                event.text(),
+                usageChunk.path("choices").isEmpty() ? USAGE_ONLY : CHUNK,
+                new ChatUsage(
+                        JsonFields.number(usage.path("prompt_tokens")),
+                        JsonFields.number(
+                                usage.path("prompt_tokens_details").path("cached_tokens")
+                        ),
+                        JsonFields.number(usage.path("completion_tokens"))
+                )
+        );
     }
 
     @Override

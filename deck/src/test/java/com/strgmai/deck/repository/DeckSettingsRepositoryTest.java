@@ -1,11 +1,12 @@
 package com.strgmai.deck.repository;
 
 import static com.strgmai.deck.jooq.Tables.DECK_SETTINGS;
+import static com.strgmai.deck.model.ServerType.EXTERNAL;
+import static com.strgmai.deck.model.ServerType.LOCAL;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.strgmai.deck.model.DeckSettings;
-import com.strgmai.deck.model.ServerType;
 import com.strgmai.types.DeckServerId;
 import java.net.URI;
 import java.util.Currency;
@@ -23,7 +24,9 @@ class DeckSettingsRepositoryTest {
     private static final long CATALOGUE_VERSION = 3;
     private static final long LEASE_LIST_VERSION = 7;
 
-    private final DeckSettingsRepository repository = new DeckSettingsRepository(TestDatabase.dslContext());
+    private final DeckSettingsRepository repository = new DeckSettingsRepository(
+            TestDatabase.dslContext()
+    );
 
     @BeforeEach
     void startFromAnEmptyDatabase() {
@@ -48,23 +51,44 @@ class DeckSettingsRepositoryTest {
                 .set(DECK_SETTINGS.UPSTREAM_BASE_URL, NEBIUS_URL)
                 .execute();
 
-        assertThat(repository.settings()).contains(new DeckSettings(ServerType.EXTERNAL, Currency.getInstance("USD"),
-                new DeckServerId(DEALERS_ID), CATALOGUE_VERSION, LEASE_LIST_VERSION, "nebius", URI.create(NEBIUS_URL)));
+        assertThat(repository.settings())
+                .contains(
+                        new DeckSettings(
+                                EXTERNAL,
+                                Currency.getInstance("USD"),
+                                new DeckServerId(DEALERS_ID),
+                                CATALOGUE_VERSION,
+                                LEASE_LIST_VERSION,
+                                "nebius",
+                                URI.create(NEBIUS_URL)
+                        )
+                );
     }
 
     @Test
     void aLocalServersSettingsHaveNoProviderAndMayLackDealersId() {
         insertLocal("GBP");
 
-        assertThat(repository.settings()).contains(new DeckSettings(ServerType.LOCAL, Currency.getInstance("GBP"),
-                null, null, null, null, null));
+        assertThat(repository.settings())
+                .contains(
+                        new DeckSettings(
+                                LOCAL,
+                                Currency.getInstance("GBP"),
+                                null,
+                                null,
+                                null,
+                                null,
+                                null
+                        )
+                );
     }
 
     @Test
     void aServerHasOneRowOfSettings() {
         insertLocal("USD");
 
-        assertThatThrownBy(() -> insertLocal("EUR")).isInstanceOf(IntegrityConstraintViolationException.class);
+        assertThatThrownBy(() -> insertLocal("EUR"))
+                .isInstanceOf(IntegrityConstraintViolationException.class);
     }
 
     /** D396: until the local DECK server (#160), a LOCAL server may front a model server on the operator's machines. */
@@ -78,8 +102,18 @@ class DeckSettingsRepositoryTest {
                 .set(DECK_SETTINGS.UPSTREAM_BASE_URL, OMLX_URL)
                 .execute();
 
-        assertThat(repository.settings()).contains(new DeckSettings(ServerType.LOCAL, Currency.getInstance("USD"),
-                null, null, null, "omlx", URI.create(OMLX_URL)));
+        assertThat(repository.settings())
+                .contains(
+                        new DeckSettings(
+                                LOCAL,
+                                Currency.getInstance("USD"),
+                                null,
+                                null,
+                                null,
+                                "omlx",
+                                URI.create(OMLX_URL)
+                        )
+                );
     }
 
     @Test
@@ -102,7 +136,8 @@ class DeckSettingsRepositoryTest {
 
     @Test
     void anExternalServerHasItsProviderAndItsAddress() {
-        assertThatThrownBy(() -> insert("EXTERNAL", "USD")).isInstanceOf(IntegrityConstraintViolationException.class);
+        assertThatThrownBy(() -> insert("EXTERNAL", "USD"))
+                .isInstanceOf(IntegrityConstraintViolationException.class);
         assertThatThrownBy(() -> TestDatabase.dslContext()
                 .insertInto(DECK_SETTINGS)
                 .set(DECK_SETTINGS.SERVER_TYPE, "EXTERNAL")
@@ -147,8 +182,10 @@ class DeckSettingsRepositoryTest {
 
     @Test
     void anUnknownTypeOrABadCurrencyIsRefused() {
-        assertThatThrownBy(() -> insert("REMOTE", "USD")).isInstanceOf(IntegrityConstraintViolationException.class);
-        assertThatThrownBy(() -> insert("LOCAL", "usd")).isInstanceOf(IntegrityConstraintViolationException.class);
+        assertThatThrownBy(() -> insert("REMOTE", "USD"))
+                .isInstanceOf(IntegrityConstraintViolationException.class);
+        assertThatThrownBy(() -> insert("LOCAL", "usd"))
+                .isInstanceOf(IntegrityConstraintViolationException.class);
     }
 
     private static void insertLocal(final String currency) {

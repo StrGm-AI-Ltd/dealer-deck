@@ -6,6 +6,11 @@ import static com.strgmai.deck.jooq.Tables.MODEL_INSTANCE;
 import static com.strgmai.deck.jooq.Tables.MODEL_INSTANCE_WORKER;
 import static com.strgmai.deck.jooq.Tables.MODEL_PROFILE;
 import static com.strgmai.deck.jooq.Tables.WORKER;
+import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
+import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
+import static com.strgmai.deck.model.ModelInstanceState.STARTING;
+import static com.strgmai.deck.model.ModelInstanceState.STOPPED;
+import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.util.UUID.randomUUID;
@@ -14,7 +19,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstancePart;
-import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
@@ -34,9 +38,15 @@ class JooqModelInstanceRepositoryTest {
     private static final Instant LATER = Instant.parse("2026-12-11T12:05:00Z");
     private static final UUID QWEN_ID = UUID.fromString("019b0c2e-4f1a-7b3c-8d2e-1a2b3c4d5e6f");
     private static final ModelProfileId BOARDS_QWEN = new ModelProfileId("boards/qwen4-35b-a3b");
-    private static final WorkerId BOARD_1 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1"));
-    private static final WorkerId BOARD_2 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2"));
-    private static final ModelInstanceId UNKNOWN = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d11"));
+    private static final WorkerId BOARD_1 = new WorkerId(
+            UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1")
+    );
+    private static final WorkerId BOARD_2 = new WorkerId(
+            UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2")
+    );
+    private static final ModelInstanceId UNKNOWN = new ModelInstanceId(
+            UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d11")
+    );
     private static final long GIB = 1L << 30;
     private static final List<ModelInstancePart> ON_BOARD_1 = List.of(
             new ModelInstancePart(BOARD_1, MAIN, gib(12), Share.WHOLE)
@@ -45,7 +55,9 @@ class JooqModelInstanceRepositoryTest {
             new ModelInstancePart(BOARD_2, HELPER, gib(12), new Share(0.55)),
             new ModelInstancePart(BOARD_1, MAIN, gib(10), new Share(0.45))
     );
-    private static final InferenceServerAddress ADDRESS = new InferenceServerAddress("192.0.2.11:20000");
+    private static final InferenceServerAddress ADDRESS = new InferenceServerAddress(
+            "192.0.2.11:20000"
+    );
 
     private final ModelInstanceRepository repository = new JooqModelInstanceRepository(
             TestDatabase.dslContext()
@@ -90,7 +102,7 @@ class JooqModelInstanceRepositoryTest {
         final var expected = new ModelInstance(
                 instanceId,
                 BOARDS_QWEN,
-                ModelInstanceState.PLANNED,
+                PLANNED,
                 null,
                 NOW,
                 null,
@@ -177,7 +189,7 @@ class JooqModelInstanceRepositoryTest {
             callersRepository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW);
             // not checked yet: the caller's commit checks both
             assertThat(callersRepository.plan(newInstanceId(), BOARDS_QWEN, tooMuch, NOW).state())
-                    .isEqualTo(ModelInstanceState.PLANNED);
+                    .isEqualTo(PLANNED);
         }))
                 .isInstanceOf(DataAccessException.class)
                 .rootCause()
@@ -222,46 +234,56 @@ class JooqModelInstanceRepositoryTest {
     void anInstanceMovesThroughItsStatesAndRecordsWhenItStopped() {
         final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
 
-        assertThat(repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW)).isTrue();
+        assertThat(repository.changeModelInstanceState(instanceId, PLANNED, STARTING, NOW))
+                .isTrue();
         assertThat(repository.markModelInstanceRunning(instanceId, ADDRESS)).isTrue();
         assertThat(repository.modelInstance(instanceId).orElseThrow())
                 .extracting(ModelInstance::state, ModelInstance::address, ModelInstance::stoppedAt)
-                .containsExactly(ModelInstanceState.RUNNING, ADDRESS, null);
+                .containsExactly(RUNNING, ADDRESS, null);
 
-        assertThat(repository.changeModelInstanceState(instanceId, ModelInstanceState.RUNNING, ModelInstanceState.STOPPED, LATER)).isTrue();
+        assertThat(repository.changeModelInstanceState(instanceId, RUNNING, STOPPED, LATER))
+                .isTrue();
         assertThat(repository.modelInstance(instanceId).orElseThrow())
                 .extracting(ModelInstance::state, ModelInstance::stoppedAt)
-                .containsExactly(ModelInstanceState.STOPPED, LATER);
+                .containsExactly(STOPPED, LATER);
     }
 
     @Test
     void anInstanceThatIsntInTheExpectedStateIsntMoved() {
         final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
-        repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
+        repository.changeModelInstanceState(instanceId, PLANNED, STARTING, NOW);
 
-        assertThat(repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, LATER)).isFalse();
-        assertThat(repository.changeModelInstanceState(UNKNOWN, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, LATER)).isFalse();
-        assertThat(repository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STARTING);
+        assertThat(repository.changeModelInstanceState(instanceId, PLANNED, STARTING, LATER))
+                .isFalse();
+        assertThat(repository.changeModelInstanceState(UNKNOWN, PLANNED, STARTING, LATER))
+                .isFalse();
+        assertThat(repository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(STARTING);
     }
 
     @Test
     void aMoveTheStateMachineDoesntAllowIsRefused() {
         final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
 
-        assertThatThrownBy(() -> repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STOPPED, NOW))
+        assertThatThrownBy(
+                () -> repository.changeModelInstanceState(instanceId, PLANNED, STOPPED, NOW)
+        )
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("A model instance can't move from PLANNED to STOPPED");
-        assertThat(repository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.PLANNED);
+        assertThat(repository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(PLANNED);
     }
 
     @Test
     void runningIsRecordedOnlyWithItsAddress() {
         final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
-        repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
+        repository.changeModelInstanceState(instanceId, PLANNED, STARTING, NOW);
 
-        assertThatThrownBy(() -> repository.changeModelInstanceState(instanceId, ModelInstanceState.STARTING, ModelInstanceState.RUNNING, NOW))
+        assertThatThrownBy(
+                () -> repository.changeModelInstanceState(instanceId, STARTING, RUNNING, NOW)
+        )
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("A running model instance has an address: record it with markModelInstanceRunning");
+                .hasMessage(
+                        "A running model instance has an address: record it with markModelInstanceRunning"
+                );
         assertThatThrownBy(() -> TestDatabase.dslContext()
                 .update(MODEL_INSTANCE)
                 .set(MODEL_INSTANCE.STATE, "RUNNING")
@@ -273,8 +295,8 @@ class JooqModelInstanceRepositoryTest {
         final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
 
         assertThat(repository.markModelInstanceRunning(instanceId, ADDRESS)).isFalse();
-        repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
-        repository.changeModelInstanceState(instanceId, ModelInstanceState.STARTING, ModelInstanceState.STOPPING, NOW);
+        repository.changeModelInstanceState(instanceId, PLANNED, STARTING, NOW);
+        repository.changeModelInstanceState(instanceId, STARTING, STOPPING, NOW);
         assertThat(repository.markModelInstanceRunning(instanceId, ADDRESS)).isFalse();
         assertThat(repository.modelInstance(instanceId).orElseThrow().address()).isNull();
     }
@@ -294,7 +316,7 @@ class JooqModelInstanceRepositoryTest {
     @Test
     void anAddressIsAHostAndAPort() {
         final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
-        repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
+        repository.changeModelInstanceState(instanceId, PLANNED, STARTING, NOW);
 
         assertThatThrownBy(() -> TestDatabase.dslContext()
                 .update(MODEL_INSTANCE)
@@ -308,8 +330,8 @@ class JooqModelInstanceRepositoryTest {
         final var second = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, LATER).id();
         final var first = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
         final var stopped = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
-        repository.changeModelInstanceState(stopped, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
-        repository.changeModelInstanceState(stopped, ModelInstanceState.STARTING, ModelInstanceState.STOPPED, NOW);
+        repository.changeModelInstanceState(stopped, PLANNED, STARTING, NOW);
+        repository.changeModelInstanceState(stopped, STARTING, STOPPED, NOW);
 
         assertThat(repository.liveModelInstances())
                 .extracting(ModelInstance::id)
@@ -329,7 +351,7 @@ class JooqModelInstanceRepositoryTest {
     @Test
     void anInstanceThatHasStartedIsntForgotten() {
         final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
-        repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
+        repository.changeModelInstanceState(instanceId, PLANNED, STARTING, NOW);
 
         assertThat(repository.forgetPlannedModelInstance(instanceId)).isFalse();
         assertThat(repository.modelInstance(instanceId)).isPresent();
@@ -341,14 +363,15 @@ class JooqModelInstanceRepositoryTest {
 
         assertThat(repository.markModelInstanceUsed(instanceId, LATER)).isTrue();
         assertThat(repository.markModelInstanceUsed(UNKNOWN, LATER)).isFalse();
-        assertThat(repository.modelInstance(instanceId).orElseThrow().lastUsedAt()).isEqualTo(LATER);
+        assertThat(repository.modelInstance(instanceId).orElseThrow().lastUsedAt())
+                .isEqualTo(LATER);
     }
 
     @Test
     void aStoppedInstanceIsntUsedAnyMore() {
         final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
-        repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
-        repository.changeModelInstanceState(instanceId, ModelInstanceState.STARTING, ModelInstanceState.STOPPED, NOW);
+        repository.changeModelInstanceState(instanceId, PLANNED, STARTING, NOW);
+        repository.changeModelInstanceState(instanceId, STARTING, STOPPED, NOW);
 
         assertThat(repository.markModelInstanceUsed(instanceId, LATER)).isFalse();
         assertThat(repository.modelInstance(instanceId).orElseThrow().lastUsedAt()).isNull();
@@ -391,7 +414,8 @@ class JooqModelInstanceRepositoryTest {
                 .set(MODEL_INSTANCE_WORKER.MEMORY_BYTES, GIB)
                 .set(MODEL_INSTANCE_WORKER.SHARE, new BigDecimal("0.1"))
                 .execute()).rootCause().hasMessageContaining("shares add up to 1.1, not 1");
-        assertThat(repository.modelInstance(instanceId).orElseThrow().parts()).isEqualTo(ON_BOARD_1);
+        assertThat(repository.modelInstance(instanceId).orElseThrow().parts())
+                .isEqualTo(ON_BOARD_1);
     }
 
     @Test

@@ -1,5 +1,7 @@
 package com.strgmai.worker.process;
 
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.config.WorkerProperties;
@@ -43,7 +45,8 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
             final int port
     ) throws IOException {
         Files.createDirectories(properties.logDirectory());
-        final var logFile = properties.logDirectory().resolve(instanceId + "-" + request.role().getValue() + ".log");
+        final var logFile = properties.logDirectory()
+                .resolve(instanceId + "-" + request.role().getValue() + ".log");
         final var command = LlamaCppCommands.command(properties, request, port);
         final var processBuilder = new ProcessBuilder(command)
                 .redirectErrorStream(true)
@@ -54,8 +57,14 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
             processBuilder.environment().put(LIBRARY_PATH_VARIABLE, libraryPath.toString());
         }
         final var process = processBuilder.start();
-        log.info("Started {} for instance {} on port {}: process {}, its output in {}", serverOf(request.role()).getFileName(), instanceId, port,
-                process.pid(), logFile);
+        log.info(
+                "Started {} for instance {} on port {}: process {}, its output in {}",
+                serverOf(request.role()).getFileName(),
+                instanceId,
+                port,
+                process.pid(),
+                logFile
+        );
         log.debug("Instance {}'s command: {}", instanceId, String.join(" ", command));
         return new OsProcess(process.toHandle(), process);
     }
@@ -80,7 +89,7 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
 
     /** The server a role's instance runs: llama-server for a main instance, rpc-server for a helper. */
     private Path serverOf(final InstanceRole role) {
-        return role == InstanceRole.MAIN ? properties.llamaCpp().llamaServer() : properties.llamaCpp().rpcServer();
+        return role == MAIN ? properties.llamaCpp().llamaServer() : properties.llamaCpp().rpcServer();
     }
 
     /** Whether the process's command line names {@code server} and {@code port}. */
@@ -91,7 +100,10 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
     ) {
         final var commandLine = handle.info().commandLine();
         if (commandLine.isEmpty()) {
-            log.warn("Process {}'s command line can't be read, so it isn't taken for an inference server", handle.pid());
+            log.warn(
+                    "Process {}'s command line can't be read, so it isn't taken for an inference server",
+                    handle.pid()
+            );
             return false;
         }
         final var words = Arrays.asList(commandLine.get().split(" "));

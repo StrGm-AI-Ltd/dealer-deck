@@ -48,15 +48,25 @@ class DeckStubIntegrationTest {
             request.header(headers[headerIndex], headers[headerIndex + 1]);
         }
         final var response = HTTP_CLIENT.send(request.build(), BodyHandlers.ofString(UTF_8));
-        ApiContract.DECK.assertResponse(method, path, response.statusCode(), response.headers().firstValue("Content-Type").orElse(null),
-                response.body().isEmpty() ? null : response.body());
+        ApiContract.DECK.assertResponse(
+                method,
+                path,
+                response.statusCode(),
+                response.headers().firstValue("Content-Type").orElse(null),
+                response.body().isEmpty() ? null : response.body()
+        );
         return response;
     }
 
     @Test
     void aSessionLeasesAProfileAndStreamsACompletion() throws Exception {
-        assertThat(JSON.readTree(send("GET", "/model-profiles", null).body()).path("profiles")).hasSize(3);
-        final var lease = send("POST", "/leases", "{\"profileId\": \"small-a\", \"sessionRef\": \"agent-a/s-1\"}");
+        assertThat(JSON.readTree(send("GET", "/model-profiles", null).body()).path("profiles"))
+                .hasSize(3);
+        final var lease = send(
+                "POST",
+                "/leases",
+                "{\"profileId\": \"small-a\", \"sessionRef\": \"agent-a/s-1\"}"
+        );
         assertThat(lease.statusCode()).isEqualTo(201);
         final var leaseId = JSON.readTree(lease.body()).path("id").asString();
         final var completion = send("POST", "/v1/chat/completions",
@@ -66,6 +76,7 @@ class DeckStubIntegrationTest {
         assertThat(completion.body()).contains("\"usage\"").endsWith("data: [DONE]\n\n");
         final var state = JSON.readTree(send("GET", "/metrics/state", null).body());
         assertThat(state.path("workers").get(0).path("state").asString()).isEqualTo("leased");
-        assertThat(state.path("leases").get(0).path("usage").path("completionTokens").asLong()).isEqualTo(3);
+        assertThat(state.path("leases").get(0).path("usage").path("completionTokens").asLong())
+                .isEqualTo(3);
     }
 }

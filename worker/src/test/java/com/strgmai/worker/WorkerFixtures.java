@@ -27,7 +27,12 @@ public final class WorkerFixtures {
     private WorkerFixtures() {}
 
     public static WorkerProperties properties(final Path directory) {
-        return properties(directory, new PortRange(FIRST_MAIN_PORT, FIRST_MAIN_PORT + 9), List.of(directory.resolve("mem_info_gtt_used")), null);
+        return properties(
+                directory,
+                new PortRange(FIRST_MAIN_PORT, FIRST_MAIN_PORT + 9),
+                List.of(directory.resolve("mem_info_gtt_used")),
+                null
+        );
     }
 
     public static WorkerProperties properties(

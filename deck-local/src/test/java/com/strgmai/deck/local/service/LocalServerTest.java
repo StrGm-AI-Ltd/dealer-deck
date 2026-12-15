@@ -15,6 +15,7 @@ import static com.strgmai.deck.model.ModelInstanceState.STOPPED;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static com.strgmai.util.Nulls.mapNullable;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static com.strgmai.worker.api.model.InstanceState.FAILED;
 import static java.time.Instant.now;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -92,8 +93,12 @@ class LocalServerTest {
     /** The tests reconcile when they mean to: nothing schedules it here. */
     private static final Duration RECONCILE_INTERVAL = Duration.ofMinutes(10);
     private static final long GIB = 1L << 30;
-    private static final WorkerId BOARD_1 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1"));
-    private static final WorkerId BOARD_2 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2"));
+    private static final WorkerId BOARD_1 = new WorkerId(
+            UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1")
+    );
+    private static final WorkerId BOARD_2 = new WorkerId(
+            UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2")
+    );
     /** 6 GiB: two fit on one board. */
     private static final ModelProfileId SMALL = new ModelProfileId("boards/qwen3-8b");
     /** 10 GiB: one per board. */
@@ -231,7 +236,8 @@ class LocalServerTest {
 
         server.modelProfiles();
         server.state();
-        assertThatThrownBy(() -> server.acquireLease(HUGE, SESSION_A)).isInstanceOf(UnknownProfileException.class);
+        assertThatThrownBy(() -> server.acquireLease(HUGE, SESSION_A))
+                .isInstanceOf(UnknownProfileException.class);
 
         final var warning = "Profile " + HUGE + " isn't offered: it needs " + 20 * GIB + " bytes of memory with LLAMA_CPP";
         assertThat(output.getOut()).contains("WARN").contains(warning);
@@ -344,7 +350,8 @@ class LocalServerTest {
         final var failed = server.acquireLease(LARGE, SESSION_A).lease();
         awaitState(failed.id(), EVICTED);
 
-        assertThatThrownBy(() -> server.acquireLease(OTHER_LARGE, SESSION_B)).isInstanceOf(LeaseConflictException.class);
+        assertThatThrownBy(() -> server.acquireLease(OTHER_LARGE, SESSION_B))
+                .isInstanceOf(LeaseConflictException.class);
         assertThat(modelInstanceRepository.liveModelInstances())
                 .extracting(ModelInstance::state)
                 .containsExactly(STOPPING);
@@ -394,7 +401,8 @@ class LocalServerTest {
             server.reconcile();
             return modelInstanceRepository.liveModelInstances().isEmpty();
         });
-        assertThat(output.getOut()).contains("stop couldn't be recorded; reconciliation will settle it");
+        assertThat(output.getOut())
+                .contains("stop couldn't be recorded; reconciliation will settle it");
     }
 
     @Test
@@ -668,7 +676,8 @@ class LocalServerTest {
         assertThat(modelInstanceRepository.liveModelInstances())
                 .extracting(ModelInstance::state)
                 .containsExactly(STOPPING);
-        assertThatThrownBy(() -> server.acquireLease(OTHER_LARGE, SESSION_B)).isInstanceOf(LeaseConflictException.class);
+        assertThatThrownBy(() -> server.acquireLease(OTHER_LARGE, SESSION_B))
+                .isInstanceOf(LeaseConflictException.class);
         assertThat(workers.startRequests()).hasSize(1);
         assertThat(output.getOut())
                 .contains("Instance " + idleId + " didn't stop: worker board-1 didn't let it go");
@@ -809,17 +818,22 @@ class LocalServerTest {
     /** A worker that can't take a stop keeps its servers, and is asked again at the next reconciliation (#403). */
     @Test
     void aStopTheWorkerCantTakeIsAskedForAgainAtTheNextReconciliation(final CapturedOutput output) {
-        final var unknown = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d98"));
-        workers.runs(BOARD_1, unknown, InstanceState.FAILED);
+        final var unknown = new ModelInstanceId(
+                UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d98")
+        );
+        workers.runs(BOARD_1, unknown, FAILED);
         final var instanceId = recordInstance(STARTING);
-        workers.runs(BOARD_1, instanceId, InstanceState.FAILED);
+        workers.runs(BOARD_1, instanceId, FAILED);
         workers.refuseStops(BOARD_1);
 
         server.reconcile();
 
         assertThat(workers.runningOn(BOARD_1)).contains(unknown, instanceId);
         assertThat(stateOf(instanceId)).isEqualTo(STOPPED);
-        assertThat(output.getOut()).contains("couldn't stop inference server " + unknown + "; the next reconciliation will ask again");
+        assertThat(output.getOut())
+                .contains(
+                        "couldn't stop inference server " + unknown + "; the next reconciliation will ask again"
+                );
 
         workers.allowStops(BOARD_1);
         server.reconcile();
@@ -829,7 +843,9 @@ class LocalServerTest {
 
     @Test
     void reconciliationStopsAnInferenceServerDeckDoesntKnow() {
-        final var unknown = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d99"));
+        final var unknown = new ModelInstanceId(
+                UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d99")
+        );
         workers.runs(BOARD_1, unknown, InstanceState.RUNNING);
 
         server.reconcile();
@@ -853,7 +869,10 @@ class LocalServerTest {
     @Test
     void reconciliationRecordsAnInstanceWhoseServerHasGoneAsStopped() {
         final var instanceId = recordInstance(STARTING);
-        modelInstanceRepository.markModelInstanceRunning(instanceId, new InferenceServerAddress("192.0.2.11:20000"));
+        modelInstanceRepository.markModelInstanceRunning(
+                instanceId,
+                new InferenceServerAddress("192.0.2.11:20000")
+        );
 
         server.reconcile();
 
@@ -872,7 +891,7 @@ class LocalServerTest {
     @Test
     void reconciliationRecordsAFailedInferenceServerAsStoppedAndClearsIt() {
         final var instanceId = recordInstance(STARTING);
-        workers.runs(BOARD_1, instanceId, InstanceState.FAILED);
+        workers.runs(BOARD_1, instanceId, FAILED);
 
         server.reconcile();
 
@@ -935,7 +954,8 @@ class LocalServerTest {
                 .containsExactlyInAnyOrder(SMALL, LARGE, OTHER_LARGE);
         assertThat(offered(SMALL).readiness()).isEqualTo(UNLOADED);
         assertThat(server.state().profiles()).hasSize(3);
-        assertThatThrownBy(() -> server.acquireLease(EXTERNAL, SESSION_A)).isInstanceOf(UnknownProfileException.class);
+        assertThatThrownBy(() -> server.acquireLease(EXTERNAL, SESSION_A))
+                .isInstanceOf(UnknownProfileException.class);
     }
 
     /** A LOCAL profile whose deployment left out its engine and memory is hidden, and the log says why, once. */
@@ -943,7 +963,8 @@ class LocalServerTest {
     void aProfileWithoutItsNeedsIsHiddenWithOneWarning(final CapturedOutput output) {
         server.modelProfiles();
         server.state();
-        assertThatThrownBy(() -> server.acquireLease(EXTERNAL, SESSION_A)).isInstanceOf(UnknownProfileException.class);
+        assertThatThrownBy(() -> server.acquireLease(EXTERNAL, SESSION_A))
+                .isInstanceOf(UnknownProfileException.class);
 
         final var warning = "Profile " + EXTERNAL + " isn't offered: it doesn't say which engine it needs and how much memory";
         assertThat(output.getOut()).contains("WARN").contains(warning);
@@ -954,7 +975,9 @@ class LocalServerTest {
     void chatsComeWithTheNextPullRequest() {
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
-        assertThatThrownBy(() -> server.openChatStream(lease.id(), null, ChatRequest.parse("{\"messages\": []}", JSON)))
+        assertThatThrownBy(
+                () -> server.openChatStream(lease.id(), null, ChatRequest.parse("{\"messages\": []}", JSON))
+        )
                 .isInstanceOf(UnsupportedOperationException.class);
     }
 
@@ -985,7 +1008,10 @@ class LocalServerTest {
     /** A 6 GiB instance of the small profile on board 1, recorded and running, last used at {@code lastUsedAt}. */
     private ModelInstanceId recordRunning(final Instant lastUsedAt) {
         final var instanceId = recordInstance(STARTING);
-        modelInstanceRepository.markModelInstanceRunning(instanceId, new InferenceServerAddress("192.0.2.11:20000"));
+        modelInstanceRepository.markModelInstanceRunning(
+                instanceId,
+                new InferenceServerAddress("192.0.2.11:20000")
+        );
         modelInstanceRepository.markModelInstanceUsed(instanceId, lastUsedAt);
         workers.runs(BOARD_1, instanceId, InstanceState.RUNNING);
         return instanceId;

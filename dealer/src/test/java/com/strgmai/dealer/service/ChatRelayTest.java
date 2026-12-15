@@ -73,7 +73,11 @@ class ChatRelayTest {
 
     private final Scheduler scheduler = mock(Scheduler.class);
     private final DeckRegistry decks = mock(DeckRegistry.class);
-    private final RequestPlacement requestPlacement = new RequestPlacement(new Session(AGENT_A, new SessionId("s-1")), SMALL_A, LEASE_ID);
+    private final RequestPlacement requestPlacement = new RequestPlacement(
+            new Session(AGENT_A, new SessionId("s-1")),
+            SMALL_A,
+            LEASE_ID
+    );
     private final AtomicReference<RuntimeException> renderedFailure = new AtomicReference<>();
     /** The profile the response's headers would name: the relay's, when its stream starts. */
     private final AtomicReference<ModelProfileId> startedOn = new AtomicReference<>();
@@ -82,8 +86,18 @@ class ChatRelayTest {
     private final AtomicInteger writtenAtStart = new AtomicInteger(-1);
 
     private ChatRelay relay(final boolean includeUsage) {
-        return new ChatRelay(requestPlacement, ChatRequest.parse("{\"stream\": true, \"stream_options\": {\"include_usage\": " + includeUsage + "}, \"messages\": []}", JSON),
-                MODEL_NAME, Priority.DEFAULT_REQUEST, scheduler, decks, KEEP_ALIVE_INTERVAL);
+        return new ChatRelay(
+                requestPlacement,
+                ChatRequest.parse(
+                        "{\"stream\": true, \"stream_options\": {\"include_usage\": " + includeUsage + "}, \"messages\": []}",
+                        JSON
+                ),
+                MODEL_NAME,
+                Priority.DEFAULT_REQUEST,
+                scheduler,
+                decks,
+                KEEP_ALIVE_INTERVAL
+        );
     }
 
     private byte[] errorEventOf(final RuntimeException failure) {
@@ -102,7 +116,15 @@ class ChatRelayTest {
     }
 
     private void deckSends(final String events) {
-        when(decks.openChatStream(eq(SMALL_A.serverRef()), eq(LEASE_ID), eq(SMALL_A.profile().modelName()), any())).thenReturn(DeckChatStreams.of(events));
+        when(
+                decks.openChatStream(
+                        eq(SMALL_A.serverRef()),
+                        eq(LEASE_ID),
+                        eq(SMALL_A.profile().modelName()),
+                        any()
+                )
+        )
+                .thenReturn(DeckChatStreams.of(events));
     }
 
     @Test
@@ -159,7 +181,8 @@ class ChatRelayTest {
     @Test
     void anInterruptedRelayEndsTheRequestAndKeepsTheInterrupt() throws Exception {
         final var silentDeck = new PipedInputStream(new PipedOutputStream());
-        when(decks.openChatStream(any(), any(), any(), any())).thenReturn(DeckChatStreams.of(silentDeck));
+        when(decks.openChatStream(any(), any(), any(), any()))
+                .thenReturn(DeckChatStreams.of(silentDeck));
         final var stillInterrupted = new AtomicBoolean();
         final var relaying = Thread.ofVirtual().start(() -> {
             try {
@@ -179,7 +202,10 @@ class ChatRelayTest {
     /** Before anything is written, a failure is thrown, so the client gets an error status; the request still ends. */
     @Test
     void aFailureBeforeAnythingIsWrittenIsThrown() {
-        final var deckError = new DeckErrorException(429, "{\"error\":{\"message\":\"Rate limit reached\",\"type\":\"rate_limit\"}}");
+        final var deckError = new DeckErrorException(
+                429,
+                "{\"error\":{\"message\":\"Rate limit reached\",\"type\":\"rate_limit\"}}"
+        );
         when(decks.openChatStream(any(), any(), any(), any())).thenThrow(deckError);
         assertThatThrownBy(() -> relayTo(relay(false))).isSameAs(deckError);
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
@@ -196,7 +222,10 @@ class ChatRelayTest {
     /** After a keep-alive, the status is sent: the failure becomes an error event. */
     @Test
     void aFailureAfterAKeepAliveIsAnErrorEvent() throws IOException {
-        final var deckError = new DeckErrorException(503, "{\"error\":{\"message\":\"Provider nebius error 500\",\"type\":\"upstream_error\"}}");
+        final var deckError = new DeckErrorException(
+                503,
+                "{\"error\":{\"message\":\"Provider nebius error 500\",\"type\":\"upstream_error\"}}"
+        );
         when(decks.openChatStream(any(), any(), any(), any())).thenAnswer(invocation -> {
             Thread.sleep(KEEP_ALIVE_INTERVAL.multipliedBy(2).toMillis());
             throw deckError;
@@ -207,9 +236,12 @@ class ChatRelayTest {
 
     @Test
     void aDeckStreamThatBreaksOffAfterAnEventEndsWithAnErrorEvent() throws IOException {
-        when(decks.openChatStream(any(), any(), any(), any())).thenReturn(DeckChatStreams.breakingAfter(CHUNK));
+        when(decks.openChatStream(any(), any(), any(), any()))
+                .thenReturn(DeckChatStreams.breakingAfter(CHUNK));
         assertThat(relayTo(relay(false))).isEqualTo(CHUNK + ERROR_EVENT);
-        assertThat(renderedFailure.get()).isInstanceOf(DeckStreamFailedException.class).hasMessage("DECK server stub's stream broke off")
+        assertThat(renderedFailure.get())
+                .isInstanceOf(DeckStreamFailedException.class)
+                .hasMessage("DECK server stub's stream broke off")
                 .hasCauseInstanceOf(IOException.class);
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
     }
@@ -218,14 +250,17 @@ class ChatRelayTest {
     void aDeckStreamThatEndsBeforeTheCompletionDidEndsWithAnErrorEvent() throws IOException {
         deckSends(CHUNK);
         assertThat(relayTo(relay(false))).isEqualTo(CHUNK + ERROR_EVENT);
-        assertThat(renderedFailure.get()).isInstanceOf(DeckStreamFailedException.class).hasMessage("DECK server stub's stream ended before the completion did");
+        assertThat(renderedFailure.get())
+                .isInstanceOf(DeckStreamFailedException.class)
+                .hasMessage("DECK server stub's stream ended before the completion did");
     }
 
     /** A DECK stream that ends with no event at all, before anything was written, is a 502 for the client. */
     @Test
     void anEmptyDeckStreamIsThrown() {
         deckSends("");
-        assertThatThrownBy(() -> relayTo(relay(false))).isInstanceOf(DeckStreamFailedException.class)
+        assertThatThrownBy(() -> relayTo(relay(false)))
+                .isInstanceOf(DeckStreamFailedException.class)
                 .hasMessage("DECK server stub's stream ended before the completion did");
     }
 
@@ -238,7 +273,11 @@ class ChatRelayTest {
 
     /** A client that has gone fails the next write: the request ends, and the reader closes DECK's stream. */
     private LeaseLostException lost(final LeaseId leaseId) {
-        return new LeaseLostException(new ServerName("stub"), leaseId, new IllegalStateException("DECK error 409"));
+        return new LeaseLostException(
+                new ServerName("stub"),
+                leaseId,
+                new IllegalStateException("DECK error 409")
+        );
     }
 
     /**
@@ -247,10 +286,30 @@ class ChatRelayTest {
      */
     @Test
     void aLostLeasesRequestIsPlacedAgainAndRelayedFromTheNewLease() throws IOException {
-        final var newRequestPlacement = new RequestPlacement(requestPlacement.session(), SMALL_B, NEW_LEASE_ID);
-        when(decks.openChatStream(eq(SMALL_A.serverRef()), eq(LEASE_ID), any(), any())).thenThrow(lost(LEASE_ID));
-        when(scheduler.replaceLostLease(eq(requestPlacement), any(), eq(MODEL_NAME), eq(Priority.DEFAULT_REQUEST))).thenReturn(newRequestPlacement);
-        when(decks.openChatStream(eq(SMALL_B.serverRef()), eq(NEW_LEASE_ID), eq(SMALL_B.profile().modelName()), any()))
+        final var newRequestPlacement = new RequestPlacement(
+                requestPlacement.session(),
+                SMALL_B,
+                NEW_LEASE_ID
+        );
+        when(decks.openChatStream(eq(SMALL_A.serverRef()), eq(LEASE_ID), any(), any()))
+                .thenThrow(lost(LEASE_ID));
+        when(
+                scheduler.replaceLostLease(
+                        eq(requestPlacement),
+                        any(),
+                        eq(MODEL_NAME),
+                        eq(Priority.DEFAULT_REQUEST)
+                )
+        )
+                .thenReturn(newRequestPlacement);
+        when(
+                decks.openChatStream(
+                        eq(SMALL_B.serverRef()),
+                        eq(NEW_LEASE_ID),
+                        eq(SMALL_B.profile().modelName()),
+                        any()
+                )
+        )
                 .thenReturn(DeckChatStreams.of(CHUNK + USAGE + DONE));
         assertThat(relayTo(relay(false))).isEqualTo(CHUNK + DONE);
         assertThat(startedOn.get()).isEqualTo(SMALL_B.profile().id());
@@ -262,10 +321,23 @@ class ChatRelayTest {
     /** A loss found while waiting for the lease to be ready is handled the same way: the request is placed again. */
     @Test
     void aLeaseLostWhileWaitingForItToBeReadyIsPlacedAgainToo() throws IOException {
-        final var newRequestPlacement = new RequestPlacement(requestPlacement.session(), SMALL_B, NEW_LEASE_ID);
+        final var newRequestPlacement = new RequestPlacement(
+                requestPlacement.session(),
+                SMALL_B,
+                NEW_LEASE_ID
+        );
         doThrow(lost(LEASE_ID)).when(scheduler).awaitReady(requestPlacement);
-        when(scheduler.replaceLostLease(eq(requestPlacement), any(), eq(MODEL_NAME), eq(Priority.DEFAULT_REQUEST))).thenReturn(newRequestPlacement);
-        when(decks.openChatStream(eq(SMALL_B.serverRef()), eq(NEW_LEASE_ID), any(), any())).thenReturn(DeckChatStreams.of(CHUNK + DONE));
+        when(
+                scheduler.replaceLostLease(
+                        eq(requestPlacement),
+                        any(),
+                        eq(MODEL_NAME),
+                        eq(Priority.DEFAULT_REQUEST)
+                )
+        )
+                .thenReturn(newRequestPlacement);
+        when(decks.openChatStream(eq(SMALL_B.serverRef()), eq(NEW_LEASE_ID), any(), any()))
+                .thenReturn(DeckChatStreams.of(CHUNK + DONE));
         assertThat(relayTo(relay(false))).isEqualTo(CHUNK + DONE);
         verify(decks, never()).openChatStream(any(), eq(LEASE_ID), any(), any());
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
@@ -274,10 +346,24 @@ class ChatRelayTest {
     /** A lease lost again on the new placement tells the client to try later, with nothing written; the request ends on both. */
     @Test
     void aLeaseLostAgainTellsTheClientToTryLater() {
-        final var newRequestPlacement = new RequestPlacement(requestPlacement.session(), SMALL_B, NEW_LEASE_ID);
-        when(decks.openChatStream(eq(SMALL_A.serverRef()), eq(LEASE_ID), any(), any())).thenThrow(lost(LEASE_ID));
-        when(scheduler.replaceLostLease(eq(requestPlacement), any(), eq(MODEL_NAME), eq(Priority.DEFAULT_REQUEST))).thenReturn(newRequestPlacement);
-        when(decks.openChatStream(eq(SMALL_B.serverRef()), eq(NEW_LEASE_ID), any(), any())).thenThrow(lost(NEW_LEASE_ID));
+        final var newRequestPlacement = new RequestPlacement(
+                requestPlacement.session(),
+                SMALL_B,
+                NEW_LEASE_ID
+        );
+        when(decks.openChatStream(eq(SMALL_A.serverRef()), eq(LEASE_ID), any(), any()))
+                .thenThrow(lost(LEASE_ID));
+        when(
+                scheduler.replaceLostLease(
+                        eq(requestPlacement),
+                        any(),
+                        eq(MODEL_NAME),
+                        eq(Priority.DEFAULT_REQUEST)
+                )
+        )
+                .thenReturn(newRequestPlacement);
+        when(decks.openChatStream(eq(SMALL_B.serverRef()), eq(NEW_LEASE_ID), any(), any()))
+                .thenThrow(lost(NEW_LEASE_ID));
         assertThatThrownBy(() -> relayTo(relay(false)))
                 .isInstanceOf(LeaseUnavailableException.class)
                 .hasMessage("DECK server stub lost lease lease-2 too: try again later")
@@ -293,9 +379,14 @@ class ChatRelayTest {
      */
     @Test
     void aClientThatLeavesWhileItsRequestIsPlacedAgainLeavesNothingInFlight() {
-        final var newRequestPlacement = new RequestPlacement(requestPlacement.session(), SMALL_B, NEW_LEASE_ID);
+        final var newRequestPlacement = new RequestPlacement(
+                requestPlacement.session(),
+                SMALL_B,
+                NEW_LEASE_ID
+        );
         final var placedAgain = new CompletableFuture<Void>();
-        when(decks.openChatStream(eq(SMALL_A.serverRef()), eq(LEASE_ID), any(), any())).thenThrow(lost(LEASE_ID));
+        when(decks.openChatStream(eq(SMALL_A.serverRef()), eq(LEASE_ID), any(), any()))
+                .thenThrow(lost(LEASE_ID));
         // join() ignores the reader's interrupt, as a placement that DECK has already granted would arrive anyway
         when(scheduler.replaceLostLease(eq(requestPlacement), any(), eq(MODEL_NAME), eq(Priority.DEFAULT_REQUEST))).thenAnswer(invocation -> {
             placedAgain.join();
@@ -326,7 +417,8 @@ class ChatRelayTest {
                 super.close();
             }
         };
-        when(decks.openChatStream(any(), any(), any(), any())).thenReturn(DeckChatStreams.of(deckStream));
+        when(decks.openChatStream(any(), any(), any(), any()))
+                .thenReturn(DeckChatStreams.of(deckStream));
         deckEvents.write(CHUNK.getBytes(UTF_8));
         deckEvents.flush();
         final OutputStream goneClient = new OutputStream() {

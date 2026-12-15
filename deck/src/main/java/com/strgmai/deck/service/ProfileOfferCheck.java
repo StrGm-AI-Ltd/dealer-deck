@@ -26,8 +26,9 @@ public class ProfileOfferCheck implements ApplicationRunner {
     @Override
     public void run(final ApplicationArguments arguments) {
         if (modelProfileRepository.profilesOnOffer(now()).isEmpty()) {
-            log.warn("This DECK server offers no profiles. Insert them, each with a price in force, with a deployment migration; "
-                    + "v0.5's deck.upstream.models and the other upstream keys are no longer read");
+            log.warn(
+                    "This DECK server offers no profiles. Insert them, each with a price in force, with a deployment migration; " + "v0.5's deck.upstream.models and the other upstream keys are no longer read"
+            );
         }
     }
 }

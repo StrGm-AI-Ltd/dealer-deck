@@ -19,7 +19,12 @@ public class DeckClients {
         final var connectTimeout = Duration.ofSeconds(properties.connectTimeoutSeconds());
         final var readTimeout = Duration.ofSeconds(properties.readTimeoutSeconds());
         // the view only reads each server's state, so a chat completion's timeouts are the same as the others
-        final var timeouts = new DeckTimeouts(connectTimeout, readTimeout, connectTimeout, readTimeout);
+        final var timeouts = new DeckTimeouts(
+                connectTimeout,
+                readTimeout,
+                connectTimeout,
+                readTimeout
+        );
         properties.decks().forEach(deckConfig -> clientsByName.put(deckConfig.name(),
                 new DeckClient(new DeckEndpoint(deckConfig.url(), deckConfig.key(), null), timeouts, mapper)));
     }

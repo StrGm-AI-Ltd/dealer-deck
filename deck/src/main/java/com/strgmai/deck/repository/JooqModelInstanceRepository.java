@@ -3,6 +3,10 @@ package com.strgmai.deck.repository;
 import static com.strgmai.deck.jooq.Tables.MODEL_INSTANCE;
 import static com.strgmai.deck.jooq.Tables.MODEL_INSTANCE_WORKER;
 import static com.strgmai.deck.jooq.Tables.MODEL_PROFILE;
+import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
+import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
+import static com.strgmai.deck.model.ModelInstanceState.STARTING;
+import static com.strgmai.deck.model.ModelInstanceState.STOPPED;
 import static com.strgmai.util.Nulls.mapNullable;
 import static java.time.ZoneOffset.UTC;
 import static org.jooq.impl.DSL.multiset;
@@ -59,7 +63,7 @@ public class JooqModelInstanceRepository implements ModelInstanceRepository {
             transactionDsl.insertInto(MODEL_INSTANCE)
                     .set(MODEL_INSTANCE.ID, instanceId.value())
                     .set(MODEL_INSTANCE.MODEL_PROFILE_ID, modelProfileId)
-                    .set(MODEL_INSTANCE.STATE, ModelInstanceState.PLANNED.name())
+                    .set(MODEL_INSTANCE.STATE, PLANNED.name())
                     .set(MODEL_INSTANCE.CREATED_AT, at.atOffset(UTC))
                     .execute();
             parts.forEach(part -> transactionDsl.insertInto(MODEL_INSTANCE_WORKER)
@@ -82,7 +86,7 @@ public class JooqModelInstanceRepository implements ModelInstanceRepository {
 
     @Override
     public List<ModelInstance> liveModelInstances() {
-        return modelInstances(MODEL_INSTANCE.STATE.ne(ModelInstanceState.STOPPED.name()));
+        return modelInstances(MODEL_INSTANCE.STATE.ne(STOPPED.name()));
     }
 
     private List<ModelInstance> modelInstances(final Condition condition) {
@@ -119,9 +123,13 @@ public class JooqModelInstanceRepository implements ModelInstanceRepository {
     @Override
     public boolean forgetPlannedModelInstance(final ModelInstanceId instanceId) {
         final var forgotten = dslContext.deleteFrom(MODEL_INSTANCE)
-                .where(MODEL_INSTANCE.ID.eq(instanceId.value()), MODEL_INSTANCE.STATE.eq(ModelInstanceState.PLANNED.name()))
+                .where(MODEL_INSTANCE.ID.eq(instanceId.value()), MODEL_INSTANCE.STATE.eq(PLANNED.name()))
                 .execute() == 1;
-        log.debug("Instance {} {}", instanceId, forgotten ? "forgotten before it started" : "not forgotten: it isn't PLANNED");
+        log.debug(
+                "Instance {} {}",
+                instanceId,
+                forgotten ? "forgotten before it started" : "not forgotten: it isn't PLANNED"
+        );
         return forgotten;
     }
 
@@ -133,22 +141,32 @@ public class JooqModelInstanceRepository implements ModelInstanceRepository {
             final Instant at
     ) {
         if (!from.canMoveTo(to)) {
-            throw new IllegalArgumentException("A model instance can't move from " + from + " to " + to);
+            throw new IllegalArgumentException(
+                    "A model instance can't move from " + from + " to " + to
+            );
         }
-        if (to == ModelInstanceState.RUNNING) {
-            throw new IllegalArgumentException("A running model instance has an address: record it with markModelInstanceRunning");
+        if (to == RUNNING) {
+            throw new IllegalArgumentException(
+                    "A running model instance has an address: record it with markModelInstanceRunning"
+            );
         }
         final var moved = dslContext.update(MODEL_INSTANCE)
                 .set(MODEL_INSTANCE.STATE, to.name())
                 .set(MODEL_INSTANCE.STOPPED_AT, stoppedAt(to, at))
                 .where(MODEL_INSTANCE.ID.eq(instanceId.value()), MODEL_INSTANCE.STATE.eq(from.name()))
                 .execute() == 1;
-        log.debug("Instance {}: {} to {} {}", instanceId, from, to, moved ? "done" : "not done: it wasn't " + from);
+        log.debug(
+                "Instance {}: {} to {} {}",
+                instanceId,
+                from,
+                to,
+                moved ? "done" : "not done: it wasn't " + from
+        );
         return moved;
     }
 
     private static Field<OffsetDateTime> stoppedAt(final ModelInstanceState to, final Instant at) {
-        return to == ModelInstanceState.STOPPED ? val(at.atOffset(UTC)) : MODEL_INSTANCE.STOPPED_AT;
+        return to == STOPPED ? val(at.atOffset(UTC)) : MODEL_INSTANCE.STOPPED_AT;
     }
 
     @Override
@@ -157,11 +175,15 @@ public class JooqModelInstanceRepository implements ModelInstanceRepository {
             final InferenceServerAddress address
     ) {
         final var marked = dslContext.update(MODEL_INSTANCE)
-                .set(MODEL_INSTANCE.STATE, ModelInstanceState.RUNNING.name())
+                .set(MODEL_INSTANCE.STATE, RUNNING.name())
                 .set(MODEL_INSTANCE.ADDRESS, address.value())
-                .where(MODEL_INSTANCE.ID.eq(instanceId.value()), MODEL_INSTANCE.STATE.eq(ModelInstanceState.STARTING.name()))
+                .where(MODEL_INSTANCE.ID.eq(instanceId.value()), MODEL_INSTANCE.STATE.eq(STARTING.name()))
                 .execute() == 1;
-        log.debug("Instance {} {}", instanceId, marked ? "is running at " + address : "isn't marked running: it isn't STARTING");
+        log.debug(
+                "Instance {} {}",
+                instanceId,
+                marked ? "is running at " + address : "isn't marked running: it isn't STARTING"
+        );
         return marked;
     }
 
@@ -169,7 +191,7 @@ public class JooqModelInstanceRepository implements ModelInstanceRepository {
     public boolean markModelInstanceUsed(final ModelInstanceId instanceId, final Instant at) {
         return dslContext.update(MODEL_INSTANCE)
                 .set(MODEL_INSTANCE.LAST_USED_AT, at.atOffset(UTC))
-                .where(MODEL_INSTANCE.ID.eq(instanceId.value()), MODEL_INSTANCE.STATE.ne(ModelInstanceState.STOPPED.name()))
+                .where(MODEL_INSTANCE.ID.eq(instanceId.value()), MODEL_INSTANCE.STATE.ne(STOPPED.name()))
                 .execute() == 1;
     }
 }

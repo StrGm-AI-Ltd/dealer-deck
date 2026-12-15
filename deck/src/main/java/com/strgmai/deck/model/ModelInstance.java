@@ -1,12 +1,12 @@
 package com.strgmai.deck.model;
 
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.util.Comparator.comparing;
 import static java.util.Comparator.reverseOrder;
 
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelProfileId;
-import com.strgmai.worker.api.model.InstanceRole;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
@@ -31,7 +31,9 @@ public record ModelInstance(
         List<ModelInstancePart> parts
 ) {
     /** The MAIN part first (false sorts before true), then the largest share, then the worker's id, so ties keep one order. */
-    private static final Comparator<ModelInstancePart> MAIN_PART_FIRST = comparing((ModelInstancePart part) -> part.role() != InstanceRole.MAIN)
+    private static final Comparator<ModelInstancePart> MAIN_PART_FIRST = comparing(
+            (ModelInstancePart part) -> part.role() != MAIN
+    )
             .thenComparing(part -> part.share().value(), reverseOrder())
             .thenComparing(part -> part.workerId().value());
 

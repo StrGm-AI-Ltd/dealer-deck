@@ -15,7 +15,9 @@ public record SessionId(String value) implements MicroType<String> {
     public SessionId {
         requireNonNull(value, "value");
         if (value.isBlank() || value.length() > MAX_LENGTH) {
-            throw new IllegalArgumentException("A session id must not be blank, and must have at most " + MAX_LENGTH + " characters");
+            throw new IllegalArgumentException(
+                    "A session id must not be blank, and must have at most " + MAX_LENGTH + " characters"
+            );
         }
     }
 

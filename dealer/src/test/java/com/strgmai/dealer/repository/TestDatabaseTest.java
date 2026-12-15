@@ -15,14 +15,20 @@ class TestDatabaseTest {
         final var dslContext = TestDatabase.dslContext();
 
         assertThat(dslContext.meta().getSchemas(SCHEMA)).hasSize(1);
-        assertThat(dslContext.fetchValue("select count(*) from public.flyway_schema_history where version = '1' and success"))
+        assertThat(
+                dslContext.fetchValue(
+                        "select count(*) from public.flyway_schema_history where version = '1' and success"
+                )
+        )
                 .isEqualTo(1L);
     }
 
     @Test
     void resetEmptiesEveryTableInDealersSchema() {
         final var dslContext = TestDatabase.dslContext();
-        dslContext.execute("create table " + PROBE_TABLE + " (id bigint generated always as identity primary key, name text)");
+        dslContext.execute(
+                "create table " + PROBE_TABLE + " (id bigint generated always as identity primary key, name text)"
+        );
         try {
             dslContext.execute("insert into " + PROBE_TABLE + " (name) values ('first')");
 
@@ -40,6 +46,7 @@ class TestDatabaseTest {
     void resetLeavesASchemaWithoutTablesAsItIs() {
         TestDatabase.reset();
 
-        assertThat(TestDatabase.dslContext().meta().getSchemas(SCHEMA).getFirst().getTables()).isEmpty();
+        assertThat(TestDatabase.dslContext().meta().getSchemas(SCHEMA).getFirst().getTables())
+                .isEmpty();
     }
 }

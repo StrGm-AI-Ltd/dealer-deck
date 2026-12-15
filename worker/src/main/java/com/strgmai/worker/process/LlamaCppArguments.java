@@ -14,12 +14,37 @@ import java.util.Set;
  */
 public final class LlamaCppArguments {
     /** The arguments that place the layers or tensors, and so turn llama.cpp's memory fit off. */
-    static final Set<String> PLACEMENT_ARGS = Set.of("-ngl", "--n-gpu-layers", "--gpu-layers", "-ts", "--tensor-split", "-ot",
-            "--override-tensor", "-cmoe", "--cpu-moe", "-ncmoe", "--n-cpu-moe", "-ncffn", "--n-cpu-ffn", "-sm", "--split-mode",
-            "-fit", "--fit");
+    static final Set<String> PLACEMENT_ARGS = Set.of(
+            "-ngl",
+            "--n-gpu-layers",
+            "--gpu-layers",
+            "-ts",
+            "--tensor-split",
+            "-ot",
+            "--override-tensor",
+            "-cmoe",
+            "--cpu-moe",
+            "-ncmoe",
+            "--n-cpu-moe",
+            "-ncffn",
+            "--n-cpu-ffn",
+            "-sm",
+            "--split-mode",
+            "-fit",
+            "--fit"
+    );
     /** What the worker sets itself on llama-server: its model, context, address, key and helpers. */
-    static final Set<String> MAIN_ARGS_THE_WORKER_SETS = Set.of("-m", "--model", "-c", "--ctx-size", "--host", "--port",
-            "--api-key", "--api-key-file", "--rpc");
+    static final Set<String> MAIN_ARGS_THE_WORKER_SETS = Set.of(
+            "-m",
+            "--model",
+            "-c",
+            "--ctx-size",
+            "--host",
+            "--port",
+            "--api-key",
+            "--api-key-file",
+            "--rpc"
+    );
     /** What the worker sets itself on rpc-server: its address on the link, and its port. */
     static final Set<String> HELPER_ARGS_THE_WORKER_SETS = Set.of("-H", "--host", "-p", "--port");
 
@@ -34,9 +59,24 @@ public final class LlamaCppArguments {
             final WorkerModelName modelName,
             final WorkerModel workerModel
     ) {
-        refuse(modelName, workerModel.mainArgs(), PLACEMENT_ARGS, "mustn't set how its layers are placed: llama.cpp's own memory fit does it (D398)");
-        refuse(modelName, workerModel.mainArgs(), MAIN_ARGS_THE_WORKER_SETS, "mustn't set what the worker sets itself");
-        refuse(modelName, workerModel.helperArgs(), HELPER_ARGS_THE_WORKER_SETS, "mustn't set what the worker sets itself");
+        refuse(
+                modelName,
+                workerModel.mainArgs(),
+                PLACEMENT_ARGS,
+                "mustn't set how its layers are placed: llama.cpp's own memory fit does it (D398)"
+        );
+        refuse(
+                modelName,
+                workerModel.mainArgs(),
+                MAIN_ARGS_THE_WORKER_SETS,
+                "mustn't set what the worker sets itself"
+        );
+        refuse(
+                modelName,
+                workerModel.helperArgs(),
+                HELPER_ARGS_THE_WORKER_SETS,
+                "mustn't set what the worker sets itself"
+        );
     }
 
     private static void refuse(
@@ -49,7 +89,9 @@ public final class LlamaCppArguments {
                 .filter(arg -> refusedArgs.contains(asLlamaCppReadsIt(arg)))
                 .toList();
         if (!found.isEmpty()) {
-            throw new IllegalArgumentException("Model " + modelName + "'s arguments " + reason + ": " + found);
+            throw new IllegalArgumentException(
+                    "Model " + modelName + "'s arguments " + reason + ": " + found
+            );
         }
     }
 

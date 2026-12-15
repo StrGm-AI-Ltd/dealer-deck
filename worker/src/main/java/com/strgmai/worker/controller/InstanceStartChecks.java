@@ -1,10 +1,11 @@
 package com.strgmai.worker.controller;
 
+import static java.util.Objects.requireNonNullElse;
+
 import com.strgmai.worker.api.model.InstanceHelper;
 import com.strgmai.worker.api.model.InstanceStart;
 import com.strgmai.worker.exception.InvalidInstanceStartException;
 import java.util.List;
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -23,7 +24,10 @@ final class InstanceStartChecks {
         final var contextWindow = instanceStart.getContextWindow();
         require(contextWindow == null || contextWindow >= 1, "contextWindow", "must be at least 1");
         requireShare(instanceStart.getShare(), "share");
-        final List<InstanceHelper> helpers = Objects.requireNonNullElse(instanceStart.getHelpers(), List.of());
+        final List<InstanceHelper> helpers = requireNonNullElse(
+                instanceStart.getHelpers(),
+                List.of()
+        );
         helpers.forEach(helper -> {
             require(helper.getAddress() != null, "helpers", "each needs an address");
             requireShare(helper.getShare(), "helpers");
@@ -33,7 +37,11 @@ final class InstanceStartChecks {
 
     /** A share, if given, is above 0 and at most 1. */
     private static void requireShare(final @Nullable Double share, final String param) {
-        require(share == null || (share > 0 && share <= 1), param, "a share must be above 0 and at most 1");
+        require(
+                share == null || (share > 0 && share <= 1),
+                param,
+                "a share must be above 0 and at most 1"
+        );
     }
 
     private static void require(final boolean rule, final String param, final String reason) {

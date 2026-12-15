@@ -87,7 +87,10 @@ final class LiveModelInstance {
             final ChangeCounter changeCounter,
             final ModelInstance modelInstance
     ) {
-        final var lastUsedAt = requireNonNullElse(modelInstance.lastUsedAt(), modelInstance.createdAt());
+        final var lastUsedAt = requireNonNullElse(
+                modelInstance.lastUsedAt(),
+                modelInstance.createdAt()
+        );
         return new LiveModelInstance(
                 changeCounter,
                 modelInstance.id(),

@@ -1,5 +1,8 @@
 package com.strgmai.deck.openai.service;
 
+import static com.strgmai.deck.api.model.Readiness.LOADED;
+import static com.strgmai.deck.model.ServerType.EXTERNAL;
+import static com.strgmai.deck.model.ServerType.LOCAL;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -10,7 +13,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.strgmai.deck.api.model.Implementation;
-import com.strgmai.deck.api.model.Readiness;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.exception.LeaseInactiveException;
@@ -21,7 +23,6 @@ import com.strgmai.deck.mapper.DeckApiMapper;
 import com.strgmai.deck.model.LeaseSnapshot.TokenUsage;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.OfferedProfile;
-import com.strgmai.deck.model.ServerType;
 import com.strgmai.deck.openai.client.ProviderChatStream;
 import com.strgmai.deck.openai.client.ProviderChatStreams;
 import com.strgmai.deck.openai.client.ProviderClient;
@@ -52,32 +53,66 @@ class OpenAiCompatibleServerTest {
     private static final ModelProfileId QWEN_PROFILE = new ModelProfileId("nebius/Qwen3-30B");
     private static final ModelProfileId LLAMA_PROFILE = new ModelProfileId("nebius/Llama-70B");
     private static final TokenPrices QWEN_PRICES = new TokenPrices(0.1, 0.05, 0.3);
-    private static final UpstreamSettings NEBIUS = new UpstreamSettings(ServerType.EXTERNAL, "nebius", URI.create("http://unused/v1/"));
+    private static final UpstreamSettings NEBIUS = new UpstreamSettings(
+            EXTERNAL,
+            "nebius",
+            URI.create("http://unused/v1/")
+    );
     /** At most one lease at once. */
-    private static final ModelProfile CAPPED = new ModelProfile(QWEN_PROFILE, new ModelName("Qwen3-30B"), 262144, null, 1, QWEN, QWEN_PRICES, null);
+    private static final ModelProfile CAPPED = new ModelProfile(
+            QWEN_PROFILE,
+            new ModelName("Qwen3-30B"),
+            262144,
+            null,
+            1,
+            QWEN,
+            QWEN_PRICES,
+            null
+    );
     /** No limit, and a load step. */
-    private static final ModelProfile UNBOUNDED = new ModelProfile(LLAMA_PROFILE, new ModelName("Llama-70B"), 131072, Duration.ofSeconds(2), null,
-            new ModelName("meta/Llama-70B"), new TokenPrices(0.2, 0.1, 0.6), null);
+    private static final ModelProfile UNBOUNDED = new ModelProfile(
+            LLAMA_PROFILE,
+            new ModelName("Llama-70B"),
+            131072,
+            Duration.ofSeconds(2),
+            null,
+            new ModelName("meta/Llama-70B"),
+            new TokenPrices(0.2, 0.1, 0.6),
+            null
+    );
     private static final String CREDENTIAL = "Bearer provider-key";
-    private static final ChatRequest CHAT_REQUEST = ChatRequest.parse("{\"stream\": true, \"messages\": [{\"role\": \"user\", \"content\": \"" + "x".repeat(40) + "\"}]}", JSON);
+    private static final ChatRequest CHAT_REQUEST = ChatRequest.parse(
+            "{\"stream\": true, \"messages\": [{\"role\": \"user\", \"content\": \"" + "x".repeat(40) + "\"}]}",
+            JSON
+    );
     private static final String CHUNK = "data: {\"choices\":[{\"delta\":{\"content\":\"" + "y".repeat(20) + "\"}}]}\n\n";
     private static final String USAGE = "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":500,\"prompt_tokens_details\":{\"cached_tokens\":200}}}\n\n";
     private static final String DONE = "data: [DONE]\n\n";
 
     private final ProviderClient providerClient = mock(ProviderClient.class);
-    private final ModelProfileRepository modelProfileRepository = mock(ModelProfileRepository.class);
+    private final ModelProfileRepository modelProfileRepository = mock(
+            ModelProfileRepository.class
+    );
     private final OpenAiCompatibleServer server = server(NEBIUS);
 
     private OpenAiCompatibleServer server(final UpstreamSettings upstreamSettings) {
         offer(CAPPED, UNBOUNDED);
-        return new OpenAiCompatibleServer(new DeckProperties(new ServerName("nebius"), "deck-key", 30), upstreamSettings,
-                modelProfileRepository, providerClient, JSON);
+        return new OpenAiCompatibleServer(
+                new DeckProperties(new ServerName("nebius"), "deck-key", 30),
+                upstreamSettings,
+                modelProfileRepository,
+                providerClient,
+                JSON
+        );
     }
 
     /** The database offers {@code profiles}, and no other. */
     private void offer(final ModelProfile... profiles) {
         when(modelProfileRepository.profilesOnOffer(any())).thenReturn(List.of(profiles));
-        List.of(profiles).forEach(profile -> when(modelProfileRepository.profileOnOffer(eq(profile.id()), any())).thenReturn(Optional.of(profile)));
+        List.of(profiles)
+                .forEach(
+                        profile -> when(modelProfileRepository.profileOnOffer(eq(profile.id()), any())).thenReturn(Optional.of(profile))
+                );
     }
 
     private LeaseId lease(final ModelProfileId profileId, final String session) {
@@ -89,7 +124,8 @@ class OpenAiCompatibleServerTest {
             final LeaseId leaseId,
             final ProviderChatStream providerEvents
     ) throws IOException {
-        when(providerClient.openChatStream(eq(CREDENTIAL), any(), any())).thenReturn(providerEvents);
+        when(providerClient.openChatStream(eq(CREDENTIAL), any(), any()))
+                .thenReturn(providerEvents);
         final var out = new ByteArrayOutputStream();
         server.openChatStream(leaseId, CREDENTIAL, CHAT_REQUEST).writeTo(out);
         return out.toString(UTF_8);
@@ -110,7 +146,7 @@ class OpenAiCompatibleServerTest {
         assertThat(qwen.contextWindow()).isEqualTo(262144);
         assertThat(qwen.provider()).isEqualTo("nebius");
         assertThat(qwen.quantization()).isNull();
-        assertThat(qwen.readiness()).isEqualTo(Readiness.LOADED);
+        assertThat(qwen.readiness()).isEqualTo(LOADED);
         assertThat(qwen.loadingTimeMs()).isNull();
         assertThat(qwen.prices().cachedInputPerMTok()).isEqualTo(0.05);
         assertThat(qwen.maxLeases()).isEqualTo(1);
@@ -132,22 +168,27 @@ class OpenAiCompatibleServerTest {
 
     @Test
     void aProfileTheProviderDoesntServeIsUnknown() {
-        assertThatThrownBy(() -> lease(new ModelProfileId("nebius/none"), "agent-a/s-1")).isInstanceOf(UnknownProfileException.class);
+        assertThatThrownBy(() -> lease(new ModelProfileId("nebius/none"), "agent-a/s-1"))
+                .isInstanceOf(UnknownProfileException.class);
     }
 
     @Test
     void aChatNeedsACredentialAndAnActiveLease() {
         final var leaseId = lease(QWEN_PROFILE, "agent-a/s-1");
-        assertThatThrownBy(() -> server.openChatStream(leaseId, null, CHAT_REQUEST)).isInstanceOf(ProviderCredentialMissingException.class);
-        assertThatThrownBy(() -> server.openChatStream(leaseId, " ", CHAT_REQUEST)).isInstanceOf(ProviderCredentialMissingException.class);
+        assertThatThrownBy(() -> server.openChatStream(leaseId, null, CHAT_REQUEST))
+                .isInstanceOf(ProviderCredentialMissingException.class);
+        assertThatThrownBy(() -> server.openChatStream(leaseId, " ", CHAT_REQUEST))
+                .isInstanceOf(ProviderCredentialMissingException.class);
         server.releaseLease(leaseId);
-        assertThatThrownBy(() -> server.openChatStream(leaseId, CREDENTIAL, CHAT_REQUEST)).isInstanceOf(LeaseInactiveException.class);
+        assertThatThrownBy(() -> server.openChatStream(leaseId, CREDENTIAL, CHAT_REQUEST))
+                .isInstanceOf(LeaseInactiveException.class);
     }
 
     @Test
     void aCompletionIsRelayedAndItsUsageCountsAtTheProfilesPrices() throws IOException {
         final var leaseId = lease(QWEN_PROFILE, "agent-a/s-1");
-        assertThat(relay(leaseId, ProviderChatStreams.of(CHUNK + USAGE + DONE))).isEqualTo(CHUNK + USAGE + DONE);
+        assertThat(relay(leaseId, ProviderChatStreams.of(CHUNK + USAGE + DONE)))
+                .isEqualTo(CHUNK + USAGE + DONE);
         verify(providerClient).openChatStream(CREDENTIAL, CAPPED, CHAT_REQUEST);
         assertThat(server.lease(leaseId).usage()).isEqualTo(new TokenUsage(1000, 200, 500, false));
         assertThat(server.state().spendUsd()).isEqualTo(QWEN_PRICES.costUsd(1000, 200, 500));
@@ -158,7 +199,9 @@ class OpenAiCompatibleServerTest {
     /** D396: until the local DECK server (#160), a LOCAL server fronts a model server on the operator's machines. */
     @Test
     void aLocalServerInFrontOfAModelServerSaysItsLocal() {
-        final var omlx = server(new UpstreamSettings(ServerType.LOCAL, "omlx", URI.create("http://127.0.0.1:9191/v1/")));
+        final var omlx = server(
+                new UpstreamSettings(LOCAL, "omlx", URI.create("http://127.0.0.1:9191/v1/"))
+        );
 
         assertThat(omlx.modelProfiles().implementation()).isEqualTo(Implementation.LOCAL);
         assertThat(omlx.state().implementation()).isEqualTo(Implementation.LOCAL);
@@ -172,10 +215,22 @@ class OpenAiCompatibleServerTest {
     @Test
     void aLeaseKeepsThePricesInForceWhenItWasGranted() throws IOException {
         final var leaseId = lease(QWEN_PROFILE, "agent-a/s-1");
-        offer(new ModelProfile(QWEN_PROFILE, CAPPED.modelName(), CAPPED.contextWindow(), null, 1, QWEN, new TokenPrices(1.0, 1.0, 1.0), null));
+        offer(
+                new ModelProfile(
+                        QWEN_PROFILE,
+                        CAPPED.modelName(),
+                        CAPPED.contextWindow(),
+                        null,
+                        1,
+                        QWEN,
+                        new TokenPrices(1.0, 1.0, 1.0),
+                        null
+                )
+        );
         relay(leaseId, ProviderChatStreams.of(CHUNK + USAGE + DONE));
         assertThat(server.state().spendUsd()).isEqualTo(QWEN_PRICES.costUsd(1000, 200, 500));
-        assertThat(server.modelProfiles().profiles().getFirst().prices().inputPerMTok()).isEqualTo(1.0);
+        assertThat(server.modelProfiles().profiles().getFirst().prices().inputPerMTok())
+                .isEqualTo(1.0);
     }
 
     /** A lease keeps the profile it was granted: a chat on it needs nothing from the database, even once the profile has left the offer. */
@@ -199,7 +254,13 @@ class OpenAiCompatibleServerTest {
     @Test
     void theProvidersOwnErrorEventEndsTheStream() throws IOException {
         final var providerError = "data: {\"error\":{\"message\":\"overloaded\",\"type\":\"server_error\"}}\n\n";
-        assertThat(relay(lease(QWEN_PROFILE, "agent-a/s-1"), ProviderChatStreams.of(CHUNK + providerError))).isEqualTo(CHUNK + providerError);
+        assertThat(
+                relay(
+                        lease(QWEN_PROFILE, "agent-a/s-1"),
+                        ProviderChatStreams.of(CHUNK + providerError)
+                )
+        )
+                .isEqualTo(CHUNK + providerError);
     }
 
     /** #116: once DECK has sent an event, a failure becomes an error event, and the stream ends without [DONE]. */
@@ -207,7 +268,9 @@ class OpenAiCompatibleServerTest {
     void aStreamThatFailsAfterAnEventEndsWithAnErrorEvent() throws IOException {
         assertThat(relay(lease(QWEN_PROFILE, "agent-a/s-1"), ProviderChatStreams.of(CHUNK)))
                 .isEqualTo(CHUNK + errorEvent("Provider nebius's stream ended before the completion did"));
-        assertThat(relay(lease(LLAMA_PROFILE, "agent-a/s-2"), ProviderChatStreams.breakingAfter(CHUNK)))
+        assertThat(
+                relay(lease(LLAMA_PROFILE, "agent-a/s-2"), ProviderChatStreams.breakingAfter(CHUNK))
+        )
                 .isEqualTo(CHUNK + errorEvent("Provider nebius's stream broke off"));
     }
 
@@ -215,9 +278,11 @@ class OpenAiCompatibleServerTest {
     @Test
     void aStreamThatFailsBeforeAnyEventThrows() {
         final var leaseId = lease(QWEN_PROFILE, "agent-a/s-1");
-        assertThatThrownBy(() -> relay(leaseId, ProviderChatStreams.of(""))).isInstanceOf(ProviderStreamFailedException.class)
+        assertThatThrownBy(() -> relay(leaseId, ProviderChatStreams.of("")))
+                .isInstanceOf(ProviderStreamFailedException.class)
                 .hasMessage("Provider nebius's stream ended before the completion did");
-        assertThatThrownBy(() -> relay(leaseId, ProviderChatStreams.breakingAfter(""))).isInstanceOf(ProviderStreamFailedException.class)
+        assertThatThrownBy(() -> relay(leaseId, ProviderChatStreams.breakingAfter("")))
+                .isInstanceOf(ProviderStreamFailedException.class)
                 .hasMessage("Provider nebius's stream broke off");
     }
 }

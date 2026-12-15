@@ -32,8 +32,13 @@ public record ChatRequest(
         final var promptChars = request.path("messages").valueStream()
                 .mapToLong(message -> JsonFields.text(message.path("content")).length())
                 .sum();
-        return new ChatRequest(json, model.isString() && !model.asString().isBlank() ? new ModelName(model.asString()) : null,
-                JsonFields.bool(request.path("stream")), JsonFields.bool(request.path("stream_options").path("include_usage")),
-                JsonFields.number(request.path("max_tokens")), promptChars);
+        return new ChatRequest(
+                json,
+                model.isString() && !model.asString().isBlank() ? new ModelName(model.asString()) : null,
+                JsonFields.bool(request.path("stream")),
+                JsonFields.bool(request.path("stream_options").path("include_usage")),
+                JsonFields.number(request.path("max_tokens")),
+                promptChars
+        );
     }
 }

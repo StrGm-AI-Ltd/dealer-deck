@@ -38,8 +38,12 @@ class WorkerKeyFilterTest {
         filter.doFilter(request, response, new MockFilterChain());
 
         assertThat(response.getStatus()).isEqualTo(401);
-        assertThat(output.getOut()).contains("WARN").contains("Refused GET /instances").contains("a wrong worker key")
-                .doesNotContain("a-guessed-key").doesNotContain("the-worker-key");
+        assertThat(output.getOut())
+                .contains("WARN")
+                .contains("Refused GET /instances")
+                .contains("a wrong worker key")
+                .doesNotContain("a-guessed-key")
+                .doesNotContain("the-worker-key");
     }
 
     @Test

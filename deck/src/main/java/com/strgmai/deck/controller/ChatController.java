@@ -37,19 +37,36 @@ public class ChatController {
             @RequestBody final String rawBody
     ) {
         if (leaseId == null || leaseId.isBlank()) {
-            throw new ApiException(BAD_REQUEST, "invalid_request_error", "Missing required header X-Lease-Id");
+            throw new ApiException(
+                    BAD_REQUEST,
+                    "invalid_request_error",
+                    "Missing required header X-Lease-Id"
+            );
         }
         final ChatRequest chatRequest;
         try {
             chatRequest = ChatRequest.parse(rawBody, mapper);
         } catch (JacksonException exception) {
-            throw new ApiException(BAD_REQUEST, "invalid_request_error", "The request body isn't valid JSON", exception);
+            throw new ApiException(
+                    BAD_REQUEST,
+                    "invalid_request_error",
+                    "The request body isn't valid JSON",
+                    exception
+            );
         }
         if (!chatRequest.stream()) {
-            throw new ApiException(BAD_REQUEST, "invalid_request_error", "Streaming only: set \"stream\": true");
+            throw new ApiException(
+                    BAD_REQUEST,
+                    "invalid_request_error",
+                    "Streaming only: set \"stream\": true"
+            );
         }
         // TODO(#111): reject with 400 a request whose messages isn't an array of objects, or that has no model
-        final var chatStream = server.openChatStream(new LeaseId(leaseId), providerAuthorization, chatRequest);
+        final var chatStream = server.openChatStream(
+                new LeaseId(leaseId),
+                providerAuthorization,
+                chatRequest
+        );
         final StreamingResponseBody responseBody = chatStream::writeTo;
         return ResponseEntity.ok().contentType(TEXT_EVENT_STREAM).body(responseBody);
     }

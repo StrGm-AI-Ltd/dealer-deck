@@ -1,5 +1,10 @@
 package com.strgmai.deck.openai.client;
 
+import static com.strgmai.deck.exception.ProviderErrorException.Reason.CREDENTIAL_REJECTED;
+import static com.strgmai.deck.exception.ProviderErrorException.Reason.RATE_LIMITED;
+import static com.strgmai.deck.exception.ProviderErrorException.Reason.REQUEST_REJECTED;
+import static com.strgmai.deck.exception.ProviderErrorException.Reason.UNAVAILABLE;
+import static com.strgmai.deck.exception.ProviderErrorException.Reason.UNREADABLE;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Objects.requireNonNullElse;
 import static org.springframework.http.HttpStatus.OK;
@@ -60,7 +65,11 @@ public class ProviderClient {
                     throw providerError(providerResponse);
                 })
                 .build();
-        this.providerChatApi = HttpServiceProxyFactory.builderFor(RestClientAdapter.create(restClient)).build().createClient(ProviderChatApi.class);
+        this.providerChatApi = HttpServiceProxyFactory.builderFor(
+                RestClientAdapter.create(restClient)
+        )
+                .build()
+                .createClient(ProviderChatApi.class);
     }
 
     /**
@@ -78,9 +87,17 @@ public class ProviderClient {
         providerRequest.put("stream", true);
         providerRequest.putObject("stream_options").put("include_usage", true);
         try {
-            final var events = providerChatApi.openChatStream(providerAuthorization, providerRequest.toString());
+            final var events = providerChatApi.openChatStream(
+                    providerAuthorization,
+                    providerRequest.toString()
+            );
             // an empty body is a stream that ended at once, before the completion did
-            return new ProviderChatStream(events == null ? InputStream.nullInputStream() : events, mapper, providerLabel, profile.modelName());
+            return new ProviderChatStream(
+                    events == null ? InputStream.nullInputStream() : events,
+                    mapper,
+                    providerLabel,
+                    profile.modelName()
+            );
         } catch (ResourceAccessException exception) {
             // the connection failure's own message, not the wrapper's; a refused connection's has none, so its name
             final var cause = exception.getCause();
@@ -99,19 +116,24 @@ public class ProviderClient {
         try (var responseBody = providerResponse.getBody()) {
             providerErrorBody = new String(responseBody.readAllBytes(), UTF_8);
         } catch (IOException exception) {
-            return new ProviderErrorException(Reason.UNREADABLE, message, "", null, exception);
+            return new ProviderErrorException(UNREADABLE, message, "", null, exception);
         }
-        return new ProviderErrorException(reason(providerStatus), message, providerErrorBody, providerResponse.getHeaders().getFirst("Retry-After"));
+        return new ProviderErrorException(
+                reason(providerStatus),
+                message,
+                providerErrorBody,
+                providerResponse.getHeaders().getFirst("Retry-After")
+        );
     }
 
     /** What the provider's error status means: retry later, a rejected credential, a rejected request, or anything else. */
     private static Reason reason(final int providerStatus) {
         final var status = HttpStatus.resolve(providerStatus);
-        return status == null ? Reason.UNAVAILABLE : switch (status) {
-            case TOO_MANY_REQUESTS -> Reason.RATE_LIMITED;
-            case UNAUTHORIZED, FORBIDDEN -> Reason.CREDENTIAL_REJECTED;
-            case BAD_REQUEST, NOT_FOUND, UNPROCESSABLE_CONTENT -> Reason.REQUEST_REJECTED;
-            default -> Reason.UNAVAILABLE;
+        return status == null ? UNAVAILABLE : switch (status) {
+            case TOO_MANY_REQUESTS -> RATE_LIMITED;
+            case UNAUTHORIZED, FORBIDDEN -> CREDENTIAL_REJECTED;
+            case BAD_REQUEST, NOT_FOUND, UNPROCESSABLE_CONTENT -> REQUEST_REJECTED;
+            default -> UNAVAILABLE;
         };
     }
 }
