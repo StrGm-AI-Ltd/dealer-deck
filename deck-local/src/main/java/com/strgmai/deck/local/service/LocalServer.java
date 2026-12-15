@@ -29,6 +29,7 @@ import com.strgmai.deck.local.exception.ModelInstanceStartFailedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LeaseSnapshot;
+import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.ModelProfile;
@@ -207,7 +208,7 @@ public class LocalServer extends AbstractDeckServer {
             return leaseOnFreeInstance(profile, sessionRef, freeInstance.get());
         }
         final var placement = capacity.placementFor(needs)
-                .orElseThrow(() -> new LeaseConflictException("No worker has room for " + profile.id(), capacity.leasesInTheWay(needs)));
+                .orElseThrow(() -> refusal(profile, sessionRef, needs));
         // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
         final var lease = registerLease(profile, sessionRef, LOADING);
         final var instance = capacity.reserve(placement, profile.id(), needs.memoryBytes(), lease, now());
@@ -215,6 +216,21 @@ public class LocalServer extends AbstractDeckServer {
                 placement.victims().size());
         Thread.ofVirtual().name("start-" + lease.id()).start(() -> start(instance, placement, profile));
         return lease;
+    }
+
+    /**
+     * The refusal of a lease on {@code profile} that no worker has room for, naming the leases whose end would make room,
+     * and logged, since an operator may ask why. Under the lock.
+     */
+    private LeaseConflictException refusal(
+            final ModelProfile profile,
+            final SessionRef sessionRef,
+            final LocalProfileNeeds needs
+    ) {
+        final var blockers = capacity.leasesInTheWay(needs);
+        log.info("Lease on {} for {} refused: no worker has room for {} bytes with {}; the leases whose end would make room: {}",
+                profile.id(), sessionRef, needs.memoryBytes(), needs.engine(), blockers);
+        return new LeaseConflictException("No worker has room for " + profile.id(), blockers);
     }
 
     /** A lease on a free instance: ready at once if it runs, or once its start finishes. Under the lock. */

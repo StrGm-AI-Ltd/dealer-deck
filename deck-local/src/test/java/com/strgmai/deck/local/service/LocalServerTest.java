@@ -193,7 +193,7 @@ class LocalServerTest {
 
     /** Each board holds one 10 GiB lease: ending one of them makes room, so only one is named (#405). */
     @Test
-    void withNoRoomLeftALeaseIsRefusedNamingTheFewestLeasesInTheWayOnOneBoard() {
+    void withNoRoomLeftALeaseIsRefusedNamingTheFewestLeasesInTheWayOnOneBoard(final CapturedOutput output) {
         final var first = server.acquireLease(LARGE, SESSION_A).lease();
         final var second = server.acquireLease(LARGE, SESSION_B).lease();
         awaitReady(first.id());
@@ -205,6 +205,8 @@ class LocalServerTest {
                 .extracting(exception -> ((LeaseConflictException) exception).blockers())
                 .asInstanceOf(InstanceOfAssertFactories.LIST)
                 .containsExactly(first.id());
+        assertThat(output.getOut()).contains("Lease on " + OTHER_LARGE + " for " + SESSION_C + " refused: no worker has room for "
+                + 10 * GIB + " bytes with LLAMA_CPP; the leases whose end would make room: [" + first.id() + "]");
     }
 
     /** A profile no single board can hold is hidden until #171 splits models, and the log says why, once (#405). */
@@ -567,12 +569,23 @@ class LocalServerTest {
     }
 
     @Test
-    void aStartWhoseAnswerIsLostIsAskedAgain() {
+    void aStartTheWorkerRefusesOnceIsAskedAgain() {
         workers.refuseNextStart(BOARD_1);
 
         awaitReady(server.acquireLease(SMALL, SESSION_A).lease().id());
 
         assertThat(workers.startRequests()).hasSize(1);
+    }
+
+    /** A start the worker made, but whose answer was lost, is asked again; a start is safe to repeat, so one server runs. */
+    @Test
+    void aStartWhoseAnswerIsLostIsAskedAgain() {
+        workers.loseNextStartAnswer(BOARD_1);
+
+        awaitReady(server.acquireLease(SMALL, SESSION_A).lease().id());
+
+        assertThat(workers.startRequests()).hasSize(2);
+        assertThat(workers.runningOn(BOARD_1)).hasSize(1);
     }
 
     @Test

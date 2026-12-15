@@ -72,6 +72,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Set<WorkerId> refusingStarts = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> failingNextLoad = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingNextStart = ConcurrentHashMap.newKeySet();
+    private final Set<WorkerId> losingNextStartAnswer = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> ignoringStops = ConcurrentHashMap.newKeySet();
     private final Set<ModelInstanceId> ignoredStops = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingStops = ConcurrentHashMap.newKeySet();
@@ -149,6 +150,9 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         startRequests.add(startRequest);
         final var server = serversOn(worker.id()).computeIfAbsent(instanceId, id -> new FakeServer(id, startRequest,
                 InferenceServerAddress.of(new IpAddress("192.0.2.11"), nextPort.getAndIncrement())));
+        if (losingNextStartAnswer.remove(worker.id())) {
+            throw new WorkerUnavailableException(worker.name(), "answer lost (simulated)", new IllegalStateException("simulated"));
+        }
         return server.report();
     }
 
@@ -215,6 +219,11 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     void refuseNextStart(final WorkerId workerId) {
         refusingNextStart.add(workerId);
+    }
+
+    /** {@code worker} starts the next inference server it's asked for, but its answer is lost on the way. */
+    void loseNextStartAnswer(final WorkerId workerId) {
+        losingNextStartAnswer.add(workerId);
     }
 
     void ignoreStops(final WorkerId workerId) {
