@@ -79,7 +79,12 @@ public class InferenceServerRegistry implements InferenceServerChats {
         }
     }
 
-    /** The adapter for the chat API that {@code engine}'s inference servers speak. */
+    /**
+     * The adapter for the chat API that {@code engine}'s inference servers speak. The switch has no default on purpose:
+     * it covers every engine, so a new one doesn't compile until it has an adapter, where a default would let it compile
+     * and fail only when a chat arrives. An engine DECK doesn't know never gets here: the database's checks refuse it,
+     * and reading a profile maps its engine onto {@link Engine}.
+     */
     private InferenceServerChatApi chatApiOf(final Engine engine) {
         return switch (engine) {
             case LLAMA_CPP -> openAiCompatibleInferenceServers;
