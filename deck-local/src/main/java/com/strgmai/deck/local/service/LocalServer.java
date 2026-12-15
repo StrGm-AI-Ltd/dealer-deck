@@ -26,6 +26,7 @@ import com.strgmai.deck.local.client.model.InferenceServer;
 import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.local.exception.ModelInstanceStartFailedException;
+import com.strgmai.deck.local.exception.ModelInstanceStopFailedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LeaseSnapshot;
@@ -212,8 +213,8 @@ public class LocalServer extends AbstractDeckServer {
         // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
         final var lease = registerLease(profile, sessionRef, LOADING);
         final var instance = capacity.reserve(placement, profile.id(), needs.memoryBytes(), lease, now());
-        log.info("Lease {} on {} gets a new instance on worker {}, after stopping {} idle ones", lease.id(), profile.id(), placement.worker().name(),
-                placement.victims().size());
+        log.info("Lease {} on {} gets a new instance on worker {}, which first stops {} idle ones", lease.id(), profile.id(),
+                placement.worker().name(), placement.victims().size());
         Thread.ofVirtual().name("start-" + lease.id()).start(() -> start(instance, placement, profile));
         return lease;
     }
@@ -252,19 +253,11 @@ public class LocalServer extends AbstractDeckServer {
         if (!running && !instance.isBusy()) {
             // found starting by reconciliation, with nothing waiting for it: wait for it now
             instance.startWork();
-            final var worker = workerOf(instance);
+            final var worker = capacity.mainWorkerOf(instance);
             Thread.ofVirtual().name("await-" + lease.id()).start(() -> runOrFail(instance, worker, profile, List.of(),
                     () -> awaitRunning(instance, worker, profile)));
         }
         return lease;
-    }
-
-    /** The worker {@code instance}'s MAIN part is on. Under the lock. */
-    private Worker workerOf(final LiveModelInstance instance) {
-        return capacity.workers().stream()
-                .filter(worker -> worker.id().equals(instance.mainWorkerId()))
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("Instance " + instance.id() + " is on worker " + instance.mainWorkerId() + ", which DECK doesn't know"));
     }
 
     /** Makes room, records the new instance, and starts it on its worker: in the background, outside the lock. */
@@ -327,22 +320,24 @@ public class LocalServer extends AbstractDeckServer {
             final Worker worker,
             final ModelProfile profile
     ) {
-        final var deadline = now().plus(localProperties.loadTimeout());
-        while (!markRunningIfItRuns(instance, worker, profile, deadline)) {
+        final var waitingSince = now();
+        while (!markRunningIfItRuns(instance, worker, profile, waitingSince)) {
             pause(localProperties.readinessInterval());
         }
     }
 
     /**
      * Asks {@code worker} once how the instance's inference server is doing. Records it running and returns true if it
-     * runs; returns false while it starts, or its worker doesn't answer, until {@code deadline}; throws otherwise.
+     * runs; returns false while it starts, or its worker doesn't answer, until the load timeout after
+     * {@code waitingSince}; throws otherwise.
      */
     private boolean markRunningIfItRuns(
             final LiveModelInstance instance,
             final Worker worker,
             final ModelProfile profile,
-            final Instant deadline
+            final Instant waitingSince
     ) {
+        final var deadline = waitingSince.plus(localProperties.loadTimeout());
         final Optional<InferenceServer> inferenceServer;
         try {
             inferenceServer = workerPrograms.inferenceServerInstance(worker, instance.id());
@@ -373,6 +368,7 @@ public class LocalServer extends AbstractDeckServer {
                         instance,
                         worker,
                         profile,
+                        waitingSince,
                         requireNonNull(
                                 server.address(),
                                 "a running inference server has an address"
@@ -404,6 +400,7 @@ public class LocalServer extends AbstractDeckServer {
             final LiveModelInstance instance,
             final Worker worker,
             final ModelProfile profile,
+            final Instant waitingSince,
             final InferenceServerAddress address
     ) {
         if (!modelInstanceRepository.markModelInstanceRunning(instance.id(), address)) {
@@ -418,11 +415,12 @@ public class LocalServer extends AbstractDeckServer {
             instance.finishWork();
         }
         log.info(
-                "Instance {} of {} is running on worker {} at {}",
+                "Instance {} of {} is running on worker {} at {}, after {} s of waiting",
                 instance.id(),
                 profile.id(),
                 worker.name(),
-                address
+                address,
+                Duration.between(waitingSince, now()).toSeconds()
         );
     }
 
@@ -432,9 +430,9 @@ public class LocalServer extends AbstractDeckServer {
         log.info("Stopping idle instance {} on worker {} to make room", victim.id(), worker.name());
         workerPrograms.stopInferenceServerInstance(worker, victim.id());
         if (!awaitGone(worker, victim.id())) {
-            throw new IllegalStateException(
-                    "Instance " + victim.id() + " on worker " + worker.name()
-                            + " didn't stop within " + localProperties.stopTimeout()
+            throw new ModelInstanceStopFailedException(
+                    victim.id(),
+                    "worker " + worker.name() + " didn't let it go within " + localProperties.stopTimeout()
             );
         }
         recordGone(victim);
@@ -646,9 +644,9 @@ public class LocalServer extends AbstractDeckServer {
 
     /**
      * Compares DECK's records with what each worker runs, then takes the result as the server's view: at startup, and
-     * every {@code deck.local.reconcile-interval-millis}. A worker that can't answer keeps its records as they are.
+     * every {@code deck.local.reconcile-interval}. A worker that can't answer keeps its records as they are.
      */
-    @Scheduled(fixedDelayString = "${deck.local.reconcile-interval-millis}")
+    @Scheduled(fixedDelayString = "${deck.local.reconcile-interval}")
     public void reconcile() {
         final var workers = workerRepository.workers();
         final var records = modelInstanceRepository.liveModelInstances();
@@ -703,7 +701,7 @@ public class LocalServer extends AbstractDeckServer {
     private void stopOnDisabledWorker(final LiveModelInstance instance) {
         final Worker worker;
         synchronized (lock) {
-            worker = workerOf(instance);
+            worker = capacity.mainWorkerOf(instance);
         }
         log.info("Stopping instance {}: its worker {} is disabled", instance.id(), worker.name());
         if (recordStopping(instance.id())) {
@@ -770,7 +768,9 @@ public class LocalServer extends AbstractDeckServer {
             }
             return;
         }
+        // case null makes the compiler check that every state is handled: one the worker's API adds can't go unhandled
         switch (inferenceServer.state()) {
+            case null -> throw new IllegalStateException("Worker " + worker.name() + " gave no state for inference server " + instanceId);
             case FAILED -> {
                 log.warn("Instance {} failed on worker {}: {}", instanceId, worker.name(), inferenceServer.failure());
                 recordEnd(record);

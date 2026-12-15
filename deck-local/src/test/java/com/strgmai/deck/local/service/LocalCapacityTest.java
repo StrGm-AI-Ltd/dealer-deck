@@ -9,6 +9,7 @@ import static com.strgmai.deck.model.ModelInstanceState.STARTING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LifecycleState;
@@ -98,6 +99,19 @@ class LocalCapacityTest {
 
         assertThat(capacity.freeInstanceOf(SMALL)).map(LiveModelInstance::id).contains(unusedLongest.id());
         assertThat(capacity.freeInstanceOf(new ModelProfileId("boards/other"))).isEmpty();
+    }
+
+    /** An instance's MAIN part is on a worker the view knows; one on a worker it doesn't is a broken invariant. */
+    @Test
+    void anInstancesMainWorkerIsTheOneItsMainPartIsOn() {
+        refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(record(1, SMALL, EARLIER, null)));
+        final var instance = capacity.modelInstances().getFirst();
+
+        assertThat(capacity.mainWorkerOf(instance).id()).isEqualTo(BOARD_1);
+        refresh(List.of(), List.of(record(1, SMALL, EARLIER, null)));
+        assertThatThrownBy(() -> capacity.mainWorkerOf(instance))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("which DECK doesn't know");
     }
 
     /** A lease takes a model already loaded before one still loading, however long that one has been unused (D270). */

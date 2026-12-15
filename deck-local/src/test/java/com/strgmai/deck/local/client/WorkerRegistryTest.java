@@ -57,8 +57,14 @@ class WorkerRegistryTest {
     @TempDir
     private Path directory;
 
-    private final WorkerRegistry registry = new WorkerRegistry(new LocalProperties(Duration.ofSeconds(2), Duration.ofSeconds(2), Duration.ofMillis(10),
-            Duration.ofSeconds(1), Duration.ofSeconds(1)));
+    private final WorkerRegistry registry = new WorkerRegistry(new LocalProperties(
+            Duration.ofSeconds(2),
+            Duration.ofSeconds(2),
+            Duration.ofMillis(10),
+            Duration.ofSeconds(1),
+            Duration.ofSeconds(1),
+            Duration.ofMinutes(10)
+    ));
     private Worker worker;
 
     @BeforeEach
@@ -155,6 +161,7 @@ class WorkerRegistryTest {
         Files.writeString(directory.resolve("board-1.key"), "  \n");
         assertThatThrownBy(() -> registry.inferenceServerInstances(worker))
                 .isInstanceOf(WorkerUnavailableException.class)
-                .hasMessageContaining("is empty");
+                .hasMessageContaining("is empty")
+                .hasNoCause();
     }
 }

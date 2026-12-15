@@ -129,7 +129,7 @@ public class WorkerRegistry implements WorkerPrograms {
             throw new WorkerUnavailableException(worker.name(), "its key file " + worker.keyFile() + " can't be read", exception);
         }
         if (workerKey.isEmpty()) {
-            throw new WorkerUnavailableException(worker.name(), "its key file " + worker.keyFile() + " is empty", new IllegalStateException("empty key file"));
+            throw new WorkerUnavailableException(worker.name(), "its key file " + worker.keyFile() + " is empty");
         }
         return workerKey;
     }

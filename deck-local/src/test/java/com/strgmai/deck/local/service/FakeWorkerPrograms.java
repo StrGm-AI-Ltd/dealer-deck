@@ -90,7 +90,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     private void answerOrThrow(final Worker worker) {
         if (unreachable.contains(worker.id())) {
-            throw new WorkerUnavailableException(worker.name(), "unreachable (simulated)", new IllegalStateException("simulated"));
+            throw new WorkerUnavailableException(worker.name(), "unreachable (simulated)");
         }
         // each question is a moment later: a stopping server's memory frees up
         final var servers = serversOn(worker.id());
@@ -120,7 +120,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         answerOrThrow(worker);
         final var silent = silentCalls.get(worker.id());
         if (silent != null && silent.getAndDecrement() > 0) {
-            throw new WorkerUnavailableException(worker.name(), "no answer (simulated)", new IllegalStateException("simulated"));
+            throw new WorkerUnavailableException(worker.name(), "no answer (simulated)");
         }
         final var server = serversOn(worker.id()).get(instanceId);
         if (server == null) {
@@ -145,13 +145,13 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     ) {
         answerOrThrow(worker);
         if (refusingStarts.contains(worker.id()) || refusingNextStart.remove(worker.id())) {
-            throw new WorkerUnavailableException(worker.name(), "start refused (simulated)", new IllegalStateException("simulated"));
+            throw new WorkerUnavailableException(worker.name(), "start refused (simulated)");
         }
         startRequests.add(startRequest);
         final var server = serversOn(worker.id()).computeIfAbsent(instanceId, id -> new FakeServer(id, startRequest,
                 InferenceServerAddress.of(new IpAddress("192.0.2.11"), nextPort.getAndIncrement())));
         if (losingNextStartAnswer.remove(worker.id())) {
-            throw new WorkerUnavailableException(worker.name(), "answer lost (simulated)", new IllegalStateException("simulated"));
+            throw new WorkerUnavailableException(worker.name(), "answer lost (simulated)");
         }
         return server.report();
     }
@@ -163,7 +163,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     ) {
         answerOrThrow(worker);
         if (refusingStops.contains(worker.id())) {
-            throw new WorkerUnavailableException(worker.name(), "stop refused (simulated)", new IllegalStateException("simulated"));
+            throw new WorkerUnavailableException(worker.name(), "stop refused (simulated)");
         }
         if (ignoringStops.contains(worker.id()) || ignoredStops.contains(instanceId)) {
             return;

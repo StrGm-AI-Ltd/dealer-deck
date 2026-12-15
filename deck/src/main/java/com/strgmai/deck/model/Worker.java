@@ -10,7 +10,7 @@ import java.util.Map;
  * @param address the program's base URL
  * @param keyFile the file the program's key is read from
  * @param memoryBytes the memory its models can use in all, which the deployment sets; its free memory, which changes,
- *        is this less the parts of the instances on it that have a lease
+ *        is this less every instance's part on it, an idle instance's included, which stopping that instance frees
  * @param inferenceKeyFiles for each engine it runs, the file its inference servers' key is read from
  */
 public record Worker(

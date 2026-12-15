@@ -47,7 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest(classes = DeckLocalApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "deck.server-name=boards", "deck.api-key=" + DeckLocalIntegrationTest.DECK_KEY, "deck.local.readiness-interval=20ms",
-        "deck.local.load-timeout=10s", "deck.local.reconcile-interval-millis=600000"})
+        "deck.local.load-timeout=10s", "deck.local.reconcile-interval=10m"})
 @Import(TestDatabaseConfiguration.class)
 class DeckLocalIntegrationTest {
     static final String DECK_KEY = "deck-key";

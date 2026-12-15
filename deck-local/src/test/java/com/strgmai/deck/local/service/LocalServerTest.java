@@ -87,6 +87,8 @@ class LocalServerTest {
     /** Short, so a test that waits one out ends soon: a load here takes a few readiness intervals, a stop at most 50. */
     private static final Duration LOAD_TIMEOUT = Duration.ofMillis(500);
     private static final Duration STOP_TIMEOUT = Duration.ofSeconds(1);
+    /** The tests reconcile when they mean to: nothing schedules it here. */
+    private static final Duration RECONCILE_INTERVAL = Duration.ofMinutes(10);
     private static final long GIB = 1L << 30;
     private static final WorkerId BOARD_1 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1"));
     private static final WorkerId BOARD_2 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2"));
@@ -121,7 +123,8 @@ class LocalServerTest {
                         Duration.ofSeconds(1),
                         readinessInterval,
                         LOAD_TIMEOUT,
-                        STOP_TIMEOUT
+                        STOP_TIMEOUT,
+                        RECONCILE_INTERVAL
                 ),
                 profileRepository,
                 workerRepository,
@@ -143,11 +146,12 @@ class LocalServerTest {
     }
 
     @Test
-    void aLeaseStartsAnInstanceOnTheFirstBoardWithRoomAndIsReadyOnceItRuns() {
+    void aLeaseStartsAnInstanceOnTheFirstBoardWithRoomAndIsReadyOnceItRuns(final CapturedOutput output) {
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
         assertThat(lease.state()).isEqualTo(LOADING);
         awaitReady(lease.id());
+        assertThat(output.getOut()).contains("is running on worker board-1 at 192.0.2.11:20000, after 0 s of waiting");
         assertThat(workers.startRequests()).singleElement()
                 .satisfies(startRequest -> {
                     assertThat(startRequest.role()).isEqualTo(MAIN);
@@ -635,10 +639,11 @@ class LocalServerTest {
 
     /** The next attempt, as DEALER makes one, waits: the idle instance that won't stop keeps its memory (#401). */
     @Test
-    void anIdleInstanceThatWontStopFailsTheLeaseThatNeededItsRoomAndKeepsItsMemory() {
+    void anIdleInstanceThatWontStopFailsTheLeaseThatNeededItsRoomAndKeepsItsMemory(final CapturedOutput output) {
         disable(BOARD_2);
         final var first = server.acquireLease(LARGE, SESSION_A).lease();
         awaitReady(first.id());
+        final var idleId = modelInstanceRepository.liveModelInstances().getFirst().id();
         server.releaseLease(first.id());
         workers.ignoreStops(BOARD_1);
 
@@ -650,6 +655,7 @@ class LocalServerTest {
                 .containsExactly(STOPPING);
         assertThatThrownBy(() -> server.acquireLease(OTHER_LARGE, SESSION_B)).isInstanceOf(LeaseConflictException.class);
         assertThat(workers.startRequests()).hasSize(1);
+        assertThat(output.getOut()).contains("Instance " + idleId + " didn't stop: worker board-1 didn't let it go within");
     }
 
     /** A make-room that fails never reaches its second victim; reconciliation puts it back in line, and it serves again (#404). */

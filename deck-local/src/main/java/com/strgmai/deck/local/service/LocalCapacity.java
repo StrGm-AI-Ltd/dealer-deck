@@ -147,6 +147,14 @@ final class LocalCapacity {
                         .orElse(false));
     }
 
+    /** The worker {@code instance}'s MAIN part is on, which answers its requests. */
+    Worker mainWorkerOf(final LiveModelInstance instance) {
+        return worker(instance.mainWorkerId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "Instance " + instance.id() + " is on worker " + instance.mainWorkerId() + ", which DECK doesn't know"
+                ));
+    }
+
     private Optional<Worker> worker(final WorkerId workerId) {
         return workers.stream()
                 .filter(worker -> worker.id().equals(workerId))

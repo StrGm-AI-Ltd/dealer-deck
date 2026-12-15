@@ -7,6 +7,14 @@ import com.strgmai.deck.model.WorkerName;
  * answered outside worker.yaml; or the worker's key couldn't be read.
  */
 public class WorkerUnavailableException extends RuntimeException {
+    /** One the LOCAL server found itself, with no failure behind it to give as its cause. */
+    public WorkerUnavailableException(
+            final WorkerName workerName,
+            final String reason
+    ) {
+        super("Worker " + workerName + " is unavailable: " + reason);
+    }
+
     public WorkerUnavailableException(
             final WorkerName workerName,
             final String reason,
