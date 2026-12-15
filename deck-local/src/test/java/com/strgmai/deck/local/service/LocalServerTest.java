@@ -1028,6 +1028,23 @@ class LocalServerTest {
         assertThat(workers.stopped()).containsExactly(unknown);
     }
 
+    /** The end of a gone instance that can't be recorded is left for the next reconciliation, which records it (#409). */
+    @Test
+    void aGoneInstanceWhoseEndCantBeRecordedIsRecordedNextTime(final CapturedOutput output) {
+        modelInstanceRepository = new FailingFirstMove(STARTING, STOPPED);
+        server = newServer();
+        final var instanceId = recordInstance(STARTING);
+
+        server.reconcile();
+
+        assertThat(output.getOut()).contains(
+                "Instance " + instanceId + "'s end couldn't be recorded; the next reconciliation tries again"
+        );
+        assertThat(stateOf(instanceId)).isEqualTo(STARTING);
+        server.reconcile();
+        assertThat(stateOf(instanceId)).isEqualTo(STOPPED);
+    }
+
     /** A worker that stops answering is logged once, with the reason, and once when it answers again: not at every run (#409). */
     @Test
     void aWorkerThatStopsAnsweringIsLoggedOnceEachWay(final CapturedOutput output) {
