@@ -8,7 +8,7 @@ import static org.mockito.Mockito.when;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.repository.ModelProfileRepository;
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.TokenPrices;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -36,8 +36,8 @@ class ProfileOfferCheckTest {
 
     @Test
     void aServerThatOffersAProfileDoesnt(final CapturedOutput output) {
-        final var small = new ModelProfile(new ProfileId("small-a"), new ModelName("stub/small-a"), 32768, null, null,
-                new ModelName("stub/small-a"), TokenPrices.NONE);
+        final var small = new ModelProfile(new ModelProfileId("small-a"), new ModelName("stub/small-a"), 32768, null, null,
+                new ModelName("stub/small-a"), TokenPrices.NONE, null);
         when(modelProfileRepository.profilesOnOffer(any())).thenReturn(List.of(small));
 
         profileOfferCheck.run(new DefaultApplicationArguments());

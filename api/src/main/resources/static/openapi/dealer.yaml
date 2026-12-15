@@ -280,7 +280,7 @@ components:
         profile_id:
           nullable: true
           allOf:
-            - $ref: 'common.yaml#/components/schemas/ProfileId'
+            - $ref: 'common.yaml#/components/schemas/ModelProfileId'
         lease_id:
           nullable: true
           allOf:
@@ -333,7 +333,7 @@ components:
         profile_id:
           nullable: true
           allOf:
-            - $ref: 'common.yaml#/components/schemas/ProfileId'
+            - $ref: 'common.yaml#/components/schemas/ModelProfileId'
         by_client:
           $ref: 'common.yaml#/components/schemas/ClientName'
         reason:

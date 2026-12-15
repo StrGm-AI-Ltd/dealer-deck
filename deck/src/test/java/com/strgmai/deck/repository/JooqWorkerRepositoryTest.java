@@ -10,6 +10,7 @@ import com.strgmai.deck.model.LifecycleState;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
+import com.strgmai.types.MemoryBytes;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.Map;
@@ -19,12 +20,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** The LOCAL server's workers, as the deployment's migrations insert them, on a real PostgreSQL. */
-class WorkerRepositoryTest {
+class JooqWorkerRepositoryTest {
     private static final UUID BOARD_1_ID = UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1");
     private static final UUID BOARD_2_ID = UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2");
     private static final long BOARD_MEMORY = 15_032_385_536L;
 
-    private final WorkerRepository repository = new WorkerRepository(TestDatabase.dslContext());
+    private final WorkerRepository repository = new JooqWorkerRepository(TestDatabase.dslContext());
 
     @BeforeEach
     void startFromAnEmptyDatabase() {
@@ -43,11 +44,24 @@ class WorkerRepositoryTest {
         insertEngine(BOARD_1_ID, "LLAMA_CPP");
 
         assertThat(repository.workers()).containsExactly(
-                new Worker(new WorkerId(BOARD_1_ID), new WorkerName("board-1"), URI.create("http://192.0.2.11:8083"),
-                        Path.of("/etc/deck/board-1.key"), BOARD_MEMORY, LifecycleState.ACTIVE,
-                        Map.of(Engine.LLAMA_CPP, Path.of("/etc/deck/board-1-llama-cpp.key"))),
-                new Worker(new WorkerId(BOARD_2_ID), new WorkerName("board-2"), URI.create("http://192.0.2.11:8083"),
-                        Path.of("/etc/deck/board-2.key"), BOARD_MEMORY, LifecycleState.DISABLED, Map.of()));
+                new Worker(
+                        new WorkerId(BOARD_1_ID),
+                        new WorkerName("board-1"),
+                        URI.create("http://192.0.2.11:8083"),
+                        Path.of("/etc/deck/board-1.key"),
+                        new MemoryBytes(BOARD_MEMORY),
+                        LifecycleState.ACTIVE,
+                        Map.of(Engine.LLAMA_CPP, Path.of("/etc/deck/board-1-llama-cpp.key"))
+                ),
+                new Worker(
+                        new WorkerId(BOARD_2_ID),
+                        new WorkerName("board-2"),
+                        URI.create("http://192.0.2.11:8083"),
+                        Path.of("/etc/deck/board-2.key"),
+                        new MemoryBytes(BOARD_MEMORY),
+                        LifecycleState.DISABLED,
+                        Map.of()
+                ));
     }
 
     @Test

@@ -63,7 +63,7 @@ paths:
             Only the leases on this profile. A filter, not a reference: a profile id this server doesn't serve
             matches no leases, so the list is empty.
           schema:
-            $ref: 'common.yaml#/components/schemas/ProfileId'
+            $ref: 'common.yaml#/components/schemas/ModelProfileId'
           example: small-a
         - name: sessionRef
           in: query
@@ -743,7 +743,7 @@ components:
       required: [profileId, leases]
       properties:
         profileId:
-          $ref: 'common.yaml#/components/schemas/ProfileId'
+          $ref: 'common.yaml#/components/schemas/ModelProfileId'
         leases:
           type: integer
           minimum: 1
@@ -807,7 +807,7 @@ components:
       required: [id, model, provider, contextWindow, quantization, readiness, loadingTimeMs, limitations, prices, maxLeases, activeLeases, speeds]
       properties:
         id:
-          $ref: 'common.yaml#/components/schemas/ProfileId'
+          $ref: 'common.yaml#/components/schemas/ModelProfileId'
         model:
           $ref: 'common.yaml#/components/schemas/ModelName'
         provider:
@@ -891,7 +891,7 @@ components:
       required: [profileId, sessionRef]
       properties:
         profileId:
-          $ref: 'common.yaml#/components/schemas/ProfileId'
+          $ref: 'common.yaml#/components/schemas/ModelProfileId'
         sessionRef:
           $ref: 'common.yaml#/components/schemas/SessionRef'
     Usage:
@@ -921,7 +921,7 @@ components:
         id:
           $ref: 'common.yaml#/components/schemas/LeaseId'
         profileId:
-          $ref: 'common.yaml#/components/schemas/ProfileId'
+          $ref: 'common.yaml#/components/schemas/ModelProfileId'
         sessionRef:
           $ref: 'common.yaml#/components/schemas/SessionRef'
         state:

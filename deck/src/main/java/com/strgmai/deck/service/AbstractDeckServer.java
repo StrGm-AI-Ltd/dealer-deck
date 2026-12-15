@@ -12,7 +12,7 @@ import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LeaseSnapshot;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.types.LeaseId;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -71,7 +71,7 @@ public abstract class AbstractDeckServer implements DeckServer {
     }
 
     /** The ids of the active leases on {@code profileId}. */
-    protected List<LeaseId> activeLeaseIds(final ProfileId profileId) {
+    protected List<LeaseId> activeLeaseIds(final ModelProfileId profileId) {
         synchronized (lock) {
             return leases.values().stream()
                     .filter(leaseRecord -> leaseRecord.active() && leaseRecord.profileId().equals(profileId))
@@ -152,7 +152,7 @@ public abstract class AbstractDeckServer implements DeckServer {
      */
     @Override
     public final LeaseAcquisition acquireLease(
-            final ProfileId profileId,
+            final ModelProfileId profileId,
             final SessionRef sessionRef
     ) {
         final var profile = profileOnOffer(profileId);
@@ -172,7 +172,7 @@ public abstract class AbstractDeckServer implements DeckServer {
      * for I/O inside {@code synchronized} keeps its carrier thread, and every request waiting for the lock would wait
      * for the database too.
      */
-    protected abstract ModelProfile profileOnOffer(ProfileId profileId);
+    protected abstract ModelProfile profileOnOffer(ModelProfileId profileId);
 
     /**
      * Grants a new lease on {@code profile} with {@link #registerLease}, or throws if it has no capacity. Runs under the
@@ -189,7 +189,7 @@ public abstract class AbstractDeckServer implements DeckServer {
 
     @Override
     public List<LeaseSnapshot> leases(
-            final @Nullable ProfileId profileId,
+            final @Nullable ModelProfileId profileId,
             final @Nullable SessionRef sessionRef
     ) {
         synchronized (lock) {

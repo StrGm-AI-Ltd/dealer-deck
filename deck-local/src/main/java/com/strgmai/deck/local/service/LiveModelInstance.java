@@ -1,0 +1,192 @@
+package com.strgmai.deck.local.service;
+
+import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
+import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
+import static java.util.Objects.requireNonNullElse;
+
+import com.strgmai.deck.model.LeaseRecord;
+import com.strgmai.deck.model.ModelInstance;
+import com.strgmai.deck.model.ModelInstancePart;
+import com.strgmai.deck.model.ModelInstanceState;
+import com.strgmai.deck.model.WorkerId;
+import com.strgmai.types.LeaseId;
+import com.strgmai.types.ModelInstanceId;
+import com.strgmai.types.ModelProfileId;
+import java.time.Instant;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A model instance as the LOCAL server knows it while it runs: its record's state, the lease using it, and whether a
+ * start or a stop is under way. Every change to it is numbered, so reconciliation can tell whether it changed after the
+ * records were read. Not thread-safe: the server's lock guards its state, its lease and its flag, as it guards the
+ * leases. Its id, profile and parts are final, set when it's made, so they're read without the lock.
+ */
+final class LiveModelInstance {
+    private final ChangeCounter changeCounter;
+    private final ModelProfileId profileId;
+    private final List<ModelInstancePart> parts;
+    private final ModelInstanceId id;
+    private ModelInstanceState state;
+    private @Nullable LeaseRecord lease;
+    private Instant lastUsedAt;
+    /** A start or a stop is under way, so reconciliation leaves the instance to it. */
+    private boolean busy;
+    /** The number of its latest change. */
+    private long lastChange;
+
+    private LiveModelInstance(
+            final ChangeCounter changeCounter,
+            final ModelInstanceId id,
+            final ModelProfileId profileId,
+            final List<ModelInstancePart> parts,
+            final ModelInstanceState state,
+            final Instant lastUsedAt,
+            final boolean busy
+    ) {
+        this.changeCounter = changeCounter;
+        this.id = id;
+        this.profileId = profileId;
+        this.parts = List.copyOf(parts);
+        this.state = state;
+        this.lastUsedAt = lastUsedAt;
+        this.busy = busy;
+        this.lastChange = changeCounter.next();
+    }
+
+    /**
+     * New instance {@code instanceId} for {@code lease}, before its record exists: busy, since its start is under way. DECK
+     * chooses its id, so reconciliation knows it from the start.
+     */
+    static LiveModelInstance planned(
+            final ChangeCounter changeCounter,
+            final ModelInstanceId instanceId,
+            final ModelProfileId profileId,
+            final ModelInstancePart part,
+            final LeaseRecord lease,
+            final Instant now
+    ) {
+        final var instance = new LiveModelInstance(
+                changeCounter,
+                instanceId,
+                profileId,
+                List.of(part),
+                PLANNED,
+                now,
+                true
+        );
+        instance.lease = lease;
+        return instance;
+    }
+
+    /**
+     * An instance from its record, with no lease: leases don't outlive the server (#103). One never used counts as last
+     * used when it was created.
+     */
+    static LiveModelInstance fromRecord(
+            final ChangeCounter changeCounter,
+            final ModelInstance modelInstance
+    ) {
+        final var lastUsedAt = requireNonNullElse(modelInstance.lastUsedAt(), modelInstance.createdAt());
+        return new LiveModelInstance(
+                changeCounter,
+                modelInstance.id(),
+                modelInstance.profileId(),
+                modelInstance.parts(),
+                modelInstance.state(),
+                lastUsedAt,
+                false
+        );
+    }
+
+    ModelInstanceId id() {
+        return id;
+    }
+
+    ModelProfileId profileId() {
+        return profileId;
+    }
+
+    ModelInstanceState state() {
+        return state;
+    }
+
+    @Nullable LeaseRecord lease() {
+        return lease;
+    }
+
+    boolean isLeasedBy(final LeaseId leaseId) {
+        return lease != null && lease.id().equals(leaseId);
+    }
+
+    Instant lastUsedAt() {
+        return lastUsedAt;
+    }
+
+    boolean isBusy() {
+        return busy;
+    }
+
+    List<ModelInstancePart> parts() {
+        return parts;
+    }
+
+    /** The worker its MAIN part is on, which answers requests. */
+    WorkerId mainWorkerId() {
+        return parts.getFirst().workerId();
+    }
+
+    /** The memory it takes on {@code workerId}: its part there, if it has one. */
+    long memoryOn(final WorkerId workerId) {
+        return parts.stream()
+                .filter(part -> part.workerId().equals(workerId))
+                .mapToLong(part -> part.memoryBytes().value())
+                .sum();
+    }
+
+    /** Whether a new lease on its profile may use it: it serves no lease, and its state can serve one. */
+    boolean isFree() {
+        return lease == null && state.canServe();
+    }
+
+    /** Whether it may be stopped to make room: it serves no lease, nothing else is under way, and its state can stop. */
+    boolean isIdle() {
+        return lease == null && !busy && state.canMoveTo(STOPPING);
+    }
+
+    /** Whether it has changed since change number {@code change}: after reconciliation read the records, say. */
+    boolean changedSince(final long change) {
+        return lastChange > change;
+    }
+
+    void attach(final LeaseRecord newLease) {
+        lease = newLease;
+        changed();
+    }
+
+    /** Its lease has ended: it goes on running, for the next lease on its profile. */
+    void detach(final Instant now) {
+        lease = null;
+        lastUsedAt = now;
+        changed();
+    }
+
+    void setState(final ModelInstanceState newState) {
+        state = newState;
+        changed();
+    }
+
+    void startWork() {
+        busy = true;
+        changed();
+    }
+
+    void finishWork() {
+        busy = false;
+        changed();
+    }
+
+    private void changed() {
+        lastChange = changeCounter.next();
+    }
+}

@@ -1,20 +1,25 @@
 plugins {
-    id 'java-library'
+    id 'java'
+    id 'org.springframework.boot'
     id 'io.spring.dependency-management'
 }
 
-dependencyManagement {
-    imports {
-        mavenBom 'org.springframework.boot:spring-boot-dependencies:4.1.3'
-    }
+// DECK's LOCAL server, which runs models on its workers' boards (#160): it places an instance for each lease on a board
+// with room, starts and stops it through the board's worker program (worker.yaml), and reconciles its records with what
+// each worker runs, at startup and on a timer. Its client of the workers' programs is in the client package.
+dependencies {
+    implementation project(':deck')
+    implementation 'tools.jackson.core:jackson-databind'
+    testImplementation testFixtures(project(':api'))
+    testImplementation testFixtures(project(':deck'))
 }
 
-// DECK's LOCAL server, which runs models on its workers' boards (#160). So far, its client of the workers' program
-// (worker.yaml): one WorkerClient per worker, with the program's features as Java methods, built on the HTTP interfaces
-// generated from the document (the api module).
-dependencies {
-    api project(':api')
-    implementation 'tools.jackson.core:jackson-databind'
-    implementation 'org.slf4j:slf4j-api'
-    testImplementation testFixtures(project(':api'))
+def postgresImage = rootProject.postgresImage
+tasks.named('test') {
+    systemProperty 'deck.test.postgres-image', postgresImage
 }
+pitest {
+    jvmArgs = ["-Ddeck.test.postgres-image=${postgresImage}".toString()]
+}
+
+bootJar { archiveFileName = 'deck-local.jar' }

@@ -14,7 +14,7 @@ import com.strgmai.deck.openai.config.UpstreamProperties;
 import com.strgmai.deck.openai.model.UpstreamSettings;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.TokenPrices;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import java.io.IOException;
@@ -39,8 +39,8 @@ class ProviderClientTest {
         final var nebius = new UpstreamSettings(ServerType.EXTERNAL, "nebius", URI.create(PROVIDER.baseUrl() + "/v1"));
         final var providerClient = new ProviderClient(nebius, new UpstreamProperties(2, 1), JSON);
         final var chatRequest = ChatRequest.parse("{\"stream\": true, \"messages\": []}", JSON);
-        final var qwen = new ModelProfile(new ProfileId("nebius/Qwen3"), new ModelName("Qwen3"), 32768, null, null, new ModelName("Qwen/Qwen3"),
-                TokenPrices.NONE);
+        final var qwen = new ModelProfile(new ModelProfileId("nebius/Qwen3"), new ModelName("Qwen3"), 32768, null, null, new ModelName("Qwen/Qwen3"),
+                TokenPrices.NONE, null);
         assertThatThrownBy(() -> providerClient.openChatStream("Bearer key", qwen, chatRequest))
                 .isInstanceOfSatisfying(ProviderErrorException.class, error -> {
                     assertThat(error.reason()).isEqualTo(Reason.UNREADABLE);

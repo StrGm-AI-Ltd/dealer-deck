@@ -1,0 +1,31 @@
+package com.strgmai.deck.local.service;
+
+import com.strgmai.deck.local.client.model.InferenceServer;
+import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
+import com.strgmai.deck.local.exception.WorkerUnavailableException;
+import com.strgmai.deck.model.Worker;
+import com.strgmai.types.ModelInstanceId;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * What the LOCAL server asks of its workers' programs. Each method throws {@link WorkerUnavailableException} when the
+ * worker can't answer.
+ */
+public interface WorkerPrograms {
+    /** Every inference server {@code worker} runs, starting or stopping. */
+    List<InferenceServer> inferenceServerInstances(Worker worker);
+
+    /** The inference server {@code worker} runs for model instance {@code instanceId}, if it runs one. */
+    Optional<InferenceServer> inferenceServerInstance(Worker worker, ModelInstanceId instanceId);
+
+    /** Starts an inference server on {@code worker} for model instance {@code instanceId}, without waiting for it to load. */
+    InferenceServer startInferenceServerInstance(
+            Worker worker,
+            ModelInstanceId instanceId,
+            InferenceServerStartRequest startRequest
+    );
+
+    /** Stops {@code worker}'s inference server for model instance {@code instanceId}, if it runs one, without waiting. */
+    void stopInferenceServerInstance(Worker worker, ModelInstanceId instanceId);
+}

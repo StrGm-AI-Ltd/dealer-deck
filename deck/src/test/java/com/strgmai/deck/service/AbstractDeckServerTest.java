@@ -17,7 +17,7 @@ import com.strgmai.deck.model.ServerState;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.ServerName;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.TokenPrices;
@@ -30,12 +30,12 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** The lease store both DECK servers share, through a server that grants every lease, loading. */
 class AbstractDeckServerTest {
-    private static final ProfileId SMALL = new ProfileId("small-a");
-    private static final ProfileId LARGE = new ProfileId("large");
+    private static final ModelProfileId SMALL = new ModelProfileId("small-a");
+    private static final ModelProfileId LARGE = new ModelProfileId("large");
     private static final SessionRef SESSION = new SessionRef("agent-a/s-1");
     private static final SessionRef OTHER_SESSION = new SessionRef("agent-b/s-1");
     private static final int RECENT_LEASES = 2;
-    private static final Map<ProfileId, ModelProfile> PROFILES = Map.of(SMALL, profile(SMALL, new TokenPrices(1.0, 0, 0)),
+    private static final Map<ModelProfileId, ModelProfile> PROFILES = Map.of(SMALL, profile(SMALL, new TokenPrices(1.0, 0, 0)),
             LARGE, profile(LARGE, new TokenPrices(3.0, 0, 0)));
 
     private final GrantingServer server = new GrantingServer();
@@ -58,7 +58,7 @@ class AbstractDeckServerTest {
         assertThat(server.lockHeldWhileReadingProfile).containsExactly(false);
         assertThat(server.grantedLeaseRecords.getFirst().profile()).isEqualTo(PROFILES.get(SMALL));
 
-        assertThatThrownBy(() -> server.acquireLease(new ProfileId("unknown"), SESSION)).isInstanceOf(UnknownProfileException.class);
+        assertThatThrownBy(() -> server.acquireLease(new ModelProfileId("unknown"), SESSION)).isInstanceOf(UnknownProfileException.class);
         assertThat(server.grantedLeaseRecords).hasSize(1);
     }
 
@@ -149,8 +149,8 @@ class AbstractDeckServerTest {
         assertThat(server.spendUsd()).isCloseTo(1.0 + 3.0 + 1.0, within(1e-9));
     }
 
-    private static ModelProfile profile(final ProfileId profileId, final TokenPrices prices) {
-        return new ModelProfile(profileId, new ModelName(profileId.value()), 32768, null, null, new ModelName(profileId.value()), prices);
+    private static ModelProfile profile(final ModelProfileId profileId, final TokenPrices prices) {
+        return new ModelProfile(profileId, new ModelName(profileId.value()), 32768, null, null, new ModelName(profileId.value()), prices, null);
     }
 
     private static List<LeaseId> ids(final List<LeaseSnapshot> leases) {
@@ -171,7 +171,7 @@ class AbstractDeckServerTest {
         final List<Boolean> lockHeldWhileReadingProfile = new ArrayList<>();
 
         @Override
-        protected ModelProfile profileOnOffer(final ProfileId profileId) {
+        protected ModelProfile profileOnOffer(final ModelProfileId profileId) {
             lockHeldWhileReadingProfile.add(Thread.holdsLock(lock));
             final var profile = PROFILES.get(profileId);
             if (profile == null) {

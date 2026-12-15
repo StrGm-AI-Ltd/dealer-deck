@@ -1,5 +1,7 @@
 package com.strgmai.worker.service;
 
+import static com.strgmai.util.Nulls.mapNullable;
+
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.IpAddress;
@@ -92,6 +94,14 @@ final class InstanceRecord {
 
     /** The instance as the worker keeps it between runs. */
     StoredInstance stored() {
-        return new StoredInstance(id, request, port, process == null ? null : process.pid(), state, failure, createdAt);
+        return new StoredInstance(
+                id,
+                request,
+                port,
+                mapNullable(process, InferenceServerProcess::pid),
+                state,
+                failure,
+                createdAt
+        );
     }
 }

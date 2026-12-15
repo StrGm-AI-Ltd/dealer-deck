@@ -1,5 +1,6 @@
 package com.strgmai.deck.model;
 
+import com.strgmai.types.MemoryBytes;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.Map;
@@ -10,7 +11,7 @@ import java.util.Map;
  * @param address the program's base URL
  * @param keyFile the file the program's key is read from
  * @param memoryBytes the memory its models can use in all, which the deployment sets; its free memory, which changes,
- *        is this less the parts of the instances on it that have a lease
+ *        is this less every instance's part on it, an idle instance's included, which stopping that instance frees
  * @param inferenceKeyFiles for each engine it runs, the file its inference servers' key is read from
  */
 public record Worker(
@@ -18,12 +19,20 @@ public record Worker(
         WorkerName name,
         URI address,
         Path keyFile,
-        long memoryBytes,
+        MemoryBytes memoryBytes,
         LifecycleState state,
         Map<Engine, Path> inferenceKeyFiles
 ) {
     public Worker {
         inferenceKeyFiles = Map.copyOf(inferenceKeyFiles);
+    }
+
+    /**
+     * Whether it could hold an instance that needs {@code needs} on its own: it may take new instances of the engine, and
+     * has that much memory in all.
+     */
+    public boolean couldHold(final LocalProfileNeeds needs) {
+        return runs(needs.engine()) && memoryBytes.value() >= needs.memoryBytes().value();
     }
 
     /** Whether it may take new instances of a profile that needs {@code engine}. */

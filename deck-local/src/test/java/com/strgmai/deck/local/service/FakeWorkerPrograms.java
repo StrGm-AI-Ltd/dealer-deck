@@ -1,0 +1,280 @@
+package com.strgmai.deck.local.service;
+
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static com.strgmai.worker.api.model.InstanceState.FAILED;
+import static com.strgmai.worker.api.model.InstanceState.RUNNING;
+import static com.strgmai.worker.api.model.InstanceState.STARTING;
+import static com.strgmai.worker.api.model.InstanceState.STOPPING;
+
+import com.strgmai.deck.local.client.model.InferenceServer;
+import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
+import com.strgmai.deck.local.exception.WorkerUnavailableException;
+import com.strgmai.deck.model.Worker;
+import com.strgmai.deck.model.WorkerId;
+import com.strgmai.types.InferenceServerAddress;
+import com.strgmai.types.IpAddress;
+import com.strgmai.types.ModelInstanceId;
+import com.strgmai.types.Share;
+import com.strgmai.types.WorkerModelName;
+import com.strgmai.worker.api.model.InstanceState;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Workers' programs, simulated: an inference server a test starts loads after {@link #pollsToLoad} questions about it,
+ * then runs at a port of its own; a stopped one is stopping for {@link #pollsToStop} more questions, as a real worker's
+ * is until its memory is free, then it's gone. A test can make a worker unreachable, its starts fail,
+ * or the next load fail.
+ */
+final class FakeWorkerPrograms implements WorkerPrograms {
+    static final Instant CREATED_AT = Instant.parse("2026-12-12T12:00:00Z");
+    private static final int FIRST_PORT = 20000;
+
+    /** A simulated inference server: its start request, its state, and how many questions it has had while loading. */
+    private static final class FakeServer {
+        private final ModelInstanceId instanceId;
+        private final InferenceServerStartRequest startRequest;
+        private final InferenceServerAddress address;
+        private InstanceState state = STARTING;
+        private @Nullable String failure;
+        private int polls;
+        /** How many more questions it's stopping for before it's gone; negative while it isn't being stopped. */
+        private int questionsUntilGone = -1;
+
+        private FakeServer(
+                final ModelInstanceId instanceId,
+                final InferenceServerStartRequest startRequest,
+                final InferenceServerAddress address
+        ) {
+            this.instanceId = instanceId;
+            this.startRequest = startRequest;
+            this.address = address;
+        }
+
+        private InferenceServer report() {
+            return new InferenceServer(instanceId, startRequest.role(), startRequest.model(), startRequest.share(), state,
+                    state == RUNNING ? address : null, failure, CREATED_AT);
+        }
+    }
+
+    private final Map<WorkerId, Map<ModelInstanceId, FakeServer>> serversByWorker = new ConcurrentHashMap<>();
+    private final Set<WorkerId> unreachable = ConcurrentHashMap.newKeySet();
+    private final Set<WorkerId> refusingStarts = ConcurrentHashMap.newKeySet();
+    private final Set<WorkerId> failingNextLoad = ConcurrentHashMap.newKeySet();
+    private final Set<WorkerId> refusingNextStart = ConcurrentHashMap.newKeySet();
+    private final Set<WorkerId> losingNextStartAnswer = ConcurrentHashMap.newKeySet();
+    private final Set<WorkerId> ignoringStops = ConcurrentHashMap.newKeySet();
+    private final Set<ModelInstanceId> ignoredStops = ConcurrentHashMap.newKeySet();
+    private final Set<WorkerId> refusingStops = ConcurrentHashMap.newKeySet();
+    private final Map<WorkerId, Runnable> beforeNextList = new ConcurrentHashMap<>();
+    private final Map<WorkerId, AtomicInteger> silentCalls = new ConcurrentHashMap<>();
+    private final List<InferenceServerStartRequest> startRequests = new CopyOnWriteArrayList<>();
+    private final List<ModelInstanceId> stopped = new CopyOnWriteArrayList<>();
+    private final AtomicInteger nextPort = new AtomicInteger(FIRST_PORT);
+    volatile int pollsToLoad = 1;
+    volatile int pollsToStop = 1;
+
+    private Map<ModelInstanceId, FakeServer> serversOn(final WorkerId workerId) {
+        return serversByWorker.computeIfAbsent(workerId, id -> new LinkedHashMap<>());
+    }
+
+    private void answerOrThrow(final Worker worker) {
+        if (unreachable.contains(worker.id())) {
+            throw new WorkerUnavailableException(worker.name(), "unreachable (simulated)");
+        }
+        // each question is a moment later: a stopping server's memory frees up
+        final var servers = serversOn(worker.id());
+        servers.values().removeIf(server -> server.questionsUntilGone == 0);
+        servers.values().stream()
+                .filter(server -> server.questionsUntilGone > 0)
+                .forEach(server -> server.questionsUntilGone--);
+    }
+
+    @Override
+    public synchronized List<InferenceServer> inferenceServerInstances(final Worker worker) {
+        final var action = beforeNextList.remove(worker.id());
+        if (action != null) {
+            action.run();
+        }
+        answerOrThrow(worker);
+        return serversOn(worker.id()).values().stream()
+                .map(FakeServer::report)
+                .toList();
+    }
+
+    @Override
+    public synchronized Optional<InferenceServer> inferenceServerInstance(
+            final Worker worker,
+            final ModelInstanceId instanceId
+    ) {
+        answerOrThrow(worker);
+        final var silent = silentCalls.get(worker.id());
+        if (silent != null && silent.getAndDecrement() > 0) {
+            throw new WorkerUnavailableException(worker.name(), "no answer (simulated)");
+        }
+        final var server = serversOn(worker.id()).get(instanceId);
+        if (server == null) {
+            return Optional.empty();
+        }
+        if (server.state == STARTING && ++server.polls >= pollsToLoad) {
+            if (failingNextLoad.remove(worker.id())) {
+                server.state = FAILED;
+                server.failure = "The inference server stopped with exit code 137";
+            } else {
+                server.state = RUNNING;
+            }
+        }
+        return Optional.of(server.report());
+    }
+
+    @Override
+    public synchronized InferenceServer startInferenceServerInstance(
+            final Worker worker,
+            final ModelInstanceId instanceId,
+            final InferenceServerStartRequest startRequest
+    ) {
+        answerOrThrow(worker);
+        if (refusingStarts.contains(worker.id()) || refusingNextStart.remove(worker.id())) {
+            throw new WorkerUnavailableException(worker.name(), "start refused (simulated)");
+        }
+        startRequests.add(startRequest);
+        final var server = serversOn(worker.id()).computeIfAbsent(instanceId, id -> new FakeServer(id, startRequest,
+                InferenceServerAddress.of(new IpAddress("192.0.2.11"), nextPort.getAndIncrement())));
+        if (losingNextStartAnswer.remove(worker.id())) {
+            throw new WorkerUnavailableException(worker.name(), "answer lost (simulated)");
+        }
+        return server.report();
+    }
+
+    @Override
+    public synchronized void stopInferenceServerInstance(
+            final Worker worker,
+            final ModelInstanceId instanceId
+    ) {
+        answerOrThrow(worker);
+        if (refusingStops.contains(worker.id())) {
+            throw new WorkerUnavailableException(worker.name(), "stop refused (simulated)");
+        }
+        if (ignoringStops.contains(worker.id()) || ignoredStops.contains(instanceId)) {
+            return;
+        }
+        final var server = serversOn(worker.id()).get(instanceId);
+        // stopping a stopping server again changes nothing, as worker.yaml says
+        if (server != null && server.questionsUntilGone < 0) {
+            server.state = STOPPING;
+            server.failure = null;
+            server.questionsUntilGone = pollsToStop;
+            stopped.add(instanceId);
+        }
+    }
+
+    /** An inference server already on {@code worker}, as if started before: running, or in {@code state}. */
+    synchronized void runs(
+            final WorkerId workerId,
+            final ModelInstanceId instanceId,
+            final InstanceState state
+    ) {
+        final var server = new FakeServer(instanceId, new InferenceServerStartRequest(MAIN, new WorkerModelName("qwen3-8b"), 32768,
+                Share.WHOLE, List.of()), InferenceServerAddress.of(new IpAddress("192.0.2.11"), nextPort.getAndIncrement()));
+        server.state = state;
+        if (state == FAILED) {
+            server.failure = "The inference server stopped with exit code 137";
+        }
+        serversOn(workerId).put(instanceId, server);
+    }
+
+    /** The inference servers {@code worker} runs that aren't being stopped. */
+    synchronized Set<ModelInstanceId> runningOn(final WorkerId workerId) {
+        final Set<ModelInstanceId> running = new HashSet<>();
+        serversOn(workerId).forEach((instanceId, server) -> {
+            if (server.state != STOPPING) {
+                running.add(instanceId);
+            }
+        });
+        return running;
+    }
+
+    /** {@code worker}'s inference server for {@code instanceId} is gone at once, with no stop: it crashed. */
+    synchronized void crashes(final WorkerId workerId, final ModelInstanceId instanceId) {
+        serversOn(workerId).remove(instanceId);
+    }
+
+    /** {@code worker}'s own decision: its inference server for {@code instanceId} is stopping. */
+    synchronized void stopsByItself(final WorkerId workerId, final ModelInstanceId instanceId) {
+        final var server = serversOn(workerId).get(instanceId);
+        if (server != null) {
+            server.state = STOPPING;
+        }
+    }
+
+    void refuseNextStart(final WorkerId workerId) {
+        refusingNextStart.add(workerId);
+    }
+
+    /** {@code worker} starts the next inference server it's asked for, but its answer is lost on the way. */
+    void loseNextStartAnswer(final WorkerId workerId) {
+        losingNextStartAnswer.add(workerId);
+    }
+
+    void ignoreStops(final WorkerId workerId) {
+        ignoringStops.add(workerId);
+    }
+
+    /** Stops of {@code instanceId}'s inference server are answered, but nothing stops. */
+    void ignoreStopsOf(final ModelInstanceId instanceId) {
+        ignoredStops.add(instanceId);
+    }
+
+    /** {@code worker} answers every question but a stop, which fails as if the worker had gone. */
+    void refuseStops(final WorkerId workerId) {
+        refusingStops.add(workerId);
+    }
+
+    void allowStops(final WorkerId workerId) {
+        refusingStops.remove(workerId);
+    }
+
+    /** Runs {@code action} when {@code worker} is next asked for its inference servers, before it answers. */
+    void onNextList(final WorkerId workerId, final Runnable action) {
+        beforeNextList.put(workerId, action);
+    }
+
+    /** The next {@code calls} questions to {@code worker} about one of its inference servers get no answer. */
+    void silenceFor(final WorkerId workerId, final int calls) {
+        silentCalls.put(workerId, new AtomicInteger(calls));
+    }
+
+    void makeUnreachable(final WorkerId workerId) {
+        unreachable.add(workerId);
+    }
+
+    void makeReachable(final WorkerId workerId) {
+        unreachable.remove(workerId);
+    }
+
+    void refuseStarts(final WorkerId workerId) {
+        refusingStarts.add(workerId);
+    }
+
+    void failNextLoad(final WorkerId workerId) {
+        failingNextLoad.add(workerId);
+    }
+
+    List<InferenceServerStartRequest> startRequests() {
+        return new ArrayList<>(startRequests);
+    }
+
+    List<ModelInstanceId> stopped() {
+        return new ArrayList<>(stopped);
+    }
+}

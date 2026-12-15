@@ -1,0 +1,435 @@
+package com.strgmai.deck.local.service;
+
+import static com.strgmai.deck.TestMemory.gib;
+import static com.strgmai.deck.api.model.LeaseState.LOADING;
+import static com.strgmai.deck.model.Engine.LLAMA_CPP;
+import static com.strgmai.deck.model.LifecycleState.ACTIVE;
+import static com.strgmai.deck.model.LifecycleState.DISABLED;
+import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
+import static com.strgmai.deck.model.ModelInstanceState.STARTING;
+import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.strgmai.deck.model.LeaseRecord;
+import com.strgmai.deck.model.LifecycleState;
+import com.strgmai.deck.model.LocalProfileNeeds;
+import com.strgmai.deck.model.ModelInstance;
+import com.strgmai.deck.model.ModelInstancePart;
+import com.strgmai.deck.model.ModelProfile;
+import com.strgmai.deck.model.Worker;
+import com.strgmai.deck.model.WorkerId;
+import com.strgmai.deck.model.WorkerName;
+import com.strgmai.types.ModelInstanceId;
+import com.strgmai.types.ModelName;
+import com.strgmai.types.ModelProfileId;
+import com.strgmai.types.SessionRef;
+import com.strgmai.types.Share;
+import com.strgmai.types.TokenPrices;
+import java.net.URI;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+
+/** Where a new instance goes, which free instance a lease reuses, and what the view keeps when reconciliation refreshes it. */
+class LocalCapacityTest {
+    private static final Instant EARLIER = Instant.parse("2026-12-12T10:00:00Z");
+    private static final Instant LATER = Instant.parse("2026-12-12T11:00:00Z");
+    private static final Instant NOW = Instant.parse("2026-12-12T12:00:00Z");
+    private static final WorkerId BOARD_1 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1"));
+    private static final WorkerId BOARD_2 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2"));
+    private static final ModelProfileId SMALL = new ModelProfileId("boards/qwen3-8b");
+    private static final ModelProfileId LARGE = new ModelProfileId("boards/qwen3.8-27b");
+    private static final LocalProfileNeeds SIX_GIB = new LocalProfileNeeds(LLAMA_CPP, gib(6));
+    private static final LocalProfileNeeds TEN_GIB = new LocalProfileNeeds(LLAMA_CPP, gib(10));
+
+    private final LocalCapacity capacity = new LocalCapacity();
+
+    @Test
+    void aNewInstanceGoesOnTheFirstActiveBoardRunningItsEngineWithRoom() {
+        refresh(List.of(worker(BOARD_1, "board-1", DISABLED, true), worker(BOARD_2, "board-2", ACTIVE, true)),
+                List.of());
+
+        assertThat(capacity.placementFor(SIX_GIB)).hasValueSatisfying(placement -> {
+            assertThat(placement.worker().id()).isEqualTo(BOARD_2);
+            assertThat(placement.victims()).isEmpty();
+        });
+    }
+
+    @Test
+    void aBoardWithoutTheEngineOrTooSmallTakesNothing() {
+        refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, false)), List.of());
+
+        assertThat(capacity.placementFor(SIX_GIB)).isEmpty();
+        assertThat(capacity.placementFor(new LocalProfileNeeds(LLAMA_CPP, gib(20)))).isEmpty();
+    }
+
+    @Test
+    void anInstanceWithALeaseKeepsItsMemoryAndIdleOnesAreStoppedTheOneUnusedLongestFirst() {
+        final var recentlyUsed = record(1, SMALL, EARLIER, LATER);
+        final var unusedLongest = record(2, SMALL, EARLIER, EARLIER);
+        refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(recentlyUsed, unusedLongest));
+
+        // 14 GiB, with two idle 6 GiB instances: one must go for 6 GiB more, and both for 10
+        assertThat(capacity.placementFor(SIX_GIB).orElseThrow().victims())
+                .extracting(LiveModelInstance::id)
+                .containsExactly(unusedLongest.id());
+        assertThat(capacity.placementFor(TEN_GIB).orElseThrow().victims())
+                .extracting(LiveModelInstance::id)
+                .containsExactly(unusedLongest.id(), recentlyUsed.id());
+
+        capacity.freeInstanceOf(SMALL).orElseThrow().attach(lease(SMALL));
+        capacity.freeInstanceOf(SMALL).orElseThrow().attach(lease(SMALL));
+        assertThat(capacity.placementFor(SIX_GIB)).isEmpty();
+        // ending one of the two leases is enough
+        assertThat(capacity.leasesInTheWay(SIX_GIB)).hasSize(1);
+    }
+
+    @Test
+    void aLeaseReusesTheFreeInstanceOfItsProfileUnusedLongest() {
+        final var recentlyUsed = record(1, SMALL, EARLIER, LATER);
+        final var unusedLongest = record(2, SMALL, EARLIER, null);
+        refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(recentlyUsed, unusedLongest, record(3, LARGE, EARLIER, null)));
+
+        assertThat(capacity.freeInstanceOf(SMALL)).map(LiveModelInstance::id).contains(unusedLongest.id());
+        assertThat(capacity.freeInstanceOf(new ModelProfileId("boards/other"))).isEmpty();
+    }
+
+    /** An instance's MAIN part is on a worker the view knows; one on a worker it doesn't is a broken invariant. */
+    @Test
+    void anInstancesMainWorkerIsTheOneItsMainPartIsOn() {
+        refresh(
+                List.of(worker(BOARD_1, "board-1", ACTIVE, true)),
+                List.of(record(1, SMALL, EARLIER, null))
+        );
+        final var instance = capacity.modelInstances().getFirst();
+
+        assertThat(capacity.mainWorkerOf(instance).id()).isEqualTo(BOARD_1);
+        refresh(List.of(), List.of(record(1, SMALL, EARLIER, null)));
+        assertThatThrownBy(() -> capacity.mainWorkerOf(instance))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("which DECK doesn't know");
+    }
+
+    /** A lease takes a model already loaded before one still loading, however long that one has been unused (D270). */
+    @Test
+    void aLeaseReusesARunningInstanceBeforeOneStillLoading() {
+        final var loadingUnusedLongest = record(1, SMALL, EARLIER, null);
+        final var runningUsedRecently = running(record(2, SMALL, EARLIER, LATER));
+        refresh(
+                List.of(worker(BOARD_1, "board-1", ACTIVE, true)),
+                List.of(loadingUnusedLongest, runningUsedRecently)
+        );
+
+        assertThat(capacity.freeInstanceOf(SMALL))
+                .map(LiveModelInstance::id)
+                .contains(runningUsedRecently.id());
+    }
+
+    @Test
+    void aReservationMarksItsVictimsStoppingAndEveryoneBusy() {
+        final var idle = record(1, SMALL, EARLIER, null);
+        refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(idle, record(2, SMALL, EARLIER, null)));
+        final var placement = capacity.placementFor(TEN_GIB).orElseThrow();
+        final var lease = lease(LARGE);
+
+        final var reserved = capacity.reserve(placement, LARGE, gib(10), lease, NOW);
+
+        assertThat(reserved.isBusy()).isTrue();
+        assertThat(reserved.lease()).isSameAs(lease);
+        assertThat(capacity.instanceLeasedBy(lease.id())).contains(reserved);
+        assertThat(placement.victims()).allSatisfy(victim -> {
+            assertThat(victim.state()).isEqualTo(STOPPING);
+            assertThat(victim.isBusy()).isTrue();
+        });
+        final var underWay = Stream.concat(placement.victims().stream(), Stream.of(reserved))
+                .map(LiveModelInstance::id)
+                .toList();
+        // the new instance is among them from its reservation, before its plan is recorded (#420)
+        assertThat(capacity.busyIds()).containsExactlyInAnyOrderElementsOf(underWay);
+        // DECK chose its id, as PostgreSQL's uuidv7() would have
+        assertThat(reserved.id().value().version()).isEqualTo(7);
+    }
+
+    @Test
+    void aRefreshKeepsWorkUnderWayAndLeasesAndReturnsTheLeasesOfInstancesThatHaveGone() {
+        final var kept = record(1, SMALL, EARLIER, null);
+        final var gone = record(2, LARGE, EARLIER, null);
+        refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(kept, gone));
+        final var keptLease = lease(SMALL);
+        final var goneLease = lease(LARGE);
+        capacity.freeInstanceOf(SMALL).orElseThrow().attach(keptLease);
+        capacity.freeInstanceOf(LARGE).orElseThrow().attach(goneLease);
+        final var underWay = capacity.reserve(
+                new ModelInstancePlacement(worker(BOARD_1, "board-1", ACTIVE, true), List.of()),
+                SMALL,
+                gib(6),
+                lease(SMALL),
+                NOW
+        );
+
+        final var goneLeases = refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(running(kept)));
+
+        assertThat(goneLeases).containsExactly(goneLease);
+        assertThat(capacity.modelInstances()).contains(underWay);
+        assertThat(capacity.instanceLeasedBy(keptLease.id())).hasValueSatisfying(instance -> assertThat(instance.state()).isEqualTo(RUNNING));
+        assertThat(capacity.isLoaded(SMALL)).isTrue();
+        assertThat(capacity.isLoaded(LARGE)).isFalse();
+    }
+
+    /** One left stopping with nothing under way, as a make-room stop that timed out leaves it, holds its memory (#401). */
+    @Test
+    void anInstanceThatIsNeitherIdleNorLeasedKeepsItsMemory() {
+        refresh(List.of(board1()), List.of(stopping(record(1, LARGE, EARLIER, null))));
+
+        assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
+        assertThat(capacity.placementFor(new LocalProfileNeeds(LLAMA_CPP, gib(4)))).isPresent();
+    }
+
+    /** 14 GiB, with 6 GiB stopping and 6 GiB idle: stopping the idle one frees 8 GiB, not 10, so nothing is placed (#401). */
+    @Test
+    void idleInstancesThatWouldntFreeEnoughAreLeftRunning() {
+        refresh(List.of(board1()), List.of(stopping(record(1, SMALL, EARLIER, null)), running(record(2, SMALL, EARLIER, null))));
+
+        assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
+    }
+
+    /** A start that finished after reconciliation read the records isn't undone by them (#406). */
+    @Test
+    void aRefreshLeavesAnInstanceChangedSinceTheRecordsWereReadAsTheServerKnowsIt() {
+        final var starting = record(1, SMALL, EARLIER, null);
+        refresh(List.of(board1()), List.of(starting));
+        final var readAfter = capacity.lastChange();
+        final var instance = capacity.modelInstances().getFirst();
+        instance.setState(RUNNING);
+
+        capacity.refreshFrom(List.of(board1()), List.of(starting), readAfter);
+        assertThat(instance.state()).isEqualTo(RUNNING);
+
+        // records read after every change are taken as they are
+        refresh(List.of(board1()), List.of(stopping(starting)));
+        assertThat(instance.state()).isEqualTo(STOPPING);
+    }
+
+    /** A start whose work finished after the records were read counts as a change: its record may not show it yet (#406). */
+    @Test
+    void anInstanceWhoseWorkFinishedSinceTheRecordsWereReadIsLeftAsTheServerKnowsIt() {
+        final var starting = record(1, SMALL, EARLIER, null);
+        refresh(List.of(board1()), List.of(starting));
+        final var instance = capacity.modelInstances().getFirst();
+        instance.startWork();
+        instance.setState(RUNNING);
+        final var readAfter = capacity.lastChange();
+        instance.finishWork();
+
+        capacity.refreshFrom(List.of(board1()), List.of(starting), readAfter);
+
+        assertThat(instance.state()).isEqualTo(RUNNING);
+    }
+
+    /** An instance a failed start removed after reconciliation read the records isn't added back from them (#406). */
+    @Test
+    void aRefreshDoesntBringBackAnInstanceRemovedSinceTheRecordsWereRead() {
+        final var failed = record(1, SMALL, EARLIER, null);
+        refresh(List.of(board1()), List.of(failed));
+        final var readAfter = capacity.lastChange();
+        capacity.remove(capacity.modelInstances().getFirst());
+
+        capacity.refreshFrom(List.of(board1()), List.of(failed), readAfter);
+
+        assertThat(capacity.modelInstances()).isEmpty();
+    }
+
+    /** A victim marked stopping whose stop was never asked for, after a failed make-room, is in line with its record again (#404). */
+    @Test
+    void aRefreshBringsAnInstanceThatDriftedFromItsRecordBackInLine() {
+        final var victimRecord = running(record(1, LARGE, EARLIER, null));
+        refresh(List.of(board1()), List.of(victimRecord));
+        final var placement = capacity.placementFor(TEN_GIB).orElseThrow();
+        final var reserved = capacity.reserve(placement, LARGE, gib(10), lease(LARGE), NOW);
+        // the make-room failed before it reached the victim
+        capacity.remove(reserved);
+        placement.victims().getFirst().finishWork();
+
+        refresh(List.of(board1()), List.of(victimRecord));
+
+        assertThat(capacity.modelInstances()).singleElement()
+                .satisfies(instance -> {
+                    assertThat(instance.state()).isEqualTo(RUNNING);
+                    assertThat(instance.isIdle()).isTrue();
+                });
+    }
+
+    /** Board 1 holds two 6 GiB leases and board 2 one 10 GiB lease: ending board 2's alone makes room for 10 GiB (#405). */
+    @Test
+    void theLeasesInTheWayAreTheFewestOnOneBoard() {
+        refresh(List.of(board1(), board2()), List.of(running(record(1, SMALL, EARLIER, null)), running(record(2, SMALL, EARLIER, null)),
+                onBoard2(running(record(3, LARGE, EARLIER, null)))));
+        capacity.modelInstances().forEach(instance -> instance.attach(lease(instance.profileId())));
+        final var largeLease = capacity.modelInstances().stream()
+                .filter(instance -> instance.profileId().equals(LARGE))
+                .findFirst()
+                .map(LiveModelInstance::lease)
+                .orElseThrow();
+
+        assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
+        assertThat(capacity.leasesInTheWay(TEN_GIB)).containsExactly(largeLease.id());
+    }
+
+    /** 14 GiB with a 6 GiB lease and a 6 GiB idle instance: ending the lease and stopping both frees 10 GiB (#405). */
+    @Test
+    void theLeasesInTheWayCountTheIdleInstancesThatWouldBeStoppedToo() {
+        refresh(List.of(board1()), List.of(running(record(1, SMALL, EARLIER, null)), running(record(2, SMALL, EARLIER, null))));
+        capacity.modelInstances().getFirst().attach(lease(SMALL));
+
+        assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
+        assertThat(capacity.leasesInTheWay(TEN_GIB)).hasSize(1);
+    }
+
+    /** A lease whose instance is still loading frees nothing when it ends, so it isn't named (#405). */
+    @Test
+    void aLeaseWhoseInstanceIsStillLoadingIsntInTheWay() {
+        refresh(List.of(board1()), List.of());
+        capacity.reserve(
+                new ModelInstancePlacement(board1(), List.of()),
+                LARGE,
+                gib(10),
+                lease(LARGE),
+                NOW
+        );
+
+        assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
+        assertThat(capacity.leasesInTheWay(TEN_GIB)).isEmpty();
+    }
+
+    /** A profile needing more than any board has fits nowhere, and no lease's end would help (#405). */
+    @Test
+    void aProfileNoBoardCanHoldFitsNowhereAndNamesNoLeases() {
+        refresh(List.of(board1()), List.of(running(record(1, SMALL, EARLIER, null))));
+        capacity.modelInstances().getFirst().attach(lease(SMALL));
+        final var twentyGib = new LocalProfileNeeds(LLAMA_CPP, gib(20));
+
+        assertThat(capacity.fitsOneWorker(twentyGib)).isFalse();
+        assertThat(capacity.fitsOneWorker(TEN_GIB)).isTrue();
+        assertThat(capacity.leasesInTheWay(twentyGib)).isEmpty();
+    }
+
+    /** An instance on a disabled board takes no new lease, and reconciliation is to take it off the board (#407). */
+    @Test
+    void anInstanceOnADisabledBoardTakesNoNewLeaseAndIsToLeaveIt() {
+        final var instanceRecord = running(record(1, SMALL, EARLIER, null));
+        refresh(List.of(board1()), List.of(instanceRecord));
+        assertThat(capacity.freeInstanceOf(SMALL)).isPresent();
+        assertThat(capacity.onDisabledWorkers()).isEmpty();
+
+        refresh(List.of(worker(BOARD_1, "board-1", DISABLED, true)), List.of(instanceRecord));
+
+        assertThat(capacity.freeInstanceOf(SMALL)).isEmpty();
+        assertThat(capacity.onDisabledWorkers())
+                .extracting(LiveModelInstance::id)
+                .containsExactly(instanceRecord.id());
+    }
+
+    @Test
+    void anEndedLeaseFreesItsInstanceAndRecordsItsUse() {
+        refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(record(1, SMALL, EARLIER, null)));
+        final var instance = capacity.freeInstanceOf(SMALL).orElseThrow();
+        instance.attach(lease(SMALL));
+
+        instance.detach(NOW);
+
+        assertThat(instance.isFree()).isTrue();
+        assertThat(instance.lastUsedAt()).isEqualTo(NOW);
+        assertThat(instance.isIdle()).isTrue();
+    }
+
+    /** Reconciliation's refresh, with records read after every change so far. */
+    private List<LeaseRecord> refresh(
+            final List<Worker> workers,
+            final List<ModelInstance> records
+    ) {
+        return capacity.refreshFrom(workers, records, capacity.lastChange());
+    }
+
+    private static Worker board1() {
+        return worker(BOARD_1, "board-1", ACTIVE, true);
+    }
+
+    private static Worker board2() {
+        return worker(BOARD_2, "board-2", ACTIVE, true);
+    }
+
+    private static ModelInstance stopping(final ModelInstance record) {
+        return new ModelInstance(record.id(), record.profileId(), STOPPING, null, record.createdAt(), record.lastUsedAt(), null,
+                record.parts());
+    }
+
+    private static ModelInstance onBoard2(final ModelInstance record) {
+        final var part = record.parts().getFirst();
+        return new ModelInstance(record.id(), record.profileId(), record.state(), record.address(), record.createdAt(), record.lastUsedAt(),
+                record.stoppedAt(), List.of(new ModelInstancePart(BOARD_2, part.role(), part.memoryBytes(), part.share())));
+    }
+
+    private static Worker worker(
+            final WorkerId workerId,
+            final String name,
+            final LifecycleState state,
+            final boolean runsLlamaCpp
+    ) {
+        return new Worker(
+                workerId,
+                new WorkerName(name),
+                URI.create("http://192.0.2.11:8083"),
+                Path.of("/etc/deck/" + name + ".key"),
+                gib(14),
+                state,
+                runsLlamaCpp ? Map.of(LLAMA_CPP, Path.of("/etc/deck/inference.key")) : Map.of()
+        );
+    }
+
+    private static ModelInstance record(
+            final int number,
+            final ModelProfileId profileId,
+            final Instant createdAt,
+            final @Nullable Instant lastUsedAt
+    ) {
+        final var memory = profileId.equals(SMALL) ? gib(6) : gib(10);
+        return new ModelInstance(
+                new ModelInstanceId(
+                        UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d0" + number)
+                ),
+                profileId,
+                STARTING,
+                null,
+                createdAt,
+                lastUsedAt,
+                null,
+                List.of(new ModelInstancePart(BOARD_1, MAIN, memory, Share.WHOLE))
+        );
+    }
+
+    private static ModelInstance running(final ModelInstance record) {
+        return new ModelInstance(record.id(), record.profileId(), RUNNING, null, record.createdAt(), record.lastUsedAt(), null,
+                record.parts());
+    }
+
+    private static LeaseRecord lease(final ModelProfileId profileId) {
+        final var profile = new ModelProfile(
+                profileId,
+                new ModelName("Qwen3"),
+                32768,
+                null,
+                null,
+                new ModelName("qwen3-8b"),
+                new TokenPrices(0, 0, 0),
+                new LocalProfileNeeds(LLAMA_CPP, gib(6))
+        );
+        return new LeaseRecord(profile, new SessionRef("agent-a/s-1"), LOADING);
+    }
+}

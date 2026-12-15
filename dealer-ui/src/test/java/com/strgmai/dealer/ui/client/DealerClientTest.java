@@ -22,8 +22,8 @@ import com.strgmai.dealer.ui.model.LeaseRequestSnapshot;
 import com.strgmai.dealer.ui.model.SessionSnapshot;
 import com.strgmai.types.ClientName;
 import com.strgmai.types.ModelName;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.Priority;
-import com.strgmai.types.ProfileId;
 import com.strgmai.types.ServerName;
 import com.strgmai.types.SessionId;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
@@ -112,7 +112,7 @@ class DealerClientTest {
         final var dealerSnapshot = new DealerClient(properties(DEALER.baseUrl(), List.of())).state();
         assertThat(dealerSnapshot.sessions()).containsExactly(
                 new SessionSnapshot(new ClientName("agent-a"), new SessionId("s-1"), new ModelName("small-a"), new ServerName("stub"), ServerType.LOCAL,
-                        new ProfileId("small-a"), SessionLeaseState.READY, Duration.ofMillis(4200), Duration.ofMillis(300), 3, 120, 40, 60, 0.00042),
+                        new ModelProfileId("small-a"), SessionLeaseState.READY, Duration.ofMillis(4200), Duration.ofMillis(300), 3, 120, 40, 60, 0.00042),
                 new SessionSnapshot(new ClientName("agent-b"), new SessionId("s-2"), null, null, null, null, SessionLeaseState.NONE, null,
                         Duration.ofMillis(1500), 1, 0, 0, 0, 0));
         assertThat(dealerSnapshot.queue()).containsExactly(new LeaseRequestSnapshot(new ClientName("agent-b"), new SessionId("s-2"), new ModelName("large"),

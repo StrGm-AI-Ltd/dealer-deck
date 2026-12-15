@@ -1,5 +1,6 @@
 package com.strgmai.deck.repository;
 
+import static com.strgmai.deck.TestMemory.gib;
 import static com.strgmai.deck.jooq.Tables.MODEL_DEFINITION;
 import static com.strgmai.deck.jooq.Tables.MODEL_PROFILE;
 import static com.strgmai.deck.jooq.Tables.PROFILE_PRICE;
@@ -7,15 +8,18 @@ import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.strgmai.deck.model.Engine;
+import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.TokenPrices;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
+import org.jooq.conf.Settings;
 import org.jooq.exception.DataAccessException;
 import org.jooq.exception.IntegrityConstraintViolationException;
 import org.jooq.types.YearToSecond;
@@ -23,7 +27,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** The server's profiles and their prices, as the deployment's migrations insert them, on a real PostgreSQL. */
-class ModelProfileRepositoryTest {
+class JooqModelProfileRepositoryTest {
     private static final Instant NOW = Instant.parse("2026-12-11T12:00:00Z");
     private static final Instant LAST_MONTH = Instant.parse("2026-11-01T00:00:00Z");
     private static final Instant NEXT_MONTH = Instant.parse("2027-01-01T00:00:00Z");
@@ -35,8 +39,12 @@ class ModelProfileRepositoryTest {
     private static final int CONTEXT_WINDOW = 262144;
     private static final String[] QWEN_CAPABILITIES = {"CODING", "TOOL_CALLING"};
     private static final TokenPrices NEBIUS_PRICES = new TokenPrices(0.1, 0.05, 0.3);
+    /** How long a query may run in a test that checks it ends. */
+    private static final int QUERY_TIME_LIMIT_SECONDS = 5;
 
-    private final ModelProfileRepository repository = new ModelProfileRepository(TestDatabase.dslContext());
+    private final ModelProfileRepository repository = new JooqModelProfileRepository(
+            TestDatabase.dslContext()
+    );
 
     @BeforeEach
     void startFromAnEmptyDatabase() {
@@ -69,8 +77,8 @@ class ModelProfileRepositoryTest {
                 .getId();
         insertPrice(profileId, LAST_MONTH, NEBIUS_PRICES);
 
-        assertThat(repository.profilesOnOffer(NOW)).containsExactly(new ModelProfile(new ProfileId(NEBIUS_QWEN), new ModelName(QWEN),
-                CONTEXT_WINDOW, Duration.ofSeconds(90), 2, new ModelName("Qwen/Qwen3-30B-A3B-Instruct-2507"), NEBIUS_PRICES));
+        assertThat(repository.profilesOnOffer(NOW)).containsExactly(new ModelProfile(new ModelProfileId(NEBIUS_QWEN), new ModelName(QWEN),
+                CONTEXT_WINDOW, Duration.ofSeconds(90), 2, new ModelName("Qwen/Qwen3-30B-A3B-Instruct-2507"), NEBIUS_PRICES, null));
     }
 
     @Test
@@ -86,11 +94,28 @@ class ModelProfileRepositoryTest {
     }
 
     @Test
+    void aLocalProfileReadsBackWithTheEngineAndMemoryItNeeds() {
+        final var profileId = insertProfile("boards/qwen3-8b");
+        TestDatabase.dslContext()
+                .update(MODEL_PROFILE)
+                .set(MODEL_PROFILE.ENGINE, "LLAMA_CPP")
+                .set(MODEL_PROFILE.MEMORY_BYTES, 6L << 30)
+                .where(MODEL_PROFILE.ID.eq(profileId))
+                .execute();
+        insertPrice(profileId, LAST_MONTH, NEBIUS_PRICES);
+        insertPrice(insertProfile(NEBIUS_QWEN), LAST_MONTH, NEBIUS_PRICES);
+
+        assertThat(repository.profilesOnOffer(NOW))
+                .extracting(ModelProfile::localNeeds)
+                .containsExactly(new LocalProfileNeeds(Engine.LLAMA_CPP, gib(6)), null);
+    }
+
+    @Test
     void aProfileWithoutAPriceIsNotOffered() {
         insertProfile(NEBIUS_QWEN);
 
         assertThat(repository.profilesOnOffer(NOW)).isEmpty();
-        assertThat(repository.profileOnOffer(new ProfileId(NEBIUS_QWEN), NOW)).isEmpty();
+        assertThat(repository.profileOnOffer(new ModelProfileId(NEBIUS_QWEN), NOW)).isEmpty();
     }
 
     @Test
@@ -100,7 +125,7 @@ class ModelProfileRepositoryTest {
         assertThat(repository.profilesOnOffer(NOW)).isEmpty();
         assertThat(repository.profilesOnOffer(NEXT_MONTH))
                 .extracting(ModelProfile::id)
-                .containsExactly(new ProfileId(NEBIUS_QWEN));
+                .containsExactly(new ModelProfileId(NEBIUS_QWEN));
     }
 
     @Test
@@ -112,10 +137,10 @@ class ModelProfileRepositoryTest {
         insertPrice(profileId, LAST_MONTH, lastMonthsPrices);
         insertPrice(profileId, NEXT_MONTH, nextMonthsPrices);
 
-        assertThat(repository.profileOnOffer(new ProfileId(NEBIUS_QWEN), NOW))
+        assertThat(repository.profileOnOffer(new ModelProfileId(NEBIUS_QWEN), NOW))
                 .map(ModelProfile::prices)
                 .contains(lastMonthsPrices);
-        assertThat(repository.profileOnOffer(new ProfileId(NEBIUS_QWEN), NEXT_MONTH))
+        assertThat(repository.profileOnOffer(new ModelProfileId(NEBIUS_QWEN), NEXT_MONTH))
                 .map(ModelProfile::prices)
                 .contains(nextMonthsPrices);
     }
@@ -149,12 +174,52 @@ class ModelProfileRepositoryTest {
         setDefinitionState(QWEN_FP8_ID, "DISABLED");
         assertThat(repository.profilesOnOffer(NOW))
                 .extracting(ModelProfile::id)
-                .containsExactly(new ProfileId(NEBIUS_QWEN));
+                .containsExactly(new ModelProfileId(NEBIUS_QWEN));
 
         setDefinitionState(QWEN_FP8_ID, "ACTIVE");
         setDefinitionState(QWEN_ID, "DISABLED");
         assertThat(repository.profilesOnOffer(NOW)).isEmpty();
-        assertThat(repository.profileOnOffer(new ProfileId(NEBIUS_QWEN + "-FP8"), NOW)).isEmpty();
+        assertThat(repository.profileOnOffer(new ModelProfileId(NEBIUS_QWEN + "-FP8"), NOW)).isEmpty();
+    }
+
+    /**
+     * A loop of parents is an error in the deployment's data, which the database doesn't prevent. A disabled definition
+     * in one still hides its profiles and those below it, and the query ends (#419).
+     */
+    @Test
+    void aDisabledDefinitionInALoopOfParentsHidesTheLoopsProfilesAndTheQueryEnds() {
+        final var llamaId = UUID.fromString("019b0c2e-4f1a-7b3c-8d2e-1a2b3c4d5e71");
+        final var llamaFp8Id = UUID.fromString("019b0c2e-4f1a-7b3c-8d2e-1a2b3c4d5e72");
+        TestDatabase.dslContext()
+                .insertInto(MODEL_DEFINITION)
+                .set(MODEL_DEFINITION.ID, llamaId)
+                .set(MODEL_DEFINITION.NAME, "Llama-3.3-70B")
+                .execute();
+        TestDatabase.dslContext()
+                .insertInto(MODEL_DEFINITION)
+                .set(MODEL_DEFINITION.ID, llamaFp8Id)
+                .set(MODEL_DEFINITION.NAME, "Llama-3.3-70B-FP8")
+                .set(MODEL_DEFINITION.PARENT_ID, llamaId)
+                .execute();
+        TestDatabase.dslContext()
+                .update(MODEL_DEFINITION)
+                .set(MODEL_DEFINITION.PARENT_ID, llamaFp8Id)
+                .where(MODEL_DEFINITION.ID.eq(llamaId))
+                .execute();
+        setDefinitionState(llamaId, "DISABLED");
+        insertPrice(insertProfile(NEBIUS_QWEN), LAST_MONTH, NEBIUS_PRICES);
+        insertPrice(insertProfile("nebius/llama-3.3-70b-fp8", llamaFp8Id), LAST_MONTH, NEBIUS_PRICES);
+        // each query has a time limit, so one that never ends fails the test instead of hanging the build
+        final var timedRepository = new JooqModelProfileRepository(TestDatabase.dslContext()
+                .configuration()
+                .derive(new Settings().withQueryTimeout(QUERY_TIME_LIMIT_SECONDS))
+                .dsl());
+
+        assertThat(timedRepository.profilesOnOffer(NOW))
+                .extracting(ModelProfile::id)
+                .containsExactly(new ModelProfileId(NEBIUS_QWEN));
+        assertThat(timedRepository.profileOnOffer(new ModelProfileId(NEBIUS_QWEN), NOW)).isPresent();
+        assertThat(timedRepository.profileOnOffer(new ModelProfileId("nebius/llama-3.3-70b-fp8"), NOW)).isEmpty();
     }
 
     @Test
@@ -162,10 +227,10 @@ class ModelProfileRepositoryTest {
         insertPrice(insertProfile("nebius/a"), LAST_MONTH, NEBIUS_PRICES);
         insertPrice(insertProfile("nebius/b"), LAST_MONTH, NEBIUS_PRICES);
 
-        assertThat(repository.profileOnOffer(new ProfileId("nebius/b"), NOW))
+        assertThat(repository.profileOnOffer(new ModelProfileId("nebius/b"), NOW))
                 .map(ModelProfile::id)
-                .contains(new ProfileId("nebius/b"));
-        assertThat(repository.profileOnOffer(new ProfileId("nebius/c"), NOW)).isEmpty();
+                .contains(new ModelProfileId("nebius/b"));
+        assertThat(repository.profileOnOffer(new ModelProfileId("nebius/c"), NOW)).isEmpty();
     }
 
     @Test
@@ -175,7 +240,7 @@ class ModelProfileRepositoryTest {
 
         assertThat(repository.profilesOnOffer(NOW))
                 .extracting(ModelProfile::id)
-                .containsExactly(new ProfileId("nebius/a"), new ProfileId("nebius/b"));
+                .containsExactly(new ModelProfileId("nebius/a"), new ModelProfileId("nebius/b"));
     }
 
     @Test

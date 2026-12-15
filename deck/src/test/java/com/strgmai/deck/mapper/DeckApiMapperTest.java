@@ -18,7 +18,7 @@ import com.strgmai.deck.model.ServerState;
 import com.strgmai.deck.model.ServerState.Worker;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.ServerName;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.TokenPrices;
@@ -30,12 +30,12 @@ import tools.jackson.databind.json.JsonMapper;
 /** DECK's domain objects as the API's models: every field carried over, and time in the API's milliseconds. */
 class DeckApiMapperTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final OfferedProfile LOCAL_PROFILE = new OfferedProfile(new ProfileId("small-a"), new ModelName("stub/small-a"), null, 32768,
-            new Quantization("q4_k_m", 4.0), Readiness.LOADED, 3000, List.of(new LeaseReduction(new ProfileId("large"), 1)),
+    private static final OfferedProfile LOCAL_PROFILE = new OfferedProfile(new ModelProfileId("small-a"), new ModelName("stub/small-a"), null, 32768,
+            new Quantization("q4_k_m", 4.0), Readiness.LOADED, 3000, List.of(new LeaseReduction(new ModelProfileId("large"), 1)),
             new Prices(0.1, 0.05, 0.3), 2, 1, List.of(new SpeedPoint(4096, 800, 40)));
-    private static final OfferedProfile EXTERNAL_PROFILE = new OfferedProfile(new ProfileId("nebius/large"), new ModelName("Qwen3-235B"), "nebius",
+    private static final OfferedProfile EXTERNAL_PROFILE = new OfferedProfile(new ModelProfileId("nebius/large"), new ModelName("Qwen3-235B"), "nebius",
             131072, null, Readiness.LOADED, null, List.of(), new Prices(0.2, 0.05, 0.6), null, 0, List.of());
-    private static final LeaseSnapshot READY_LEASE = new LeaseSnapshot(new LeaseId("lease-1"), new ProfileId("small-a"), LeaseState.READY,
+    private static final LeaseSnapshot READY_LEASE = new LeaseSnapshot(new LeaseId("lease-1"), new ModelProfileId("small-a"), LeaseState.READY,
             new SessionRef("agent-a/s-1"), Instant.ofEpochMilli(1000), Instant.ofEpochMilli(4000), new TokenUsage(10, 2, 3, true),
             TokenPrices.NONE);
 
@@ -45,14 +45,14 @@ class DeckApiMapperTest {
         assertThat(modelProfiles.getServer()).isEqualTo(new ServerName("stub"));
         assertThat(modelProfiles.getImplementation()).isEqualTo(Implementation.STUB);
         final var profile = modelProfiles.getProfiles().getFirst();
-        assertThat(profile.getId()).isEqualTo(new ProfileId("small-a"));
+        assertThat(profile.getId()).isEqualTo(new ModelProfileId("small-a"));
         assertThat(profile.getQuantization()).isNotNull();
         assertThat(profile.getQuantization().getFormat()).isEqualTo("q4_k_m");
         assertThat(profile.getQuantization().getBitsPerWeight()).isEqualTo(4.0);
         assertThat(profile.getLoadingTimeMs()).isEqualTo(3000);
         assertThat(profile.getLimitations()).isNotNull();
         assertThat(profile.getLimitations().getLeaseReductions()).singleElement()
-                .satisfies(reduction -> assertThat(reduction.getProfileId()).isEqualTo(new ProfileId("large")));
+                .satisfies(reduction -> assertThat(reduction.getProfileId()).isEqualTo(new ModelProfileId("large")));
         assertThat(profile.getPrices()).isNotNull();
         assertThat(profile.getPrices().getOutputPerMTok()).isEqualTo(0.3);
         assertThat(profile.getMaxLeases()).isEqualTo(2);
@@ -77,7 +77,7 @@ class DeckApiMapperTest {
         assertThat(lease.getUsage()).isNotNull();
         assertThat(lease.getUsage().getPromptTokens()).isEqualTo(10);
         assertThat(lease.getUsage().getEstimated()).isTrue();
-        final var loading = new LeaseSnapshot(new LeaseId("lease-2"), new ProfileId("small-a"), LeaseState.LOADING, new SessionRef("agent-a/s-2"),
+        final var loading = new LeaseSnapshot(new LeaseId("lease-2"), new ModelProfileId("small-a"), LeaseState.LOADING, new SessionRef("agent-a/s-2"),
                 Instant.ofEpochMilli(1000), null, new TokenUsage(0, 0, 0, false), TokenPrices.NONE);
         assertThat(DeckApiMapper.lease(loading).getReadyAtMs()).isNull();
     }

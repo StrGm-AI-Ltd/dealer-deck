@@ -1,5 +1,6 @@
 package com.strgmai.worker.service;
 
+import static com.strgmai.util.Nulls.mapNullable;
 import static java.lang.Thread.currentThread;
 import static java.time.Instant.now;
 
@@ -85,7 +86,10 @@ public class InstanceService {
 
     /** An instance the worker kept from an earlier run: its process, if it still runs, or the reason it doesn't. */
     private void findAgain(final StoredInstance stored) {
-        final var process = stored.pid() == null ? null : launcher.find(stored.pid(), stored.request().role(), stored.port()).orElse(null);
+        final var process = mapNullable(
+                stored.pid(),
+                pid -> launcher.find(pid, stored.request().role(), stored.port()).orElse(null)
+        );
         if (stored.state() == InstanceState.STOPPING && process == null) {
             return;
         }

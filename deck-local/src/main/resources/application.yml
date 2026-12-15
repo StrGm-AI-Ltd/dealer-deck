@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: deck-local
+  config:
+    import: classpath:deck-defaults.yml
+  # its own database, beside the stub's on 5433 and deck-openai's on 5434
+  datasource:
+    url: ${DECK_DB_URL:jdbc:postgresql://localhost:5435/deck}
+server:
+  port: 8084
+deck:
+  server-name: boards
+  api-key: ${DECK_LOCAL_KEY:deck-key-local}
+  # How this server works with its workers' programs. Its workers, their engines and its profiles are in its database:
+  # the deployment's own migrations insert them.
+  local:
+    worker-connect-timeout: 5s
+    worker-read-timeout: 30s
+    readiness-interval: 2s
+    load-timeout: 10m
+    stop-timeout: 2m
+    reconcile-interval: 30s

@@ -6,7 +6,7 @@ import static java.util.UUID.randomUUID;
 import com.strgmai.deck.model.LeaseSnapshot.TokenUsage;
 import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.types.LeaseId;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import java.time.Instant;
 import java.util.UUID;
@@ -49,7 +49,7 @@ public final class LeaseRecord {
         return id;
     }
 
-    public ProfileId profileId() {
+    public ModelProfileId profileId() {
         return profile.id();
     }
 

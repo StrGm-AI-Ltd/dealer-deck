@@ -30,7 +30,7 @@ import com.strgmai.deck.stub.config.StubProperties;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.ServerName;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.TokenPrices;
@@ -50,9 +50,9 @@ import tools.jackson.databind.json.JsonMapper;
  */
 class StubServerTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final ProfileId SMALL_A = new ProfileId("small-a");
-    private static final ProfileId SMALL_B = new ProfileId("small-b");
-    private static final ProfileId LARGE = new ProfileId("large");
+    private static final ModelProfileId SMALL_A = new ModelProfileId("small-a");
+    private static final ModelProfileId SMALL_B = new ModelProfileId("small-b");
+    private static final ModelProfileId LARGE = new ModelProfileId("large");
     private static final int POLL_MILLIS = 7;
     /** The large profile's load at time factor 1, which no other pause lasts. */
     private static final long LARGE_LOAD_MILLIS = 6000;
@@ -79,7 +79,7 @@ class StubServerTest {
 
     private static OfferedProfile offeredProfile(
             final StubServer stub,
-            final ProfileId profileId
+            final ModelProfileId profileId
     ) {
         return stub.modelProfiles().profiles().stream()
                 .filter(profile -> profile.id().equals(profileId))
@@ -88,12 +88,12 @@ class StubServerTest {
     }
 
     private static ModelProfile stubProfile(
-            final ProfileId profileId,
+            final ModelProfileId profileId,
             final int contextWindow,
             final Duration loadingTime
     ) {
         final var modelName = new ModelName("stub/" + profileId);
-        return new ModelProfile(profileId, modelName, contextWindow, loadingTime, null, modelName, TokenPrices.NONE);
+        return new ModelProfile(profileId, modelName, contextWindow, loadingTime, null, modelName, TokenPrices.NONE, null);
     }
 
     private static ModelProfileRepository repositoryOffering(final List<ModelProfile> profiles) {
@@ -132,7 +132,7 @@ class StubServerTest {
         return out.toString(UTF_8);
     }
 
-    private LeaseId lease(final ProfileId profileId, final String session) {
+    private LeaseId lease(final ModelProfileId profileId, final String session) {
         return server.acquireLease(profileId, new SessionRef(session)).lease().id();
     }
 
@@ -172,7 +172,7 @@ class StubServerTest {
 
     @Test
     void aProfileWhoseHardwareTheStubDoesntSimulateIsAnError() {
-        final var stub = stubOffering(List.of(stubProfile(new ProfileId("medium"), 65536, Duration.ofSeconds(4))));
+        final var stub = stubOffering(List.of(stubProfile(new ModelProfileId("medium"), 65536, Duration.ofSeconds(4))));
         assertThatThrownBy(stub::modelProfiles)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("medium");
@@ -181,7 +181,7 @@ class StubServerTest {
     @Test
     void aProfileWithoutALoadStepLoadsAtOnce() {
         final var largeWithoutLoad = new ModelProfile(LARGE, new ModelName("stub/large"), 131072, null, null, new ModelName("stub/large"),
-                TokenPrices.NONE);
+                TokenPrices.NONE, null);
         final var stub = stubOffering(List.of(largeWithoutLoad));
         assertThat(offeredProfile(stub, LARGE).loadingTimeMs()).isNull();
         final var leaseId = stub.acquireLease(LARGE, new SessionRef("agent-a/s-1")).lease().id();
@@ -193,7 +193,7 @@ class StubServerTest {
     void aLeaseCostsItsProfilesPricesAndTheSpendAddsThemUp() throws IOException {
         final var prices = new TokenPrices(1.0, 0, 2.0);
         final var pricedSmallA = new ModelProfile(SMALL_A, new ModelName("stub/small-a"), 32768, Duration.ofSeconds(3), null,
-                new ModelName("stub/small-a"), prices);
+                new ModelName("stub/small-a"), prices, null);
         final var stub = stubOffering(List.of(pricedSmallA));
         assertThat(offeredProfile(stub, SMALL_A).prices().outputPerMTok()).isEqualTo(2.0);
         final var leaseId = stub.acquireLease(SMALL_A, new SessionRef("agent-a/s-1")).lease().id();
@@ -247,7 +247,7 @@ class StubServerTest {
 
     @Test
     void anUnknownProfileIsRefused() {
-        assertThatThrownBy(() -> lease(new ProfileId("none"), "agent-a/s-1")).isInstanceOf(UnknownProfileException.class);
+        assertThatThrownBy(() -> lease(new ModelProfileId("none"), "agent-a/s-1")).isInstanceOf(UnknownProfileException.class);
     }
 
     /** A lease on an unloaded profile loads it onto its workers, then becomes ready; the profiles they held are unloaded. */

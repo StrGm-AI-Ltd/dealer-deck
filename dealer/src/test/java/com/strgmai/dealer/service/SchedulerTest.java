@@ -47,8 +47,8 @@ import com.strgmai.deck.client.model.DeckLease;
 import com.strgmai.deck.client.model.DeckProfile;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.Priority;
-import com.strgmai.types.ProfileId;
 import com.strgmai.types.ServerName;
 import com.strgmai.types.SessionId;
 import com.strgmai.types.SessionRef;
@@ -312,7 +312,7 @@ class SchedulerTest {
     /** A virtual tier asks for its exact window (32,768 tokens for auto-32k), and the fitting profiles come smallest first. */
     @Test
     void aTierAsksForItsExactWindowAndTheProfilesComeSmallestFirst() {
-        final var almost = new ModelProfileRef(STUB, new DeckProfile(new ProfileId("almost"), new ModelName("stub/almost"), 32_000, TokenPrices.NONE, List.of()));
+        final var almost = new ModelProfileRef(STUB, new DeckProfile(new ModelProfileId("almost"), new ModelName("stub/almost"), 32_000, TokenPrices.NONE, List.of()));
         when(decks.profiles()).thenReturn(List.of(LARGE, almost, SMALL_A));
         assertThat(scheduler.candidateProfiles(AGENT_B, new ModelName("auto-32k"))).containsExactly(SMALL_A, LARGE);
         assertThat(scheduler.candidateProfiles(AGENT_B, new ModelName("auto-31k"))).containsExactly(almost, SMALL_A, LARGE);
@@ -343,8 +343,8 @@ class SchedulerTest {
     @Test
     void aReservationHoldsBackOnlyItsProfileAndEndsWithItsRequest() throws Exception {
         final var otherStub = new DeckServerRef(new DeckServerConfig(new ServerName("stub-2"), "http://stub-2", ServerType.LOCAL, "deck-key", null));
-        final var smallBElsewhere = new ModelProfileRef(otherStub, new DeckProfile(new ProfileId("small-b"), new ModelName("stub-2/small-b"), 32_768,
-                TokenPrices.NONE, List.of(new ProfileId("large"))));
+        final var smallBElsewhere = new ModelProfileRef(otherStub, new DeckProfile(new ModelProfileId("small-b"), new ModelName("stub-2/small-b"), 32_768,
+                TokenPrices.NONE, List.of(new ModelProfileId("large"))));
         when(decks.profiles()).thenReturn(List.of(SMALL_A, SMALL_B, LARGE, QWEN, smallBElsewhere));
         when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
         final var victimRequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);

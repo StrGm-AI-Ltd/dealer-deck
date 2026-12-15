@@ -1,0 +1,139 @@
+package com.strgmai.deck.local.client;
+
+import com.strgmai.deck.local.client.config.WorkerEndpoint;
+import com.strgmai.deck.local.client.config.WorkerTimeouts;
+import com.strgmai.deck.local.client.exception.UnknownInferenceServerException;
+import com.strgmai.deck.local.client.exception.WorkerConnectionException;
+import com.strgmai.deck.local.client.exception.WorkerContractException;
+import com.strgmai.deck.local.client.exception.WorkerResponseException;
+import com.strgmai.deck.local.client.model.InferenceServer;
+import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
+import com.strgmai.deck.local.config.LocalProperties;
+import com.strgmai.deck.local.exception.WorkerUnavailableException;
+import com.strgmai.deck.local.service.WorkerPrograms;
+import com.strgmai.deck.model.Worker;
+import com.strgmai.deck.model.WorkerId;
+import com.strgmai.types.ModelInstanceId;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Files;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+/**
+ * The LOCAL server's adapter to its workers' programs: one {@link WorkerClient} per worker, with the worker's key read
+ * from its key file, and the client's failures turned into {@link WorkerUnavailableException}. A worker whose address or
+ * key changes gets a new client.
+ */
+@Component
+public class WorkerRegistry implements WorkerPrograms {
+    private static final Logger log = LoggerFactory.getLogger(WorkerRegistry.class);
+
+    /** A worker's client, with the address and key it was made for. */
+    private record CachedClient(URI address, String workerKey, WorkerClient workerClient) {
+        /** Whether it still fits its worker: the worker is at the same address, with the same key. */
+        boolean isFor(final URI workerAddress, final String currentKey) {
+            return address.equals(workerAddress) && workerKey.equals(currentKey);
+        }
+
+        @Override
+        public String toString() {
+            return "CachedClient[" + address + "]";
+        }
+    }
+
+    private final WorkerTimeouts timeouts;
+    private final Map<WorkerId, CachedClient> clients = new ConcurrentHashMap<>();
+
+    public WorkerRegistry(final LocalProperties properties) {
+        this.timeouts = new WorkerTimeouts(properties.workerConnectTimeout(), properties.workerReadTimeout());
+    }
+
+    @Override
+    public List<InferenceServer> inferenceServerInstances(final Worker worker) {
+        try {
+            return call(worker, WorkerClient::inferenceServerInstances);
+        } catch (UnknownInferenceServerException exception) {
+            // a 404 means an unknown instance only for a call that names one: for the list, the worker isn't working
+            throw new WorkerUnavailableException(worker.name(), "its program has no list of inference servers", exception);
+        }
+    }
+
+    @Override
+    public Optional<InferenceServer> inferenceServerInstance(
+            final Worker worker,
+            final ModelInstanceId instanceId
+    ) {
+        try {
+            return Optional.of(call(worker, workerClient -> workerClient.inferenceServerInstance(instanceId)));
+        } catch (UnknownInferenceServerException exception) {
+            // the expected answer for an instance the worker doesn't run, or no longer runs
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public InferenceServer startInferenceServerInstance(
+            final Worker worker,
+            final ModelInstanceId instanceId,
+            final InferenceServerStartRequest startRequest
+    ) {
+        return call(worker, workerClient -> workerClient.startInferenceServerInstance(instanceId, startRequest));
+    }
+
+    @Override
+    public void stopInferenceServerInstance(final Worker worker, final ModelInstanceId instanceId) {
+        try {
+            call(worker, workerClient -> workerClient.stopInferenceServerInstance(instanceId));
+        } catch (UnknownInferenceServerException exception) {
+            // already gone: what a stop asks for
+            log.debug("Worker {} runs no inference server for instance {} any more", worker.name(), instanceId);
+        }
+    }
+
+    /** Calls {@code worker}'s program, and turns its failures, other than an unknown inference server, into this layer's. */
+    private <T> T call(final Worker worker, final Function<WorkerClient, T> request) {
+        try {
+            return request.apply(clientOf(worker));
+        } catch (UnknownInferenceServerException exception) {
+            throw exception;
+        } catch (WorkerConnectionException | WorkerContractException | WorkerResponseException exception) {
+            throw new WorkerUnavailableException(worker.name(), String.valueOf(exception.getMessage()), exception);
+        }
+    }
+
+    private WorkerClient clientOf(final Worker worker) {
+        final var workerKey = workerKeyOf(worker);
+        final var cachedClient = clients.compute(worker.id(), (workerId, cached) ->
+                cached != null && cached.isFor(worker.address(), workerKey) ? cached : newClient(worker, workerKey));
+        return cachedClient.workerClient();
+    }
+
+    private CachedClient newClient(final Worker worker, final String workerKey) {
+        log.debug("Worker {}'s program is at {}", worker.name(), worker.address());
+        return new CachedClient(worker.address(), workerKey, new WorkerClient(new WorkerEndpoint(worker.address().toString(), workerKey), timeouts));
+    }
+
+    /** The worker's key, read from its key file each time, so a replaced key takes effect at the next call. */
+    private static String workerKeyOf(final Worker worker) {
+        final String workerKey;
+        try {
+            workerKey = Files.readString(worker.keyFile()).strip();
+        } catch (IOException exception) {
+            throw new WorkerUnavailableException(worker.name(), "its key file " + worker.keyFile() + " can't be read", exception);
+        }
+        if (workerKey.isEmpty()) {
+            throw new WorkerUnavailableException(
+                    worker.name(),
+                    "its key file " + worker.keyFile() + " is empty"
+            );
+        }
+        return workerKey;
+    }
+}
