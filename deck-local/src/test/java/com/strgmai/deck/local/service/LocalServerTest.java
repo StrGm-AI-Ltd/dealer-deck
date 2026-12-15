@@ -70,6 +70,9 @@ import tools.jackson.databind.json.JsonMapper;
 class LocalServerTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration WAIT = Duration.ofSeconds(10);
+    /** Longer than {@link #QUICK}: a lease ready within QUICK never waited a whole readiness interval of this length. */
+    private static final Duration LONG_READINESS_INTERVAL = Duration.ofSeconds(5);
+    private static final Duration QUICK = Duration.ofSeconds(1);
     private static final long GIB = 1L << 30;
     private static final WorkerId BOARD_1 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1"));
     private static final WorkerId BOARD_2 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2"));
@@ -95,10 +98,29 @@ class LocalServerTest {
     }
 
     private LocalServer newServer(final ModelInstanceRepository instanceRepository) {
+        return newServer(instanceRepository, Duration.ofMillis(10));
+    }
+
+    private LocalServer newServer(
+            final ModelInstanceRepository instanceRepository,
+            final Duration readinessInterval
+    ) {
         final var dslContext = TestDatabase.dslContext();
-        return new LocalServer(new DeckProperties(new ServerName("boards"), "deck-key", 30),
-                new LocalProperties(Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ofMillis(10), Duration.ofSeconds(3), Duration.ofSeconds(3)),
-                new ModelProfileRepository(dslContext), new WorkerRepository(dslContext), instanceRepository, workers, JSON);
+        return new LocalServer(
+                new DeckProperties(new ServerName("boards"), "deck-key", 30),
+                new LocalProperties(
+                        Duration.ofSeconds(1),
+                        Duration.ofSeconds(1),
+                        readinessInterval,
+                        Duration.ofSeconds(3),
+                        Duration.ofSeconds(3)
+                ),
+                new ModelProfileRepository(dslContext),
+                new WorkerRepository(dslContext),
+                instanceRepository,
+                workers,
+                JSON
+        );
     }
 
     @BeforeEach
@@ -231,6 +253,32 @@ class LocalServerTest {
         assertThat(modelInstanceRepository.liveModelInstances())
                 .extracting(ModelInstance::profileId)
                 .containsExactly(OTHER_LARGE);
+    }
+
+    /** The worker is asked at once whether a started instance runs: one that does needn't wait a readiness interval. */
+    @Test
+    void anInstanceRunningAtTheFirstQuestionReadiesItsLeaseWithoutWaitingAReadinessInterval() {
+        server = newServer(modelInstanceRepository, LONG_READINESS_INTERVAL);
+        server.reconcile();
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        await().atMost(QUICK).until(() -> server.lease(lease.id()).state() == READY);
+    }
+
+    /** The worker is asked at once whether a stopped instance has gone: one that has needn't wait a readiness interval. */
+    @Test
+    void anIdleInstanceGoneAtTheFirstQuestionMakesRoomWithoutWaitingAReadinessInterval() {
+        server = newServer(modelInstanceRepository, LONG_READINESS_INTERVAL);
+        workers.pollsToStop = 0;
+        disable(BOARD_2);
+        final var first = server.acquireLease(LARGE, SESSION_A).lease();
+        awaitReady(first.id());
+        server.releaseLease(first.id());
+
+        final var second = server.acquireLease(OTHER_LARGE, SESSION_B).lease();
+
+        await().atMost(QUICK).until(() -> server.lease(second.id()).state() == READY);
     }
 
     @Test

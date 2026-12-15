@@ -297,7 +297,10 @@ public class LocalServer extends AbstractDeckServer {
         }
     }
 
-    /** Waits for the instance's inference server to run, then records it and readies its lease; throws if it doesn't. */
+    /**
+     * Waits for the instance's inference server to run, then records it and readies its lease; throws if it doesn't. Its
+     * worker is asked at once, then every readiness interval: one found starting a while ago may run already.
+     */
     private void awaitRunning(
             final LiveModelInstance instance,
             final Worker worker,
@@ -308,34 +311,77 @@ public class LocalServer extends AbstractDeckServer {
             instanceId = requireNonNull(instance.id(), "a starting instance has a record");
         }
         final var deadline = now().plus(localProperties.loadTimeout());
-        while (true) {
+        while (!markRunningIfItRuns(instance, instanceId, worker, profile, deadline)) {
             pause(localProperties.readinessInterval());
-            final Optional<InferenceServer> inferenceServer;
-            try {
-                inferenceServer = workerPrograms.inferenceServerInstance(worker, instanceId);
-            } catch (WorkerUnavailableException exception) {
-                log.debug("Worker {} didn't say how instance {} is doing; asking again", worker.name(), instanceId, exception);
-                if (now().isAfter(deadline)) {
-                    throw new ModelInstanceStartFailedException(instanceId, "worker " + worker.name() + " didn't answer within " + localProperties.loadTimeout());
-                }
-                continue;
-            }
-            final var server = inferenceServer.orElseThrow(() -> new ModelInstanceStartFailedException(instanceId,
-                    "worker " + worker.name() + " runs no inference server for it"));
-            switch (server.state()) {
-                case RUNNING -> {
-                    markRunning(instance, instanceId, worker, profile, requireNonNull(server.address(), "a running inference server has an address"));
-                    return;
-                }
-                case FAILED -> throw new ModelInstanceStartFailedException(instanceId, String.valueOf(server.failure()));
-                case STOPPING -> throw new ModelInstanceStartFailedException(instanceId, "its inference server is stopping");
-                case STARTING -> {
-                    if (now().isAfter(deadline)) {
-                        throw new ModelInstanceStartFailedException(instanceId, "it didn't load within " + localProperties.loadTimeout());
-                    }
-                }
-            }
         }
+    }
+
+    /**
+     * Asks {@code worker} once how the instance's inference server is doing. Records it running and returns true if it
+     * runs; returns false while it starts, or its worker doesn't answer, until {@code deadline}; throws otherwise.
+     */
+    private boolean markRunningIfItRuns(
+            final LiveModelInstance instance,
+            final ModelInstanceId instanceId,
+            final Worker worker,
+            final ModelProfile profile,
+            final Instant deadline
+    ) {
+        final Optional<InferenceServer> inferenceServer;
+        try {
+            inferenceServer = workerPrograms.inferenceServerInstance(worker, instanceId);
+        } catch (WorkerUnavailableException exception) {
+            log.debug(
+                    "Worker {} didn't say how instance {} is doing; asking again",
+                    worker.name(),
+                    instanceId,
+                    exception
+            );
+            if (now().isAfter(deadline)) {
+                throw new ModelInstanceStartFailedException(
+                        instanceId,
+                        "worker " + worker.name() + " didn't answer within " + localProperties.loadTimeout()
+                );
+            }
+            return false;
+        }
+        final var server = inferenceServer.orElseThrow(() -> new ModelInstanceStartFailedException(
+                instanceId,
+                "worker " + worker.name() + " runs no inference server for it"
+        ));
+        // an expression, so a state the worker's API adds can't go unhandled
+        return switch (server.state()) {
+            case RUNNING -> {
+                markRunning(
+                        instance,
+                        instanceId,
+                        worker,
+                        profile,
+                        requireNonNull(
+                                server.address(),
+                                "a running inference server has an address"
+                        )
+                );
+                yield true;
+            }
+            case FAILED -> throw new ModelInstanceStartFailedException(
+                    instanceId,
+                    String.valueOf(server.failure())
+            );
+            case STOPPING -> throw new ModelInstanceStartFailedException(
+                    instanceId,
+                    "its inference server is stopping"
+            );
+            case STARTING -> {
+                if (now().isAfter(deadline)) {
+                    throw new ModelInstanceStartFailedException(
+                            instanceId,
+                            "it didn't load within " + localProperties.loadTimeout()
+                    );
+                }
+                yield false;
+            }
+        };
     }
 
     private void markRunning(
@@ -388,13 +434,17 @@ public class LocalServer extends AbstractDeckServer {
         }
     }
 
-    /** Waits until {@code worker} has let an inference server go; false if it hasn't within the stop timeout. */
+    /**
+     * Waits until {@code worker} has let an inference server go; false if it hasn't within the stop timeout. The worker
+     * is asked at once, then every readiness interval.
+     */
     private boolean awaitGone(final Worker worker, final ModelInstanceId instanceId) {
         final var deadline = now().plus(localProperties.stopTimeout());
         while (!isGone(worker, instanceId)) {
             if (now().isAfter(deadline)) {
                 return false;
             }
+            pause(localProperties.readinessInterval());
         }
         return true;
     }
@@ -411,9 +461,8 @@ public class LocalServer extends AbstractDeckServer {
         }
     }
 
-    /** Waits a readiness interval, then whether {@code worker} has let its inference server go; false if it didn't answer. */
+    /** Whether {@code worker} has let its inference server go; false if it didn't answer. */
     private boolean isGone(final Worker worker, final ModelInstanceId instanceId) {
-        pause(localProperties.readinessInterval());
         try {
             return workerPrograms.inferenceServerInstance(worker, instanceId).isEmpty();
         } catch (WorkerUnavailableException exception) {
