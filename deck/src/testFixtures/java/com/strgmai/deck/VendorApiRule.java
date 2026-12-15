@@ -12,12 +12,17 @@ import com.tngtech.archunit.lang.ArchRule;
  * classes, as {@link DatabaseAccessRule} does for jOOQ.
  */
 public final class VendorApiRule {
+    /**
+     * The packages of every vendor API's client DECK uses: our client of OpenAI's chat API today. A native provider's
+     * SDK (D89), or another engine's client, adds its packages here with its adapter.
+     */
+    private static final String[] VENDOR_API_PACKAGES = {"com.strgmai.openai.."};
     private static final ArchRule ONLY_CLIENTS_USE_VENDOR_APIS = noClasses()
             .that()
             .resideOutsideOfPackage("com.strgmai.deck..client..")
             .should()
             .dependOnClassesThat()
-            .resideInAnyPackage("com.strgmai.openai..");
+            .resideInAnyPackage(VENDOR_API_PACKAGES);
 
     private VendorApiRule() {}
 

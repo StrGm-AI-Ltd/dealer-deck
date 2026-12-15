@@ -88,8 +88,12 @@ public final class OpenAiChatStream implements AutoCloseable {
                 .flatMap(chunk -> chunk.path("choices").valueStream())
                 .mapToLong(choice -> JsonFields.text(choice.path("delta").path("content")).length())
                 .sum();
-        final var kind = chunks.stream().anyMatch(chunk -> chunk.path("error").isObject()) ? ERROR : CHUNK;
-        final var text = chunks.stream().anyMatch(chunk -> chunk.has(MODEL_FIELD)) ? withServedModelName(event.text()) : event.text();
+        final var reportsError = chunks.stream()
+                .anyMatch(chunk -> chunk.path("error").isObject());
+        final var namesModel = chunks.stream()
+                .anyMatch(chunk -> chunk.has(MODEL_FIELD));
+        final var kind = reportsError ? ERROR : CHUNK;
+        final var text = namesModel ? withServedModelName(event.text()) : event.text();
         return new OpenAiChatEvent(
                 text,
                 kind,

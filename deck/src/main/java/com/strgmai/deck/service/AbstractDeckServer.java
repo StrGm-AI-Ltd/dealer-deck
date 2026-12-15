@@ -193,6 +193,7 @@ public abstract class AbstractDeckServer implements DeckServer {
                         exception.getMessage(),
                         exception
                 );
+                // TODO(#425): the error event in DEALER and DECK's own protocol, if they get one, rather than OpenAI's format
                 out.write(DeckApiMapper.errorEvent(mapper, exception.getMessage(), "upstream_error").getBytes(UTF_8));
                 out.flush();
             } finally {

@@ -22,7 +22,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
-import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -113,22 +112,21 @@ public class OpenAiChatClient {
                     servedModelName
             );
         } catch (ResourceAccessException exception) {
-            // the connection failure's own message, not the wrapper's; a refused connection's has none, so its name
-            final var cause = exception.getCause();
-            final var connectionFailure = cause == null
-                    ? exception.getMessage()
-                    : requireNonNullElse(cause.getMessage(), cause.getClass().getSimpleName());
+            // the connection failure's own message, not the wrapper's; a refused connection's has none, so its name.
+            // RestClient always wraps an I/O failure, so the wrapper stands in only for a cause that can't be missing
+            final Throwable failure = requireNonNullElse(exception.getCause(), exception);
+            final var connectionFailure = requireNonNullElse(failure.getMessage(), failure.getClass().getSimpleName());
             throw new OpenAiUnreachableException(
                     serverLabel + " unreachable: " + connectionFailure,
-                    isTimeout(cause),
+                    isTimeout(failure),
                     exception
             );
         }
     }
 
     /** Whether the connection's failure is a timeout: connecting, or waiting for the answer to start. */
-    private static boolean isTimeout(final @Nullable Throwable cause) {
-        return cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException;
+    private static boolean isTimeout(final Throwable failure) {
+        return failure instanceof HttpTimeoutException || failure instanceof SocketTimeoutException;
     }
 
     /** The server's error response as an exception: what its status means, and its body and Retry-After, as it sent them. */

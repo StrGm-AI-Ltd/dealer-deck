@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.strgmai.openai.client.exception.OpenAiStreamBrokeOffException;
 import com.strgmai.openai.client.model.OpenAiUsage;
 import java.io.IOException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -105,5 +106,14 @@ class OpenAiChatStreamTest {
                 .isInstanceOf(OpenAiStreamBrokeOffException.class)
                 .hasMessage("Provider nebius's stream broke off")
                 .hasCauseInstanceOf(IOException.class);
+    }
+
+    @Test
+    void closingItClosesTheServersConnection() throws IOException {
+        final var closed = new AtomicBoolean();
+
+        OpenAiChatStreams.of("data: [DONE]\n\n", () -> closed.set(true)).close();
+
+        assertThat(closed).isTrue();
     }
 }
