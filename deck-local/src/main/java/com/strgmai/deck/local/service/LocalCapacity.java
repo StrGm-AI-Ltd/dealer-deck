@@ -24,6 +24,7 @@ import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.Share;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -46,6 +47,9 @@ import org.slf4j.LoggerFactory;
  */
 final class LocalCapacity {
     private static final Logger log = LoggerFactory.getLogger(LocalCapacity.class);
+
+    /** A running instance before one still loading: false sorts before true. */
+    private static final Comparator<LiveModelInstance> LOADED_FIRST = comparing(instance -> instance.state() != RUNNING);
 
     private final ChangeCounter changes = new ChangeCounter();
     private List<Worker> workers = List.of();
@@ -124,12 +128,15 @@ final class LocalCapacity {
         instance.setState(record.state());
     }
 
-    /** A free instance of {@code profileId} for a new lease, on active workers only: the one unused longest. */
+    /**
+     * A free instance of {@code profileId} for a new lease, on active workers only: a running one before one still loading
+     * (D270: a model already loaded first), then the one unused longest.
+     */
     // TODO(#171): prefer the instance the lease's session used last
     Optional<LiveModelInstance> freeInstanceOf(final ModelProfileId profileId) {
         return modelInstances.stream()
                 .filter(instance -> instance.profileId().equals(profileId) && instance.isFree() && isOnActiveWorkers(instance))
-                .min(comparing(LiveModelInstance::lastUsedAt));
+                .min(LOADED_FIRST.thenComparing(LiveModelInstance::lastUsedAt));
     }
 
     /** Whether every worker {@code instance} has a part on is active: one on a disabled worker takes no new lease. */

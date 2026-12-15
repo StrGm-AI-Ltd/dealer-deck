@@ -100,6 +100,16 @@ class LocalCapacityTest {
         assertThat(capacity.freeInstanceOf(new ModelProfileId("boards/other"))).isEmpty();
     }
 
+    /** A lease takes a model already loaded before one still loading, however long that one has been unused (D270). */
+    @Test
+    void aLeaseReusesARunningInstanceBeforeOneStillLoading() {
+        final var loadingUnusedLongest = record(1, SMALL, EARLIER, null);
+        final var runningUsedRecently = running(record(2, SMALL, EARLIER, LATER));
+        refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(loadingUnusedLongest, runningUsedRecently));
+
+        assertThat(capacity.freeInstanceOf(SMALL)).map(LiveModelInstance::id).contains(runningUsedRecently.id());
+    }
+
     @Test
     void aReservationMarksItsVictimsStoppingAndEveryoneBusy() {
         final var idle = record(1, SMALL, EARLIER, null);
