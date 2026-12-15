@@ -25,3 +25,7 @@ deck:
     chat-idle-timeout: 5m
     chat-max-duration: 60m
     reconcile-interval: 30s
+    # Where each engine's inference servers answer chats: {address} becomes the address a worker reports for an
+    # instance. The scheme and the path are the deployment's: llama.cpp's server answers OpenAI's chat API under /v1.
+    inference-server-endpoints:
+      llama-cpp: "http://{address}/v1"

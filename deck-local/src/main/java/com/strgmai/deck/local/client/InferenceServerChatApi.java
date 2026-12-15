@@ -4,7 +4,7 @@ import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.WorkerName;
 import com.strgmai.deck.service.UpstreamChatStream;
 import com.strgmai.types.ChatRequest;
-import com.strgmai.types.InferenceServerAddress;
+import java.net.URI;
 
 /**
  * The chat API that one kind of inference server speaks, as an adapter (D405): it opens a chat in that API, presents the
@@ -13,12 +13,13 @@ import com.strgmai.types.InferenceServerAddress;
  */
 public interface InferenceServerChatApi {
     /**
-     * Opens a streamed chat completion of {@code profile}'s model with the inference server at {@code address}, on worker
+     * Opens a streamed chat completion of {@code profile}'s model with the inference server whose chats are at
+     * {@code endpoint}, the deployment's template for the engine filled with the instance's address, on worker
      * {@code workerName}, with the engine's key {@code inferenceKey}. Its events name the model by its definition's name.
      * Close the stream once it's read.
      */
     UpstreamChatStream openChatStream(
-            InferenceServerAddress address,
+            URI endpoint,
             WorkerName workerName,
             String inferenceKey,
             ModelProfile profile,

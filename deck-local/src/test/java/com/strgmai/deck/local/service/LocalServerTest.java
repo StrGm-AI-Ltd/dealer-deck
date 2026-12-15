@@ -140,7 +140,8 @@ class LocalServerTest {
                         STOP_TIMEOUT,
                         Duration.ofSeconds(5),
                         Duration.ofMinutes(1),
-                        RECONCILE_INTERVAL
+                        RECONCILE_INTERVAL,
+                        Map.of(LLAMA_CPP, "http://{address}/v1")
                 ),
                 profileRepository,
                 workerRepository,

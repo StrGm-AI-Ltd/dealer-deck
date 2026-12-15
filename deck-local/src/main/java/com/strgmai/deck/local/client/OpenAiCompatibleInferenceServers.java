@@ -10,7 +10,6 @@ import com.strgmai.deck.service.UpstreamChatStream;
 import com.strgmai.deck.upstream.client.OpenAiCompatibleChatStream;
 import com.strgmai.openai.client.OpenAiChatClient;
 import com.strgmai.types.ChatRequest;
-import com.strgmai.types.InferenceServerAddress;
 import java.net.URI;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -18,15 +17,15 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Inference servers that speak OpenAI's chat API, as llama.cpp's does: one {@link OpenAiChatClient} per address, with the
- * engine's key as a bearer token, through the adapter for that API (D405).
+ * Inference servers that speak OpenAI's chat API, as llama.cpp's does: one {@link OpenAiChatClient} per endpoint, with
+ * the engine's key as a bearer token, through the adapter for that API (D405). The endpoint, its scheme and its path
+ * come from the deployment's configuration ({@code deck.local.inference-server-endpoints}).
  */
 @Component
 public class OpenAiCompatibleInferenceServers implements InferenceServerChatApi {
     private final LocalProperties localProperties;
     private final ObjectMapper mapper;
-    private final Map<InferenceServerAddress, OpenAiChatClient> chatClients =
-            new ConcurrentHashMap<>();
+    private final Map<URI, OpenAiChatClient> chatClients = new ConcurrentHashMap<>();
 
     public OpenAiCompatibleInferenceServers(
             final LocalProperties localProperties,
@@ -38,15 +37,15 @@ public class OpenAiCompatibleInferenceServers implements InferenceServerChatApi 
 
     @Override
     public UpstreamChatStream openChatStream(
-            final InferenceServerAddress address,
+            final URI endpoint,
             final WorkerName workerName,
             final String inferenceKey,
             final ModelProfile profile,
             final ChatRequest chatRequest
     ) {
         final var chatClient = chatClients.computeIfAbsent(
-                address,
-                newAddress -> chatClientOf(newAddress, workerName)
+                endpoint,
+                newEndpoint -> chatClientOf(newEndpoint, workerName)
         );
         return OpenAiCompatibleChatStream.open(() -> chatClient.openChatStream(
                 forApiKey(inferenceKey),
@@ -57,16 +56,16 @@ public class OpenAiCompatibleInferenceServers implements InferenceServerChatApi 
     }
 
     /**
-     * A client of the inference server at {@code address}, on worker {@code workerName}, whose chats are under its
-     * {@code /v1}. Its errors name the worker, not the address, which is always that worker's.
+     * A client of the inference server whose chats are at {@code endpoint}, on worker {@code workerName}. Its errors name
+     * the worker, not the endpoint, whose address is always that worker's.
      */
     private OpenAiChatClient chatClientOf(
-            final InferenceServerAddress address,
+            final URI endpoint,
             final WorkerName workerName
     ) {
         return new OpenAiChatClient(
                 inferenceServerLabel(workerName),
-                URI.create("http://" + address + "/v1"),
+                endpoint,
                 localProperties.workerConnectTimeout(),
                 localProperties.chatIdleTimeout(),
                 localProperties.chatMaxDuration(),

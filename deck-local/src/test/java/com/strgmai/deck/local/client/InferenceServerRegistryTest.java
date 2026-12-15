@@ -39,6 +39,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -89,23 +90,28 @@ class InferenceServerRegistryTest {
     private Path directory;
 
     private final JsonMapper mapper = JsonMapper.builder().build();
-    private final InferenceServerRegistry registry = new InferenceServerRegistry(
-            new OpenAiCompatibleInferenceServers(
-                    new LocalProperties(
-                            Duration.ofSeconds(2),
-                            Duration.ofSeconds(2),
-                            Duration.ofMillis(10),
-                            Duration.ofSeconds(1),
-                            Duration.ofSeconds(1),
-                            Duration.ofSeconds(5),
-                            Duration.ofMinutes(1),
-                            Duration.ofMinutes(10)
-                    ),
-                    mapper
-            )
-    );
+    private final InferenceServerRegistry registry = registryWithEndpoint("http://{address}/v1");
     private Path keyFile;
     private InferenceServerAddress address;
+
+    /** A registry whose llama.cpp servers answer chats at {@code endpointTemplate}. */
+    private InferenceServerRegistry registryWithEndpoint(final String endpointTemplate) {
+        final var localProperties = new LocalProperties(
+                Duration.ofSeconds(2),
+                Duration.ofSeconds(2),
+                Duration.ofMillis(10),
+                Duration.ofSeconds(1),
+                Duration.ofSeconds(1),
+                Duration.ofSeconds(5),
+                Duration.ofMinutes(1),
+                Duration.ofMinutes(10),
+                Map.of(LLAMA_CPP, endpointTemplate)
+        );
+        return new InferenceServerRegistry(
+                localProperties,
+                new OpenAiCompatibleInferenceServers(localProperties, mapper)
+        );
+    }
 
     @BeforeEach
     void anInferenceServerWithAKeyFile() throws IOException {
@@ -130,6 +136,17 @@ class InferenceServerRegistryTest {
                 .withHeader("Authorization", equalTo("Bearer " + INFERENCE_KEY))
                 .withRequestBody(matchingJsonPath("$.model", equalTo("qwen3-8b")))
                 .withRequestBody(matchingJsonPath("$.stream", equalTo("true"))));
+    }
+
+    /** The endpoint's scheme and path are the deployment's, not the code's: here, a proxy's path in front of the server. */
+    @Test
+    void aChatGoesToTheEndpointTheDeploymentConfigures() throws IOException {
+        INFERENCE_SERVER.stubFor(post(urlEqualTo("/llama/v1/chat/completions")).willReturn(streamedAnswer()));
+
+        final var events = chat(registryWithEndpoint("http://{address}/llama/v1"));
+
+        assertThat(events).extracting(UpstreamChatEvent::kind)
+                .containsExactly(CHUNK, CHUNK, DONE);
     }
 
     @Test
@@ -240,8 +257,13 @@ class InferenceServerRegistryTest {
 
     /** A chat's events, read to the end. */
     private List<UpstreamChatEvent> chat() throws IOException {
+        return chat(registry);
+    }
+
+    /** A chat's events through {@code chatRegistry}, read to the end. */
+    private List<UpstreamChatEvent> chat(final InferenceServerRegistry chatRegistry) throws IOException {
         final var events = new ArrayList<UpstreamChatEvent>();
-        try (UpstreamChatStream chatStream = registry.openChatStream(
+        try (UpstreamChatStream chatStream = chatRegistry.openChatStream(
                 INSTANCE_ID,
                 WORKER_NAME,
                 address,

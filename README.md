@@ -197,7 +197,9 @@ or changed lines are less than 90% covered.
     nothing before it's cut off, and the most the whole chat may take (#426);
   - under `deck.local`, for the LOCAL server: the timeouts of its calls to the workers' programs, how often it asks
     about a starting or stopping instance, how long a load and a stop may take, a chat's idle timeout and cap with a
-    board's inference server, and how often it reconciles its records with the boards.
+    board's inference server, how often it reconciles its records with the boards, and, for each engine, where its
+    inference servers answer chats: a template whose `{address}` becomes the address a worker reports, e.g.
+    `http://{address}/v1`, so the scheme and the path are the deployment's.
 
   A DECK server's profiles and their prices are in its database, which the deployment's own migrations fill
   (`DECK_DEPLOYMENTMIGRATIONS_LOCATIONS`): first its settings, then its models (a copy of the definitions it serves),
