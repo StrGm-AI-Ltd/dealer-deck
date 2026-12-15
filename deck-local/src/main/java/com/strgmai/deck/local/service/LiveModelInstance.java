@@ -133,7 +133,7 @@ final class LiveModelInstance {
     long memoryOn(final WorkerId workerId) {
         return parts.stream()
                 .filter(part -> part.workerId().equals(workerId))
-                .mapToLong(ModelInstancePart::memoryBytes)
+                .mapToLong(part -> part.memoryBytes().value())
                 .sum();
     }
 

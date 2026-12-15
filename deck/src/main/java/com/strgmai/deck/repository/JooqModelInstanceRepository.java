@@ -9,11 +9,12 @@ import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.val;
 
-import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.ModelInstance;
+import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.InferenceServerAddress;
+import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.Share;
@@ -65,7 +66,7 @@ public class JooqModelInstanceRepository implements ModelInstanceRepository {
                     .set(MODEL_INSTANCE_WORKER.MODEL_INSTANCE_ID, instanceId.value())
                     .set(MODEL_INSTANCE_WORKER.WORKER_ID, part.workerId().value())
                     .set(MODEL_INSTANCE_WORKER.ROLE, part.role().name())
-                    .set(MODEL_INSTANCE_WORKER.MEMORY_BYTES, part.memoryBytes())
+                    .set(MODEL_INSTANCE_WORKER.MEMORY_BYTES, part.memoryBytes().value())
                     .set(MODEL_INSTANCE_WORKER.SHARE, BigDecimal.valueOf(part.share().value()))
                     .execute());
         });
@@ -91,8 +92,12 @@ public class JooqModelInstanceRepository implements ModelInstanceRepository {
                 // no ORDER BY: jOOQ aggregates these rows into JSON, whose input order PostgreSQL leaves unspecified, so
                 // ModelInstance orders its parts itself
                 .where(MODEL_INSTANCE_WORKER.MODEL_INSTANCE_ID.eq(MODEL_INSTANCE.ID)))
-                .convertFrom(partRows -> partRows.map(partRow -> new ModelInstancePart(new WorkerId(partRow.value1()),
-                        InstanceRole.valueOf(partRow.value2()), partRow.value3(), new Share(partRow.value4().doubleValue()))));
+                .convertFrom(partRows -> partRows.map(partRow -> new ModelInstancePart(
+                        new WorkerId(partRow.value1()),
+                        InstanceRole.valueOf(partRow.value2()),
+                        new MemoryBytes(partRow.value3()),
+                        new Share(partRow.value4().doubleValue())
+                )));
         return dslContext.select(MODEL_INSTANCE.ID, MODEL_PROFILE.NAME, MODEL_INSTANCE.STATE, MODEL_INSTANCE.ADDRESS, MODEL_INSTANCE.CREATED_AT,
                         MODEL_INSTANCE.LAST_USED_AT, MODEL_INSTANCE.STOPPED_AT, parts)
                 .from(MODEL_INSTANCE)

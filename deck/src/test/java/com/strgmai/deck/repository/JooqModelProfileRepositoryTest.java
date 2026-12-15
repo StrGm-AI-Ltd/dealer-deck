@@ -1,5 +1,6 @@
 package com.strgmai.deck.repository;
 
+import static com.strgmai.deck.TestMemory.gib;
 import static com.strgmai.deck.jooq.Tables.MODEL_DEFINITION;
 import static com.strgmai.deck.jooq.Tables.MODEL_PROFILE;
 import static com.strgmai.deck.jooq.Tables.PROFILE_PRICE;
@@ -106,7 +107,7 @@ class JooqModelProfileRepositoryTest {
 
         assertThat(repository.profilesOnOffer(NOW))
                 .extracting(ModelProfile::localNeeds)
-                .containsExactly(new LocalProfileNeeds(Engine.LLAMA_CPP, 6L << 30), null);
+                .containsExactly(new LocalProfileNeeds(Engine.LLAMA_CPP, gib(6)), null);
     }
 
     @Test

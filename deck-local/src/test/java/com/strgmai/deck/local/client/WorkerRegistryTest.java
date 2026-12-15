@@ -9,6 +9,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static com.strgmai.deck.TestMemory.gib;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
@@ -70,8 +71,15 @@ class WorkerRegistryTest {
     @BeforeEach
     void aWorkerWithAKeyFile() throws IOException {
         Files.writeString(directory.resolve("board-1.key"), "the-worker-key\n");
-        worker = new Worker(new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1")), new WorkerName("board-1"), URI.create(WORKER.baseUrl()),
-                directory.resolve("board-1.key"), 14L << 30, ACTIVE, Map.of(LLAMA_CPP, directory.resolve("inference.key")));
+        worker = new Worker(
+                new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1")),
+                new WorkerName("board-1"),
+                URI.create(WORKER.baseUrl()),
+                directory.resolve("board-1.key"),
+                gib(14),
+                ACTIVE,
+                Map.of(LLAMA_CPP, directory.resolve("inference.key"))
+        );
     }
 
     @Test

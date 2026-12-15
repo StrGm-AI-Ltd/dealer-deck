@@ -1,5 +1,6 @@
 package com.strgmai.deck.local.service;
 
+import static com.strgmai.deck.TestMemory.gib;
 import static com.strgmai.deck.api.model.LeaseState.EVICTED;
 import static com.strgmai.deck.api.model.LeaseState.LOADING;
 import static com.strgmai.deck.api.model.LeaseState.READY;
@@ -41,6 +42,7 @@ import com.strgmai.deck.repository.FakeWorkerRepository;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.LeaseId;
+import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
@@ -57,8 +59,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
@@ -165,7 +167,7 @@ class LocalServerTest {
                 .satisfies(instance -> {
                     assertThat(instance.state()).isEqualTo(RUNNING);
                     assertThat(instance.address()).isNotNull();
-                    assertThat(instance.parts()).containsExactly(new ModelInstancePart(BOARD_1, MAIN, 6 * GIB, Share.WHOLE));
+                    assertThat(instance.parts()).containsExactly(onBoard1());
                 });
         assertThat(offered(SMALL).readiness()).isEqualTo(LOADED);
         assertThat(offered(SMALL).activeLeases()).isEqualTo(1);
@@ -1090,7 +1092,7 @@ class LocalServerTest {
     }
 
     private static ModelInstancePart onBoard1() {
-        return new ModelInstancePart(BOARD_1, MAIN, 6 * GIB, Share.WHOLE);
+        return new ModelInstancePart(BOARD_1, MAIN, gib(6), Share.WHOLE);
     }
 
     /** A new instance of the small profile on board 1, recorded as PLANNED. */
@@ -1123,7 +1125,10 @@ class LocalServerTest {
                 null,
                 new ModelName(upstreamModelName),
                 new TokenPrices(0, 0, 0),
-                mapNullable(memoryBytes, memory -> new LocalProfileNeeds(LLAMA_CPP, memory))
+                mapNullable(
+                        memoryBytes,
+                        memory -> new LocalProfileNeeds(LLAMA_CPP, new MemoryBytes(memory))
+                )
         ));
     }
 
@@ -1137,7 +1142,7 @@ class LocalServerTest {
                 new WorkerName(name),
                 URI.create("http://192.0.2.11:8083"),
                 Path.of("/etc/deck/" + name + ".key"),
-                14 * GIB,
+                gib(14),
                 state,
                 Map.of(LLAMA_CPP, Path.of("/etc/deck/" + name + "-inference.key"))
         ));

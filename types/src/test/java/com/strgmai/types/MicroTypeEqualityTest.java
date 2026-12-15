@@ -35,6 +35,8 @@ class MicroTypeEqualityTest {
     private static final String OTHER_ADDRESS_VALUE = "192.0.2.12:50052";
     private static final String IP_VALUE = "192.0.2.11";
     private static final String OTHER_IP_VALUE = "10.0.0.1";
+    private static final Long MEMORY_VALUE = 6L << 30;
+    private static final Long OTHER_MEMORY_VALUE = 10L << 30;
     private static final UUID UUID_VALUE = UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10");
     private static final UUID OTHER_UUID_VALUE = UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d11");
     private static final String MAPPED = "mapped";
@@ -58,7 +60,8 @@ class MicroTypeEqualityTest {
                 samples("WorkerModelName", WorkerModelName::new, VALUE, OTHER_VALUE),
                 samples("Share", Share::new, SHARE_VALUE, OTHER_SHARE_VALUE),
                 samples("InferenceServerAddress", InferenceServerAddress::new, ADDRESS_VALUE, OTHER_ADDRESS_VALUE),
-                samples("IpAddress", IpAddress::new, IP_VALUE, OTHER_IP_VALUE));
+                samples("IpAddress", IpAddress::new, IP_VALUE, OTHER_IP_VALUE),
+                samples("MemoryBytes", MemoryBytes::new, MEMORY_VALUE, OTHER_MEMORY_VALUE));
     }
 
     private static <T> Named<Samples> samples(

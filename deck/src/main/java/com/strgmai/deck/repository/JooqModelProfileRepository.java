@@ -16,6 +16,7 @@ import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.LifecycleState;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelProfile;
+import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.TokenPrices;
@@ -101,7 +102,7 @@ public class JooqModelProfileRepository implements ModelProfileRepository {
                 profile.get(MODEL_PROFILE.ENGINE),
                 engine -> new LocalProfileNeeds(
                         Engine.valueOf(engine),
-                        profile.get(MODEL_PROFILE.MEMORY_BYTES)
+                        new MemoryBytes(profile.get(MODEL_PROFILE.MEMORY_BYTES))
                 )
         );
     }

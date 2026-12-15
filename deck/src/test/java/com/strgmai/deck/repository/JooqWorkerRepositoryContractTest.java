@@ -28,7 +28,7 @@ class JooqWorkerRepositoryContractTest extends WorkerRepositoryContract {
                 .set(WORKER.NAME, worker.name().value())
                 .set(WORKER.ADDRESS, worker.address().toString())
                 .set(WORKER.KEY_REF, worker.keyFile().toString())
-                .set(WORKER.MEMORY_BYTES, worker.memoryBytes())
+                .set(WORKER.MEMORY_BYTES, worker.memoryBytes().value())
                 .set(WORKER.STATE, worker.state().name())
                 .execute();
         worker.inferenceKeyFiles().forEach((engine, keyFile) -> dslContext.insertInto(WORKER_ENGINE)

@@ -1,5 +1,6 @@
 package com.strgmai.deck.repository;
 
+import static com.strgmai.deck.TestMemory.gib;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.deck.model.LifecycleState.DISABLED;
@@ -8,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
+import com.strgmai.types.MemoryBytes;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.Map;
@@ -16,7 +18,7 @@ import org.junit.jupiter.api.Test;
 
 /** What every {@link WorkerRepository} does, the database's and the services' fake alike: the LOCAL server places by its order. */
 abstract class WorkerRepositoryContract {
-    private static final long BOARD_MEMORY = 14L << 30;
+    private static final MemoryBytes BOARD_MEMORY = gib(14);
 
     /** The repository under test, with no workers. */
     abstract WorkerRepository repository();

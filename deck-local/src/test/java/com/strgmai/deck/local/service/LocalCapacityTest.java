@@ -1,5 +1,6 @@
 package com.strgmai.deck.local.service;
 
+import static com.strgmai.deck.TestMemory.gib;
 import static com.strgmai.deck.api.model.LeaseState.LOADING;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
@@ -38,7 +39,6 @@ import org.junit.jupiter.api.Test;
 
 /** Where a new instance goes, which free instance a lease reuses, and what the view keeps when reconciliation refreshes it. */
 class LocalCapacityTest {
-    private static final long GIB = 1L << 30;
     private static final Instant EARLIER = Instant.parse("2026-12-12T10:00:00Z");
     private static final Instant LATER = Instant.parse("2026-12-12T11:00:00Z");
     private static final Instant NOW = Instant.parse("2026-12-12T12:00:00Z");
@@ -46,8 +46,8 @@ class LocalCapacityTest {
     private static final WorkerId BOARD_2 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2"));
     private static final ModelProfileId SMALL = new ModelProfileId("boards/qwen3-8b");
     private static final ModelProfileId LARGE = new ModelProfileId("boards/qwen3.8-27b");
-    private static final LocalProfileNeeds SIX_GIB = new LocalProfileNeeds(LLAMA_CPP, 6 * GIB);
-    private static final LocalProfileNeeds TEN_GIB = new LocalProfileNeeds(LLAMA_CPP, 10 * GIB);
+    private static final LocalProfileNeeds SIX_GIB = new LocalProfileNeeds(LLAMA_CPP, gib(6));
+    private static final LocalProfileNeeds TEN_GIB = new LocalProfileNeeds(LLAMA_CPP, gib(10));
 
     private final LocalCapacity capacity = new LocalCapacity();
 
@@ -67,7 +67,7 @@ class LocalCapacityTest {
         refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, false)), List.of());
 
         assertThat(capacity.placementFor(SIX_GIB)).isEmpty();
-        assertThat(capacity.placementFor(new LocalProfileNeeds(LLAMA_CPP, 20 * GIB))).isEmpty();
+        assertThat(capacity.placementFor(new LocalProfileNeeds(LLAMA_CPP, gib(20)))).isEmpty();
     }
 
     @Test
@@ -131,7 +131,7 @@ class LocalCapacityTest {
         final var placement = capacity.placementFor(TEN_GIB).orElseThrow();
         final var lease = lease(LARGE);
 
-        final var reserved = capacity.reserve(placement, LARGE, 10 * GIB, lease, NOW);
+        final var reserved = capacity.reserve(placement, LARGE, gib(10), lease, NOW);
 
         assertThat(reserved.isBusy()).isTrue();
         assertThat(reserved.lease()).isSameAs(lease);
@@ -158,7 +158,13 @@ class LocalCapacityTest {
         final var goneLease = lease(LARGE);
         capacity.freeInstanceOf(SMALL).orElseThrow().attach(keptLease);
         capacity.freeInstanceOf(LARGE).orElseThrow().attach(goneLease);
-        final var underWay = capacity.reserve(new Placement(worker(BOARD_1, "board-1", ACTIVE, true), List.of()), SMALL, 6 * GIB, lease(SMALL), NOW);
+        final var underWay = capacity.reserve(
+                new Placement(worker(BOARD_1, "board-1", ACTIVE, true), List.of()),
+                SMALL,
+                gib(6),
+                lease(SMALL),
+                NOW
+        );
 
         final var goneLeases = refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(running(kept)));
 
@@ -175,7 +181,7 @@ class LocalCapacityTest {
         refresh(List.of(board1()), List.of(stopping(record(1, LARGE, EARLIER, null))));
 
         assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
-        assertThat(capacity.placementFor(new LocalProfileNeeds(LLAMA_CPP, 4 * GIB))).isPresent();
+        assertThat(capacity.placementFor(new LocalProfileNeeds(LLAMA_CPP, gib(4)))).isPresent();
     }
 
     /** 14 GiB, with 6 GiB stopping and 6 GiB idle: stopping the idle one frees 8 GiB, not 10, so nothing is placed (#401). */
@@ -238,7 +244,7 @@ class LocalCapacityTest {
         final var victimRecord = running(record(1, LARGE, EARLIER, null));
         refresh(List.of(board1()), List.of(victimRecord));
         final var placement = capacity.placementFor(TEN_GIB).orElseThrow();
-        final var reserved = capacity.reserve(placement, LARGE, 10 * GIB, lease(LARGE), NOW);
+        final var reserved = capacity.reserve(placement, LARGE, gib(10), lease(LARGE), NOW);
         // the make-room failed before it reached the victim
         capacity.remove(reserved);
         placement.victims().getFirst().finishWork();
@@ -282,7 +288,7 @@ class LocalCapacityTest {
     @Test
     void aLeaseWhoseInstanceIsStillLoadingIsntInTheWay() {
         refresh(List.of(board1()), List.of());
-        capacity.reserve(new Placement(board1(), List.of()), LARGE, 10 * GIB, lease(LARGE), NOW);
+        capacity.reserve(new Placement(board1(), List.of()), LARGE, gib(10), lease(LARGE), NOW);
 
         assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
         assertThat(capacity.leasesInTheWay(TEN_GIB)).isEmpty();
@@ -293,7 +299,7 @@ class LocalCapacityTest {
     void aProfileNoBoardCanHoldFitsNowhereAndNamesNoLeases() {
         refresh(List.of(board1()), List.of(running(record(1, SMALL, EARLIER, null))));
         capacity.modelInstances().getFirst().attach(lease(SMALL));
-        final var twentyGib = new LocalProfileNeeds(LLAMA_CPP, 20 * GIB);
+        final var twentyGib = new LocalProfileNeeds(LLAMA_CPP, gib(20));
 
         assertThat(capacity.fitsOneWorker(twentyGib)).isFalse();
         assertThat(capacity.fitsOneWorker(TEN_GIB)).isTrue();
@@ -362,8 +368,15 @@ class LocalCapacityTest {
             final LifecycleState state,
             final boolean runsLlamaCpp
     ) {
-        return new Worker(workerId, new WorkerName(name), URI.create("http://192.0.2.11:8083"), Path.of("/etc/deck/" + name + ".key"), 14 * GIB, state,
-                runsLlamaCpp ? Map.of(LLAMA_CPP, Path.of("/etc/deck/inference.key")) : Map.of());
+        return new Worker(
+                workerId,
+                new WorkerName(name),
+                URI.create("http://192.0.2.11:8083"),
+                Path.of("/etc/deck/" + name + ".key"),
+                gib(14),
+                state,
+                runsLlamaCpp ? Map.of(LLAMA_CPP, Path.of("/etc/deck/inference.key")) : Map.of()
+        );
     }
 
     private static ModelInstance record(
@@ -372,9 +385,19 @@ class LocalCapacityTest {
             final Instant createdAt,
             final @Nullable Instant lastUsedAt
     ) {
-        final var memory = profileId.equals(SMALL) ? 6 * GIB : 10 * GIB;
-        return new ModelInstance(new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d0" + number)), profileId, STARTING,
-                null, createdAt, lastUsedAt, null, List.of(new ModelInstancePart(BOARD_1, MAIN, memory, Share.WHOLE)));
+        final var memory = profileId.equals(SMALL) ? gib(6) : gib(10);
+        return new ModelInstance(
+                new ModelInstanceId(
+                        UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d0" + number)
+                ),
+                profileId,
+                STARTING,
+                null,
+                createdAt,
+                lastUsedAt,
+                null,
+                List.of(new ModelInstancePart(BOARD_1, MAIN, memory, Share.WHOLE))
+        );
     }
 
     private static ModelInstance running(final ModelInstance record) {
@@ -383,7 +406,16 @@ class LocalCapacityTest {
     }
 
     private static LeaseRecord lease(final ModelProfileId profileId) {
-        return new LeaseRecord(new ModelProfile(profileId, new ModelName("Qwen3"), 32768, null, null, new ModelName("qwen3-8b"),
-                new TokenPrices(0, 0, 0), new LocalProfileNeeds(LLAMA_CPP, 6 * GIB)), new SessionRef("agent-a/s-1"), LOADING);
+        final var profile = new ModelProfile(
+                profileId,
+                new ModelName("Qwen3"),
+                32768,
+                null,
+                null,
+                new ModelName("qwen3-8b"),
+                new TokenPrices(0, 0, 0),
+                new LocalProfileNeeds(LLAMA_CPP, gib(6))
+        );
+        return new LeaseRecord(profile, new SessionRef("agent-a/s-1"), LOADING);
     }
 }

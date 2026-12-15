@@ -1,10 +1,12 @@
 package com.strgmai.deck.repository;
 
+import static com.strgmai.deck.TestMemory.gib;
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STARTING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPED;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -17,7 +19,6 @@ import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.Share;
-import com.strgmai.worker.api.model.InstanceRole;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -34,9 +35,8 @@ abstract class ModelInstanceRepositoryContract {
     static final WorkerId BOARD_1 = new WorkerId(
             UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1")
     );
-    private static final long GIB = 1L << 30;
     private static final List<ModelInstancePart> ON_BOARD_1 = List.of(
-            new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 12 * GIB, Share.WHOLE)
+            new ModelInstancePart(BOARD_1, MAIN, gib(12), Share.WHOLE)
     );
     private static final InferenceServerAddress ADDRESS = new InferenceServerAddress(
             "192.0.2.11:20000"

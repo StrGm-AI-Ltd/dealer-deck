@@ -11,6 +11,7 @@ import com.strgmai.deck.model.LifecycleState;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
+import com.strgmai.types.MemoryBytes;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.List;
@@ -47,7 +48,14 @@ public class JooqWorkerRepository implements WorkerRepository {
     ) {
         final var inferenceKeyFiles = engineRecords.stream()
                 .collect(toMap(engineRecord -> Engine.valueOf(engineRecord.getEngine()), engineRecord -> Path.of(engineRecord.getKeyRef())));
-        return new Worker(new WorkerId(workerRecord.getId()), new WorkerName(workerRecord.getName()), URI.create(workerRecord.getAddress()),
-                Path.of(workerRecord.getKeyRef()), workerRecord.getMemoryBytes(), LifecycleState.valueOf(workerRecord.getState()), inferenceKeyFiles);
+        return new Worker(
+                new WorkerId(workerRecord.getId()),
+                new WorkerName(workerRecord.getName()),
+                URI.create(workerRecord.getAddress()),
+                Path.of(workerRecord.getKeyRef()),
+                new MemoryBytes(workerRecord.getMemoryBytes()),
+                LifecycleState.valueOf(workerRecord.getState()),
+                inferenceKeyFiles
+        );
     }
 }

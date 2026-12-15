@@ -1,5 +1,6 @@
 package com.strgmai.deck.model;
 
+import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.Share;
 import com.strgmai.worker.api.model.InstanceRole;
 
@@ -12,12 +13,6 @@ import com.strgmai.worker.api.model.InstanceRole;
 public record ModelInstancePart(
         WorkerId workerId,
         InstanceRole role,
-        long memoryBytes,
+        MemoryBytes memoryBytes,
         Share share
-) {
-    public ModelInstancePart {
-        if (memoryBytes <= 0) {
-            throw new IllegalArgumentException("A model instance part's memory must be positive, not " + memoryBytes);
-        }
-    }
-}
+) {}

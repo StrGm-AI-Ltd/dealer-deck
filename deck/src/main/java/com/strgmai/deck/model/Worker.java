@@ -1,5 +1,6 @@
 package com.strgmai.deck.model;
 
+import com.strgmai.types.MemoryBytes;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.Map;
@@ -18,12 +19,20 @@ public record Worker(
         WorkerName name,
         URI address,
         Path keyFile,
-        long memoryBytes,
+        MemoryBytes memoryBytes,
         LifecycleState state,
         Map<Engine, Path> inferenceKeyFiles
 ) {
     public Worker {
         inferenceKeyFiles = Map.copyOf(inferenceKeyFiles);
+    }
+
+    /**
+     * Whether it could hold an instance that needs {@code needs} on its own: it may take new instances of the engine, and
+     * has that much memory in all.
+     */
+    public boolean couldHold(final LocalProfileNeeds needs) {
+        return runs(needs.engine()) && memoryBytes.value() >= needs.memoryBytes().value();
     }
 
     /** Whether it may take new instances of a profile that needs {@code engine}. */

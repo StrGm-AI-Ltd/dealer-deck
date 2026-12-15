@@ -19,6 +19,7 @@ import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.LeaseId;
+import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.Share;
@@ -176,7 +177,7 @@ final class LocalCapacity {
     /** The workers that could ever hold an instance needing {@code needs}: active, running its engine, and large enough. */
     private List<Worker> candidatesFor(final LocalProfileNeeds needs) {
         return workers.stream()
-                .filter(worker -> worker.runs(needs.engine()) && worker.memoryBytes() >= needs.memoryBytes())
+                .filter(worker -> worker.couldHold(needs))
                 .toList();
     }
 
@@ -188,7 +189,7 @@ final class LocalCapacity {
     Optional<Placement> placementFor(final LocalProfileNeeds needs) {
         final var candidates = candidatesFor(needs);
         final var withRoom = candidates.stream()
-                .filter(worker -> freeMemoryOn(worker) >= needs.memoryBytes())
+                .filter(worker -> freeMemoryOn(worker) >= needs.memoryBytes().value())
                 .findFirst();
         if (withRoom.isPresent()) {
             return Optional.of(new Placement(withRoom.get(), List.of()));
@@ -200,19 +201,19 @@ final class LocalCapacity {
 
     private Optional<Placement> placementMakingRoomOn(
             final Worker worker,
-            final long neededMemoryBytes
+            final MemoryBytes neededMemory
     ) {
-        return victimsOn(worker, neededMemoryBytes)
+        return victimsOn(worker, neededMemory)
                 .map(victims -> new Placement(worker, victims));
     }
 
     /**
      * The idle instances on {@code worker} to stop, the one unused longest first, for it to have
-     * {@code neededMemoryBytes} free; none if stopping all of them wouldn't be enough.
+     * {@code neededMemory} free; none if stopping all of them wouldn't be enough.
      */
     private Optional<List<LiveModelInstance>> victimsOn(
             final Worker worker,
-            final long neededMemoryBytes
+            final MemoryBytes neededMemory
     ) {
         final var idleOnWorker = modelInstances.stream()
                 .filter(instance -> instance.isIdle() && instance.memoryOn(worker.id()) > 0)
@@ -221,18 +222,20 @@ final class LocalCapacity {
         final List<LiveModelInstance> victims = new ArrayList<>();
         long freeMemory = freeMemoryOn(worker);
         for (final var idle : idleOnWorker) {
-            if (freeMemory >= neededMemoryBytes) {
+            if (freeMemory >= neededMemory.value()) {
                 break;
             }
             victims.add(idle);
             freeMemory += idle.memoryOn(worker.id());
         }
-        return freeMemory >= neededMemoryBytes ? Optional.of(List.copyOf(victims)) : Optional.empty();
+        return freeMemory >= neededMemory.value()
+                ? Optional.of(List.copyOf(victims))
+                : Optional.empty();
     }
 
     /** {@code worker}'s memory that no instance takes. */
     private long freeMemoryOn(final Worker worker) {
-        return worker.memoryBytes() - modelInstances.stream()
+        return worker.memoryBytes().value() - modelInstances.stream()
                 .mapToLong(instance -> instance.memoryOn(worker.id()))
                 .sum();
     }
@@ -261,7 +264,7 @@ final class LocalCapacity {
 
     private Optional<List<LeaseId>> leasesToEndOn(
             final Worker worker,
-            final long neededMemoryBytes
+            final MemoryBytes neededMemory
     ) {
         final var leasedOnWorker = modelInstances.stream()
                 .filter(instance -> instance.lease() != null && !instance.isBusy() && instance.memoryOn(worker.id()) > 0)
@@ -270,24 +273,26 @@ final class LocalCapacity {
         final List<LeaseId> leaseIds = new ArrayList<>();
         long freeMemory = freeMemoryOn(worker) + idleMemoryOn(worker);
         for (final var leased : leasedOnWorker) {
-            if (freeMemory >= neededMemoryBytes) {
+            if (freeMemory >= neededMemory.value()) {
                 break;
             }
             leaseIds.add(requireNonNull(leased.lease(), "only instances with a lease").id());
             freeMemory += leased.memoryOn(worker.id());
         }
-        return freeMemory >= neededMemoryBytes ? Optional.of(List.copyOf(leaseIds)) : Optional.empty();
+        return freeMemory >= neededMemory.value()
+                ? Optional.of(List.copyOf(leaseIds))
+                : Optional.empty();
     }
 
     /**
      * Reserves {@code placement} for a new instance of {@code profileId} for {@code lease}, which needs
-     * {@code neededMemoryBytes}, with an id chosen now: its victims are marked stopping, and every one is busy until its
+     * {@code neededMemory}, with an id chosen now: its victims are marked stopping, and every one is busy until its
      * work is done.
      */
     LiveModelInstance reserve(
             final Placement placement,
             final ModelProfileId profileId,
-            final long neededMemoryBytes,
+            final MemoryBytes neededMemory,
             final LeaseRecord lease,
             final Instant now
     ) {
@@ -299,7 +304,7 @@ final class LocalCapacity {
                 changes,
                 new ModelInstanceId(uuidV7(now)),
                 profileId,
-                new ModelInstancePart(placement.worker().id(), MAIN, neededMemoryBytes, Share.WHOLE),
+                new ModelInstancePart(placement.worker().id(), MAIN, neededMemory, Share.WHOLE),
                 lease,
                 now
         );

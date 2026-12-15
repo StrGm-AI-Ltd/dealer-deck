@@ -1,23 +1,25 @@
 package com.strgmai.deck.repository;
 
+import static com.strgmai.deck.TestMemory.gib;
 import static com.strgmai.deck.jooq.Tables.MODEL_DEFINITION;
 import static com.strgmai.deck.jooq.Tables.MODEL_INSTANCE;
 import static com.strgmai.deck.jooq.Tables.MODEL_INSTANCE_WORKER;
 import static com.strgmai.deck.jooq.Tables.MODEL_PROFILE;
 import static com.strgmai.deck.jooq.Tables.WORKER;
+import static com.strgmai.worker.api.model.InstanceRole.HELPER;
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.ModelInstance;
+import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.Share;
-import com.strgmai.worker.api.model.InstanceRole;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -36,9 +38,13 @@ class JooqModelInstanceRepositoryTest {
     private static final WorkerId BOARD_2 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2"));
     private static final ModelInstanceId UNKNOWN = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d11"));
     private static final long GIB = 1L << 30;
-    private static final List<ModelInstancePart> ON_BOARD_1 = List.of(new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 12 * GIB, Share.WHOLE));
-    private static final List<ModelInstancePart> SPLIT = List.of(new ModelInstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.55)),
-            new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, new Share(0.45)));
+    private static final List<ModelInstancePart> ON_BOARD_1 = List.of(
+            new ModelInstancePart(BOARD_1, MAIN, gib(12), Share.WHOLE)
+    );
+    private static final List<ModelInstancePart> SPLIT = List.of(
+            new ModelInstancePart(BOARD_2, HELPER, gib(12), new Share(0.55)),
+            new ModelInstancePart(BOARD_1, MAIN, gib(10), new Share(0.45))
+    );
     private static final InferenceServerAddress ADDRESS = new InferenceServerAddress("192.0.2.11:20000");
 
     private final ModelInstanceRepository repository = new JooqModelInstanceRepository(
@@ -114,8 +120,10 @@ class JooqModelInstanceRepositoryTest {
 
     @Test
     void anInstanceWhoseSharesDontAddUpTo1IsntRecorded() {
-        final var tooLittle = List.of(new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, new Share(0.45)),
-                new ModelInstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.5)));
+        final var tooLittle = List.of(
+                new ModelInstancePart(BOARD_1, MAIN, gib(10), new Share(0.45)),
+                new ModelInstancePart(BOARD_2, HELPER, gib(12), new Share(0.5))
+        );
 
         assertThatThrownBy(() -> repository.plan(newInstanceId(), BOARDS_QWEN, tooLittle, NOW))
                 .isInstanceOf(DataAccessException.class)
@@ -136,10 +144,14 @@ class JooqModelInstanceRepositoryTest {
 
     @Test
     void anInstanceHasExactlyOneMainPart() {
-        final var noMain = List.of(new ModelInstancePart(BOARD_1, InstanceRole.HELPER, 10 * GIB, new Share(0.45)),
-                new ModelInstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.55)));
-        final var twoMains = List.of(new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, new Share(0.45)),
-                new ModelInstancePart(BOARD_2, InstanceRole.MAIN, 12 * GIB, new Share(0.55)));
+        final var noMain = List.of(
+                new ModelInstancePart(BOARD_1, HELPER, gib(10), new Share(0.45)),
+                new ModelInstancePart(BOARD_2, HELPER, gib(12), new Share(0.55))
+        );
+        final var twoMains = List.of(
+                new ModelInstancePart(BOARD_1, MAIN, gib(10), new Share(0.45)),
+                new ModelInstancePart(BOARD_2, MAIN, gib(12), new Share(0.55))
+        );
 
         assertThatThrownBy(() -> repository.plan(newInstanceId(), BOARDS_QWEN, noMain, NOW))
                 .rootCause()
@@ -153,8 +165,10 @@ class JooqModelInstanceRepositoryTest {
     /** Inside a caller's transaction, the parts are checked when the caller commits, and a bad plan fails all of it. */
     @Test
     void aBadPlanFailsTheCallersWholeTransactionWhenItCommits() {
-        final var tooMuch = List.of(new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, Share.WHOLE),
-                new ModelInstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.5)));
+        final var tooMuch = List.of(
+                new ModelInstancePart(BOARD_1, MAIN, gib(10), Share.WHOLE),
+                new ModelInstancePart(BOARD_2, HELPER, gib(12), new Share(0.5))
+        );
 
         assertThatThrownBy(() -> TestDatabase.dslContext().transaction(callersConfiguration -> {
             final var callersRepository = new JooqModelInstanceRepository(
