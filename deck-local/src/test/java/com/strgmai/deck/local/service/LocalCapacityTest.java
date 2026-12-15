@@ -132,7 +132,7 @@ class LocalCapacityTest {
         final var goneLeases = refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(running(kept)));
 
         assertThat(goneLeases).containsExactly(goneLease);
-        assertThat(capacity.instances()).contains(underWay);
+        assertThat(capacity.modelInstances()).contains(underWay);
         assertThat(capacity.instanceLeasedBy(keptLease.id())).hasValueSatisfying(instance -> assertThat(instance.state()).isEqualTo(RUNNING));
         assertThat(capacity.isLoaded(SMALL)).isTrue();
         assertThat(capacity.isLoaded(LARGE)).isFalse();
@@ -161,7 +161,7 @@ class LocalCapacityTest {
         final var starting = record(1, SMALL, EARLIER, null);
         refresh(List.of(board1()), List.of(starting));
         final var readAfter = capacity.lastChange();
-        final var instance = capacity.instances().getFirst();
+        final var instance = capacity.modelInstances().getFirst();
         instance.setState(RUNNING);
 
         capacity.replace(List.of(board1()), List.of(starting), readAfter);
@@ -177,7 +177,7 @@ class LocalCapacityTest {
     void anInstanceWhoseWorkFinishedSinceTheRecordsWereReadIsLeftAsTheServerKnowsIt() {
         final var starting = record(1, SMALL, EARLIER, null);
         refresh(List.of(board1()), List.of(starting));
-        final var instance = capacity.instances().getFirst();
+        final var instance = capacity.modelInstances().getFirst();
         instance.startWork();
         instance.setState(RUNNING);
         final var readAfter = capacity.lastChange();
@@ -194,11 +194,11 @@ class LocalCapacityTest {
         final var failed = record(1, SMALL, EARLIER, null);
         refresh(List.of(board1()), List.of(failed));
         final var readAfter = capacity.lastChange();
-        capacity.remove(capacity.instances().getFirst());
+        capacity.remove(capacity.modelInstances().getFirst());
 
         capacity.replace(List.of(board1()), List.of(failed), readAfter);
 
-        assertThat(capacity.instances()).isEmpty();
+        assertThat(capacity.modelInstances()).isEmpty();
     }
 
     /** A victim marked stopping whose stop was never asked for, after a failed make-room, is in line with its record again (#404). */
@@ -214,7 +214,7 @@ class LocalCapacityTest {
 
         refresh(List.of(board1()), List.of(victimRecord));
 
-        assertThat(capacity.instances()).singleElement()
+        assertThat(capacity.modelInstances()).singleElement()
                 .satisfies(instance -> {
                     assertThat(instance.state()).isEqualTo(RUNNING);
                     assertThat(instance.isIdle()).isTrue();
@@ -226,8 +226,8 @@ class LocalCapacityTest {
     void theLeasesInTheWayAreTheFewestOnOneBoard() {
         refresh(List.of(board1(), board2()), List.of(running(record(1, SMALL, EARLIER, null)), running(record(2, SMALL, EARLIER, null)),
                 onBoard2(running(record(3, LARGE, EARLIER, null)))));
-        capacity.instances().forEach(instance -> instance.attach(lease(instance.profileId())));
-        final var largeLease = capacity.instances().stream()
+        capacity.modelInstances().forEach(instance -> instance.attach(lease(instance.profileId())));
+        final var largeLease = capacity.modelInstances().stream()
                 .filter(instance -> instance.profileId().equals(LARGE))
                 .findFirst()
                 .map(LiveModelInstance::lease)
@@ -241,7 +241,7 @@ class LocalCapacityTest {
     @Test
     void theLeasesInTheWayCountTheIdleInstancesThatWouldBeStoppedToo() {
         refresh(List.of(board1()), List.of(running(record(1, SMALL, EARLIER, null)), running(record(2, SMALL, EARLIER, null))));
-        capacity.instances().getFirst().attach(lease(SMALL));
+        capacity.modelInstances().getFirst().attach(lease(SMALL));
 
         assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
         assertThat(capacity.leasesInTheWay(TEN_GIB)).hasSize(1);
@@ -261,7 +261,7 @@ class LocalCapacityTest {
     @Test
     void aProfileNoBoardCanHoldFitsNowhereAndNamesNoLeases() {
         refresh(List.of(board1()), List.of(running(record(1, SMALL, EARLIER, null))));
-        capacity.instances().getFirst().attach(lease(SMALL));
+        capacity.modelInstances().getFirst().attach(lease(SMALL));
         final var twentyGib = new LocalProfileNeeds(LLAMA_CPP, 20 * GIB);
 
         assertThat(capacity.fitsOneWorker(twentyGib)).isFalse();
