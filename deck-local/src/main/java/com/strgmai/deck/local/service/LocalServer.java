@@ -757,19 +757,15 @@ public class LocalServer extends AbstractDeckServer {
             final ChatRequest chatRequest
     ) {
         final var deadline = now().plus(localProperties.loadTimeout());
-        var foundChatTarget = chatTargetOf(leaseId);
-        while (foundChatTarget.isEmpty()) {
-            if (now().isAfter(deadline)) {
-                throw new LeaseNotReadyException(
-                        leaseId,
-                        localProperties.loadTimeout(),
-                        localProperties.readinessInterval()
-                );
-            }
-            pause(localProperties.readinessInterval());
+        Optional<ChatTarget> foundChatTarget;
+        do {
             foundChatTarget = chatTargetOf(leaseId);
-        }
-        final var chatTarget = foundChatTarget.get();
+        } while (foundChatTarget.isEmpty() && pausedBefore(deadline));
+        final var chatTarget = foundChatTarget.orElseThrow(() -> new LeaseNotReadyException(
+                leaseId,
+                localProperties.loadTimeout(),
+                localProperties.readinessInterval()
+        ));
         return relayCompletion(
                 chatTarget.leaseRecord(),
                 chatRequest,
@@ -783,6 +779,18 @@ public class LocalServer extends AbstractDeckServer {
                         chatRequest
                 )
         );
+    }
+
+    /**
+     * Waits a readiness interval before a chat's next look for its lease's instance, unless {@code deadline} has passed:
+     * whether to look again.
+     */
+    private boolean pausedBefore(final Instant deadline) {
+        if (now().isAfter(deadline)) {
+            return false;
+        }
+        pause(localProperties.readinessInterval());
+        return true;
     }
 
     /** Where a chat on lease {@code leaseId} goes once its instance runs; none while it loads. Throws once it has ended. */
