@@ -1044,6 +1044,27 @@ class LocalServerTest {
         assertThat(output.getOut().split(Pattern.quote("Worker board-1 answers again"), -1)).hasSize(2);
     }
 
+    /** A worker that runs no engine is never used: reconciliation warns of it once, not at every run (#414). */
+    @Test
+    void aWorkerThatRunsNoEngineIsWarnedOfOnce(final CapturedOutput output) {
+        workerRepository.add(new Worker(
+                new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f3")),
+                new WorkerName("board-3"),
+                URI.create("http://192.0.2.13:8083"),
+                Path.of("/etc/deck/board-3.key"),
+                gib(14),
+                ACTIVE,
+                Map.of()
+        ));
+
+        server.reconcile();
+        server.reconcile();
+
+        final var warning = "Worker board-3 runs no engine, so DECK places no instance on it";
+        assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
+        assertThat(output.getOut()).doesNotContain("Worker board-1 runs no engine");
+    }
+
     @Test
     void reconciliationLeavesAnUnreachableWorkersRecordsAsTheyAre() {
         final var instanceId = recordInstance(STARTING);

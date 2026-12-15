@@ -129,6 +129,8 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     private final Set<ModelProfileId> profilesWarnedTooLarge = ConcurrentHashMap.newKeySet();
     /** The workers that didn't answer at their last reconciliation, so each move between answering and not is logged once. */
     private final Set<WorkerId> unansweringWorkers = ConcurrentHashMap.newKeySet();
+    /** The workers already warned about for running no engine: reconciliation reads them every interval. */
+    private final Set<WorkerId> workersWarnedWithoutEngine = ConcurrentHashMap.newKeySet();
 
     public LocalServer(
             final DeckProperties properties,
@@ -930,6 +932,9 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
 
     private Reconciliation reconcileWithWorkers() {
         final var workers = workerRepository.workers();
+        workers.stream()
+                .filter(worker -> worker.inferenceKeyFiles().isEmpty())
+                .forEach(this::warnOnceOfNoEngine);
         final var records = modelInstanceRepository.liveModelInstances();
         final var answeredWorkers = new AtomicInteger();
         workers.forEach(worker -> {
@@ -959,6 +964,17 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         );
         leavingInstances.forEach(this::stopOnDisabledWorker);
         return new Reconciliation(answeredWorkers.get(), workers.size(), refreshedRecords.size());
+    }
+
+    /** Warns, the first time, of a worker that runs no engine, which is never used: an operator learns why (#414). */
+    private void warnOnceOfNoEngine(final Worker worker) {
+        if (workersWarnedWithoutEngine.add(worker.id())) {
+            log.warn(
+                    "Worker {} runs no engine, so DECK places no instance on it: "
+                            + "add its engines to worker_engine with a deployment migration",
+                    worker.name()
+            );
+        }
     }
 
     /**
