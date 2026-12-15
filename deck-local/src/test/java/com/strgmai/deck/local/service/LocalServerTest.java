@@ -39,7 +39,7 @@ import com.strgmai.types.ChatRequest;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelInstanceId;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.ServerName;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
@@ -75,13 +75,13 @@ class LocalServerTest {
     private static final WorkerId BOARD_2 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2"));
     private static final UUID DEFINITION_ID = UUID.fromString("019b0c2e-4f1a-7b3c-8d2e-1a2b3c4d5e6f");
     /** 6 GiB: two fit on one board. */
-    private static final ProfileId SMALL = new ProfileId("boards/qwen3-8b");
+    private static final ModelProfileId SMALL = new ModelProfileId("boards/qwen3-8b");
     /** 10 GiB: one per board. */
-    private static final ProfileId LARGE = new ProfileId("boards/qwen3.8-27b");
-    private static final ProfileId OTHER_LARGE = new ProfileId("boards/qwen3-30b");
-    private static final ProfileId EXTERNAL = new ProfileId("nebius/qwen3-30b");
+    private static final ModelProfileId LARGE = new ModelProfileId("boards/qwen3.8-27b");
+    private static final ModelProfileId OTHER_LARGE = new ModelProfileId("boards/qwen3-30b");
+    private static final ModelProfileId EXTERNAL = new ModelProfileId("nebius/qwen3-30b");
     /** 20 GiB: more than a board has, until #171 splits a model across boards. */
-    private static final ProfileId HUGE = new ProfileId("boards/qwen4-35b-a3b");
+    private static final ModelProfileId HUGE = new ModelProfileId("boards/qwen4-35b-a3b");
     private static final SessionRef SESSION_A = new SessionRef("agent-a/s-1");
     private static final SessionRef SESSION_B = new SessionRef("agent-b/s-1");
     private static final SessionRef SESSION_C = new SessionRef("agent-c/s-1");
@@ -714,7 +714,7 @@ class LocalServerTest {
                 .isInstanceOf(UnsupportedOperationException.class);
     }
 
-    private OfferedProfile offered(final ProfileId profileId) {
+    private OfferedProfile offered(final ModelProfileId profileId) {
         return server.modelProfiles().profiles().stream()
                 .filter(profile -> profile.id().equals(profileId))
                 .findFirst()
@@ -783,7 +783,7 @@ class LocalServerTest {
 
         @Override
         public ModelInstance plan(
-                final ProfileId profileId,
+                final ModelProfileId profileId,
                 final List<ModelInstancePart> parts,
                 final Instant at
         ) {
@@ -804,7 +804,7 @@ class LocalServerTest {
     }
 
     private static void insertProfile(
-            final ProfileId profileId,
+            final ModelProfileId profileId,
             final String upstreamModelName,
             final @Nullable Long memoryBytes
     ) {

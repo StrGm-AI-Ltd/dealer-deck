@@ -37,7 +37,7 @@ import com.strgmai.deck.client.model.DeckWorker;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.TokenPrices;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
@@ -109,9 +109,9 @@ class DeckClientTest {
                   {"id": "nebius/small", "model": "Qwen3-32B", "contextWindow": 8192, "readiness": "unloaded", "provider": null, "quantization": null, "loadingTimeMs": null, "maxLeases": null, "activeLeases": 0, "speeds": [],
                    "prices": {"inputPerMTok": 0, "cachedInputPerMTok": 0, "outputPerMTok": 0}, "limitations": {"leaseReductions": []}}]}""")));
         assertThat(deckClient.modelProfiles()).containsExactly(
-                new DeckProfile(new ProfileId("nebius/large"), new ModelName("Qwen3-235B"), 32768, new TokenPrices(0.2, 0.05, 0.6),
-                        List.of(new ProfileId("nebius/small"))),
-                new DeckProfile(new ProfileId("nebius/small"), new ModelName("Qwen3-32B"), 8192, TokenPrices.NONE, List.of()));
+                new DeckProfile(new ModelProfileId("nebius/large"), new ModelName("Qwen3-235B"), 32768, new TokenPrices(0.2, 0.05, 0.6),
+                        List.of(new ModelProfileId("nebius/small"))),
+                new DeckProfile(new ModelProfileId("nebius/small"), new ModelName("Qwen3-32B"), 8192, TokenPrices.NONE, List.of()));
         DECK.verify(1, getRequestedFor(urlEqualTo("/model-profiles"))
                 .withHeader("Authorization", equalTo("Bearer " + DECK_KEY)));
     }
@@ -120,7 +120,7 @@ class DeckClientTest {
     void aLeaseIsAcquiredForAProfileAndASession() {
         DECK.stubFor(post("/leases").willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json")
                 .withHeader("Location", "/leases/lease-1").withBody(LEASE)));
-        assertThat(deckClient.acquireLease(new ProfileId("nebius/large"), new SessionRef("agent-a/s-1")))
+        assertThat(deckClient.acquireLease(new ModelProfileId("nebius/large"), new SessionRef("agent-a/s-1")))
                 .isEqualTo(new DeckLease(LEASE_ID, LeaseState.READY, Instant.ofEpochMilli(1795545074000L)));
         DECK.verify(postRequestedFor(urlEqualTo("/leases"))
                 .withRequestBody(equalToJson("{\"profileId\": \"nebius/large\", \"sessionRef\": \"agent-a/s-1\"}")));
@@ -131,7 +131,7 @@ class DeckClientTest {
         DECK.stubFor(post("/leases").willReturn(aResponse().withStatus(409).withHeader("Content-Type", "application/json").withBody("""
                 {"error": {"message": "Profile nebius/large is blocked by active leases", "type": "lease_conflict", "code": null, "param": null},
                  "blockers": ["lease-0"]}""")));
-        assertThatThrownBy(() -> deckClient.acquireLease(new ProfileId("nebius/large"), new SessionRef("agent-a/s-1")))
+        assertThatThrownBy(() -> deckClient.acquireLease(new ModelProfileId("nebius/large"), new SessionRef("agent-a/s-1")))
                 .isInstanceOfSatisfying(DeckLeaseConflictException.class, conflict -> {
                     assertThat(conflict.status()).isEqualTo(409);
                     assertThat(conflict.blockers()).containsExactly(new LeaseId("lease-0"));
@@ -142,7 +142,7 @@ class DeckClientTest {
     void anErrorStatusBecomesADeckResponseExceptionWithDecksBody() {
         final var errorBody = "{\"error\": {\"message\": \"Unknown profile nebius/none\", \"type\": \"not_found\", \"code\": null, \"param\": null}}";
         DECK.stubFor(post("/leases").willReturn(aResponse().withStatus(404).withHeader("Content-Type", "application/json").withBody(errorBody)));
-        assertThatThrownBy(() -> deckClient.acquireLease(new ProfileId("nebius/none"), new SessionRef("agent-a/s-1")))
+        assertThatThrownBy(() -> deckClient.acquireLease(new ModelProfileId("nebius/none"), new SessionRef("agent-a/s-1")))
                 .isInstanceOfSatisfying(DeckResponseException.class, error -> {
                     assertThat(error).isNotInstanceOf(DeckLeaseConflictException.class);
                     assertThat(error.status()).isEqualTo(404);
@@ -269,8 +269,8 @@ class DeckClientTest {
         assertThat(state.implementation()).isEqualTo(Implementation.STUB);
         assertThat(state.spendUsd()).isEqualTo(0.25);
         assertThat(state.workers()).containsExactly(new DeckWorker("w1", "small-a", WorkerState.LEASED));
-        assertThat(state.profiles()).containsExactly(new DeckProfileState(new ProfileId("small-a"), 32768, Readiness.LOADED, Duration.ofSeconds(3), 1, 2,
-                List.of(new Reduction(new ProfileId("large"), 1))));
+        assertThat(state.profiles()).containsExactly(new DeckProfileState(new ModelProfileId("small-a"), 32768, Readiness.LOADED, Duration.ofSeconds(3), 1, 2,
+                List.of(new Reduction(new ModelProfileId("large"), 1))));
     }
 
     /** A server without workers or spend, and a profile without a budget or a loading time, read as none of either. */
@@ -284,7 +284,7 @@ class DeckClientTest {
         assertThat(state.provider()).isEqualTo("nebius");
         assertThat(state.spendUsd()).isZero();
         assertThat(state.workers()).isEmpty();
-        assertThat(state.profiles()).containsExactly(new DeckProfileState(new ProfileId("nebius/large"), 32768, Readiness.LOADED, null, 0, null, List.of()));
+        assertThat(state.profiles()).containsExactly(new DeckProfileState(new ModelProfileId("nebius/large"), 32768, Readiness.LOADED, null, 0, null, List.of()));
     }
 
     @Test

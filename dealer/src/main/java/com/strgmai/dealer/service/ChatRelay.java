@@ -14,8 +14,8 @@ import com.strgmai.deck.client.model.DeckChatEvent;
 import com.strgmai.deck.client.model.DeckChatEvent.Kind;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.ModelName;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.Priority;
-import com.strgmai.types.ProfileId;
 import com.strgmai.types.ServerName;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -84,7 +84,7 @@ public final class ChatRelay {
     }
 
     /** The model profile serving the completion. */
-    public ProfileId profileId() {
+    public ModelProfileId profileId() {
         return requestPlacement.profileRef().profile().id();
     }
 

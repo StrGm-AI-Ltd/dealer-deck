@@ -29,7 +29,7 @@ import com.strgmai.deck.client.model.DeckWorker;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.TokenPrices;
 import com.strgmai.util.AuthorizationHeaders;
@@ -129,7 +129,7 @@ public final class DeckClient {
     }
 
     /** Acquires a lease on {@code profileId} for {@code sessionRef}. Throws {@link DeckLeaseConflictException} when active leases are in the way. */
-    public DeckLease acquireLease(final ProfileId profileId, final SessionRef sessionRef) {
+    public DeckLease acquireLease(final ModelProfileId profileId, final SessionRef sessionRef) {
         try {
             return deckLease(call(() -> requireNonNull(leasesApi.acquireLease(new LeaseRequest(profileId, sessionRef)).getBody(), "no lease in the response")));
         } catch (DeckResponseException exception) {

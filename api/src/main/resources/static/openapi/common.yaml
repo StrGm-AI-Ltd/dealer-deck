@@ -12,7 +12,7 @@ components:
       type: string
       description: A lease's id, as DECK grants it
       example: lease-24af55a1
-    ProfileId:
+    ModelProfileId:
       type: string
       description: A model profile's id, unique on its DECK server
       example: small-a

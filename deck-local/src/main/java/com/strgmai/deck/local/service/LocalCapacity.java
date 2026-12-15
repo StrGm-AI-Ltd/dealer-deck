@@ -19,7 +19,7 @@ import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelInstanceId;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.Share;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -126,7 +126,7 @@ final class LocalCapacity {
 
     /** A free instance of {@code profileId} for a new lease, on active workers only: the one unused longest. */
     // TODO(#171): prefer the instance the lease's session used last
-    Optional<LiveModelInstance> freeInstanceOf(final ProfileId profileId) {
+    Optional<LiveModelInstance> freeInstanceOf(final ModelProfileId profileId) {
         return modelInstances.stream()
                 .filter(instance -> instance.profileId().equals(profileId) && instance.isFree() && isOnActiveWorkers(instance))
                 .min(comparing(LiveModelInstance::lastUsedAt));
@@ -270,7 +270,7 @@ final class LocalCapacity {
      */
     LiveModelInstance reserve(
             final Placement placement,
-            final ProfileId profileId,
+            final ModelProfileId profileId,
             final long neededMemoryBytes,
             final LeaseRecord lease,
             final Instant now
@@ -315,7 +315,7 @@ final class LocalCapacity {
     }
 
     /** Whether an instance of {@code profileId} is running: its profile is loaded. */
-    boolean isLoaded(final ProfileId profileId) {
+    boolean isLoaded(final ModelProfileId profileId) {
         return modelInstances.stream()
                 .anyMatch(instance -> instance.profileId().equals(profileId) && instance.state() == RUNNING);
     }

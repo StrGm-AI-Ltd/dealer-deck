@@ -17,7 +17,7 @@ import com.strgmai.deck.model.LifecycleState;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.TokenPrices;
 import java.time.Instant;
 import java.util.List;
@@ -55,7 +55,7 @@ public class ModelProfileRepository {
 
     /** Profile {@code profileId}, if it's on offer at {@code at}. */
     public Optional<ModelProfile> profileOnOffer(
-            final ProfileId profileId,
+            final ModelProfileId profileId,
             final Instant at
     ) {
         return profilesOnOffer(at, MODEL_PROFILE.NAME.eq(profileId.value())).stream()
@@ -107,7 +107,7 @@ public class ModelProfileRepository {
     // TODO(#104): money amounts with the server's currency, instead of doubles
     private static ModelProfile modelProfile(final Record profile) {
         return new ModelProfile(
-                new ProfileId(profile.get(MODEL_PROFILE.NAME)),
+                new ModelProfileId(profile.get(MODEL_PROFILE.NAME)),
                 new ModelName(profile.get(MODEL_DEFINITION.NAME)),
                 profile.get(MODEL_PROFILE.CONTEXT_WINDOW),
                 mapNullable(profile.get(MODEL_PROFILE.LOADING_TIME), YearToSecond::toDuration),

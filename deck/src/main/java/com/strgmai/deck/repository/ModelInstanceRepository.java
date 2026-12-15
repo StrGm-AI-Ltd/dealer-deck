@@ -15,7 +15,7 @@ import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.Share;
 import com.strgmai.worker.api.model.InstanceRole;
 import java.math.BigDecimal;
@@ -53,7 +53,7 @@ public class ModelInstanceRepository {
      * worker to start it.
      */
     public ModelInstance plan(
-            final ProfileId profileId,
+            final ModelProfileId profileId,
             final List<ModelInstancePart> parts,
             final Instant at
     ) {
@@ -112,7 +112,7 @@ public class ModelInstanceRepository {
                 .orderBy(MODEL_INSTANCE.CREATED_AT, MODEL_INSTANCE.ID)
                 .fetch(instanceRow -> new ModelInstance(
                         new ModelInstanceId(instanceRow.get(MODEL_INSTANCE.ID)),
-                        new ProfileId(instanceRow.get(MODEL_PROFILE.NAME)),
+                        new ModelProfileId(instanceRow.get(MODEL_PROFILE.NAME)),
                         ModelInstanceState.valueOf(instanceRow.get(MODEL_INSTANCE.STATE)),
                         mapNullable(instanceRow.get(MODEL_INSTANCE.ADDRESS), InferenceServerAddress::new),
                         instanceRow.get(MODEL_INSTANCE.CREATED_AT).toInstant(),

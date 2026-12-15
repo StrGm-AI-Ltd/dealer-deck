@@ -2,7 +2,7 @@ package com.strgmai.deck.model;
 
 import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.types.LeaseId;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.TokenPrices;
 import java.time.Instant;
@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
  */
 public record LeaseSnapshot(
         LeaseId id,
-        ProfileId profileId,
+        ModelProfileId profileId,
         LeaseState state,
         SessionRef sessionRef,
         Instant createdAt,

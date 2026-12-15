@@ -3,14 +3,14 @@ package com.strgmai.deck.client.model;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.TokenPrices;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class DeckProfileTest {
-    private static final DeckProfile PROFILE = new DeckProfile(new ProfileId("nebius/large"), new ModelName("Qwen3-235B"), 32_768, TokenPrices.NONE,
-            List.of(new ProfileId("nebius/small")));
+    private static final DeckProfile PROFILE = new DeckProfile(new ModelProfileId("nebius/large"), new ModelName("Qwen3-235B"), 32_768, TokenPrices.NONE,
+            List.of(new ModelProfileId("nebius/small")));
 
     @Test
     void itFitsAContextUpToItsWindow() {
@@ -21,7 +21,7 @@ class DeckProfileTest {
 
     @Test
     void itReducesOnlyTheProfilesItNames() {
-        assertThat(PROFILE.reduces(new ProfileId("nebius/small"))).isTrue();
-        assertThat(PROFILE.reduces(new ProfileId("nebius/other"))).isFalse();
+        assertThat(PROFILE.reduces(new ModelProfileId("nebius/small"))).isTrue();
+        assertThat(PROFILE.reduces(new ModelProfileId("nebius/other"))).isFalse();
     }
 }

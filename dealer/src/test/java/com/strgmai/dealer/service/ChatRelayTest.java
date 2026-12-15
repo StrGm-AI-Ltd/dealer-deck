@@ -28,8 +28,8 @@ import com.strgmai.deck.client.DeckChatStreams;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.Priority;
-import com.strgmai.types.ProfileId;
 import com.strgmai.types.ServerName;
 import com.strgmai.types.SessionId;
 import java.io.ByteArrayOutputStream;
@@ -76,7 +76,7 @@ class ChatRelayTest {
     private final RequestPlacement requestPlacement = new RequestPlacement(new Session(AGENT_A, new SessionId("s-1")), SMALL_A, LEASE_ID);
     private final AtomicReference<RuntimeException> renderedFailure = new AtomicReference<>();
     /** The profile the response's headers would name: the relay's, when its stream starts. */
-    private final AtomicReference<ProfileId> startedOn = new AtomicReference<>();
+    private final AtomicReference<ModelProfileId> startedOn = new AtomicReference<>();
     private final AtomicInteger starts = new AtomicInteger();
     /** How many bytes had been written when the hook ran: none, or the headers would come too late. */
     private final AtomicInteger writtenAtStart = new AtomicInteger(-1);
@@ -108,7 +108,7 @@ class ChatRelayTest {
     @Test
     void theRelayNamesTheServerAndProfileItRunsOn() {
         assertThat(relay(false).serverName()).isEqualTo(new ServerName("stub"));
-        assertThat(relay(false).profileId()).isEqualTo(new ProfileId("small-a"));
+        assertThat(relay(false).profileId()).isEqualTo(new ModelProfileId("small-a"));
     }
 
     @Test

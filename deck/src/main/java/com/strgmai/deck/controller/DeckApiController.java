@@ -11,7 +11,7 @@ import com.strgmai.deck.api.server.ModelProfilesApi;
 import com.strgmai.deck.mapper.DeckApiMapper;
 import com.strgmai.deck.service.DeckServer;
 import com.strgmai.types.LeaseId;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import java.net.URI;
 import org.jspecify.annotations.Nullable;
@@ -41,7 +41,7 @@ public class DeckApiController implements ModelProfilesApi, LeasesApi, MetricsAp
 
     @Override
     public ResponseEntity<Leases> listLeases(
-            final @Nullable ProfileId profileId,
+            final @Nullable ModelProfileId profileId,
             final @Nullable SessionRef sessionRef
     ) {
         final var leases = server.leases(profileId, sessionRef).stream()

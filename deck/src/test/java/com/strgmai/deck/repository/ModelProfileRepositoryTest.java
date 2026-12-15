@@ -11,7 +11,7 @@ import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.TokenPrices;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -74,7 +74,7 @@ class ModelProfileRepositoryTest {
                 .getId();
         insertPrice(profileId, LAST_MONTH, NEBIUS_PRICES);
 
-        assertThat(repository.profilesOnOffer(NOW)).containsExactly(new ModelProfile(new ProfileId(NEBIUS_QWEN), new ModelName(QWEN),
+        assertThat(repository.profilesOnOffer(NOW)).containsExactly(new ModelProfile(new ModelProfileId(NEBIUS_QWEN), new ModelName(QWEN),
                 CONTEXT_WINDOW, Duration.ofSeconds(90), 2, new ModelName("Qwen/Qwen3-30B-A3B-Instruct-2507"), NEBIUS_PRICES, null));
     }
 
@@ -112,7 +112,7 @@ class ModelProfileRepositoryTest {
         insertProfile(NEBIUS_QWEN);
 
         assertThat(repository.profilesOnOffer(NOW)).isEmpty();
-        assertThat(repository.profileOnOffer(new ProfileId(NEBIUS_QWEN), NOW)).isEmpty();
+        assertThat(repository.profileOnOffer(new ModelProfileId(NEBIUS_QWEN), NOW)).isEmpty();
     }
 
     @Test
@@ -122,7 +122,7 @@ class ModelProfileRepositoryTest {
         assertThat(repository.profilesOnOffer(NOW)).isEmpty();
         assertThat(repository.profilesOnOffer(NEXT_MONTH))
                 .extracting(ModelProfile::id)
-                .containsExactly(new ProfileId(NEBIUS_QWEN));
+                .containsExactly(new ModelProfileId(NEBIUS_QWEN));
     }
 
     @Test
@@ -134,10 +134,10 @@ class ModelProfileRepositoryTest {
         insertPrice(profileId, LAST_MONTH, lastMonthsPrices);
         insertPrice(profileId, NEXT_MONTH, nextMonthsPrices);
 
-        assertThat(repository.profileOnOffer(new ProfileId(NEBIUS_QWEN), NOW))
+        assertThat(repository.profileOnOffer(new ModelProfileId(NEBIUS_QWEN), NOW))
                 .map(ModelProfile::prices)
                 .contains(lastMonthsPrices);
-        assertThat(repository.profileOnOffer(new ProfileId(NEBIUS_QWEN), NEXT_MONTH))
+        assertThat(repository.profileOnOffer(new ModelProfileId(NEBIUS_QWEN), NEXT_MONTH))
                 .map(ModelProfile::prices)
                 .contains(nextMonthsPrices);
     }
@@ -171,12 +171,12 @@ class ModelProfileRepositoryTest {
         setDefinitionState(QWEN_FP8_ID, "DISABLED");
         assertThat(repository.profilesOnOffer(NOW))
                 .extracting(ModelProfile::id)
-                .containsExactly(new ProfileId(NEBIUS_QWEN));
+                .containsExactly(new ModelProfileId(NEBIUS_QWEN));
 
         setDefinitionState(QWEN_FP8_ID, "ACTIVE");
         setDefinitionState(QWEN_ID, "DISABLED");
         assertThat(repository.profilesOnOffer(NOW)).isEmpty();
-        assertThat(repository.profileOnOffer(new ProfileId(NEBIUS_QWEN + "-FP8"), NOW)).isEmpty();
+        assertThat(repository.profileOnOffer(new ModelProfileId(NEBIUS_QWEN + "-FP8"), NOW)).isEmpty();
     }
 
     /**
@@ -214,9 +214,9 @@ class ModelProfileRepositoryTest {
 
         assertThat(timedRepository.profilesOnOffer(NOW))
                 .extracting(ModelProfile::id)
-                .containsExactly(new ProfileId(NEBIUS_QWEN));
-        assertThat(timedRepository.profileOnOffer(new ProfileId(NEBIUS_QWEN), NOW)).isPresent();
-        assertThat(timedRepository.profileOnOffer(new ProfileId("nebius/llama-3.3-70b-fp8"), NOW)).isEmpty();
+                .containsExactly(new ModelProfileId(NEBIUS_QWEN));
+        assertThat(timedRepository.profileOnOffer(new ModelProfileId(NEBIUS_QWEN), NOW)).isPresent();
+        assertThat(timedRepository.profileOnOffer(new ModelProfileId("nebius/llama-3.3-70b-fp8"), NOW)).isEmpty();
     }
 
     @Test
@@ -224,10 +224,10 @@ class ModelProfileRepositoryTest {
         insertPrice(insertProfile("nebius/a"), LAST_MONTH, NEBIUS_PRICES);
         insertPrice(insertProfile("nebius/b"), LAST_MONTH, NEBIUS_PRICES);
 
-        assertThat(repository.profileOnOffer(new ProfileId("nebius/b"), NOW))
+        assertThat(repository.profileOnOffer(new ModelProfileId("nebius/b"), NOW))
                 .map(ModelProfile::id)
-                .contains(new ProfileId("nebius/b"));
-        assertThat(repository.profileOnOffer(new ProfileId("nebius/c"), NOW)).isEmpty();
+                .contains(new ModelProfileId("nebius/b"));
+        assertThat(repository.profileOnOffer(new ModelProfileId("nebius/c"), NOW)).isEmpty();
     }
 
     @Test
@@ -237,7 +237,7 @@ class ModelProfileRepositoryTest {
 
         assertThat(repository.profilesOnOffer(NOW))
                 .extracting(ModelProfile::id)
-                .containsExactly(new ProfileId("nebius/a"), new ProfileId("nebius/b"));
+                .containsExactly(new ModelProfileId("nebius/a"), new ModelProfileId("nebius/b"));
     }
 
     @Test

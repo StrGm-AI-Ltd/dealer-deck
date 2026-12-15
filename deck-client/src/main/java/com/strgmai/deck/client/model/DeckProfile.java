@@ -1,7 +1,7 @@
 package com.strgmai.deck.client.model;
 
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.TokenPrices;
 import java.util.List;
 
@@ -10,11 +10,11 @@ import java.util.List;
  * on the same server whose leases a lease on this one reduces.
  */
 public record DeckProfile(
-        ProfileId id,
+        ModelProfileId id,
         ModelName modelName,
         int contextWindow,
         TokenPrices prices,
-        List<ProfileId> reducedProfileIds
+        List<ModelProfileId> reducedProfileIds
 ) {
 
     /** Whether the profile's context window holds at least {@code minContextWindow} tokens. */
@@ -23,7 +23,7 @@ public record DeckProfile(
     }
 
     /** Whether a lease on this profile reduces the leases {@code otherId} can grant. Any reduction counts. */
-    public boolean reduces(final ProfileId otherId) {
+    public boolean reduces(final ModelProfileId otherId) {
         return reducedProfileIds.contains(otherId);
     }
 }

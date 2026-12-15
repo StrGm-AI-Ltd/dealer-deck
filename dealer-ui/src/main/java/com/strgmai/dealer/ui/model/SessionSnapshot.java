@@ -4,7 +4,7 @@ import com.strgmai.dealer.api.model.ServerType;
 import com.strgmai.dealer.api.model.SessionLeaseState;
 import com.strgmai.types.ClientName;
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.ServerName;
 import com.strgmai.types.SessionId;
 import java.time.Duration;
@@ -21,7 +21,7 @@ public record SessionSnapshot(
         @Nullable ModelName model,
         @Nullable ServerName deckServer,
         @Nullable ServerType serverType,
-        @Nullable ProfileId profileId,
+        @Nullable ModelProfileId profileId,
         SessionLeaseState leaseState,
         @Nullable Duration leaseAge,
         Duration idle,

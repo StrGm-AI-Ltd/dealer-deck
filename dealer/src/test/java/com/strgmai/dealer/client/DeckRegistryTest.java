@@ -32,7 +32,7 @@ import com.strgmai.deck.client.exception.DeckResponseException;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.ServerName;
 import com.strgmai.types.SessionRef;
 import com.github.tomakehurst.wiremock.http.Fault;
@@ -82,7 +82,7 @@ class DeckRegistryTest {
         final var registry = registry(null);
         assertThat(registry.profiles()).singleElement().satisfies(profileRef -> {
             assertThat(profileRef.serverRef().name()).isEqualTo(new ServerName("stub"));
-            assertThat(profileRef.profile().id()).isEqualTo(new ProfileId("small-a"));
+            assertThat(profileRef.profile().id()).isEqualTo(new ModelProfileId("small-a"));
             assertThat(profileRef.key()).isEqualTo("stub/small-a");
             assertThat(profileRef.external()).isFalse();
         });

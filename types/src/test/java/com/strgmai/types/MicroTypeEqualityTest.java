@@ -46,7 +46,7 @@ class MicroTypeEqualityTest {
     static Stream<Named<Samples>> microTypes() {
         return Stream.of(
                 samples("LeaseId", LeaseId::new, VALUE, OTHER_VALUE),
-                samples("ProfileId", ProfileId::new, VALUE, OTHER_VALUE),
+                samples("ModelProfileId", ModelProfileId::new, VALUE, OTHER_VALUE),
                 samples("SessionRef", SessionRef::new, VALUE, OTHER_VALUE),
                 samples("SessionId", SessionId::new, VALUE, OTHER_VALUE),
                 samples("ModelName", ModelName::new, VALUE, OTHER_VALUE),

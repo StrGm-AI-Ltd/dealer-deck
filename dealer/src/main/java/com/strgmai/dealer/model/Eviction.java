@@ -1,7 +1,7 @@
 package com.strgmai.dealer.model;
 
 import com.strgmai.types.ClientName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.ServerName;
 import com.strgmai.types.SessionId;
 import java.time.Instant;
@@ -13,7 +13,7 @@ public record Eviction(
         ClientName victimClient,
         SessionId victimSession,
         ServerName deckServer,
-        @Nullable ProfileId profileId,
+        @Nullable ModelProfileId profileId,
         ClientName byClient,
         String reason
 ) {}

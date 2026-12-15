@@ -6,14 +6,14 @@ import static org.assertj.core.api.Assertions.within;
 import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.model.LeaseSnapshot.TokenUsage;
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.TokenPrices;
 import org.junit.jupiter.api.Test;
 
 /** A lease's state and usage over its life (loading, ready, then released or evicted, never back), and what it costs. */
 class LeaseRecordTest {
-    private static final ProfileId PROFILE_ID = new ProfileId("small-a");
+    private static final ModelProfileId PROFILE_ID = new ModelProfileId("small-a");
     private static final SessionRef SESSION_REF = new SessionRef("agent-a/s-1");
     private static final TokenPrices PRICES = new TokenPrices(1.0, 0.5, 2.0);
     private static final ModelProfile PROFILE = new ModelProfile(PROFILE_ID, new ModelName("stub/small-a"), 32768, null, null,

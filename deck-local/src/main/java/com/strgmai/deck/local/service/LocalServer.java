@@ -46,7 +46,7 @@ import com.strgmai.types.ChatRequest;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelInstanceId;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
@@ -107,9 +107,9 @@ public class LocalServer extends AbstractDeckServer {
     /** The workers and their instances. Guarded by {@link #lock}, as the leases are. */
     private final LocalCapacity capacity = new LocalCapacity();
     /** The profiles already warned about for lacking their engine and memory: DEALER reads the offer every few seconds. */
-    private final Set<ProfileId> warnedWithoutNeeds = ConcurrentHashMap.newKeySet();
+    private final Set<ModelProfileId> warnedWithoutNeeds = ConcurrentHashMap.newKeySet();
     /** The profiles already warned about for needing more memory than any one worker has. */
-    private final Set<ProfileId> warnedTooLarge = ConcurrentHashMap.newKeySet();
+    private final Set<ModelProfileId> warnedTooLarge = ConcurrentHashMap.newKeySet();
 
     public LocalServer(
             final DeckProperties properties,
@@ -130,7 +130,7 @@ public class LocalServer extends AbstractDeckServer {
 
     /** A profile on offer here can be placed: see {@link #canBePlaced}. */
     @Override
-    protected ModelProfile profileOnOffer(final ProfileId profileId) {
+    protected ModelProfile profileOnOffer(final ModelProfileId profileId) {
         return modelProfileRepository.profileOnOffer(profileId, now())
                 .filter(this::canBePlaced)
                 .orElseThrow(() -> new UnknownProfileException(profileId));

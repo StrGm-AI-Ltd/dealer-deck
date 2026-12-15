@@ -11,7 +11,7 @@ import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelInstanceId;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import java.time.Instant;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -23,7 +23,7 @@ import org.jspecify.annotations.Nullable;
  */
 final class LiveModelInstance {
     private final ChangeCounter changes;
-    private final ProfileId profileId;
+    private final ModelProfileId profileId;
     private final List<ModelInstancePart> parts;
     private @Nullable ModelInstanceId id;
     private ModelInstanceState state;
@@ -37,7 +37,7 @@ final class LiveModelInstance {
     private LiveModelInstance(
             final ChangeCounter changes,
             final @Nullable ModelInstanceId id,
-            final ProfileId profileId,
+            final ModelProfileId profileId,
             final List<ModelInstancePart> parts,
             final ModelInstanceState state,
             final Instant lastUsedAt,
@@ -56,7 +56,7 @@ final class LiveModelInstance {
     /** A new instance for {@code lease}, before its record exists: busy, since its start is under way. */
     static LiveModelInstance planned(
             final ChangeCounter changes,
-            final ProfileId profileId,
+            final ModelProfileId profileId,
             final ModelInstancePart part,
             final LeaseRecord lease,
             final Instant now
@@ -83,7 +83,7 @@ final class LiveModelInstance {
         return id;
     }
 
-    ProfileId profileId() {
+    ModelProfileId profileId() {
         return profileId;
     }
 

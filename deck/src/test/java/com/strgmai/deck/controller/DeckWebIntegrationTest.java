@@ -35,7 +35,7 @@ import com.strgmai.deck.repository.TestDatabaseConfiguration;
 import com.strgmai.deck.service.DeckServer;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.ServerName;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.TokenPrices;
@@ -71,7 +71,7 @@ class DeckWebIntegrationTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().version(HTTP_1_1).build();
     private static final LeaseId LEASE_ID = new LeaseId("lease-1");
-    private static final ProfileId PROFILE_ID = new ProfileId("small-a");
+    private static final ModelProfileId PROFILE_ID = new ModelProfileId("small-a");
     private static final SessionRef SESSION_REF = new SessionRef("agent-a/s-1");
     private static final LeaseSnapshot LEASE = new LeaseSnapshot(LEASE_ID, PROFILE_ID, LeaseState.READY, SESSION_REF, Instant.ofEpochMilli(1000),
             Instant.ofEpochMilli(2000), new TokenUsage(10, 0, 5, false), TokenPrices.NONE);
@@ -207,7 +207,7 @@ class DeckWebIntegrationTest {
 
     @Test
     void aLeaseOnAnUnknownOrFullProfileIsRefused() throws Exception {
-        when(server.acquireLease(new ProfileId("none"), SESSION_REF)).thenThrow(new UnknownProfileException(new ProfileId("none")));
+        when(server.acquireLease(new ModelProfileId("none"), SESSION_REF)).thenThrow(new UnknownProfileException(new ModelProfileId("none")));
         when(server.acquireLease(PROFILE_ID, SESSION_REF)).thenThrow(new LeaseConflictException("Profile small-a is blocked by active leases",
                 List.of(new LeaseId("lease-0"))));
         final var unknown = send("POST", "/leases", DECK_KEY, "{\"profileId\": \"none\", \"sessionRef\": \"agent-a/s-1\"}");

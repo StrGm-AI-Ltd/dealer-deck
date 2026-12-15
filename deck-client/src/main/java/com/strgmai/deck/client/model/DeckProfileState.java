@@ -1,7 +1,7 @@
 package com.strgmai.deck.client.model;
 
 import com.strgmai.deck.api.model.Readiness;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import java.time.Duration;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
  * </ul>
  */
 public record DeckProfileState(
-        ProfileId id,
+        ModelProfileId id,
         int contextWindow,
         Readiness readiness,
         @Nullable Duration loadingTime,
@@ -25,5 +25,5 @@ public record DeckProfileState(
 ) {
 
     /** A lease on the profile reduces {@code profileId}'s budget by {@code leases}. */
-    public record Reduction(ProfileId profileId, int leases) {}
+    public record Reduction(ModelProfileId profileId, int leases) {}
 }

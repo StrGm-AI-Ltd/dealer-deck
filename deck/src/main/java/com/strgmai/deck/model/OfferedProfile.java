@@ -2,7 +2,7 @@ package com.strgmai.deck.model;
 
 import com.strgmai.deck.api.model.Readiness;
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.TokenPrices;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
  * budget (null = unbounded); {@code speeds}: its prefill and decode speeds by context size, for a simulated server.
  */
 public record OfferedProfile(
-        ProfileId id,
+        ModelProfileId id,
         ModelName modelName,
         @Nullable String provider,
         int contextWindow,
@@ -32,7 +32,7 @@ public record OfferedProfile(
     public record Quantization(String format, @Nullable Double bitsPerWeight) {}
 
     /** A lease on the profile takes {@code leases} leases from profile {@code profileId}. */
-    public record LeaseReduction(ProfileId profileId, int leases) {}
+    public record LeaseReduction(ModelProfileId profileId, int leases) {}
 
     /** Prices per million tokens. */
     // TODO(#104): money amounts with their currency, instead of bare doubles in an implied currency

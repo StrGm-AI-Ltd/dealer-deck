@@ -30,7 +30,7 @@ import com.strgmai.deck.openai.model.ProviderChatEvent;
 import com.strgmai.deck.openai.model.ProviderChatEvent.Kind;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -65,7 +65,7 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
     }
 
     @Override
-    protected ModelProfile profileOnOffer(final ProfileId profileId) {
+    protected ModelProfile profileOnOffer(final ModelProfileId profileId) {
         return modelProfileRepository.profileOnOffer(profileId, now())
                 .orElseThrow(() -> new UnknownProfileException(profileId));
     }

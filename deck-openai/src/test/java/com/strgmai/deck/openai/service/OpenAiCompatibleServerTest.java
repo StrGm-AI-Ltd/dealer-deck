@@ -31,7 +31,7 @@ import com.strgmai.deck.util.TokenEstimates;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.ServerName;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.TokenPrices;
@@ -49,8 +49,8 @@ class OpenAiCompatibleServerTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     /** Nebius's own name for the model. */
     private static final ModelName QWEN = new ModelName("Qwen/Qwen3-30B");
-    private static final ProfileId QWEN_PROFILE = new ProfileId("nebius/Qwen3-30B");
-    private static final ProfileId LLAMA_PROFILE = new ProfileId("nebius/Llama-70B");
+    private static final ModelProfileId QWEN_PROFILE = new ModelProfileId("nebius/Qwen3-30B");
+    private static final ModelProfileId LLAMA_PROFILE = new ModelProfileId("nebius/Llama-70B");
     private static final TokenPrices QWEN_PRICES = new TokenPrices(0.1, 0.05, 0.3);
     private static final UpstreamSettings NEBIUS = new UpstreamSettings(ServerType.EXTERNAL, "nebius", URI.create("http://unused/v1/"));
     /** At most one lease at once. */
@@ -80,7 +80,7 @@ class OpenAiCompatibleServerTest {
         List.of(profiles).forEach(profile -> when(modelProfileRepository.profileOnOffer(eq(profile.id()), any())).thenReturn(Optional.of(profile)));
     }
 
-    private LeaseId lease(final ProfileId profileId, final String session) {
+    private LeaseId lease(final ModelProfileId profileId, final String session) {
         return server.acquireLease(profileId, new SessionRef(session)).lease().id();
     }
 
@@ -132,7 +132,7 @@ class OpenAiCompatibleServerTest {
 
     @Test
     void aProfileTheProviderDoesntServeIsUnknown() {
-        assertThatThrownBy(() -> lease(new ProfileId("nebius/none"), "agent-a/s-1")).isInstanceOf(UnknownProfileException.class);
+        assertThatThrownBy(() -> lease(new ModelProfileId("nebius/none"), "agent-a/s-1")).isInstanceOf(UnknownProfileException.class);
     }
 
     @Test

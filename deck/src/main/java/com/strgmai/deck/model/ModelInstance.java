@@ -5,7 +5,7 @@ import static java.util.Comparator.reverseOrder;
 
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.worker.api.model.InstanceRole;
 import java.time.Instant;
 import java.util.Comparator;
@@ -22,7 +22,7 @@ import org.jspecify.annotations.Nullable;
  */
 public record ModelInstance(
         ModelInstanceId id,
-        ProfileId profileId,
+        ModelProfileId profileId,
         ModelInstanceState state,
         @Nullable InferenceServerAddress address,
         Instant createdAt,

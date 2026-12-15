@@ -32,7 +32,7 @@ import com.strgmai.deck.api.model.Readiness;
 import com.strgmai.deck.api.model.WorkerState;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -67,7 +67,7 @@ public class StubServer extends AbstractDeckServer {
 
     /** A profile on offer, with its simulated hardware. */
     record ProfileDef(ModelProfile profile, Simulation simulation) {
-        ProfileId id() {
+        ModelProfileId id() {
             return profile.id();
         }
 
@@ -95,10 +95,10 @@ public class StubServer extends AbstractDeckServer {
             new Speed(4096, 400, 25), new Speed(32768, 280, 20), new Speed(131072, 150, 14));
 
     /** The hardware the stub simulates, for the profiles its deployment migrations insert. */
-    private static final Map<ProfileId, Simulation> SIMULATIONS = Map.of(
-            new ProfileId("small-a"), new Simulation(List.of("w1"), 500, SMALL_SPEEDS, "q4_k_m", 4),
-            new ProfileId("small-b"), new Simulation(List.of("w2"), 500, SMALL_SPEEDS, "q4_k_m", 4),
-            new ProfileId("large"), new Simulation(List.of("w1", "w2"), 900, LARGE_SPEEDS, "q8_0", 8));
+    private static final Map<ModelProfileId, Simulation> SIMULATIONS = Map.of(
+            new ModelProfileId("small-a"), new Simulation(List.of("w1"), 500, SMALL_SPEEDS, "q4_k_m", 4),
+            new ModelProfileId("small-b"), new Simulation(List.of("w2"), 500, SMALL_SPEEDS, "q4_k_m", 4),
+            new ModelProfileId("large"), new Simulation(List.of("w1", "w2"), 900, LARGE_SPEEDS, "q8_0", 8));
 
     private static final String[] WORDS = ("Here is a short answer from the simulated DECK stub. Prefer small, "
             + "focused functions, name things for what they do, test the behaviour rather than the implementation, "
@@ -179,7 +179,7 @@ public class StubServer extends AbstractDeckServer {
         return new ProfileDef(profile, simulationOf(profile.id()));
     }
 
-    private static Simulation simulationOf(final ProfileId profileId) {
+    private static Simulation simulationOf(final ModelProfileId profileId) {
         final var simulation = SIMULATIONS.get(profileId);
         if (simulation == null) {
             throw new IllegalStateException("The stub simulates the hardware of profiles " + SIMULATIONS.keySet() + " only, not of " + profileId);
@@ -249,7 +249,7 @@ public class StubServer extends AbstractDeckServer {
     }
 
     @Override
-    protected ModelProfile profileOnOffer(final ProfileId profileId) {
+    protected ModelProfile profileOnOffer(final ModelProfileId profileId) {
         return modelProfileRepository.profileOnOffer(profileId, now())
                 .orElseThrow(() -> new UnknownProfileException(profileId));
     }

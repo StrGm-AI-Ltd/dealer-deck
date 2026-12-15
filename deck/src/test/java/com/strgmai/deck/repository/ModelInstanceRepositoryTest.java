@@ -14,7 +14,7 @@ import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.Share;
 import com.strgmai.worker.api.model.InstanceRole;
 import java.math.BigDecimal;
@@ -30,7 +30,7 @@ class ModelInstanceRepositoryTest {
     private static final Instant NOW = Instant.parse("2026-12-11T12:00:00Z");
     private static final Instant LATER = Instant.parse("2026-12-11T12:05:00Z");
     private static final UUID QWEN_ID = UUID.fromString("019b0c2e-4f1a-7b3c-8d2e-1a2b3c4d5e6f");
-    private static final ProfileId BOARDS_QWEN = new ProfileId("boards/qwen4-35b-a3b");
+    private static final ModelProfileId BOARDS_QWEN = new ModelProfileId("boards/qwen4-35b-a3b");
     private static final WorkerId BOARD_1 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1"));
     private static final WorkerId BOARD_2 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2"));
     private static final ModelInstanceId UNKNOWN = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d11"));
@@ -155,7 +155,7 @@ class ModelInstanceRepositoryTest {
 
     @Test
     void anInstanceOfAnUnknownProfileIsntRecorded() {
-        assertThatThrownBy(() -> repository.plan(new ProfileId("boards/unknown"), ON_BOARD_1, NOW))
+        assertThatThrownBy(() -> repository.plan(new ModelProfileId("boards/unknown"), ON_BOARD_1, NOW))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("No model profile boards/unknown");
         assertThat(repository.liveModelInstances()).isEmpty();

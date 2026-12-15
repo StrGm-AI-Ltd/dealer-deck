@@ -8,8 +8,8 @@ import com.strgmai.dealer.model.ModelProfileRef;
 import com.strgmai.deck.client.model.DeckProfile;
 import com.strgmai.types.ClientName;
 import com.strgmai.types.ModelName;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.Priority;
-import com.strgmai.types.ProfileId;
 import com.strgmai.types.ServerName;
 import com.strgmai.types.TokenPrices;
 import java.util.List;
@@ -23,13 +23,13 @@ public final class DealerFixtures {
     public static final DeckServerRef NEBIUS = new DeckServerRef(new DeckServerConfig(new ServerName("nebius"), "http://nebius", ServerType.EXTERNAL,
             "deck-key", "NEBIUS_API_KEY"));
     public static final TokenPrices PRICES = new TokenPrices(1.0, 0.5, 2.0);
-    public static final ModelProfileRef SMALL_A = new ModelProfileRef(STUB, new DeckProfile(new ProfileId("small-a"), new ModelName("stub/small-a"),
-            32_768, TokenPrices.NONE, List.of(new ProfileId("large"))));
-    public static final ModelProfileRef SMALL_B = new ModelProfileRef(STUB, new DeckProfile(new ProfileId("small-b"), new ModelName("stub/small-b"),
-            32_768, TokenPrices.NONE, List.of(new ProfileId("large"))));
-    public static final ModelProfileRef LARGE = new ModelProfileRef(STUB, new DeckProfile(new ProfileId("large"), new ModelName("stub/large"),
-            131_072, TokenPrices.NONE, List.of(new ProfileId("small-a"), new ProfileId("small-b"))));
-    public static final ModelProfileRef QWEN = new ModelProfileRef(NEBIUS, new DeckProfile(new ProfileId("nebius/Qwen3"), new ModelName("nebius/Qwen3"),
+    public static final ModelProfileRef SMALL_A = new ModelProfileRef(STUB, new DeckProfile(new ModelProfileId("small-a"), new ModelName("stub/small-a"),
+            32_768, TokenPrices.NONE, List.of(new ModelProfileId("large"))));
+    public static final ModelProfileRef SMALL_B = new ModelProfileRef(STUB, new DeckProfile(new ModelProfileId("small-b"), new ModelName("stub/small-b"),
+            32_768, TokenPrices.NONE, List.of(new ModelProfileId("large"))));
+    public static final ModelProfileRef LARGE = new ModelProfileRef(STUB, new DeckProfile(new ModelProfileId("large"), new ModelName("stub/large"),
+            131_072, TokenPrices.NONE, List.of(new ModelProfileId("small-a"), new ModelProfileId("small-b"))));
+    public static final ModelProfileRef QWEN = new ModelProfileRef(NEBIUS, new DeckProfile(new ModelProfileId("nebius/Qwen3"), new ModelName("nebius/Qwen3"),
             262_144, PRICES, List.of()));
 
     private DealerFixtures() {}

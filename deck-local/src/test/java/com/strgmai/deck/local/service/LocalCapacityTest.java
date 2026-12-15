@@ -21,7 +21,7 @@ import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelName;
-import com.strgmai.types.ProfileId;
+import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
 import com.strgmai.types.TokenPrices;
@@ -42,8 +42,8 @@ class LocalCapacityTest {
     private static final Instant NOW = Instant.parse("2026-12-12T12:00:00Z");
     private static final WorkerId BOARD_1 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1"));
     private static final WorkerId BOARD_2 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2"));
-    private static final ProfileId SMALL = new ProfileId("boards/qwen3-8b");
-    private static final ProfileId LARGE = new ProfileId("boards/qwen3.8-27b");
+    private static final ModelProfileId SMALL = new ModelProfileId("boards/qwen3-8b");
+    private static final ModelProfileId LARGE = new ModelProfileId("boards/qwen3.8-27b");
     private static final LocalProfileNeeds SIX_GIB = new LocalProfileNeeds(LLAMA_CPP, 6 * GIB);
     private static final LocalProfileNeeds TEN_GIB = new LocalProfileNeeds(LLAMA_CPP, 10 * GIB);
 
@@ -96,7 +96,7 @@ class LocalCapacityTest {
         refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(recentlyUsed, unusedLongest, record(3, LARGE, EARLIER, null)));
 
         assertThat(capacity.freeInstanceOf(SMALL)).map(LiveModelInstance::id).contains(unusedLongest.id());
-        assertThat(capacity.freeInstanceOf(new ProfileId("boards/other"))).isEmpty();
+        assertThat(capacity.freeInstanceOf(new ModelProfileId("boards/other"))).isEmpty();
     }
 
     @Test
@@ -337,7 +337,7 @@ class LocalCapacityTest {
 
     private static ModelInstance record(
             final int number,
-            final ProfileId profileId,
+            final ModelProfileId profileId,
             final Instant createdAt,
             final @Nullable Instant lastUsedAt
     ) {
@@ -351,7 +351,7 @@ class LocalCapacityTest {
                 record.parts());
     }
 
-    private static LeaseRecord lease(final ProfileId profileId) {
+    private static LeaseRecord lease(final ModelProfileId profileId) {
         return new LeaseRecord(new ModelProfile(profileId, new ModelName("Qwen3"), 32768, null, null, new ModelName("qwen3-8b"),
                 new TokenPrices(0, 0, 0), new LocalProfileNeeds(LLAMA_CPP, 6 * GIB)), new SessionRef("agent-a/s-1"), LOADING);
     }
