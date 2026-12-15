@@ -5,19 +5,16 @@ import static com.strgmai.deck.api.model.LeaseState.LOADING;
 import static com.strgmai.deck.api.model.LeaseState.READY;
 import static com.strgmai.deck.api.model.Readiness.LOADED;
 import static com.strgmai.deck.api.model.Readiness.UNLOADED;
-import static com.strgmai.deck.jooq.Tables.MODEL_DEFINITION;
-import static com.strgmai.deck.jooq.Tables.MODEL_PROFILE;
-import static com.strgmai.deck.jooq.Tables.PROFILE_PRICE;
-import static com.strgmai.deck.jooq.Tables.WORKER;
-import static com.strgmai.deck.jooq.Tables.WORKER_ENGINE;
+import static com.strgmai.deck.model.Engine.LLAMA_CPP;
+import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STARTING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPED;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
+import static com.strgmai.util.Nulls.mapNullable;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.time.Instant.now;
-import static java.time.ZoneOffset.UTC;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -28,29 +25,37 @@ import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.local.config.LocalProperties;
+import com.strgmai.deck.model.LifecycleState;
+import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.ModelInstanceState;
+import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.OfferedProfile;
+import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
-import com.strgmai.deck.repository.ModelInstanceRepository;
-import com.strgmai.deck.repository.ModelProfileRepository;
-import com.strgmai.deck.repository.TestDatabase;
-import com.strgmai.deck.repository.WorkerRepository;
+import com.strgmai.deck.model.WorkerName;
+import com.strgmai.deck.repository.FakeModelInstanceRepository;
+import com.strgmai.deck.repository.FakeModelProfileRepository;
+import com.strgmai.deck.repository.FakeWorkerRepository;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelInstanceId;
+import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.ServerName;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
+import com.strgmai.types.TokenPrices;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceState;
-import java.math.BigDecimal;
+import java.net.URI;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -65,8 +70,9 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The LOCAL server, over its real repositories on PostgreSQL and simulated workers' programs: where a lease's instance
- * goes, how it starts, fails and ends, and how reconciliation brings DECK's records in line with the boards.
+ * The LOCAL server, over in-memory fakes of its repositories, which their contract tests hold to the database's rules,
+ * and simulated workers' programs: where a lease's instance goes, how it starts, fails and ends, and how reconciliation
+ * brings DECK's records in line with the boards. {@code DeckLocalIntegrationTest} runs a lease on the real repositories.
  */
 @ExtendWith(OutputCaptureExtension.class)
 class LocalServerTest {
@@ -75,10 +81,13 @@ class LocalServerTest {
     /** Longer than {@link #QUICK}: a lease ready within QUICK never waited a whole readiness interval of this length. */
     private static final Duration LONG_READINESS_INTERVAL = Duration.ofSeconds(5);
     private static final Duration QUICK = Duration.ofSeconds(1);
+    private static final Duration READINESS_INTERVAL = Duration.ofMillis(10);
+    /** Short, so a test that waits one out ends soon: a load here takes a few readiness intervals, a stop at most 50. */
+    private static final Duration LOAD_TIMEOUT = Duration.ofMillis(500);
+    private static final Duration STOP_TIMEOUT = Duration.ofSeconds(1);
     private static final long GIB = 1L << 30;
     private static final WorkerId BOARD_1 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1"));
     private static final WorkerId BOARD_2 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2"));
-    private static final UUID DEFINITION_ID = UUID.fromString("019b0c2e-4f1a-7b3c-8d2e-1a2b3c4d5e6f");
     /** 6 GiB: two fit on one board. */
     private static final ModelProfileId SMALL = new ModelProfileId("boards/qwen3-8b");
     /** 10 GiB: one per board. */
@@ -92,34 +101,29 @@ class LocalServerTest {
     private static final SessionRef SESSION_C = new SessionRef("agent-c/s-1");
 
     private final FakeWorkerPrograms workers = new FakeWorkerPrograms();
-    private final ModelInstanceRepository modelInstanceRepository = new ModelInstanceRepository(TestDatabase.dslContext());
+    private final FakeModelProfileRepository profileRepository = new FakeModelProfileRepository();
+    private final FakeWorkerRepository workerRepository = new FakeWorkerRepository();
+    /** The instance records: a test that needs a call to fail, or to wait, puts its own here before it makes the server. */
+    private FakeModelInstanceRepository modelInstanceRepository = new FakeModelInstanceRepository();
     private LocalServer server = newServer();
 
     private LocalServer newServer() {
-        return newServer(modelInstanceRepository);
+        return newServer(READINESS_INTERVAL);
     }
 
-    private LocalServer newServer(final ModelInstanceRepository instanceRepository) {
-        return newServer(instanceRepository, Duration.ofMillis(10));
-    }
-
-    private LocalServer newServer(
-            final ModelInstanceRepository instanceRepository,
-            final Duration readinessInterval
-    ) {
-        final var dslContext = TestDatabase.dslContext();
+    private LocalServer newServer(final Duration readinessInterval) {
         return new LocalServer(
                 new DeckProperties(new ServerName("boards"), "deck-key", 30),
                 new LocalProperties(
                         Duration.ofSeconds(1),
                         Duration.ofSeconds(1),
                         readinessInterval,
-                        Duration.ofSeconds(3),
-                        Duration.ofSeconds(3)
+                        LOAD_TIMEOUT,
+                        STOP_TIMEOUT
                 ),
-                new ModelProfileRepository(dslContext),
-                new WorkerRepository(dslContext),
-                instanceRepository,
+                profileRepository,
+                workerRepository,
+                modelInstanceRepository,
                 workers,
                 JSON
         );
@@ -127,15 +131,12 @@ class LocalServerTest {
 
     @BeforeEach
     void startWithTwoBoardsAndThreeLocalProfiles() {
-        TestDatabase.reset();
-        final var dslContext = TestDatabase.dslContext();
-        dslContext.insertInto(MODEL_DEFINITION).set(MODEL_DEFINITION.ID, DEFINITION_ID).set(MODEL_DEFINITION.NAME, "Qwen3").execute();
-        insertProfile(SMALL, "qwen3-8b", 6 * GIB);
-        insertProfile(LARGE, "qwen3.8-27b", 10 * GIB);
-        insertProfile(OTHER_LARGE, "qwen3-30b", 10 * GIB);
-        insertProfile(EXTERNAL, "Qwen/Qwen3-30B", null);
-        insertWorker(BOARD_1, "board-1", "ACTIVE");
-        insertWorker(BOARD_2, "board-2", "ACTIVE");
+        offerProfile(SMALL, "qwen3-8b", 6 * GIB);
+        offerProfile(LARGE, "qwen3.8-27b", 10 * GIB);
+        offerProfile(OTHER_LARGE, "qwen3-30b", 10 * GIB);
+        offerProfile(EXTERNAL, "Qwen/Qwen3-30B", null);
+        addWorker(BOARD_1, "board-1", ACTIVE);
+        addWorker(BOARD_2, "board-2", ACTIVE);
         server.reconcile();
     }
 
@@ -207,7 +208,7 @@ class LocalServerTest {
     /** A profile no single board can hold is hidden until #171 splits models, and the log says why, once (#405). */
     @Test
     void aProfileNoSingleBoardCanHoldIsHiddenWithOneWarning(final CapturedOutput output) {
-        insertProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
 
         server.modelProfiles();
         server.state();
@@ -260,7 +261,7 @@ class LocalServerTest {
     /** The worker is asked at once whether a started instance runs: one that does needn't wait a readiness interval. */
     @Test
     void anInstanceRunningAtTheFirstQuestionReadiesItsLeaseWithoutWaitingAReadinessInterval() {
-        server = newServer(modelInstanceRepository, LONG_READINESS_INTERVAL);
+        server = newServer(LONG_READINESS_INTERVAL);
         server.reconcile();
 
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
@@ -271,7 +272,7 @@ class LocalServerTest {
     /** The worker is asked at once whether a stopped instance has gone: one that has needn't wait a readiness interval. */
     @Test
     void anIdleInstanceGoneAtTheFirstQuestionMakesRoomWithoutWaitingAReadinessInterval() {
-        server = newServer(modelInstanceRepository, LONG_READINESS_INTERVAL);
+        server = newServer(LONG_READINESS_INTERVAL);
         workers.pollsToStop = 0;
         disable(BOARD_2);
         final var first = server.acquireLease(LARGE, SESSION_A).lease();
@@ -319,7 +320,7 @@ class LocalServerTest {
     @Test
     void aFailedStartKeepsItsMemoryUntilTheBoardHasLetItGo() {
         disable(BOARD_2);
-        workers.pollsToStop = 100;
+        workers.pollsToStop = 50;
         workers.failNextLoad(BOARD_1);
         final var failed = server.acquireLease(LARGE, SESSION_A).lease();
         awaitState(failed.id(), EVICTED);
@@ -348,7 +349,8 @@ class LocalServerTest {
     /** No worker was asked to start an instance whose start couldn't be recorded: it's forgotten (#403). */
     @Test
     void aStartThatCantBeRecordedFailsItsLeaseAndForgetsItsPlan() {
-        server = newServer(new FailingFirstMove(PLANNED, STARTING));
+        modelInstanceRepository = new FailingFirstMove(PLANNED, STARTING);
+        server = newServer();
         server.reconcile();
 
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
@@ -361,7 +363,8 @@ class LocalServerTest {
     /** A failed start whose stop can't be recorded is settled by reconciliation once the board has let it go (#403). */
     @Test
     void aFailedStartWhoseStopCantBeRecordedIsSettledByReconciliation(final CapturedOutput output) {
-        server = newServer(new FailingFirstMove(STARTING, STOPPING));
+        modelInstanceRepository = new FailingFirstMove(STARTING, STOPPING);
+        server = newServer();
         server.reconcile();
         workers.failNextLoad(BOARD_1);
 
@@ -392,7 +395,8 @@ class LocalServerTest {
     @Test
     void aLeaseOnANewInstanceNotYetRecordedIsLoggedWithItsId(final CapturedOutput output) {
         final var heldPlan = new HeldPlan();
-        server = newServer(heldPlan);
+        modelInstanceRepository = heldPlan;
+        server = newServer();
         server.reconcile();
         final var first = server.acquireLease(SMALL, SESSION_A).lease();
         server.releaseLease(first.id());
@@ -413,7 +417,8 @@ class LocalServerTest {
     @Test
     void reconciliationLeavesTheRecordedPlanOfAStartUnderWayAlone() {
         final var heldAfterPlan = new HeldAfterPlan();
-        server = newServer(heldAfterPlan);
+        modelInstanceRepository = heldAfterPlan;
+        server = newServer();
         server.reconcile();
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
         await().atMost(WAIT).until(() -> !modelInstanceRepository.liveModelInstances().isEmpty());
@@ -429,7 +434,8 @@ class LocalServerTest {
     /** A start whose plan can't be recorded fails its lease, and asks no worker to stop what none was asked to start. */
     @Test
     void aStartWhosePlanCantBeRecordedFailsItsLeaseAndStopsNothing(final CapturedOutput output) {
-        server = newServer(new FailingPlan());
+        modelInstanceRepository = new FailingPlan();
+        server = newServer();
         server.reconcile();
 
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
@@ -443,7 +449,8 @@ class LocalServerTest {
     @Test
     void reconciliationAddsNoSecondCopyOfAnInstanceWhoseStartIsUnderWay() {
         final var heldAfterPlan = new HeldAfterPlan();
-        server = newServer(heldAfterPlan);
+        modelInstanceRepository = heldAfterPlan;
+        server = newServer();
         server.reconcile();
         final var first = server.acquireLease(SMALL, SESSION_A).lease();
         await().atMost(WAIT).until(() -> !modelInstanceRepository.liveModelInstances().isEmpty());
@@ -847,13 +854,12 @@ class LocalServerTest {
     }
 
     /** A repository whose first move from {@code from} to {@code to} fails, as it would with the database gone. */
-    private static final class FailingFirstMove extends ModelInstanceRepository {
+    private static final class FailingFirstMove extends FakeModelInstanceRepository {
         private final ModelInstanceState from;
         private final ModelInstanceState to;
         private final AtomicBoolean failed = new AtomicBoolean();
 
         private FailingFirstMove(final ModelInstanceState from, final ModelInstanceState to) {
-            super(TestDatabase.dslContext());
             this.from = from;
             this.to = to;
         }
@@ -872,13 +878,10 @@ class LocalServerTest {
         }
     }
 
-    /** A repository that records a new instance's plan only once the test lets it, so the instance has no id until then. */
-    private static final class HeldPlan extends ModelInstanceRepository {
+    /** A repository that records a new instance's plan only once the test lets it, so its record doesn't exist until then. */
+    private static final class HeldPlan extends FakeModelInstanceRepository {
         private final AtomicBoolean planMayBeRecorded = new AtomicBoolean();
 
-        private HeldPlan() {
-            super(TestDatabase.dslContext());
-        }
 
         void letPlanBeRecorded() {
             planMayBeRecorded.set(true);
@@ -897,12 +900,9 @@ class LocalServerTest {
     }
 
     /** A repository that holds a new instance's start once its plan is recorded, until the test lets it go on. */
-    private static final class HeldAfterPlan extends ModelInstanceRepository {
+    private static final class HeldAfterPlan extends FakeModelInstanceRepository {
         private final AtomicBoolean startMayGoOn = new AtomicBoolean();
 
-        private HeldAfterPlan() {
-            super(TestDatabase.dslContext());
-        }
 
         void letStartGoOn() {
             startMayGoOn.set(true);
@@ -922,10 +922,7 @@ class LocalServerTest {
     }
 
     /** A repository that can't record a plan, as with the database gone. */
-    private static final class FailingPlan extends ModelInstanceRepository {
-        private FailingPlan() {
-            super(TestDatabase.dslContext());
-        }
+    private static final class FailingPlan extends FakeModelInstanceRepository {
 
         @Override
         public ModelInstance plan(
@@ -963,55 +960,41 @@ class LocalServerTest {
         return instanceId;
     }
 
-    private static void insertProfile(
+    private void offerProfile(
             final ModelProfileId profileId,
             final String upstreamModelName,
             final @Nullable Long memoryBytes
     ) {
-        final var dslContext = TestDatabase.dslContext();
-        final var profileUuid = dslContext.insertInto(MODEL_PROFILE)
-                .set(MODEL_PROFILE.NAME, profileId.value())
-                .set(MODEL_PROFILE.MODEL_DEFINITION_ID, DEFINITION_ID)
-                .set(MODEL_PROFILE.CONTEXT_WINDOW, 32768)
-                .set(MODEL_PROFILE.CAPABILITIES, new String[] {"CODING"})
-                .set(MODEL_PROFILE.UPSTREAM_MODEL_NAME, upstreamModelName)
-                .set(MODEL_PROFILE.ENGINE, memoryBytes == null ? null : "LLAMA_CPP")
-                .set(MODEL_PROFILE.MEMORY_BYTES, memoryBytes)
-                .returning(MODEL_PROFILE.ID)
-                .fetchSingle()
-                .getId();
-        dslContext.insertInto(PROFILE_PRICE)
-                .set(PROFILE_PRICE.MODEL_PROFILE_ID, profileUuid)
-                .set(PROFILE_PRICE.VALID_FROM, Instant.parse("2026-01-01T00:00:00Z").atOffset(UTC))
-                .set(PROFILE_PRICE.INPUT_PER_MILLION, BigDecimal.ZERO)
-                .set(PROFILE_PRICE.CACHED_INPUT_PER_MILLION, BigDecimal.ZERO)
-                .set(PROFILE_PRICE.OUTPUT_PER_MILLION, BigDecimal.ZERO)
-                .execute();
+        profileRepository.offer(new ModelProfile(
+                profileId,
+                new ModelName("Qwen3"),
+                32768,
+                null,
+                null,
+                new ModelName(upstreamModelName),
+                new TokenPrices(0, 0, 0),
+                mapNullable(memoryBytes, memory -> new LocalProfileNeeds(LLAMA_CPP, memory))
+        ));
     }
 
-    private static void insertWorker(
+    private void addWorker(
             final WorkerId workerId,
             final String name,
-            final String state
+            final LifecycleState state
     ) {
-        final var dslContext = TestDatabase.dslContext();
-        dslContext.insertInto(WORKER)
-                .set(WORKER.ID, workerId.value())
-                .set(WORKER.NAME, name)
-                .set(WORKER.ADDRESS, "http://192.0.2.11:8083")
-                .set(WORKER.KEY_REF, "/etc/deck/" + name + ".key")
-                .set(WORKER.MEMORY_BYTES, 14 * GIB)
-                .set(WORKER.STATE, state)
-                .execute();
-        dslContext.insertInto(WORKER_ENGINE)
-                .set(WORKER_ENGINE.WORKER_ID, workerId.value())
-                .set(WORKER_ENGINE.ENGINE, "LLAMA_CPP")
-                .set(WORKER_ENGINE.KEY_REF, "/etc/deck/" + name + "-inference.key")
-                .execute();
+        workerRepository.add(new Worker(
+                workerId,
+                new WorkerName(name),
+                URI.create("http://192.0.2.11:8083"),
+                Path.of("/etc/deck/" + name + ".key"),
+                14 * GIB,
+                state,
+                Map.of(LLAMA_CPP, Path.of("/etc/deck/" + name + "-inference.key"))
+        ));
     }
 
     private void disable(final WorkerId workerId) {
-        TestDatabase.dslContext().update(WORKER).set(WORKER.STATE, "DISABLED").where(WORKER.ID.eq(workerId.value())).execute();
+        workerRepository.disable(workerId);
         server.reconcile();
     }
 }

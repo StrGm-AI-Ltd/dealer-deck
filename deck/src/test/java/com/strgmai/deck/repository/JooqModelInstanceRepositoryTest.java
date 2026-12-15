@@ -27,7 +27,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** The model instances DECK records before it starts them, and the rules the database keeps for them, on a real PostgreSQL. */
-class ModelInstanceRepositoryTest {
+class JooqModelInstanceRepositoryTest {
     private static final Instant NOW = Instant.parse("2026-12-11T12:00:00Z");
     private static final Instant LATER = Instant.parse("2026-12-11T12:05:00Z");
     private static final UUID QWEN_ID = UUID.fromString("019b0c2e-4f1a-7b3c-8d2e-1a2b3c4d5e6f");
@@ -41,7 +41,9 @@ class ModelInstanceRepositoryTest {
             new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, new Share(0.45)));
     private static final InferenceServerAddress ADDRESS = new InferenceServerAddress("192.0.2.11:20000");
 
-    private final ModelInstanceRepository repository = new ModelInstanceRepository(TestDatabase.dslContext());
+    private final ModelInstanceRepository repository = new JooqModelInstanceRepository(
+            TestDatabase.dslContext()
+    );
 
     private static ModelInstanceId newInstanceId() {
         return new ModelInstanceId(randomUUID());
@@ -155,7 +157,9 @@ class ModelInstanceRepositoryTest {
                 new ModelInstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.5)));
 
         assertThatThrownBy(() -> TestDatabase.dslContext().transaction(callersConfiguration -> {
-            final var callersRepository = new ModelInstanceRepository(callersConfiguration.dsl());
+            final var callersRepository = new JooqModelInstanceRepository(
+                    callersConfiguration.dsl()
+            );
             callersRepository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW);
             // not checked yet: the caller's commit checks both
             assertThat(callersRepository.plan(newInstanceId(), BOARDS_QWEN, tooMuch, NOW).state())
@@ -172,7 +176,9 @@ class ModelInstanceRepositoryTest {
     @Test
     void twoPlansInOneCallersTransactionAreBothRecorded() {
         TestDatabase.dslContext().transaction(callersConfiguration -> {
-            final var callersRepository = new ModelInstanceRepository(callersConfiguration.dsl());
+            final var callersRepository = new JooqModelInstanceRepository(
+                    callersConfiguration.dsl()
+            );
             callersRepository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW);
             callersRepository.plan(newInstanceId(), BOARDS_QWEN, SPLIT, LATER);
         });

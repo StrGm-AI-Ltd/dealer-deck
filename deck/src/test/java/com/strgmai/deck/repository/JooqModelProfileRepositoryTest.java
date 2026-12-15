@@ -26,7 +26,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** The server's profiles and their prices, as the deployment's migrations insert them, on a real PostgreSQL. */
-class ModelProfileRepositoryTest {
+class JooqModelProfileRepositoryTest {
     private static final Instant NOW = Instant.parse("2026-12-11T12:00:00Z");
     private static final Instant LAST_MONTH = Instant.parse("2026-11-01T00:00:00Z");
     private static final Instant NEXT_MONTH = Instant.parse("2027-01-01T00:00:00Z");
@@ -41,7 +41,9 @@ class ModelProfileRepositoryTest {
     /** How long a query may run in a test that checks it ends. */
     private static final int QUERY_TIME_LIMIT_SECONDS = 5;
 
-    private final ModelProfileRepository repository = new ModelProfileRepository(TestDatabase.dslContext());
+    private final ModelProfileRepository repository = new JooqModelProfileRepository(
+            TestDatabase.dslContext()
+    );
 
     @BeforeEach
     void startFromAnEmptyDatabase() {
@@ -207,7 +209,7 @@ class ModelProfileRepositoryTest {
         insertPrice(insertProfile(NEBIUS_QWEN), LAST_MONTH, NEBIUS_PRICES);
         insertPrice(insertProfile("nebius/llama-3.3-70b-fp8", llamaFp8Id), LAST_MONTH, NEBIUS_PRICES);
         // each query has a time limit, so one that never ends fails the test instead of hanging the build
-        final var timedRepository = new ModelProfileRepository(TestDatabase.dslContext()
+        final var timedRepository = new JooqModelProfileRepository(TestDatabase.dslContext()
                 .configuration()
                 .derive(new Settings().withQueryTimeout(QUERY_TIME_LIMIT_SECONDS))
                 .dsl());
