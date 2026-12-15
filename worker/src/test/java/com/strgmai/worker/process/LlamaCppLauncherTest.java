@@ -71,7 +71,12 @@ class LlamaCppLauncherTest {
                 Duration.ofSeconds(1),
                 Map.of(
                         QWEN_8B,
-                        new WorkerModel(Path.of("/models/qwen3-8b.gguf"), List.of(), List.of())
+                        new WorkerModel(
+                                Path.of("/models/qwen3-8b.gguf"),
+                                32768,
+                                List.of(),
+                                List.of()
+                        )
                 )
         );
     }

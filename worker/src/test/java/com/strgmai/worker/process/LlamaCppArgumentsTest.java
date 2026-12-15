@@ -31,12 +31,14 @@ class LlamaCppArgumentsTest {
     @Test
     void aModelsArgumentsMustntSetHowItsLayersArePlacedHoweverTheyreSpelt() {
         LlamaCppArguments.PLACEMENT_ARGS.forEach(
-                placementArg -> assertRefused(new WorkerModel(MODEL_FILE, List.of(placementArg, "1"), List.of()))
+                placementArg -> assertRefused(model(List.of(placementArg, "1"), List.of()))
         );
         List.of("--n_gpu_layers", "--tensor_split=0.4,0.6", "--n_cpu_moe", "--split-mode=row")
-                .forEach(spelling -> assertRefused(new WorkerModel(MODEL_FILE, List.of(spelling), List.of())));
+                .forEach(spelling -> assertRefused(model(List.of(spelling), List.of())));
         assertThatCode(
-                () -> LlamaCppArguments.check(Map.of(QWEN, new WorkerModel(MODEL_FILE, List.of("--jinja", "-lm", "mmap"), List.of("--cache"))))
+                () -> LlamaCppArguments.check(
+                        Map.of(QWEN, model(List.of("--jinja", "-lm", "mmap"), List.of("--cache")))
+                )
         )
                 .doesNotThrowAnyException();
     }
@@ -45,10 +47,10 @@ class LlamaCppArgumentsTest {
     @Test
     void aModelsArgumentsMustntSetWhatTheWorkerSets() {
         LlamaCppArguments.MAIN_ARGS_THE_WORKER_SETS.forEach(
-                arg -> assertRefused(new WorkerModel(MODEL_FILE, List.of(arg, "x"), List.of()))
+                arg -> assertRefused(model(List.of(arg, "x"), List.of()))
         );
         LlamaCppArguments.HELPER_ARGS_THE_WORKER_SETS.forEach(
-                arg -> assertRefused(new WorkerModel(MODEL_FILE, List.of(), List.of(arg, "x")))
+                arg -> assertRefused(model(List.of(), List.of(arg, "x")))
         );
     }
 
@@ -71,11 +73,19 @@ class LlamaCppArgumentsTest {
                 properties.readinessInterval(),
                 properties.probeTimeout(),
                 properties.stopGrace(),
-                Map.of(QWEN, new WorkerModel(MODEL_FILE, List.of("-ngl", "999"), List.of()))
+                Map.of(QWEN, model(List.of("-ngl", "999"), List.of()))
         );
 
         assertThatThrownBy(() -> new LlamaCppLauncher(withAPlacement))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("-ngl");
+    }
+
+    /** Qwen3-8B's file, with {@code mainArgs} and {@code helperArgs}. */
+    private static WorkerModel model(
+            final List<String> mainArgs,
+            final List<String> helperArgs
+    ) {
+        return new WorkerModel(MODEL_FILE, 32768, mainArgs, helperArgs);
     }
 }

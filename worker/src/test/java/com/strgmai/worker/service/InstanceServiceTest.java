@@ -4,6 +4,7 @@ import static com.strgmai.worker.WorkerFixtures.FIRST_HELPER_PORT;
 import static com.strgmai.worker.WorkerFixtures.FIRST_MAIN_PORT;
 import static com.strgmai.worker.WorkerFixtures.QWEN_35B;
 import static com.strgmai.worker.WorkerFixtures.QWEN_8B;
+import static com.strgmai.worker.WorkerFixtures.QWEN_8B_MAX_CONTEXT;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static com.strgmai.worker.api.model.InstanceState.FAILED;
 import static com.strgmai.worker.api.model.InstanceState.RUNNING;
@@ -210,6 +211,31 @@ class InstanceServiceTest {
                         refusal -> assertThat(refusal.param()).isEqualTo("contextWindow")
                 );
         assertThat(launcher.started).isEmpty();
+    }
+
+    /** llama.cpp's fit never shrinks a context it's given, so more than the model's configured maximum is refused. */
+    @Test
+    void aMainInstanceMayHoldAtMostItsModelsMaximumContext() {
+        final var tooMuch = QWEN_8B_MAX_CONTEXT + 1;
+        assertThatThrownBy(
+                () -> service.start(
+                        FIRST,
+                        new InstanceRequest(MAIN, QWEN_8B, tooMuch, 1.0, List.of())
+                )
+        )
+                .isInstanceOfSatisfying(
+                        InvalidInstanceStartException.class,
+                        refusal -> assertThat(refusal.param()).isEqualTo("contextWindow")
+                )
+                .hasMessage("Model qwen3-8b takes at most 32768 tokens of context, not 32769");
+        assertThat(launcher.started).isEmpty();
+
+        service.start(
+                FIRST,
+                new InstanceRequest(MAIN, QWEN_8B, QWEN_8B_MAX_CONTEXT, 1.0, List.of())
+        );
+
+        assertThat(launcher.started).hasSize(1);
     }
 
     @Test

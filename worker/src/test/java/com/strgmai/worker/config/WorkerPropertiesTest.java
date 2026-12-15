@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.strgmai.types.IpAddress;
 import com.strgmai.worker.config.WorkerProperties.Gpu;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
+import com.strgmai.worker.config.WorkerProperties.WorkerModel;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -20,6 +22,17 @@ class WorkerPropertiesTest {
         assertThatThrownBy(() -> new Gpu(1, 1, 1.0, List.of(), null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("used-memory-files");
+    }
+
+    /** A model without a maximum context binds as 0, and stops the worker's start. */
+    @Test
+    void everyModelNeedsAMaximumContext() {
+        final var modelFile = Path.of("/models/qwen3-8b.gguf");
+        assertThatThrownBy(() -> new WorkerModel(modelFile, 0, List.of(), List.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("max-context-window");
+        assertThat(new WorkerModel(modelFile, 1, List.of(), List.of()).maxContextWindow())
+                .isEqualTo(1);
     }
 
     @Test

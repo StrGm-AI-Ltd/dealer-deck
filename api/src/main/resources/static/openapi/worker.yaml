@@ -151,7 +151,8 @@ paths:
         '400':
           description: >-
             The id isn't a UUID, or the body isn't valid JSON, lacks a field its role needs, has a value of the wrong
-            type or names a model this worker isn't configured to run; `param` names the field
+            type, names a model this worker isn't configured to run, or asks a main instance for more context than the
+            model's maximum in the worker's configuration; `param` names the field
           content:
             application/json:
               schema:
@@ -161,6 +162,8 @@ paths:
                   $ref: '#/components/examples/UnknownModel'
                 missingField:
                   $ref: '#/components/examples/MissingContextWindow'
+                contextTooLarge:
+                  $ref: '#/components/examples/ContextWindowTooLarge'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
@@ -330,6 +333,10 @@ components:
       summary: A model that isn't in the worker's configuration
       value:
         error: {message: "This worker isn't configured to run qwen5", type: invalid_request_error, code: null, param: model}
+    ContextWindowTooLarge:
+      summary: More context than the model's maximum in the worker's configuration
+      value:
+        error: {message: 'Model qwen3-8b takes at most 32768 tokens of context, not 65536', type: invalid_request_error, code: null, param: contextWindow}
     MissingContextWindow:
       summary: A main instance without a context window
       value:
@@ -388,7 +395,10 @@ components:
         contextWindow:
           type: integer
           minimum: 1
-          description: The most tokens the model can hold, prompt and answer together. `main` needs it; `helper` ignores it.
+          description: >-
+            The most tokens the model can hold, prompt and answer together. `main` needs it, at most the model's
+            maximum in the worker's configuration: llama.cpp's fit to the board's memory never shrinks a context it's
+            given. `helper` ignores it.
           example: 65536
         share:
           type: number

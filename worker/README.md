@@ -51,9 +51,11 @@ worker:
   models:
     qwen4-35b-a3b:
       file: /models/Qwen4-35B-A3B-UD-Q4_K_M.gguf
+      max-context-window: 65536 # the most context DECK may ask for: the model's limit, or less to bound its memory
       main-args: [--jinja, -lm, mmap]
     "[qwen3.8-27b]":            # a name with a dot goes in brackets, or Spring reads the dot as a nested key
       file: /models/Qwen3.8-27B-Q5_K_S.gguf
+      max-context-window: 32768
       main-args: [-ctk, q8_0, -ctv, q8_0, -np, "1", -ctxcp, "32"]
       helper-args: [-c]
 ```
@@ -99,8 +101,11 @@ The boards run Alpine Linux with OpenRC. This hasn't been tried on them yet.
    service. The JVM writes its class archive (`worker.jsa`) when the service stops, and uses it from the next start:
    restart the service once after each deployment. A stale archive is rebuilt, and never stops the worker starting. A `launch-prefix` such as `setsid` must replace itself with the server (`exec`), never fork it, or the
    worker would watch a process that has already ended.
-5. **The models:** a split model needs its loading mode in `main-args`, e.g. Qwen4-35B-A3B's `-lm mmap`, without which
-   llama.cpp copies its n-gram table into memory and the board runs out.
+5. **The models:** each needs its `max-context-window`, the most tokens of context DECK may ask a main instance of it
+   for: the model's own limit, or less to bound the memory it takes. llama.cpp's fit to the board's memory never shrinks
+   a context it's given, so the worker refuses a start that asks for more (a 400 naming `contextWindow`), and refuses to
+   start itself when a model has none. A split model needs its loading mode in `main-args`, e.g. Qwen4-35B-A3B's
+   `-lm mmap`, without which llama.cpp copies its n-gram table into memory and the board runs out.
 
 ### Its memory
 
