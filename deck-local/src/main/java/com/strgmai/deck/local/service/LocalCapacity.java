@@ -60,6 +60,8 @@ final class LocalCapacity {
     private final List<LiveModelInstance> modelInstances = new ArrayList<>();
     /** The change at which each instance removed lately went: records read before then don't bring it back. */
     private final Map<ModelInstanceId, Long> removedAt = new HashMap<>();
+    /** For each worker, the profiles it refused to start, which aren't placed on it again while the server runs (#410). */
+    private final Map<WorkerId, Set<ModelProfileId>> refusedProfiles = new HashMap<>();
 
     List<Worker> workers() {
         return workers;
@@ -184,25 +186,47 @@ final class LocalCapacity {
                 .toList();
     }
 
-    /** Whether some worker could hold an instance that needs {@code needs} on its own. */
+    /** Whether some worker could hold an instance that needs {@code needs} on its own, whether or not it refused one. */
     boolean fitsOneWorker(final LocalProfileNeeds needs) {
-        return !candidatesFor(needs).isEmpty();
+        return workers.stream()
+                .anyMatch(worker -> worker.couldHold(needs));
     }
 
-    /** The workers that could ever hold an instance needing {@code needs}: active, running its engine, and large enough. */
-    private List<Worker> candidatesFor(final LocalProfileNeeds needs) {
-        return workers.stream()
-                .filter(worker -> worker.couldHold(needs))
-                .toList();
+    /** Whether some worker could hold an instance of {@code profileId}, which needs {@code needs}: it has a candidate. */
+    boolean hasCandidateFor(final ModelProfileId profileId, final LocalProfileNeeds needs) {
+        return !candidatesFor(profileId, needs).isEmpty();
+    }
+
+    /** {@code worker} refused to start an instance of {@code profileId}: it isn't a candidate for it any more. */
+    void refuse(final WorkerId workerId, final ModelProfileId profileId) {
+        refusedProfiles.computeIfAbsent(workerId, id -> new HashSet<>())
+                .add(profileId);
     }
 
     /**
-     * Where a new instance that needs {@code needs} goes: the first candidate worker with that much memory free;
-     * otherwise the first on which stopping idle instances, the one unused longest first, would free it.
+     * The workers that could ever hold an instance of {@code profileId}, which needs {@code needs}: active, running its
+     * engine, large enough, and not one that refused to start it.
+     */
+    private List<Worker> candidatesFor(final ModelProfileId profileId, final LocalProfileNeeds needs) {
+        return workers.stream()
+                .filter(worker -> worker.couldHold(needs) && !refusedProfilesOf(worker).contains(profileId))
+                .toList();
+    }
+
+    private Set<ModelProfileId> refusedProfilesOf(final Worker worker) {
+        return refusedProfiles.getOrDefault(worker.id(), Set.of());
+    }
+
+    /**
+     * Where a new instance of {@code profileId}, which needs {@code needs}, goes: the first candidate worker with that much
+     * memory free; otherwise the first on which stopping idle instances, the one unused longest first, would free it.
      */
     // TODO(#171): as few workers as it can, then the fewest models in use, not the first with room
-    Optional<ModelInstancePlacement> placementFor(final LocalProfileNeeds needs) {
-        final var candidates = candidatesFor(needs);
+    Optional<ModelInstancePlacement> placementFor(
+            final ModelProfileId profileId,
+            final LocalProfileNeeds needs
+    ) {
+        final var candidates = candidatesFor(profileId, needs);
         final var workerWithRoom = candidates.stream()
                 .filter(worker -> freeMemoryOn(worker) >= needs.memoryBytes().value())
                 .findFirst();
@@ -264,14 +288,14 @@ final class LocalCapacity {
     }
 
     /**
-     * The leases whose end would make room for {@code needs}: the fewest on one candidate worker, the largest first,
-     * which with its free memory and idle instances would then free enough. None if no worker can make room that way. An
-     * ended lease's instance goes on running, idle, so the next attempt can stop it; one still loading can't be, so its
-     * lease isn't named.
+     * The leases whose end would make room for an instance of {@code profileId}, which needs {@code needs}: the fewest on
+     * one candidate worker, the largest first, which with its free memory and idle instances would then free enough. None
+     * if no worker can make room that way. An ended lease's instance goes on running, idle, so the next attempt can stop
+     * it; one still loading can't be, so its lease isn't named.
      */
     // TODO(#172): DECK ends the leases DEALER allows itself, as few as it can, instead of naming them
-    List<LeaseId> leasesInTheWay(final LocalProfileNeeds needs) {
-        return candidatesFor(needs).stream()
+    List<LeaseId> leasesInTheWay(final ModelProfileId profileId, final LocalProfileNeeds needs) {
+        return candidatesFor(profileId, needs).stream()
                 .flatMap(worker -> leasesToEndOn(worker, needs.memoryBytes()).stream())
                 .min(comparingInt(List::size))
                 .orElse(List.of());

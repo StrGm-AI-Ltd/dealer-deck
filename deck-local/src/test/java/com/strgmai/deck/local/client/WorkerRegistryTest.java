@@ -20,7 +20,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.config.LocalProperties;
+import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
+import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
+import com.strgmai.deck.local.exception.WorkerUnreachableException;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
@@ -236,6 +239,56 @@ class WorkerRegistryTest {
         assertThatThrownBy(() -> registry.inferenceServerInstances(worker))
                 .isInstanceOf(WorkerUnavailableException.class)
                 .hasMessageStartingWith("Worker board-1 is unavailable: Worker program error 500");
+    }
+
+    /** A worker that can't be reached may answer later: a start is the one call asked again then (#410). */
+    @Test
+    void aWorkerThatCantBeReachedIsUnreachable() {
+        final var unreachableWorker = new Worker(
+                worker.id(),
+                worker.name(),
+                URI.create("http://127.0.0.1:1"),
+                worker.keyFile(),
+                worker.memoryBytes(),
+                worker.state(),
+                worker.inferenceKeyFiles()
+        );
+
+        assertThatThrownBy(() -> registry.inferenceServerInstances(unreachableWorker))
+                .isInstanceOf(WorkerUnreachableException.class)
+                .hasMessageStartingWith("Worker board-1 is unavailable: Worker program at http://127.0.0.1:1 unreachable");
+    }
+
+    /** A worker that refuses DECK's key won't take it if asked again (#410). */
+    @Test
+    void aWorkerThatRefusesTheKeyRefusedIt() {
+        WORKER.stubFor(get("/instances").willReturn(aResponse().withStatus(401)
+                .withHeader("Content-Type", "application/json")
+                .withHeader("WWW-Authenticate", "Bearer")
+                .withBody("{\"error\": {\"message\": \"Missing or invalid worker key\", \"type\": \"authentication_error\", \"code\": null, \"param\": null}}")));
+
+        assertThatThrownBy(() -> registry.inferenceServerInstances(worker))
+                .isInstanceOf(WorkerKeyRefusedException.class)
+                .hasMessage("Worker board-1 is unavailable: it refused DECK's key");
+    }
+
+    /** A start the worker rejects as invalid is refused, with the worker's reason; the same start would fail again (#410). */
+    @Test
+    void aStartTheWorkerRejectsIsRefusedWithItsReason() {
+        WORKER.stubFor(put(INSTANCE_PATH).willReturn(aResponse().withStatus(400)
+                .withHeader("Content-Type", "application/json")
+                .withBody("{\"error\": {\"message\": \"Model qwen3-8b takes at most 16384 tokens of context, not 32768\", \"type\": \"invalid_request_error\", \"code\": null, \"param\": \"contextWindow\"}}")));
+
+        assertThatThrownBy(() -> registry.startInferenceServerInstance(
+                worker,
+                INSTANCE_ID,
+                new InferenceServerStartRequest(MAIN, new WorkerModelName("qwen3-8b"), 32768, Share.WHOLE, List.of())
+        ))
+                .isInstanceOf(InferenceServerStartRefusedException.class)
+                .hasMessage("Worker board-1 is unavailable: it refused the start: "
+                        + "Model qwen3-8b takes at most 16384 tokens of context, not 32768")
+                .extracting(exception -> ((InferenceServerStartRefusedException) exception).reason())
+                .isEqualTo("Model qwen3-8b takes at most 16384 tokens of context, not 32768");
     }
 
     @Test

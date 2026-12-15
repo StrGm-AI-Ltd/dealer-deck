@@ -27,6 +27,8 @@ import com.strgmai.deck.local.client.config.WorkerTimeouts;
 import com.strgmai.deck.local.client.exception.UnknownInferenceServerException;
 import com.strgmai.deck.local.client.exception.WorkerConnectionException;
 import com.strgmai.deck.local.client.exception.WorkerContractException;
+import com.strgmai.deck.local.client.exception.WorkerKeyRejectedException;
+import com.strgmai.deck.local.client.exception.WorkerRequestRejectedException;
 import com.strgmai.deck.local.client.exception.InferenceServerConflictException;
 import com.strgmai.deck.local.client.exception.WorkerResponseException;
 import com.strgmai.deck.local.client.model.InferenceServer;
@@ -314,8 +316,22 @@ class WorkerClientTest {
                 .withHeader("WWW-Authenticate", "Bearer")));
 
         assertThatThrownBy(workerClient::inferenceServerInstances)
-                .isExactlyInstanceOf(WorkerResponseException.class)
+                .isExactlyInstanceOf(WorkerKeyRejectedException.class)
                 .hasMessage("Worker program error 401");
+    }
+
+    /** A start the worker rejects as invalid says why, in the words of its error body (#410). */
+    @Test
+    void aStartTheWorkerRejectsSaysWhy() {
+        WORKER.stubFor(put(INSTANCE_PATH).willReturn(error(400,
+                "{\"error\": {\"message\": \"Unknown model: qwen3-8b\", \"type\": \"invalid_request_error\", \"code\": null, \"param\": \"model\"}}")));
+
+        assertThatThrownBy(
+                () -> workerClient.startInferenceServerInstance(INSTANCE_ID, new InferenceServerStartRequest(MAIN, QWEN, 65536, Share.WHOLE, List.of()))
+        )
+                .isExactlyInstanceOf(WorkerRequestRejectedException.class)
+                .extracting(exception -> ((WorkerRequestRejectedException) exception).reason())
+                .isEqualTo("Unknown model: qwen3-8b");
     }
 
     @Test

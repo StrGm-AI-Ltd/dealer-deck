@@ -31,9 +31,12 @@ import com.strgmai.deck.local.client.InferenceServerChats;
 import com.strgmai.deck.local.client.model.InferenceServer;
 import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.config.LocalProperties;
+import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
 import com.strgmai.deck.local.exception.ModelInstanceStartFailedException;
 import com.strgmai.deck.local.exception.ModelInstanceStopFailedException;
+import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
+import com.strgmai.deck.local.exception.WorkerUnreachableException;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LeaseSnapshot;
 import com.strgmai.deck.model.LocalProfileNeeds;
@@ -155,8 +158,9 @@ public class LocalServer extends AbstractDeckServer {
     }
 
     /**
-     * Whether {@code profile} can be placed here: it says which engine it needs and how much memory, and one worker could
-     * hold it. One that can't is hidden. Until reconciliation has found the workers, none is hidden for its size.
+     * Whether {@code profile} can be placed here: it says which engine it needs and how much memory, and one worker that
+     * hasn't refused to start it could hold it. One that can't is hidden. Until reconciliation has found the workers, none
+     * is hidden.
      */
     // TODO(#171): offer a profile that needs several workers, marked as such
     private boolean canBePlaced(final ModelProfile profile) {
@@ -165,11 +169,21 @@ public class LocalServer extends AbstractDeckServer {
             return false;
         }
         synchronized (lock) {
+            return capacity.workers().isEmpty() || capacity.hasCandidateFor(profile.id(), needs);
+        }
+    }
+
+    /** Whether one worker could hold an instance needing {@code needs}, by its size alone; any could until they're found. */
+    private boolean fitsSomeWorker(final LocalProfileNeeds needs) {
+        synchronized (lock) {
             return capacity.workers().isEmpty() || capacity.fitsOneWorker(needs);
         }
     }
 
-    /** Warns about a profile that can't be placed, the first time, so an operator learns why it isn't offered. */
+    /**
+     * Warns about a profile that can't be placed, the first time, so an operator learns why it isn't offered. One hidden
+     * because the workers that could hold it refused to start it was logged when they refused.
+     */
     private void warnIfItCantBePlaced(final ModelProfile profile) {
         final var needs = profile.localNeeds();
         if (needs == null) {
@@ -180,7 +194,7 @@ public class LocalServer extends AbstractDeckServer {
                         profile.id()
                 );
             }
-        } else if (!canBePlaced(profile) && profilesWarnedTooLarge.add(profile.id())) {
+        } else if (!fitsSomeWorker(needs) && profilesWarnedTooLarge.add(profile.id())) {
             log.warn(
                     "Profile {} isn't offered: it needs {} bytes of memory with {}, "
                             + "more than any active worker running it has; "
@@ -255,7 +269,7 @@ public class LocalServer extends AbstractDeckServer {
         if (freeInstance.isPresent()) {
             return leaseOnFreeInstance(profile, sessionRef, freeInstance.get());
         }
-        final var placement = capacity.placementFor(needs)
+        final var placement = capacity.placementFor(profile.id(), needs)
                 .orElseThrow(() -> refusal(profile, sessionRef, needs));
         // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
         final var lease = registerLease(profile, sessionRef, LOADING);
@@ -288,7 +302,7 @@ public class LocalServer extends AbstractDeckServer {
             final SessionRef sessionRef,
             final LocalProfileNeeds needs
     ) {
-        final var blockers = capacity.leasesInTheWay(needs);
+        final var blockers = capacity.leasesInTheWay(profile.id(), needs);
         log.info(
                 "Lease on {} for {} refused: no worker has room for {} bytes with {}; "
                         + "the leases whose end would make room: {}",
@@ -374,7 +388,10 @@ public class LocalServer extends AbstractDeckServer {
         );
     }
 
-    /** Asks {@code worker} to start the instance, and asks again once if the answer is lost: a start is safe to repeat. */
+    /**
+     * Asks {@code worker} to start the instance, and asks again once if it couldn't be reached or its answer was lost: a
+     * start is safe to repeat. One it refused isn't asked again, since the answer would be the same (#410).
+     */
     private void startOnWorker(
             final Worker worker,
             final ModelInstanceId instanceId,
@@ -382,7 +399,7 @@ public class LocalServer extends AbstractDeckServer {
     ) {
         try {
             workerPrograms.startInferenceServerInstance(worker, instanceId, startRequest);
-        } catch (WorkerUnavailableException exception) {
+        } catch (WorkerUnreachableException exception) {
             log.warn(
                     "Worker {} didn't confirm the start of instance {}; asking again",
                     worker.name(),
@@ -636,13 +653,7 @@ public class LocalServer extends AbstractDeckServer {
             final List<LiveModelInstance> victims,
             final RuntimeException exception
     ) {
-        log.warn(
-                "An instance of {} on worker {} failed to start: {}",
-                profile.id(),
-                worker.name(),
-                exception.getMessage(),
-                exception
-        );
+        logStartFailure(worker, profile, exception);
         // a worker may run it unless none was asked to start it: its plan is forgotten now, or was never recorded
         final var mayRun = recordStopping(instance.id());
         final @Nullable LeaseRecord lease;
@@ -664,6 +675,50 @@ public class LocalServer extends AbstractDeckServer {
         }
         if (mayRun) {
             stopFailedInstance(instance, worker);
+        }
+    }
+
+    /**
+     * Logs why an instance of {@code profile} failed to start on {@code worker}. A worker that refused the start, or DECK's
+     * key, needs an operator: the same start would fail again. One that refused the start isn't asked to start
+     * {@code profile} again while the server runs, so the profile goes to other workers, or is hidden if none is left.
+     */
+    private void logStartFailure(
+            final Worker worker,
+            final ModelProfile profile,
+            final RuntimeException exception
+    ) {
+        switch (exception) {
+            case InferenceServerStartRefusedException refusal -> {
+                synchronized (lock) {
+                    capacity.refuse(worker.id(), profile.id());
+                }
+                log.error(
+                        "Worker {} refused to start {} for {}: {}. DECK places {} on its other workers only until it "
+                                + "restarts: fix the worker's configuration or the profile, then restart DECK",
+                        worker.name(),
+                        profile.upstreamModelName(),
+                        profile.id(),
+                        refusal.reason(),
+                        profile.id(),
+                        refusal
+                );
+            }
+            case WorkerKeyRefusedException keyRefusal -> log.error(
+                    "Worker {} refused DECK's key, so an instance of {} couldn't start: "
+                            + "check its key file {} against the worker's key",
+                    worker.name(),
+                    profile.id(),
+                    worker.keyFile(),
+                    keyRefusal
+            );
+            default -> log.warn(
+                    "An instance of {} on worker {} failed to start: {}",
+                    profile.id(),
+                    worker.name(),
+                    exception.getMessage(),
+                    exception
+            );
         }
     }
 

@@ -603,13 +603,76 @@ class LocalServerTest {
         assertThat(stateOf(instanceId)).isEqualTo(STARTING);
     }
 
+    /** A start that doesn't reach its worker is asked again: a start is safe to repeat. */
     @Test
-    void aStartTheWorkerRefusesOnceIsAskedAgain() {
-        workers.refuseNextStart(BOARD_1);
+    void aStartThatDoesntReachItsWorkerIsAskedAgain() {
+        workers.beUnreachableAtNextStart(BOARD_1);
 
         awaitReady(server.acquireLease(SMALL, SESSION_A).lease().id());
 
         assertThat(workers.startRequests()).hasSize(1);
+    }
+
+    /**
+     * A start the worker refuses, as one whose configuration lacks the model does, isn't asked again: its lease fails, an
+     * operator is told why, and from then on the profile goes to the other board, while other profiles still go to this
+     * one (#410).
+     */
+    @Test
+    void aStartTheWorkerRefusesIsntAskedAgainAndKeepsItsProfileOffThatBoard(final CapturedOutput output) {
+        workers.refuseStarts(BOARD_1);
+        final var refused = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitState(refused.id(), EVICTED);
+        awaitNoLiveInstances();
+        workers.allowStarts(BOARD_1);
+
+        final var small = server.acquireLease(SMALL, SESSION_B).lease();
+        final var large = server.acquireLease(LARGE, SESSION_C).lease();
+
+        assertThat(workers.refusedStarts()).isEqualTo(1);
+        assertThat(output.getOut()).contains(
+                "ERROR",
+                "Worker board-1 refused to start qwen3-8b for boards/qwen3-8b: the worker has no model qwen3-8b (simulated). "
+                        + "DECK places boards/qwen3-8b on its other workers only until it restarts"
+        );
+        awaitReady(small.id());
+        awaitReady(large.id());
+        assertThat(boardsRunning(SMALL)).containsExactly(BOARD_2);
+        assertThat(boardsRunning(LARGE)).containsExactly(BOARD_1);
+    }
+
+    /** A profile that every board able to hold it has refused to start is hidden (#410). */
+    @Test
+    void aProfileEveryBoardRefusedIsHidden() {
+        workers.refuseStarts(BOARD_1);
+        workers.refuseStarts(BOARD_2);
+        awaitState(server.acquireLease(SMALL, SESSION_A).lease().id(), EVICTED);
+        awaitNoLiveInstances();
+        awaitState(server.acquireLease(SMALL, SESSION_B).lease().id(), EVICTED);
+        awaitNoLiveInstances();
+
+        assertThatThrownBy(() -> server.acquireLease(SMALL, SESSION_C))
+                .isInstanceOf(UnknownProfileException.class);
+        assertThat(server.modelProfiles().profiles())
+                .extracting(OfferedProfile::id)
+                .doesNotContain(SMALL)
+                .contains(LARGE);
+    }
+
+    /** A worker that refuses DECK's key fails the start without being asked again, and an operator is told to check it (#410). */
+    @Test
+    void aWorkerThatRefusesDecksKeyFailsTheStartWithoutBeingAskedAgain(final CapturedOutput output) {
+        workers.refuseKeyAtStarts(BOARD_1);
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitState(lease.id(), EVICTED);
+        assertThat(workers.refusedStarts()).isEqualTo(1);
+        assertThat(output.getOut()).contains(
+                "ERROR",
+                "Worker board-1 refused DECK's key, so an instance of boards/qwen3-8b couldn't start: "
+                        + "check its key file /etc/deck/board-1.key against the worker's key"
+        );
     }
 
     /** A start the worker made, but whose answer was lost, is asked again; a start is safe to repeat, so one server runs. */
@@ -1109,6 +1172,14 @@ class LocalServerTest {
                 .filter(profile -> profile.id().equals(profileId))
                 .findFirst()
                 .orElseThrow();
+    }
+
+    /** The boards that the live instances of {@code profileId} run on. */
+    private List<WorkerId> boardsRunning(final ModelProfileId profileId) {
+        return modelInstanceRepository.liveModelInstances().stream()
+                .filter(instance -> instance.profileId().equals(profileId))
+                .map(instance -> instance.parts().getFirst().workerId())
+                .toList();
     }
 
     private ModelInstanceState stateOf(final ModelInstanceId instanceId) {
