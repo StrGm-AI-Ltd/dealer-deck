@@ -5,6 +5,7 @@ import static com.strgmai.deck.api.model.LeaseState.LOADING;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.deck.model.LifecycleState.DISABLED;
+import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STARTING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
@@ -132,6 +133,28 @@ class LocalCapacityTest {
         assertThatThrownBy(() -> capacity.mainWorkerOf(instance))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("which DECK doesn't know");
+    }
+
+    /** A plan an earlier run left, which no worker was asked to start, takes no lease; one whose start is under way does (#412). */
+    @Test
+    void aPlanLeftByAnEarlierRunTakesNoLease() {
+        refresh(
+                List.of(worker(BOARD_1, "board-1", ACTIVE, true)),
+                List.of(planned(record(1, SMALL, EARLIER, null)))
+        );
+
+        assertThat(capacity.freeInstanceOf(SMALL)).isEmpty();
+
+        final var lease = lease(SMALL);
+        final var startUnderWay = capacity.reserve(
+                capacity.placementFor(SIX_GIB).orElseThrow(),
+                SMALL,
+                gib(6),
+                lease,
+                NOW
+        );
+        startUnderWay.detach(NOW);
+        assertThat(capacity.freeInstanceOf(SMALL)).containsSame(startUnderWay);
     }
 
     /** A lease takes a model already loaded before one still loading, however long that one has been unused (D270). */
@@ -479,6 +502,19 @@ class LocalCapacityTest {
                 lastUsedAt,
                 null,
                 List.of(new ModelInstancePart(BOARD_1, MAIN, memory, Share.WHOLE))
+        );
+    }
+
+    private static ModelInstance planned(final ModelInstance record) {
+        return new ModelInstance(
+                record.id(),
+                record.profileId(),
+                PLANNED,
+                null,
+                record.createdAt(),
+                record.lastUsedAt(),
+                null,
+                record.parts()
         );
     }
 

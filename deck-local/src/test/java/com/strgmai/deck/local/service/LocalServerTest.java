@@ -898,6 +898,24 @@ class LocalServerTest {
         assertThat(modelInstanceRepository.modelInstance(instanceId)).isEmpty();
     }
 
+    /**
+     * A plan an earlier run left, which a worker silent at reconciliation kept, serves no lease: a lease on its profile
+     * gets an instance that starts, rather than waiting for one nobody started (#412).
+     */
+    @Test
+    void aPlanLeftByAnEarlierRunServesNoLease() {
+        final var leftPlan = planInstance();
+        workers.makeUnreachable(BOARD_1);
+        server.reconcile();
+        workers.makeReachable(BOARD_1);
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(workers.startRequests()).hasSize(1);
+        assertThat(stateOf(leftPlan)).isEqualTo(PLANNED);
+    }
+
     @Test
     void reconciliationRecordsAFailedInferenceServerAsStoppedAndClearsIt() {
         final var instanceId = recordInstance(STARTING);
