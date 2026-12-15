@@ -17,6 +17,8 @@ import static java.lang.Math.toIntExact;
 import static java.lang.Thread.currentThread;
 import static java.time.Instant.now;
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.toMap;
+import static java.util.stream.Collectors.toSet;
 
 import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.config.DeckProperties;
@@ -63,7 +65,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -741,7 +742,7 @@ public class LocalServer extends AbstractDeckServer {
         }
         final Map<ModelInstanceId, ModelInstance> recordsOnWorker = records.stream()
                 .filter(record -> record.parts().stream().anyMatch(part -> part.workerId().equals(worker.id())))
-                .collect(Collectors.toMap(ModelInstance::id, Function.identity()));
+                .collect(toMap(ModelInstance::id, Function.identity()));
         inferenceServers.stream()
                 .filter(inferenceServer -> !busyIds.contains(inferenceServer.instanceId()))
                 .forEach(inferenceServer -> settleInferenceServer(
@@ -751,7 +752,7 @@ public class LocalServer extends AbstractDeckServer {
                 ));
         final var listedIds = inferenceServers.stream()
                 .map(InferenceServer::instanceId)
-                .collect(Collectors.toSet());
+                .collect(toSet());
         recordsOnWorker.values().stream()
                 .filter(record -> !listedIds.contains(record.id()) && !busyIds.contains(record.id()))
                 .forEach(record -> {

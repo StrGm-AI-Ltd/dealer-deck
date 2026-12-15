@@ -11,6 +11,9 @@ import static java.util.Comparator.comparing;
 import static java.util.Comparator.comparingInt;
 import static java.util.Comparator.comparingLong;
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.toCollection;
+import static java.util.stream.Collectors.toMap;
+import static java.util.stream.Collectors.toSet;
 
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LocalProfileNeeds;
@@ -33,7 +36,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -84,7 +86,7 @@ final class LocalCapacity {
     ) {
         workers = List.copyOf(newWorkers);
         final Map<ModelInstanceId, ModelInstance> recordsById = records.stream()
-                .collect(Collectors.toMap(ModelInstance::id, Function.identity()));
+                .collect(toMap(ModelInstance::id, Function.identity()));
         final List<LiveModelInstance> goneInstances = new ArrayList<>();
         modelInstances.stream()
                 .filter(instance -> !instance.isBusy())
@@ -102,7 +104,7 @@ final class LocalCapacity {
         removedAt.values().removeIf(change -> change <= readAfter);
         final Set<ModelInstanceId> knownIds = modelInstances.stream()
                 .map(LiveModelInstance::id)
-                .collect(Collectors.toCollection(HashSet::new));
+                .collect(toCollection(HashSet::new));
         knownIds.addAll(removedAt.keySet());
         records.stream()
                 .filter(record -> !knownIds.contains(record.id()))
@@ -334,7 +336,7 @@ final class LocalCapacity {
         return modelInstances.stream()
                 .filter(LiveModelInstance::isBusy)
                 .map(LiveModelInstance::id)
-                .collect(Collectors.toSet());
+                .collect(toSet());
     }
 
     /** Whether an instance of {@code profileId} is running: its profile is loaded. */
