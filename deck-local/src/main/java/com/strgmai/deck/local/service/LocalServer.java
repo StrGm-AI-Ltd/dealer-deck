@@ -31,9 +31,12 @@ import com.strgmai.deck.local.client.InferenceServerChats;
 import com.strgmai.deck.local.client.model.InferenceServer;
 import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.config.LocalProperties;
+import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
 import com.strgmai.deck.local.exception.ModelInstanceStartFailedException;
 import com.strgmai.deck.local.exception.ModelInstanceStopFailedException;
+import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
+import com.strgmai.deck.local.exception.WorkerUnreachableException;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LeaseSnapshot;
 import com.strgmai.deck.model.LocalProfileNeeds;
@@ -46,6 +49,7 @@ import com.strgmai.deck.model.OfferedProfile.Prices;
 import com.strgmai.deck.model.OfferedProfiles;
 import com.strgmai.deck.model.ServerState;
 import com.strgmai.deck.model.Worker;
+import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
 import com.strgmai.deck.repository.ModelInstanceRepository;
 import com.strgmai.deck.repository.ModelProfileRepository;
@@ -75,6 +79,7 @@ import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
@@ -93,14 +98,14 @@ import tools.jackson.databind.ObjectMapper;
  *   first and DECK finds it again after a restart.</li>
  *   <li>An instance goes on running after its lease ends, for the next lease on its profile.</li>
  *   <li>An instance being stopped keeps its memory until its worker has let it go, as one whose start failed does.</li>
- *   <li>Reconciliation, at startup and on a timer, compares DECK's records with what each worker runs: it stops what
- *   DECK doesn't know, records what has started, failed or gone, fails the leases whose instances have gone, and takes
- *   instances off disabled workers.</li>
+ *   <li>Reconciliation, at startup before the server serves and then on a timer, compares DECK's records with what each
+ *   worker runs: it stops what DECK doesn't know, records what has started, failed or gone, fails the leases whose
+ *   instances have gone, and takes instances off disabled workers.</li>
  * </ul>
  * The decisions are made under {@link #lock}, from memory; recording and calling workers happen outside it.
  */
 @Component
-public class LocalServer extends AbstractDeckServer {
+public class LocalServer extends AbstractDeckServer implements SmartInitializingSingleton {
     private static final Logger log = LoggerFactory.getLogger(LocalServer.class);
 
     /**
@@ -122,6 +127,10 @@ public class LocalServer extends AbstractDeckServer {
     private final Set<ModelProfileId> profilesWarnedWithoutNeeds = ConcurrentHashMap.newKeySet();
     /** The profiles already warned about for needing more memory than any one worker has. */
     private final Set<ModelProfileId> profilesWarnedTooLarge = ConcurrentHashMap.newKeySet();
+    /** The workers that didn't answer at their last reconciliation, so each move between answering and not is logged once. */
+    private final Set<WorkerId> unansweringWorkers = ConcurrentHashMap.newKeySet();
+    /** The workers already warned about for running no engine: reconciliation reads them every interval. */
+    private final Set<WorkerId> workersWarnedWithoutEngine = ConcurrentHashMap.newKeySet();
 
     public LocalServer(
             final DeckProperties properties,
@@ -152,8 +161,9 @@ public class LocalServer extends AbstractDeckServer {
     }
 
     /**
-     * Whether {@code profile} can be placed here: it says which engine it needs and how much memory, and one worker could
-     * hold it. One that can't is hidden. Until reconciliation has found the workers, none is hidden for its size.
+     * Whether {@code profile} can be placed here: it says which engine it needs and how much memory, and one worker that
+     * hasn't refused to start it could hold it. One that can't is hidden. Until reconciliation has found the workers, none
+     * is hidden.
      */
     // TODO(#171): offer a profile that needs several workers, marked as such
     private boolean canBePlaced(final ModelProfile profile) {
@@ -162,11 +172,21 @@ public class LocalServer extends AbstractDeckServer {
             return false;
         }
         synchronized (lock) {
+            return capacity.workers().isEmpty() || capacity.hasCandidateFor(profile.id(), needs);
+        }
+    }
+
+    /** Whether one worker could hold an instance needing {@code needs}, by its size alone; any could until they're found. */
+    private boolean fitsSomeWorker(final LocalProfileNeeds needs) {
+        synchronized (lock) {
             return capacity.workers().isEmpty() || capacity.fitsOneWorker(needs);
         }
     }
 
-    /** Warns about a profile that can't be placed, the first time, so an operator learns why it isn't offered. */
+    /**
+     * Warns about a profile that can't be placed, the first time, so an operator learns why it isn't offered. One hidden
+     * because the workers that could hold it refused to start it was logged when they refused.
+     */
     private void warnIfItCantBePlaced(final ModelProfile profile) {
         final var needs = profile.localNeeds();
         if (needs == null) {
@@ -177,7 +197,7 @@ public class LocalServer extends AbstractDeckServer {
                         profile.id()
                 );
             }
-        } else if (!canBePlaced(profile) && profilesWarnedTooLarge.add(profile.id())) {
+        } else if (!fitsSomeWorker(needs) && profilesWarnedTooLarge.add(profile.id())) {
             log.warn(
                     "Profile {} isn't offered: it needs {} bytes of memory with {}, "
                             + "more than any active worker running it has; "
@@ -252,7 +272,7 @@ public class LocalServer extends AbstractDeckServer {
         if (freeInstance.isPresent()) {
             return leaseOnFreeInstance(profile, sessionRef, freeInstance.get());
         }
-        final var placement = capacity.placementFor(needs)
+        final var placement = capacity.placementFor(profile.id(), needs)
                 .orElseThrow(() -> refusal(profile, sessionRef, needs));
         // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
         final var lease = registerLease(profile, sessionRef, LOADING);
@@ -285,7 +305,7 @@ public class LocalServer extends AbstractDeckServer {
             final SessionRef sessionRef,
             final LocalProfileNeeds needs
     ) {
-        final var blockers = capacity.leasesInTheWay(needs);
+        final var blockers = capacity.leasesInTheWay(profile.id(), needs);
         log.info(
                 "Lease on {} for {} refused: no worker has room for {} bytes with {}; "
                         + "the leases whose end would make room: {}",
@@ -371,7 +391,10 @@ public class LocalServer extends AbstractDeckServer {
         );
     }
 
-    /** Asks {@code worker} to start the instance, and asks again once if the answer is lost: a start is safe to repeat. */
+    /**
+     * Asks {@code worker} to start the instance, and asks again once if it couldn't be reached or its answer was lost: a
+     * start is safe to repeat. One it refused isn't asked again, since the answer would be the same (#410).
+     */
     private void startOnWorker(
             final Worker worker,
             final ModelInstanceId instanceId,
@@ -379,7 +402,7 @@ public class LocalServer extends AbstractDeckServer {
     ) {
         try {
             workerPrograms.startInferenceServerInstance(worker, instanceId, startRequest);
-        } catch (WorkerUnavailableException exception) {
+        } catch (WorkerUnreachableException exception) {
             log.warn(
                     "Worker {} didn't confirm the start of instance {}; asking again",
                     worker.name(),
@@ -633,13 +656,7 @@ public class LocalServer extends AbstractDeckServer {
             final List<LiveModelInstance> victims,
             final RuntimeException exception
     ) {
-        log.warn(
-                "An instance of {} on worker {} failed to start: {}",
-                profile.id(),
-                worker.name(),
-                exception.getMessage(),
-                exception
-        );
+        logStartFailure(worker, profile, exception);
         // a worker may run it unless none was asked to start it: its plan is forgotten now, or was never recorded
         final var mayRun = recordStopping(instance.id());
         final @Nullable LeaseRecord lease;
@@ -661,6 +678,50 @@ public class LocalServer extends AbstractDeckServer {
         }
         if (mayRun) {
             stopFailedInstance(instance, worker);
+        }
+    }
+
+    /**
+     * Logs why an instance of {@code profile} failed to start on {@code worker}. A worker that refused the start, or DECK's
+     * key, needs an operator: the same start would fail again. One that refused the start isn't asked to start
+     * {@code profile} again while the server runs, so the profile goes to other workers, or is hidden if none is left.
+     */
+    private void logStartFailure(
+            final Worker worker,
+            final ModelProfile profile,
+            final RuntimeException exception
+    ) {
+        switch (exception) {
+            case InferenceServerStartRefusedException refusal -> {
+                synchronized (lock) {
+                    capacity.refuse(worker.id(), profile.id());
+                }
+                log.error(
+                        "Worker {} refused to start {} for {}: {}. DECK places {} on its other workers only until it "
+                                + "restarts: fix the worker's configuration or the profile, then restart DECK",
+                        worker.name(),
+                        profile.upstreamModelName(),
+                        profile.id(),
+                        refusal.reason(),
+                        profile.id(),
+                        refusal
+                );
+            }
+            case WorkerKeyRefusedException keyRefusal -> log.error(
+                    "Worker {} refused DECK's key, so an instance of {} couldn't start: "
+                            + "check its key file {} against the worker's key",
+                    worker.name(),
+                    profile.id(),
+                    worker.keyFile(),
+                    keyRefusal
+            );
+            default -> log.warn(
+                    "An instance of {} on worker {} failed to start: {}",
+                    profile.id(),
+                    worker.name(),
+                    exception.getMessage(),
+                    exception
+            );
         }
     }
 
@@ -832,12 +893,48 @@ public class LocalServer extends AbstractDeckServer {
     ) {}
 
     /**
-     * Compares DECK's records with what each worker runs, then takes the result as the server's view: at startup, and
-     * every {@code deck.local.reconcile-interval}. A worker that can't answer keeps its records as they are.
+     * The first reconciliation, before the server serves: until it has run, the server knows no workers, so it would
+     * refuse every lease and offer every profile as unloaded (#408). Spring calls this once every singleton exists, before
+     * it starts the web server, so a worker that doesn't answer delays the start by the worker's timeouts.
      */
-    @Scheduled(fixedDelayString = "${deck.local.reconcile-interval}")
+    @Override
+    public void afterSingletonsInstantiated() {
+        final var reconciliation = reconcileWithWorkers();
+        log.info(
+                "Reconciled with {} of {} workers before serving: {} live instances",
+                reconciliation.answeredWorkers(),
+                reconciliation.workers(),
+                reconciliation.liveInstances()
+        );
+    }
+
+    /**
+     * Compares DECK's records with what each worker runs, then takes the result as the server's view: every
+     * {@code deck.local.reconcile-interval}, after the first reconciliation at startup. A worker that can't answer keeps
+     * its records as they are.
+     */
+    @Scheduled(
+            initialDelayString = "${deck.local.reconcile-interval}",
+            fixedDelayString = "${deck.local.reconcile-interval}"
+    )
     public void reconcile() {
+        final var reconciliation = reconcileWithWorkers();
+        log.debug(
+                "Reconciled with {} of {} workers: {} live instances",
+                reconciliation.answeredWorkers(),
+                reconciliation.workers(),
+                reconciliation.liveInstances()
+        );
+    }
+
+    /** What a reconciliation found: how many workers answered, of how many, and how many live instances there are. */
+    private record Reconciliation(int answeredWorkers, int workers, int liveInstances) {}
+
+    private Reconciliation reconcileWithWorkers() {
         final var workers = workerRepository.workers();
+        workers.stream()
+                .filter(worker -> worker.inferenceKeyFiles().isEmpty())
+                .forEach(this::warnOnceOfNoEngine);
         final var records = modelInstanceRepository.liveModelInstances();
         final var answeredWorkers = new AtomicInteger();
         workers.forEach(worker -> {
@@ -866,12 +963,18 @@ public class LocalServer extends AbstractDeckServer {
                 lease -> log.warn("Lease {} ended: its instance's worker is disabled", lease.id())
         );
         leavingInstances.forEach(this::stopOnDisabledWorker);
-        log.debug(
-                "Reconciled with {} of {} workers: {} live instances",
-                answeredWorkers,
-                workers.size(),
-                refreshedRecords.size()
-        );
+        return new Reconciliation(answeredWorkers.get(), workers.size(), refreshedRecords.size());
+    }
+
+    /** Warns, the first time, of a worker that runs no engine, which is never used: an operator learns why (#414). */
+    private void warnOnceOfNoEngine(final Worker worker) {
+        if (workersWarnedWithoutEngine.add(worker.id())) {
+            log.warn(
+                    "Worker {} runs no engine, so DECK places no instance on it: "
+                            + "add its engines to worker_engine with a deployment migration",
+                    worker.name()
+            );
+        }
     }
 
     /**
@@ -910,19 +1013,29 @@ public class LocalServer extends AbstractDeckServer {
         }
     }
 
-    /** Reconciles {@code worker}'s inference servers with DECK's records; false if it couldn't answer. */
+    /**
+     * Reconciles {@code worker}'s inference servers with DECK's records; false if it couldn't answer. A worker that stops
+     * answering is logged once, with the reason, and once again when it answers, never at every reconciliation.
+     */
     private boolean reconcileWith(final Worker worker, final List<ModelInstance> records) {
         final List<InferenceServer> inferenceServers;
         try {
             inferenceServers = workerPrograms.inferenceServerInstances(worker);
         } catch (WorkerUnavailableException exception) {
-            log.warn(
-                    "Worker {} couldn't be reconciled: {}",
-                    worker.name(),
-                    exception.getMessage(),
-                    exception
-            );
+            if (unansweringWorkers.add(worker.id())) {
+                log.warn(
+                        "Worker {} doesn't answer, so its records stay as they are until it does: {}",
+                        worker.name(),
+                        exception.getMessage(),
+                        exception
+                );
+            } else {
+                log.debug("Worker {} still doesn't answer: {}", worker.name(), exception.getMessage());
+            }
             return false;
+        }
+        if (unansweringWorkers.remove(worker.id())) {
+            log.info("Worker {} answers again", worker.name());
         }
         // under the lock, since other threads add, remove and finish instances as this runs; read after the worker answered:
         // an instance it lists that a start has just recorded is busy by now
@@ -935,7 +1048,7 @@ public class LocalServer extends AbstractDeckServer {
                 .collect(toMap(ModelInstance::id, Function.identity()));
         inferenceServers.stream()
                 .filter(inferenceServer -> !busyIds.contains(inferenceServer.instanceId()))
-                .forEach(inferenceServer -> settleInferenceServer(
+                .forEach(inferenceServer -> settleOrLeaveForNextTime(
                         worker,
                         inferenceServer,
                         recordsOnWorker.get(inferenceServer.instanceId())
@@ -945,11 +1058,48 @@ public class LocalServer extends AbstractDeckServer {
                 .collect(toSet());
         recordsOnWorker.values().stream()
                 .filter(record -> !listedIds.contains(record.id()) && !busyIds.contains(record.id()))
-                .forEach(record -> {
-                    log.warn("Instance {} has gone from worker {}", record.id(), worker.name());
-                    recordEnd(record);
-                });
+                .forEach(record -> recordGoneFrom(worker, record));
         return true;
+    }
+
+    /**
+     * Settles one inference server. One that can't be settled, say one reported outside worker.yaml or a record that
+     * can't be written, is logged and left for the next reconciliation, so the others and the refresh still go on (#409).
+     * A broad catch: each inference server's settling is work of its own.
+     */
+    private void settleOrLeaveForNextTime(
+            final Worker worker,
+            final InferenceServer inferenceServer,
+            final @Nullable ModelInstance record
+    ) {
+        try {
+            settleInferenceServer(worker, inferenceServer, record);
+        } catch (RuntimeException exception) {
+            log.warn(
+                    "Inference server {} on worker {} couldn't be settled; the next reconciliation tries again: {}",
+                    inferenceServer.instanceId(),
+                    worker.name(),
+                    exception.getMessage(),
+                    exception
+            );
+        }
+    }
+
+    /**
+     * Records the end of an instance {@code worker} no longer runs. One whose end can't be recorded is left for the next
+     * reconciliation, as {@link #settleOrLeaveForNextTime} leaves an inference server.
+     */
+    private void recordGoneFrom(final Worker worker, final ModelInstance record) {
+        log.warn("Instance {} has gone from worker {}", record.id(), worker.name());
+        try {
+            recordEnd(record);
+        } catch (RuntimeException exception) {
+            log.warn(
+                    "Instance {}'s end couldn't be recorded; the next reconciliation tries again",
+                    record.id(),
+                    exception
+            );
+        }
     }
 
     /** Brings a record in line with the inference server {@code worker} runs for it, or stops one DECK doesn't know. */

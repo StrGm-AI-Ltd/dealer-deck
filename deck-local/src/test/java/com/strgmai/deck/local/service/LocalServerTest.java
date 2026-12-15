@@ -192,6 +192,22 @@ class LocalServerTest {
         assertThat(offered(SMALL).activeLeases()).isEqualTo(1);
     }
 
+    /**
+     * Until its first reconciliation a server knows no workers, and refuses every lease; that reconciliation runs once
+     * Spring has made every singleton, before the web server starts, so the first lease finds the workers (#408).
+     */
+    @Test
+    void theFirstReconciliationRunsBeforeTheServerServes(final CapturedOutput output) {
+        server = newServer();
+        assertThatThrownBy(() -> server.acquireLease(SMALL, SESSION_A))
+                .isInstanceOf(LeaseConflictException.class);
+
+        server.afterSingletonsInstantiated();
+
+        assertThat(output.getOut()).contains("Reconciled with 2 of 2 workers before serving: 0 live instances");
+        awaitReady(server.acquireLease(SMALL, SESSION_A).lease().id());
+    }
+
     @Test
     void anInstanceWhoseLeaseEndedServesTheNextLeaseAtOnce() {
         final var first = server.acquireLease(SMALL, SESSION_A).lease();
@@ -603,13 +619,76 @@ class LocalServerTest {
         assertThat(stateOf(instanceId)).isEqualTo(STARTING);
     }
 
+    /** A start that doesn't reach its worker is asked again: a start is safe to repeat. */
     @Test
-    void aStartTheWorkerRefusesOnceIsAskedAgain() {
-        workers.refuseNextStart(BOARD_1);
+    void aStartThatDoesntReachItsWorkerIsAskedAgain() {
+        workers.beUnreachableAtNextStart(BOARD_1);
 
         awaitReady(server.acquireLease(SMALL, SESSION_A).lease().id());
 
         assertThat(workers.startRequests()).hasSize(1);
+    }
+
+    /**
+     * A start the worker refuses, as one whose configuration lacks the model does, isn't asked again: its lease fails, an
+     * operator is told why, and from then on the profile goes to the other board, while other profiles still go to this
+     * one (#410).
+     */
+    @Test
+    void aStartTheWorkerRefusesIsntAskedAgainAndKeepsItsProfileOffThatBoard(final CapturedOutput output) {
+        workers.refuseStarts(BOARD_1);
+        final var refused = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitState(refused.id(), EVICTED);
+        awaitNoLiveInstances();
+        workers.allowStarts(BOARD_1);
+
+        final var small = server.acquireLease(SMALL, SESSION_B).lease();
+        final var large = server.acquireLease(LARGE, SESSION_C).lease();
+
+        assertThat(workers.refusedStarts()).isEqualTo(1);
+        assertThat(output.getOut()).contains(
+                "ERROR",
+                "Worker board-1 refused to start qwen3-8b for boards/qwen3-8b: the worker has no model qwen3-8b (simulated). "
+                        + "DECK places boards/qwen3-8b on its other workers only until it restarts"
+        );
+        awaitReady(small.id());
+        awaitReady(large.id());
+        assertThat(boardsRunning(SMALL)).containsExactly(BOARD_2);
+        assertThat(boardsRunning(LARGE)).containsExactly(BOARD_1);
+    }
+
+    /** A profile that every board able to hold it has refused to start is hidden (#410). */
+    @Test
+    void aProfileEveryBoardRefusedIsHidden() {
+        workers.refuseStarts(BOARD_1);
+        workers.refuseStarts(BOARD_2);
+        awaitState(server.acquireLease(SMALL, SESSION_A).lease().id(), EVICTED);
+        awaitNoLiveInstances();
+        awaitState(server.acquireLease(SMALL, SESSION_B).lease().id(), EVICTED);
+        awaitNoLiveInstances();
+
+        assertThatThrownBy(() -> server.acquireLease(SMALL, SESSION_C))
+                .isInstanceOf(UnknownProfileException.class);
+        assertThat(server.modelProfiles().profiles())
+                .extracting(OfferedProfile::id)
+                .doesNotContain(SMALL)
+                .contains(LARGE);
+    }
+
+    /** A worker that refuses DECK's key fails the start without being asked again, and an operator is told to check it (#410). */
+    @Test
+    void aWorkerThatRefusesDecksKeyFailsTheStartWithoutBeingAskedAgain(final CapturedOutput output) {
+        workers.refuseKeyAtStarts(BOARD_1);
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitState(lease.id(), EVICTED);
+        assertThat(workers.refusedStarts()).isEqualTo(1);
+        assertThat(output.getOut()).contains(
+                "ERROR",
+                "Worker board-1 refused DECK's key, so an instance of boards/qwen3-8b couldn't start: "
+                        + "check its key file /etc/deck/board-1.key against the worker's key"
+        );
     }
 
     /** A start the worker made, but whose answer was lost, is asked again; a start is safe to repeat, so one server runs. */
@@ -898,6 +977,24 @@ class LocalServerTest {
         assertThat(modelInstanceRepository.modelInstance(instanceId)).isEmpty();
     }
 
+    /**
+     * A plan an earlier run left, which a worker silent at reconciliation kept, serves no lease: a lease on its profile
+     * gets an instance that starts, rather than waiting for one nobody started (#412).
+     */
+    @Test
+    void aPlanLeftByAnEarlierRunServesNoLease() {
+        final var leftPlan = planInstance();
+        workers.makeUnreachable(BOARD_1);
+        server.reconcile();
+        workers.makeReachable(BOARD_1);
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(workers.startRequests()).hasSize(1);
+        assertThat(stateOf(leftPlan)).isEqualTo(PLANNED);
+    }
+
     @Test
     void reconciliationRecordsAFailedInferenceServerAsStoppedAndClearsIt() {
         final var instanceId = recordInstance(STARTING);
@@ -907,6 +1004,65 @@ class LocalServerTest {
 
         assertThat(stateOf(instanceId)).isEqualTo(STOPPED);
         assertThat(workers.stopped()).containsExactly(instanceId);
+    }
+
+    /**
+     * An inference server reported outside worker.yaml, running with no address, fails only its own settling: the
+     * worker's other records, the other workers and the refresh still go on (#409).
+     */
+    @Test
+    void oneBadAnswerLeavesTheRestOfAReconciliationToGoOn(final CapturedOutput output) {
+        final var badlyReported = recordInstance(STARTING);
+        workers.runsWithoutAddress(BOARD_1, badlyReported);
+        final var gone = recordInstance(STARTING);
+        final var unknown = newInstanceId();
+        workers.runs(BOARD_2, unknown, InstanceState.RUNNING);
+
+        server.reconcile();
+
+        assertThat(output.getOut()).contains(
+                "Inference server " + badlyReported + " on worker board-1 couldn't be settled"
+        );
+        assertThat(stateOf(badlyReported)).isEqualTo(STARTING);
+        assertThat(stateOf(gone)).isEqualTo(STOPPED);
+        assertThat(workers.stopped()).containsExactly(unknown);
+    }
+
+    /** A worker that stops answering is logged once, with the reason, and once when it answers again: not at every run (#409). */
+    @Test
+    void aWorkerThatStopsAnsweringIsLoggedOnceEachWay(final CapturedOutput output) {
+        workers.makeUnreachable(BOARD_1);
+        server.reconcile();
+        server.reconcile();
+        workers.makeReachable(BOARD_1);
+        server.reconcile();
+        server.reconcile();
+
+        final var stoppedAnswering = "Worker board-1 doesn't answer, so its records stay as they are until it does: "
+                + "Worker board-1 is unavailable: unreachable (simulated)";
+        assertThat(output.getOut().split(Pattern.quote(stoppedAnswering), -1)).hasSize(2);
+        assertThat(output.getOut().split(Pattern.quote("Worker board-1 answers again"), -1)).hasSize(2);
+    }
+
+    /** A worker that runs no engine is never used: reconciliation warns of it once, not at every run (#414). */
+    @Test
+    void aWorkerThatRunsNoEngineIsWarnedOfOnce(final CapturedOutput output) {
+        workerRepository.add(new Worker(
+                new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f3")),
+                new WorkerName("board-3"),
+                URI.create("http://192.0.2.13:8083"),
+                Path.of("/etc/deck/board-3.key"),
+                gib(14),
+                ACTIVE,
+                Map.of()
+        ));
+
+        server.reconcile();
+        server.reconcile();
+
+        final var warning = "Worker board-3 runs no engine, so DECK places no instance on it";
+        assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
+        assertThat(output.getOut()).doesNotContain("Worker board-1 runs no engine");
     }
 
     @Test
@@ -1053,6 +1209,14 @@ class LocalServerTest {
                 .filter(profile -> profile.id().equals(profileId))
                 .findFirst()
                 .orElseThrow();
+    }
+
+    /** The boards that the live instances of {@code profileId} run on. */
+    private List<WorkerId> boardsRunning(final ModelProfileId profileId) {
+        return modelInstanceRepository.liveModelInstances().stream()
+                .filter(instance -> instance.profileId().equals(profileId))
+                .map(instance -> instance.parts().getFirst().workerId())
+                .toList();
     }
 
     private ModelInstanceState stateOf(final ModelInstanceId instanceId) {

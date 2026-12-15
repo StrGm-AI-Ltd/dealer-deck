@@ -159,9 +159,13 @@ final class LiveModelInstance {
                 .sum();
     }
 
-    /** Whether a new lease on its profile may use it: it serves no lease, and its state can serve one. */
+    /**
+     * Whether a new lease on its profile may use it: it serves no lease, and its state can serve one. A planned instance
+     * serves only while its start is under way: a plan an earlier run left, which no worker was asked to start, never
+     * runs (#412).
+     */
     boolean isFree() {
-        return lease == null && state.canServe();
+        return lease == null && state.canServe() && (state != PLANNED || busy);
     }
 
     /** Whether it may be stopped to make room: it serves no lease, nothing else is under way, and its state can stop. */

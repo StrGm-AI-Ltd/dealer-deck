@@ -5,6 +5,7 @@ import static com.strgmai.deck.api.model.LeaseState.LOADING;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.deck.model.LifecycleState.DISABLED;
+import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STARTING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
@@ -65,7 +66,7 @@ class LocalCapacityTest {
                 List.of()
         );
 
-        assertThat(capacity.placementFor(SIX_GIB)).hasValueSatisfying(placement -> {
+        assertThat(capacity.placementFor(SMALL, SIX_GIB)).hasValueSatisfying(placement -> {
             assertThat(placement.worker().id()).isEqualTo(BOARD_2);
             assertThat(placement.victims()).isEmpty();
         });
@@ -75,8 +76,8 @@ class LocalCapacityTest {
     void aBoardWithoutTheEngineOrTooSmallTakesNothing() {
         refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, false)), List.of());
 
-        assertThat(capacity.placementFor(SIX_GIB)).isEmpty();
-        assertThat(capacity.placementFor(new LocalProfileNeeds(LLAMA_CPP, gib(20)))).isEmpty();
+        assertThat(capacity.placementFor(SMALL, SIX_GIB)).isEmpty();
+        assertThat(capacity.placementFor(LARGE, new LocalProfileNeeds(LLAMA_CPP, gib(20)))).isEmpty();
     }
 
     @Test
@@ -89,18 +90,18 @@ class LocalCapacityTest {
         );
 
         // 14 GiB, with two idle 6 GiB instances: one must go for 6 GiB more, and both for 10
-        assertThat(capacity.placementFor(SIX_GIB).orElseThrow().victims())
+        assertThat(capacity.placementFor(SMALL, SIX_GIB).orElseThrow().victims())
                 .extracting(LiveModelInstance::id)
                 .containsExactly(unusedLongest.id());
-        assertThat(capacity.placementFor(TEN_GIB).orElseThrow().victims())
+        assertThat(capacity.placementFor(LARGE, TEN_GIB).orElseThrow().victims())
                 .extracting(LiveModelInstance::id)
                 .containsExactly(unusedLongest.id(), recentlyUsed.id());
 
         capacity.freeInstanceOf(SMALL).orElseThrow().attach(lease(SMALL));
         capacity.freeInstanceOf(SMALL).orElseThrow().attach(lease(SMALL));
-        assertThat(capacity.placementFor(SIX_GIB)).isEmpty();
+        assertThat(capacity.placementFor(SMALL, SIX_GIB)).isEmpty();
         // ending one of the two leases is enough
-        assertThat(capacity.leasesInTheWay(SIX_GIB)).hasSize(1);
+        assertThat(capacity.leasesInTheWay(SMALL, SIX_GIB)).hasSize(1);
     }
 
     @Test
@@ -134,6 +135,28 @@ class LocalCapacityTest {
                 .hasMessageContaining("which DECK doesn't know");
     }
 
+    /** A plan an earlier run left, which no worker was asked to start, takes no lease; one whose start is under way does (#412). */
+    @Test
+    void aPlanLeftByAnEarlierRunTakesNoLease() {
+        refresh(
+                List.of(worker(BOARD_1, "board-1", ACTIVE, true)),
+                List.of(planned(record(1, SMALL, EARLIER, null)))
+        );
+
+        assertThat(capacity.freeInstanceOf(SMALL)).isEmpty();
+
+        final var lease = lease(SMALL);
+        final var startUnderWay = capacity.reserve(
+                capacity.placementFor(SMALL, SIX_GIB).orElseThrow(),
+                SMALL,
+                gib(6),
+                lease,
+                NOW
+        );
+        startUnderWay.detach(NOW);
+        assertThat(capacity.freeInstanceOf(SMALL)).containsSame(startUnderWay);
+    }
+
     /** A lease takes a model already loaded before one still loading, however long that one has been unused (D270). */
     @Test
     void aLeaseReusesARunningInstanceBeforeOneStillLoading() {
@@ -156,7 +179,7 @@ class LocalCapacityTest {
                 List.of(worker(BOARD_1, "board-1", ACTIVE, true)),
                 List.of(idle, record(2, SMALL, EARLIER, null))
         );
-        final var placement = capacity.placementFor(TEN_GIB).orElseThrow();
+        final var placement = capacity.placementFor(LARGE, TEN_GIB).orElseThrow();
         final var lease = lease(LARGE);
 
         final var reserved = capacity.reserve(placement, LARGE, gib(10), lease, NOW);
@@ -212,8 +235,8 @@ class LocalCapacityTest {
     void anInstanceThatIsNeitherIdleNorLeasedKeepsItsMemory() {
         refresh(List.of(board1()), List.of(stopping(record(1, LARGE, EARLIER, null))));
 
-        assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
-        assertThat(capacity.placementFor(new LocalProfileNeeds(LLAMA_CPP, gib(4)))).isPresent();
+        assertThat(capacity.placementFor(LARGE, TEN_GIB)).isEmpty();
+        assertThat(capacity.placementFor(LARGE, new LocalProfileNeeds(LLAMA_CPP, gib(4)))).isPresent();
     }
 
     /** 14 GiB, with 6 GiB stopping and 6 GiB idle: stopping the idle one frees 8 GiB, not 10, so nothing is placed (#401). */
@@ -227,7 +250,7 @@ class LocalCapacityTest {
                 )
         );
 
-        assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
+        assertThat(capacity.placementFor(LARGE, TEN_GIB)).isEmpty();
     }
 
     /** A start that finished after reconciliation read the records isn't undone by them (#406). */
@@ -281,7 +304,7 @@ class LocalCapacityTest {
     void aRefreshBringsAnInstanceThatDriftedFromItsRecordBackInLine() {
         final var victimRecord = running(record(1, LARGE, EARLIER, null));
         refresh(List.of(board1()), List.of(victimRecord));
-        final var placement = capacity.placementFor(TEN_GIB).orElseThrow();
+        final var placement = capacity.placementFor(LARGE, TEN_GIB).orElseThrow();
         final var reserved = capacity.reserve(placement, LARGE, gib(10), lease(LARGE), NOW);
         // the make-room failed before it reached the victim
         capacity.remove(reserved);
@@ -314,8 +337,8 @@ class LocalCapacityTest {
                 .map(LiveModelInstance::lease)
                 .orElseThrow();
 
-        assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
-        assertThat(capacity.leasesInTheWay(TEN_GIB)).containsExactly(largeLease.id());
+        assertThat(capacity.placementFor(LARGE, TEN_GIB)).isEmpty();
+        assertThat(capacity.leasesInTheWay(LARGE, TEN_GIB)).containsExactly(largeLease.id());
     }
 
     /** 14 GiB with a 6 GiB lease and a 6 GiB idle instance: ending the lease and stopping both frees 10 GiB (#405). */
@@ -330,8 +353,8 @@ class LocalCapacityTest {
         );
         capacity.modelInstances().getFirst().attach(lease(SMALL));
 
-        assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
-        assertThat(capacity.leasesInTheWay(TEN_GIB)).hasSize(1);
+        assertThat(capacity.placementFor(LARGE, TEN_GIB)).isEmpty();
+        assertThat(capacity.leasesInTheWay(LARGE, TEN_GIB)).hasSize(1);
     }
 
     /** A lease whose instance is still loading frees nothing when it ends, so it isn't named (#405). */
@@ -346,8 +369,8 @@ class LocalCapacityTest {
                 NOW
         );
 
-        assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
-        assertThat(capacity.leasesInTheWay(TEN_GIB)).isEmpty();
+        assertThat(capacity.placementFor(LARGE, TEN_GIB)).isEmpty();
+        assertThat(capacity.leasesInTheWay(LARGE, TEN_GIB)).isEmpty();
     }
 
     /** A profile needing more than any board has fits nowhere, and no lease's end would help (#405). */
@@ -359,7 +382,7 @@ class LocalCapacityTest {
 
         assertThat(capacity.fitsOneWorker(twentyGib)).isFalse();
         assertThat(capacity.fitsOneWorker(TEN_GIB)).isTrue();
-        assertThat(capacity.leasesInTheWay(twentyGib)).isEmpty();
+        assertThat(capacity.leasesInTheWay(LARGE, twentyGib)).isEmpty();
     }
 
     /** An instance on a disabled board takes no new lease, and reconciliation is to take it off the board (#407). */
@@ -479,6 +502,19 @@ class LocalCapacityTest {
                 lastUsedAt,
                 null,
                 List.of(new ModelInstancePart(BOARD_1, MAIN, memory, Share.WHOLE))
+        );
+    }
+
+    private static ModelInstance planned(final ModelInstance record) {
+        return new ModelInstance(
+                record.id(),
+                record.profileId(),
+                PLANNED,
+                null,
+                record.createdAt(),
+                record.lastUsedAt(),
+                null,
+                record.parts()
         );
     }
 

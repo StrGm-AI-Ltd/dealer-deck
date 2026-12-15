@@ -5,10 +5,14 @@ import static com.strgmai.worker.api.model.InstanceState.FAILED;
 import static com.strgmai.worker.api.model.InstanceState.RUNNING;
 import static com.strgmai.worker.api.model.InstanceState.STARTING;
 import static com.strgmai.worker.api.model.InstanceState.STOPPING;
+import static java.util.Objects.requireNonNull;
 
 import com.strgmai.deck.local.client.model.InferenceServer;
 import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
+import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
+import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
+import com.strgmai.deck.local.exception.WorkerUnreachableException;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.InferenceServerAddress;
@@ -39,6 +43,8 @@ import org.jspecify.annotations.Nullable;
 final class FakeWorkerPrograms implements WorkerPrograms {
     static final Instant CREATED_AT = Instant.parse("2026-12-12T12:00:00Z");
     private static final int FIRST_PORT = 20000;
+    /** The client's failure behind a simulated one. */
+    private static final Exception SIMULATED_FAULT = new IllegalStateException("simulated");
 
     /** A simulated inference server: its start request, its state, and how many questions it has had while loading. */
     private static final class FakeServer {
@@ -48,6 +54,8 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         private InstanceState state = STARTING;
         private @Nullable String failure;
         private int polls;
+        /** It reports itself running with no address, outside worker.yaml. */
+        private boolean reportsNoAddress;
         /** How many more questions it's stopping for before it's gone; negative while it isn't being stopped. */
         private int questionsUntilGone = -1;
 
@@ -68,7 +76,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
                     startRequest.model(),
                     startRequest.share(),
                     state,
-                    state == RUNNING ? address : null,
+                    state == RUNNING && !reportsNoAddress ? address : null,
                     failure,
                     CREATED_AT
             );
@@ -79,7 +87,9 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Set<WorkerId> unreachable = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingStarts = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> failingNextLoad = ConcurrentHashMap.newKeySet();
-    private final Set<WorkerId> refusingNextStart = ConcurrentHashMap.newKeySet();
+    private final Set<WorkerId> unreachableAtNextStart = ConcurrentHashMap.newKeySet();
+    private final Set<WorkerId> refusingKeyAtStarts = ConcurrentHashMap.newKeySet();
+    private final AtomicInteger refusedStarts = new AtomicInteger();
     private final Set<WorkerId> losingNextStartAnswer = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> ignoringStops = ConcurrentHashMap.newKeySet();
     private final Set<ModelInstanceId> ignoredStops = ConcurrentHashMap.newKeySet();
@@ -98,7 +108,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     private void answerOrThrow(final Worker worker) {
         if (unreachable.contains(worker.id())) {
-            throw new WorkerUnavailableException(worker.name(), "unreachable (simulated)");
+            throw new WorkerUnreachableException(worker.name(), "unreachable (simulated)", SIMULATED_FAULT);
         }
         // each question is a moment later: a stopping server's memory frees up
         final var servers = serversOn(worker.id());
@@ -128,7 +138,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         answerOrThrow(worker);
         final var silent = silentCalls.get(worker.id());
         if (silent != null && silent.getAndDecrement() > 0) {
-            throw new WorkerUnavailableException(worker.name(), "no answer (simulated)");
+            throw new WorkerUnreachableException(worker.name(), "no answer (simulated)", SIMULATED_FAULT);
         }
         final var server = serversOn(worker.id()).get(instanceId);
         if (server == null) {
@@ -152,8 +162,20 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             final InferenceServerStartRequest startRequest
     ) {
         answerOrThrow(worker);
-        if (refusingStarts.contains(worker.id()) || refusingNextStart.remove(worker.id())) {
-            throw new WorkerUnavailableException(worker.name(), "start refused (simulated)");
+        if (unreachableAtNextStart.remove(worker.id())) {
+            throw new WorkerUnreachableException(worker.name(), "unreachable (simulated)", SIMULATED_FAULT);
+        }
+        if (refusingKeyAtStarts.contains(worker.id())) {
+            refusedStarts.incrementAndGet();
+            throw new WorkerKeyRefusedException(worker.name(), SIMULATED_FAULT);
+        }
+        if (refusingStarts.contains(worker.id())) {
+            refusedStarts.incrementAndGet();
+            throw new InferenceServerStartRefusedException(
+                    worker.name(),
+                    "the worker has no model " + startRequest.model() + " (simulated)",
+                    SIMULATED_FAULT
+            );
         }
         startRequests.add(startRequest);
         final var server = serversOn(worker.id())
@@ -162,7 +184,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
                         id -> new FakeServer(id, startRequest, InferenceServerAddress.of(new IpAddress("192.0.2.11"), nextPort.getAndIncrement()))
                 );
         if (losingNextStartAnswer.remove(worker.id())) {
-            throw new WorkerUnavailableException(worker.name(), "answer lost (simulated)");
+            throw new WorkerUnreachableException(worker.name(), "answer lost (simulated)", SIMULATED_FAULT);
         }
         return server.report();
     }
@@ -213,6 +235,12 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         serversOn(workerId).put(instanceId, server);
     }
 
+    /** An inference server already on {@code worker} that reports itself running with no address, outside worker.yaml. */
+    synchronized void runsWithoutAddress(final WorkerId workerId, final ModelInstanceId instanceId) {
+        runs(workerId, instanceId, RUNNING);
+        requireNonNull(serversOn(workerId).get(instanceId), "just added").reportsNoAddress = true;
+    }
+
     /** The inference servers {@code worker} runs that aren't being stopped. */
     synchronized Set<ModelInstanceId> runningOn(final WorkerId workerId) {
         final Set<ModelInstanceId> running = new HashSet<>();
@@ -237,8 +265,14 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         }
     }
 
-    void refuseNextStart(final WorkerId workerId) {
-        refusingNextStart.add(workerId);
+    /** {@code worker} can't be reached for the next start: it never gets it. */
+    void beUnreachableAtNextStart(final WorkerId workerId) {
+        unreachableAtNextStart.add(workerId);
+    }
+
+    /** {@code worker} refuses DECK's key on every start. */
+    void refuseKeyAtStarts(final WorkerId workerId) {
+        refusingKeyAtStarts.add(workerId);
     }
 
     /** {@code worker} starts the next inference server it's asked for, but its answer is lost on the way. */
@@ -282,8 +316,18 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         unreachable.remove(workerId);
     }
 
+    /** {@code worker} refuses every start as invalid, as one whose configuration has no such model does. */
     void refuseStarts(final WorkerId workerId) {
         refusingStarts.add(workerId);
+    }
+
+    void allowStarts(final WorkerId workerId) {
+        refusingStarts.remove(workerId);
+    }
+
+    /** How many starts the workers have refused, as invalid or for DECK's key. */
+    int refusedStarts() {
+        return refusedStarts.get();
     }
 
     void failNextLoad(final WorkerId workerId) {

@@ -2,14 +2,18 @@ package com.strgmai.deck.local.client;
 
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
+import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 import com.strgmai.deck.local.client.config.WorkerEndpoint;
 import com.strgmai.deck.local.client.config.WorkerTimeouts;
 import com.strgmai.deck.local.client.exception.UnknownInferenceServerException;
 import com.strgmai.deck.local.client.exception.WorkerConnectionException;
 import com.strgmai.deck.local.client.exception.WorkerContractException;
+import com.strgmai.deck.local.client.exception.WorkerKeyRejectedException;
+import com.strgmai.deck.local.client.exception.WorkerRequestRejectedException;
 import com.strgmai.deck.local.client.exception.InferenceServerConflictException;
 import com.strgmai.deck.local.client.exception.WorkerResponseException;
 import com.strgmai.deck.local.client.model.InferenceServer;
@@ -18,6 +22,7 @@ import com.strgmai.deck.local.client.model.WorkerResources;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
 import com.strgmai.util.AuthorizationHeaders;
+import com.strgmai.util.JsonFields;
 import com.strgmai.worker.api.client.InstancesApi;
 import com.strgmai.worker.api.client.StatusApi;
 import com.strgmai.worker.api.model.Instance;
@@ -39,6 +44,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.support.RestClientAdapter;
 import org.springframework.web.service.invoker.HttpServiceProxyFactory;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -213,6 +219,22 @@ public final class WorkerClient {
         if (status == CONFLICT.value()) {
             return new InferenceServerConflictException(status, body);
         }
+        if (status == BAD_REQUEST.value()) {
+            return new WorkerRequestRejectedException(status, body, errorMessage(body));
+        }
+        if (status == UNAUTHORIZED.value()) {
+            return new WorkerKeyRejectedException(status, body);
+        }
         return new WorkerResponseException(status, body);
+    }
+
+    /** The message of worker.yaml's error body; the body as it came, if it isn't one. */
+    private static String errorMessage(final String body) {
+        try {
+            final var message = JsonFields.text(JSON_MAPPER.readTree(body).path("error").path("message"));
+            return message.isBlank() ? body : message;
+        } catch (JacksonException exception) {
+            return body;
+        }
     }
 }

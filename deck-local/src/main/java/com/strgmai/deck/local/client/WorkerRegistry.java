@@ -5,11 +5,16 @@ import com.strgmai.deck.local.client.config.WorkerTimeouts;
 import com.strgmai.deck.local.client.exception.UnknownInferenceServerException;
 import com.strgmai.deck.local.client.exception.WorkerConnectionException;
 import com.strgmai.deck.local.client.exception.WorkerContractException;
+import com.strgmai.deck.local.client.exception.WorkerKeyRejectedException;
+import com.strgmai.deck.local.client.exception.WorkerRequestRejectedException;
 import com.strgmai.deck.local.client.exception.WorkerResponseException;
 import com.strgmai.deck.local.client.model.InferenceServer;
 import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.config.LocalProperties;
+import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
+import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
+import com.strgmai.deck.local.exception.WorkerUnreachableException;
 import com.strgmai.deck.local.service.WorkerPrograms;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
@@ -28,8 +33,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * The LOCAL server's adapter to its workers' programs: one {@link WorkerClient} per worker, with the worker's key read
- * from its key file, and the client's failures turned into {@link WorkerUnavailableException}. A worker whose address or
- * key changes gets a new client.
+ * from its key file, and the client's failures turned into {@link WorkerUnavailableException}, or the kind of it that
+ * says why. A worker whose address or key changes gets a new client.
  */
 @Component
 public class WorkerRegistry implements WorkerPrograms {
@@ -93,10 +98,13 @@ public class WorkerRegistry implements WorkerPrograms {
             final ModelInstanceId instanceId,
             final InferenceServerStartRequest startRequest
     ) {
-        return call(
-                worker,
-                workerClient -> workerClient.startInferenceServerInstance(instanceId, startRequest)
-        );
+        return call(worker, workerClient -> {
+            try {
+                return workerClient.startInferenceServerInstance(instanceId, startRequest);
+            } catch (WorkerRequestRejectedException exception) {
+                throw new InferenceServerStartRefusedException(worker.name(), exception.reason(), exception);
+            }
+        });
     }
 
     @Override
@@ -113,13 +121,25 @@ public class WorkerRegistry implements WorkerPrograms {
         }
     }
 
-    /** Calls {@code worker}'s program, and turns its failures, other than an unknown inference server, into this layer's. */
+    /**
+     * Calls {@code worker}'s program, and turns its failures, other than an unknown inference server, into this layer's: a
+     * worker that couldn't be reached, or didn't answer in time, may answer if asked again; one that refused DECK's key,
+     * refused the call or answered outside worker.yaml won't.
+     */
     private <T> T call(final Worker worker, final Function<WorkerClient, T> request) {
         try {
             return request.apply(clientOf(worker));
         } catch (UnknownInferenceServerException exception) {
             throw exception;
-        } catch (WorkerConnectionException | WorkerContractException | WorkerResponseException exception) {
+        } catch (WorkerConnectionException exception) {
+            throw new WorkerUnreachableException(
+                    worker.name(),
+                    String.valueOf(exception.getMessage()),
+                    exception
+            );
+        } catch (WorkerKeyRejectedException exception) {
+            throw new WorkerKeyRefusedException(worker.name(), exception);
+        } catch (WorkerContractException | WorkerResponseException exception) {
             throw new WorkerUnavailableException(
                     worker.name(),
                     String.valueOf(exception.getMessage()),
