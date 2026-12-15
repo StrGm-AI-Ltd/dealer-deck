@@ -1,51 +1,41 @@
 package com.strgmai.deck.local.client;
 
 import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.CREDENTIAL_REJECTED;
-import static com.strgmai.util.AuthorizationHeaders.forApiKey;
+import static com.strgmai.deck.local.client.InferenceServerChats.inferenceServerLabel;
+import static java.util.Objects.requireNonNull;
 
-import com.strgmai.deck.upstream.client.OpenAiCompatibleChatStream;
-import com.strgmai.deck.service.UpstreamChatStream;
-import com.strgmai.deck.exception.UpstreamRefusedException;
 import com.strgmai.deck.exception.UpstreamConfigurationException;
-import com.strgmai.deck.local.config.LocalProperties;
+import com.strgmai.deck.exception.UpstreamRefusedException;
+import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.WorkerName;
-import com.strgmai.openai.client.OpenAiChatClient;
+import com.strgmai.deck.service.UpstreamChatStream;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
 import java.io.IOException;
-import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.ObjectMapper;
 
 /**
- * The LOCAL server's chats with its boards' inference servers. llama.cpp runs them, and they speak OpenAI's chat API, so
- * the chats go through that API's adapter (D405): one {@link OpenAiChatClient} per address, with the engine's key read
- * from its key file at each chat, so a replaced key takes effect at the next one. A key the inference server rejects, or
- * one that can't be read, is the deployment's mistake: an {@link UpstreamConfigurationException}, logged for the
- * operator.
+ * The LOCAL server's chats with its boards' inference servers, whatever API they speak (D405). It reads the engine's key
+ * from its key file at each chat, so a replaced key takes effect at the next one, and hands the chat to the adapter for
+ * the chat API the instance's engine speaks. A key the inference server rejects, or one that can't be read, is the
+ * deployment's mistake: an {@link UpstreamConfigurationException}, logged for the operator.
  */
 @Component
 public class InferenceServerRegistry implements InferenceServerChats {
     private static final Logger log = LoggerFactory.getLogger(InferenceServerRegistry.class);
 
-    private final LocalProperties localProperties;
-    private final ObjectMapper mapper;
-    private final Map<InferenceServerAddress, OpenAiChatClient> clients = new ConcurrentHashMap<>();
+    private final OpenAiCompatibleInferenceServers openAiCompatibleInferenceServers;
 
     public InferenceServerRegistry(
-            final LocalProperties localProperties,
-            final ObjectMapper mapper
+            final OpenAiCompatibleInferenceServers openAiCompatibleInferenceServers
     ) {
-        this.localProperties = localProperties;
-        this.mapper = mapper;
+        this.openAiCompatibleInferenceServers = openAiCompatibleInferenceServers;
     }
 
     @Override
@@ -57,15 +47,19 @@ public class InferenceServerRegistry implements InferenceServerChats {
             final ModelProfile profile,
             final ChatRequest chatRequest
     ) {
-        final var authorization = forApiKey(inferenceKey(instanceId, workerName, keyFile));
-        final var chatClient = clients.computeIfAbsent(address, newAddress -> clientOf(newAddress, workerName));
+        final var inferenceKey = inferenceKey(instanceId, workerName, keyFile);
+        final var needs = requireNonNull(
+                profile.localNeeds(),
+                "a chat on the LOCAL server is on a LOCAL profile"
+        );
         try {
-            return OpenAiCompatibleChatStream.open(() -> chatClient.openChatStream(
-                    authorization,
-                    profile.upstreamModelName(),
-                    profile.modelName(),
+            return chatApiOf(needs.engine()).openChatStream(
+                    address,
+                    workerName,
+                    inferenceKey,
+                    profile,
                     chatRequest
-            ));
+            );
         } catch (UpstreamRefusedException exception) {
             if (exception.reason() != CREDENTIAL_REJECTED) {
                 throw exception;
@@ -78,28 +72,18 @@ public class InferenceServerRegistry implements InferenceServerChats {
                     keyFile
             );
             throw new UpstreamConfigurationException(
-                    InferenceServerChats.inferenceServerLabel(workerName) + " rejected DECK's key for instance "
+                    inferenceServerLabel(workerName) + " rejected DECK's key for instance "
                             + instanceId,
                     exception
             );
         }
     }
 
-    /**
-     * A client of the inference server at {@code address}, on worker {@code workerName}, whose chats are under its
-     * {@code /v1}. Its errors name the worker, not the address, which is always that worker's.
-     */
-    private OpenAiChatClient clientOf(
-            final InferenceServerAddress address,
-            final WorkerName workerName
-    ) {
-        return new OpenAiChatClient(
-                InferenceServerChats.inferenceServerLabel(workerName),
-                URI.create("http://" + address + "/v1"),
-                localProperties.workerConnectTimeout(),
-                localProperties.chatTimeout(),
-                mapper
-        );
+    /** The adapter for the chat API that {@code engine}'s inference servers speak. */
+    private InferenceServerChatApi chatApiOf(final Engine engine) {
+        return switch (engine) {
+            case LLAMA_CPP -> openAiCompatibleInferenceServers;
+        };
     }
 
     /** The engine's key, read from {@code keyFile} at each chat. */

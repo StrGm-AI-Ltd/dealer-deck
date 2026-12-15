@@ -49,7 +49,10 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.json.JsonMapper;
 
-/** The LOCAL server's chats with its boards' inference servers, against a stand-in inference server. */
+/**
+ * The LOCAL server's chats with its boards' inference servers, against a stand-in llama.cpp server: through the adapter
+ * for OpenAI's chat API, which llama.cpp's server speaks.
+ */
 @ExtendWith(OutputCaptureExtension.class)
 class InferenceServerRegistryTest {
     private static final ModelInstanceId INSTANCE_ID = new ModelInstanceId(
@@ -87,16 +90,18 @@ class InferenceServerRegistryTest {
 
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final InferenceServerRegistry registry = new InferenceServerRegistry(
-            new LocalProperties(
-                    Duration.ofSeconds(2),
-                    Duration.ofSeconds(2),
-                    Duration.ofMillis(10),
-                    Duration.ofSeconds(1),
-                    Duration.ofSeconds(1),
-                    Duration.ofSeconds(5),
-                    Duration.ofMinutes(10)
-            ),
-            mapper
+            new OpenAiCompatibleInferenceServers(
+                    new LocalProperties(
+                            Duration.ofSeconds(2),
+                            Duration.ofSeconds(2),
+                            Duration.ofMillis(10),
+                            Duration.ofSeconds(1),
+                            Duration.ofSeconds(1),
+                            Duration.ofSeconds(5),
+                            Duration.ofMinutes(10)
+                    ),
+                    mapper
+            )
     );
     private Path keyFile;
     private InferenceServerAddress address;

@@ -7,6 +7,7 @@ import static com.strgmai.deck.api.model.LeaseState.READY;
 import static com.strgmai.deck.api.model.Readiness.LOADED;
 import static com.strgmai.deck.api.model.Readiness.UNLOADED;
 import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.UNAVAILABLE;
+import static com.strgmai.deck.local.client.InferenceServerChats.inferenceServerLabel;
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STARTING;
@@ -774,7 +775,7 @@ public class LocalServer extends AbstractDeckServer {
         return relayCompletion(
                 chatTarget.leaseRecord(),
                 chatRequest,
-                InferenceServerChats.inferenceServerLabel(chatTarget.workerName()),
+                inferenceServerLabel(chatTarget.workerName()),
                 inferenceServers.openChatStream(
                         chatTarget.instanceId(),
                         chatTarget.workerName(),
