@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.strgmai.deck.api.model.Implementation;
+import com.strgmai.deck.client.OpenAiCompatibleChatStream;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.exception.LeaseInactiveException;
@@ -125,7 +126,7 @@ class OpenAiCompatibleServerTest {
             final OpenAiChatStream providerEvents
     ) throws IOException {
         when(providerClient.openChatStream(eq(CREDENTIAL), any(), any()))
-                .thenReturn(providerEvents);
+                .thenReturn(OpenAiCompatibleChatStream.open(() -> providerEvents));
         final var out = new ByteArrayOutputStream();
         server.openChatStream(leaseId, CREDENTIAL, CHAT_REQUEST).writeTo(out);
         return out.toString(UTF_8);

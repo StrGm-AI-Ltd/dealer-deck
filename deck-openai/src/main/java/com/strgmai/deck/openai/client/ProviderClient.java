@@ -1,10 +1,11 @@
 package com.strgmai.deck.openai.client;
 
+import com.strgmai.deck.client.OpenAiCompatibleChatStream;
+import com.strgmai.deck.client.UpstreamChatStream;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.openai.config.UpstreamProperties;
 import com.strgmai.deck.openai.model.UpstreamSettings;
 import com.strgmai.openai.client.OpenAiChatClient;
-import com.strgmai.openai.client.OpenAiChatStream;
 import com.strgmai.types.ChatRequest;
 import java.time.Duration;
 import org.springframework.stereotype.Component;
@@ -12,7 +13,8 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * The client of the OpenAI-compatible provider in the server's settings: one {@link OpenAiChatClient}, built from the
- * provider's address and the server's timeouts, which opens a profile's chat under the provider's name for its model.
+ * provider's address and the server's timeouts, which opens a profile's chat under the provider's name for its model,
+ * through the adapter for OpenAI's chat API (D405).
  */
 @Component
 public class ProviderClient {
@@ -41,11 +43,16 @@ public class ProviderClient {
      * Opens a streamed chat completion of {@code profile}'s model, under the provider's name for it, with the credential
      * DEALER forwarded. Its events name the model by its definition's name, never the provider's. Close it once it's read.
      */
-    public OpenAiChatStream openChatStream(
+    public UpstreamChatStream openChatStream(
             final String providerAuthorization,
             final ModelProfile profile,
             final ChatRequest chatRequest
     ) {
-        return chatClient.openChatStream(providerAuthorization, profile.upstreamModelName(), profile.modelName(), chatRequest);
+        return OpenAiCompatibleChatStream.open(() -> chatClient.openChatStream(
+                providerAuthorization,
+                profile.upstreamModelName(),
+                profile.modelName(),
+                chatRequest
+        ));
     }
 }

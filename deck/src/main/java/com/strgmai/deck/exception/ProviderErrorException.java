@@ -34,7 +34,7 @@ public class ProviderErrorException extends RuntimeException {
         this(reason, message, providerErrorBody, retryAfter, null);
     }
 
-    /** {@code cause}: why the provider's error couldn't be read, for {@link Reason#UNREADABLE}. */
+    /** {@code cause}: the client's failure it translates, which says why the error couldn't be read, if it couldn't. */
     public ProviderErrorException(
             final Reason reason,
             final String message,

@@ -16,6 +16,7 @@ import tools.jackson.databind.ObjectMapper;
  * <li>{@code promptChars}: the characters of its messages' content, for a token estimate.</li>
  * </ul>
  */
+// TODO(#425): a chat request in DEALER and DECK's own protocol, if they get one, rather than in OpenAI's format
 public record ChatRequest(
         String json,
         @Nullable ModelName model,

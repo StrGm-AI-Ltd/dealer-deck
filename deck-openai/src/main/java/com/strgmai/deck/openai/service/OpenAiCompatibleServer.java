@@ -147,13 +147,16 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
         if (providerAuthorization == null || providerAuthorization.isBlank()) {
             throw new ProviderCredentialMissingException();
         }
-        final String credential = providerAuthorization;
         final var leaseRecord = activeLeaseRecord(leaseId);
         return relayCompletion(
                 leaseRecord,
                 chatRequest,
                 ProviderClient.providerLabel(upstreamSettings),
-                () -> providerClient.openChatStream(credential, leaseRecord.profile(), chatRequest)
+                providerClient.openChatStream(
+                        providerAuthorization,
+                        leaseRecord.profile(),
+                        chatRequest
+                )
         );
     }
 }

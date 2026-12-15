@@ -99,9 +99,13 @@ public class OpenAiChatClient {
         } catch (ResourceAccessException exception) {
             // the connection failure's own message, not the wrapper's; a refused connection's has none, so its name
             final var cause = exception.getCause();
-            throw new OpenAiUnreachableException(serverLabel + " unreachable: " + (cause == null
+            final var connectionFailure = cause == null
                     ? exception.getMessage()
-                    : requireNonNullElse(cause.getMessage(), cause.getClass().getSimpleName())));
+                    : requireNonNullElse(cause.getMessage(), cause.getClass().getSimpleName());
+            throw new OpenAiUnreachableException(
+                    serverLabel + " unreachable: " + connectionFailure,
+                    exception
+            );
         }
     }
 

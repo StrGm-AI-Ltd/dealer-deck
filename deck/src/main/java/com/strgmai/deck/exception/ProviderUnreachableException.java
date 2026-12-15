@@ -5,4 +5,9 @@ public class ProviderUnreachableException extends RuntimeException {
     public ProviderUnreachableException(final String message) {
         super(message);
     }
+
+    /** {@code cause}: the client's failure it translates. */
+    public ProviderUnreachableException(final String message, final Throwable cause) {
+        super(message, cause);
+    }
 }

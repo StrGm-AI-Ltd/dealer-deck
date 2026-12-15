@@ -28,6 +28,20 @@ public final class OpenAiChatStreams {
         );
     }
 
+    /** A stream that sends {@code events}, then ends, and runs {@code onClose} when it's closed. */
+    public static OpenAiChatStream of(
+            final String events,
+            final Runnable onClose
+    ) {
+        final InputStream closing = new ByteArrayInputStream(events.getBytes(UTF_8)) {
+            @Override
+            public void close() {
+                onClose.run();
+            }
+        };
+        return new OpenAiChatStream(closing, JSON, SERVER_LABEL, SERVED_MODEL_NAME);
+    }
+
     /** A stream that sends {@code events}, then breaks off. */
     public static OpenAiChatStream breakingAfter(final String events) {
         final InputStream broken = new InputStream() {
