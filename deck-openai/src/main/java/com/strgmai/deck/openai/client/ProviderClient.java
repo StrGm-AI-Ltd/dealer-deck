@@ -1,7 +1,7 @@
 package com.strgmai.deck.openai.client;
 
-import com.strgmai.deck.client.OpenAiCompatibleChatStream;
-import com.strgmai.deck.client.UpstreamChatStream;
+import com.strgmai.deck.upstream.client.OpenAiCompatibleChatStream;
+import com.strgmai.deck.service.UpstreamChatStream;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.openai.config.UpstreamProperties;
 import com.strgmai.deck.openai.model.UpstreamSettings;

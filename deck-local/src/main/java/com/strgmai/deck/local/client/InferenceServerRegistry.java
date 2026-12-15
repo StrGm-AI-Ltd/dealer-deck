@@ -1,11 +1,11 @@
 package com.strgmai.deck.local.client;
 
-import static com.strgmai.deck.exception.ProviderErrorException.Reason.CREDENTIAL_REJECTED;
+import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.CREDENTIAL_REJECTED;
 import static com.strgmai.util.AuthorizationHeaders.forApiKey;
 
-import com.strgmai.deck.client.OpenAiCompatibleChatStream;
-import com.strgmai.deck.client.UpstreamChatStream;
-import com.strgmai.deck.exception.ProviderErrorException;
+import com.strgmai.deck.upstream.client.OpenAiCompatibleChatStream;
+import com.strgmai.deck.service.UpstreamChatStream;
+import com.strgmai.deck.exception.UpstreamRefusedException;
 import com.strgmai.deck.exception.UpstreamConfigurationException;
 import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.model.ModelProfile;
@@ -66,7 +66,7 @@ public class InferenceServerRegistry implements InferenceServerChats {
                     profile.modelName(),
                     chatRequest
             ));
-        } catch (ProviderErrorException exception) {
+        } catch (UpstreamRefusedException exception) {
             if (exception.reason() != CREDENTIAL_REJECTED) {
                 throw exception;
             }

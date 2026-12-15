@@ -8,7 +8,7 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.http.MediaType.TEXT_PLAIN;
 
 import com.strgmai.deck.api.model.ErrorResponse;
-import com.strgmai.deck.exception.ProviderStreamFailedException;
+import com.strgmai.deck.exception.UpstreamStreamFailedException;
 import com.strgmai.deck.exception.UpstreamConfigurationException;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
@@ -225,7 +225,7 @@ class ApiExceptionHandlerTest {
     @Test
     void aBrokenStreamKeepsItsCause() {
         final var cause = new IOException("connection reset");
-        final var exception = new ProviderStreamFailedException(
+        final var exception = new UpstreamStreamFailedException(
                 "Provider nebius's stream broke off",
                 cause
         );

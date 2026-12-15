@@ -6,7 +6,7 @@ import static com.strgmai.deck.api.model.LeaseState.LOADING;
 import static com.strgmai.deck.api.model.LeaseState.READY;
 import static com.strgmai.deck.api.model.Readiness.LOADED;
 import static com.strgmai.deck.api.model.Readiness.UNLOADED;
-import static com.strgmai.deck.exception.ProviderErrorException.Reason.UNAVAILABLE;
+import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.UNAVAILABLE;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
@@ -28,7 +28,7 @@ import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.exception.LeaseInactiveException;
-import com.strgmai.deck.exception.ProviderErrorException;
+import com.strgmai.deck.exception.UpstreamRefusedException;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.model.LifecycleState;
@@ -1028,7 +1028,7 @@ class LocalServerTest {
 
         assertThatThrownBy(() -> chat(lease.id()))
                 .isInstanceOfSatisfying(
-                        ProviderErrorException.class,
+                        UpstreamRefusedException.class,
                         error -> assertThat(error.reason()).isEqualTo(UNAVAILABLE)
                 );
         heldAfterPlan.letStartGoOn();

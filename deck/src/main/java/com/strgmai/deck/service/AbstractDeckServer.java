@@ -8,12 +8,12 @@ import static java.lang.Math.max;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.strgmai.deck.api.model.LeaseState;
-import com.strgmai.deck.client.UpstreamChatStream;
+import com.strgmai.deck.service.UpstreamChatStream;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseInactiveException;
-import com.strgmai.deck.exception.ProviderErrorException;
-import com.strgmai.deck.exception.ProviderStreamFailedException;
-import com.strgmai.deck.exception.ProviderUnreachableException;
+import com.strgmai.deck.exception.UpstreamRefusedException;
+import com.strgmai.deck.exception.UpstreamStreamFailedException;
+import com.strgmai.deck.exception.UpstreamUnreachableException;
 import com.strgmai.deck.exception.UnknownLeaseException;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.model.LeaseAcquisition;
@@ -141,9 +141,9 @@ public abstract class AbstractDeckServer implements DeckServer {
      * usage, or an estimate from the characters when it reports none. {@code serverLabel} names the server in errors,
      * e.g. "Provider nebius".
      * <ul>
-     * <li>The adapter has already turned a server that refuses the chat into a {@link ProviderErrorException}, and one
-     * that can't be reached into a {@link ProviderUnreachableException}, when it opened {@code upstreamEvents}.</li>
-     * <li>A stream that breaks off, or ends before the completion does, is a {@link ProviderStreamFailedException} before
+     * <li>The adapter has already turned a server that refuses the chat into a {@link UpstreamRefusedException}, and one
+     * that can't be reached into a {@link UpstreamUnreachableException}, when it opened {@code upstreamEvents}.</li>
+     * <li>A stream that breaks off, or ends before the completion does, is a {@link UpstreamStreamFailedException} before
      * DECK has sent an event; after that, the status is sent, so it becomes an error event, and the stream ends without
      * {@code [DONE]} (#116).</li>
      * </ul>
@@ -177,9 +177,9 @@ public abstract class AbstractDeckServer implements DeckServer {
                     }
                 }
                 if (!completionEnded) {
-                    throw new ProviderStreamFailedException(serverLabel + "'s stream ended before the completion did");
+                    throw new UpstreamStreamFailedException(serverLabel + "'s stream ended before the completion did");
                 }
-            } catch (ProviderStreamFailedException exception) {
+            } catch (UpstreamStreamFailedException exception) {
                 if (!sentEvent) {
                     throw exception;
                 }

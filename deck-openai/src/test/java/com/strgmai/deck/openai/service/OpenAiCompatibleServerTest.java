@@ -13,12 +13,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.strgmai.deck.api.model.Implementation;
-import com.strgmai.deck.client.OpenAiCompatibleChatStream;
+import com.strgmai.deck.upstream.client.OpenAiCompatibleChatStream;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.exception.LeaseInactiveException;
 import com.strgmai.deck.exception.ProviderCredentialMissingException;
-import com.strgmai.deck.exception.ProviderStreamFailedException;
+import com.strgmai.deck.exception.UpstreamStreamFailedException;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.mapper.DeckApiMapper;
 import com.strgmai.deck.model.LeaseSnapshot.TokenUsage;
@@ -280,10 +280,10 @@ class OpenAiCompatibleServerTest {
     void aStreamThatFailsBeforeAnyEventThrows() {
         final var leaseId = lease(QWEN_PROFILE, "agent-a/s-1");
         assertThatThrownBy(() -> relay(leaseId, OpenAiChatStreams.of("")))
-                .isInstanceOf(ProviderStreamFailedException.class)
+                .isInstanceOf(UpstreamStreamFailedException.class)
                 .hasMessage("Provider nebius's stream ended before the completion did");
         assertThatThrownBy(() -> relay(leaseId, OpenAiChatStreams.breakingAfter("")))
-                .isInstanceOf(ProviderStreamFailedException.class)
+                .isInstanceOf(UpstreamStreamFailedException.class)
                 .hasMessage("Provider nebius's stream broke off");
     }
 }

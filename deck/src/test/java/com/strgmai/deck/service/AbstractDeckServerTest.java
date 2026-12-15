@@ -11,10 +11,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
-import com.strgmai.deck.client.UpstreamChatStream;
+import com.strgmai.deck.service.UpstreamChatStream;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseInactiveException;
-import com.strgmai.deck.exception.ProviderStreamFailedException;
+import com.strgmai.deck.exception.UpstreamStreamFailedException;
 import com.strgmai.deck.exception.UnknownLeaseException;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.mapper.DeckApiMapper;
@@ -260,12 +260,12 @@ class AbstractDeckServerTest {
         final var out = new ByteArrayOutputStream();
         final var emptyUpstream = FakeUpstream.sending();
         assertThatThrownBy(() -> chatStream(emptyUpstream).writeTo(out))
-                .isInstanceOf(ProviderStreamFailedException.class)
+                .isInstanceOf(UpstreamStreamFailedException.class)
                 .hasMessage(SERVER_LABEL + "'s stream ended before the completion did");
 
         final var brokenUpstream = FakeUpstream.breakingAfter();
         assertThatThrownBy(() -> chatStream(brokenUpstream).writeTo(out))
-                .isInstanceOf(ProviderStreamFailedException.class)
+                .isInstanceOf(UpstreamStreamFailedException.class)
                 .hasMessage(SERVER_LABEL + "'s stream broke off");
 
         assertThat(out.size()).isZero();
@@ -397,7 +397,7 @@ class AbstractDeckServerTest {
                 return events.next();
             }
             if (breaksOff) {
-                throw new ProviderStreamFailedException(SERVER_LABEL + "'s stream broke off");
+                throw new UpstreamStreamFailedException(SERVER_LABEL + "'s stream broke off");
             }
             return null;
         }

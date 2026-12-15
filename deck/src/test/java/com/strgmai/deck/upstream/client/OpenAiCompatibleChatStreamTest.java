@@ -1,4 +1,4 @@
-package com.strgmai.deck.client;
+package com.strgmai.deck.upstream.client;
 
 import static com.strgmai.deck.model.UpstreamChatEvent.Kind.CHUNK;
 import static com.strgmai.deck.model.UpstreamChatEvent.Kind.DONE;
@@ -6,9 +6,9 @@ import static com.strgmai.deck.model.UpstreamChatEvent.Kind.ERROR;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.strgmai.deck.exception.ProviderErrorException;
-import com.strgmai.deck.exception.ProviderStreamFailedException;
-import com.strgmai.deck.exception.ProviderUnreachableException;
+import com.strgmai.deck.exception.UpstreamRefusedException;
+import com.strgmai.deck.exception.UpstreamStreamFailedException;
+import com.strgmai.deck.exception.UpstreamUnreachableException;
 import com.strgmai.deck.model.UpstreamChatEvent;
 import com.strgmai.deck.model.UpstreamChatEvent.Usage;
 import com.strgmai.openai.client.OpenAiChatStreams;
@@ -69,7 +69,7 @@ class OpenAiCompatibleChatStreamTest {
     void aStreamThatBreaksOffFails() throws IOException {
         try (var stream = OpenAiCompatibleChatStream.open(() -> OpenAiChatStreams.breakingAfter(""))) {
             assertThatThrownBy(stream::nextEvent)
-                    .isInstanceOf(ProviderStreamFailedException.class)
+                    .isInstanceOf(UpstreamStreamFailedException.class)
                     .hasMessage(OpenAiChatStreams.SERVER_LABEL + "'s stream broke off")
                     .hasCauseInstanceOf(OpenAiStreamBrokeOffException.class);
         }
@@ -96,7 +96,7 @@ class OpenAiCompatibleChatStreamTest {
     })
     void aRefusalIsAProviderError(
             final OpenAiErrorResponseException.Reason clientReason,
-            final ProviderErrorException.Reason deckReason
+            final UpstreamRefusedException.Reason deckReason
     ) {
         final var refusal = new OpenAiErrorResponseException(
                 clientReason,
@@ -109,9 +109,9 @@ class OpenAiCompatibleChatStreamTest {
         assertThatThrownBy(() -> OpenAiCompatibleChatStream.open(() -> {
             throw refusal;
         }))
-                .isInstanceOfSatisfying(ProviderErrorException.class, error -> {
+                .isInstanceOfSatisfying(UpstreamRefusedException.class, error -> {
                     assertThat(error.reason()).isEqualTo(deckReason);
-                    assertThat(error.providerErrorBody()).isEqualTo(REFUSAL_BODY);
+                    assertThat(error.upstreamErrorBody()).isEqualTo(REFUSAL_BODY);
                     assertThat(error.retryAfter()).isEqualTo("7");
                 })
                 .hasMessage("Provider nebius error 429")
@@ -128,7 +128,7 @@ class OpenAiCompatibleChatStreamTest {
         assertThatThrownBy(() -> OpenAiCompatibleChatStream.open(() -> {
             throw unreachable;
         }))
-                .isInstanceOf(ProviderUnreachableException.class)
+                .isInstanceOf(UpstreamUnreachableException.class)
                 .hasMessage("Provider nebius unreachable: Connection refused")
                 .hasCause(unreachable);
     }

@@ -7,7 +7,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
-import static com.strgmai.deck.exception.ProviderErrorException.Reason.UNAVAILABLE;
+import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.UNAVAILABLE;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.UpstreamChatEvent.Kind.CHUNK;
 import static com.strgmai.deck.model.UpstreamChatEvent.Kind.DONE;
@@ -16,9 +16,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
-import com.strgmai.deck.client.UpstreamChatStream;
-import com.strgmai.deck.exception.ProviderErrorException;
-import com.strgmai.deck.exception.ProviderUnreachableException;
+import com.strgmai.deck.service.UpstreamChatStream;
+import com.strgmai.deck.exception.UpstreamRefusedException;
+import com.strgmai.deck.exception.UpstreamUnreachableException;
 import com.strgmai.deck.exception.UpstreamConfigurationException;
 import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.model.LocalProfileNeeds;
@@ -168,7 +168,7 @@ class InferenceServerRegistryTest {
 
         assertThatThrownBy(this::chat)
                 .isInstanceOfSatisfying(
-                        ProviderErrorException.class,
+                        UpstreamRefusedException.class,
                         exception -> assertThat(exception.reason()).isEqualTo(UNAVAILABLE)
                 );
     }
@@ -179,7 +179,7 @@ class InferenceServerRegistryTest {
         address = new InferenceServerAddress("localhost:" + unusedPort());
 
         assertThatThrownBy(this::chat)
-                .isInstanceOf(ProviderUnreachableException.class)
+                .isInstanceOf(UpstreamUnreachableException.class)
                 .hasMessageStartingWith("Inference server on worker board-1 unreachable")
                 .message()
                 .doesNotContain(address.toString());

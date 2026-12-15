@@ -1,22 +1,23 @@
-package com.strgmai.deck.client;
+package com.strgmai.deck.upstream.client;
 
-import static com.strgmai.deck.exception.ProviderErrorException.Reason.CREDENTIAL_REJECTED;
-import static com.strgmai.deck.exception.ProviderErrorException.Reason.RATE_LIMITED;
-import static com.strgmai.deck.exception.ProviderErrorException.Reason.REQUEST_REJECTED;
-import static com.strgmai.deck.exception.ProviderErrorException.Reason.UNAVAILABLE;
-import static com.strgmai.deck.exception.ProviderErrorException.Reason.UNREADABLE;
+import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.CREDENTIAL_REJECTED;
+import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.RATE_LIMITED;
+import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.REQUEST_REJECTED;
+import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.UNAVAILABLE;
+import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.UNREADABLE;
 import static com.strgmai.deck.model.UpstreamChatEvent.Kind.CHUNK;
 import static com.strgmai.deck.model.UpstreamChatEvent.Kind.DONE;
 import static com.strgmai.deck.model.UpstreamChatEvent.Kind.ERROR;
 import static com.strgmai.util.Nulls.mapNullable;
 
-import com.strgmai.deck.exception.ProviderErrorException;
-import com.strgmai.deck.exception.ProviderErrorException.Reason;
-import com.strgmai.deck.exception.ProviderStreamFailedException;
-import com.strgmai.deck.exception.ProviderUnreachableException;
+import com.strgmai.deck.exception.UpstreamRefusedException;
+import com.strgmai.deck.exception.UpstreamRefusedException.Reason;
+import com.strgmai.deck.exception.UpstreamStreamFailedException;
+import com.strgmai.deck.exception.UpstreamUnreachableException;
 import com.strgmai.deck.model.UpstreamChatEvent;
 import com.strgmai.deck.model.UpstreamChatEvent.Kind;
 import com.strgmai.deck.model.UpstreamChatEvent.Usage;
+import com.strgmai.deck.service.UpstreamChatStream;
 import com.strgmai.openai.client.OpenAiChatStream;
 import com.strgmai.openai.client.exception.OpenAiErrorResponseException;
 import com.strgmai.openai.client.exception.OpenAiStreamBrokeOffException;
@@ -40,14 +41,14 @@ public final class OpenAiCompatibleChatStream implements UpstreamChatStream {
     }
 
     /**
-     * The stream {@code openStream} opens. A server that refuses the chat is a {@link ProviderErrorException}, and one that
-     * can't be reached a {@link ProviderUnreachableException}.
+     * The stream {@code openStream} opens. A server that refuses the chat is a {@link UpstreamRefusedException}, and one that
+     * can't be reached a {@link UpstreamUnreachableException}.
      */
     public static UpstreamChatStream open(final Supplier<OpenAiChatStream> openStream) {
         try {
             return new OpenAiCompatibleChatStream(openStream.get());
         } catch (OpenAiErrorResponseException exception) {
-            throw new ProviderErrorException(
+            throw new UpstreamRefusedException(
                     reasonOf(exception.reason()),
                     String.valueOf(exception.getMessage()),
                     exception.errorBody(),
@@ -55,7 +56,7 @@ public final class OpenAiCompatibleChatStream implements UpstreamChatStream {
                     exception
             );
         } catch (OpenAiUnreachableException exception) {
-            throw new ProviderUnreachableException(
+            throw new UpstreamUnreachableException(
                     String.valueOf(exception.getMessage()),
                     exception
             );
@@ -68,7 +69,7 @@ public final class OpenAiCompatibleChatStream implements UpstreamChatStream {
         try {
             event = openAiChatStream.nextEvent();
         } catch (OpenAiStreamBrokeOffException exception) {
-            throw new ProviderStreamFailedException(
+            throw new UpstreamStreamFailedException(
                     String.valueOf(exception.getMessage()),
                     exception
             );

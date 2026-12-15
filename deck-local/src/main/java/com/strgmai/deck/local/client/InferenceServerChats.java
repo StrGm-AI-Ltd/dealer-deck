@@ -1,6 +1,6 @@
 package com.strgmai.deck.local.client;
 
-import com.strgmai.deck.client.UpstreamChatStream;
+import com.strgmai.deck.service.UpstreamChatStream;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.WorkerName;
 import com.strgmai.types.ChatRequest;
