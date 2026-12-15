@@ -1,6 +1,7 @@
 package com.strgmai.deck.local.service;
 
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
+import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static java.util.Objects.requireNonNullElse;
 
@@ -9,6 +10,7 @@ import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.WorkerId;
+import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelProfileId;
@@ -28,6 +30,8 @@ final class LiveModelInstance {
     private final List<ModelInstancePart> parts;
     private final ModelInstanceId id;
     private ModelInstanceState state;
+    /** Where its MAIN part answers, once it runs: from its record, or from its worker when it starts running. */
+    private @Nullable InferenceServerAddress address;
     private @Nullable LeaseRecord lease;
     private Instant lastUsedAt;
     /** A start or a stop is under way, so reconciliation leaves the instance to it. */
@@ -41,6 +45,7 @@ final class LiveModelInstance {
             final ModelProfileId profileId,
             final List<ModelInstancePart> parts,
             final ModelInstanceState state,
+            final @Nullable InferenceServerAddress address,
             final Instant lastUsedAt,
             final boolean busy
     ) {
@@ -49,6 +54,7 @@ final class LiveModelInstance {
         this.profileId = profileId;
         this.parts = List.copyOf(parts);
         this.state = state;
+        this.address = address;
         this.lastUsedAt = lastUsedAt;
         this.busy = busy;
         this.lastChange = changeCounter.next();
@@ -72,6 +78,7 @@ final class LiveModelInstance {
                 profileId,
                 List.of(part),
                 PLANNED,
+                null,
                 now,
                 true
         );
@@ -97,6 +104,7 @@ final class LiveModelInstance {
                 modelInstance.profileId(),
                 modelInstance.parts(),
                 modelInstance.state(),
+                modelInstance.address(),
                 lastUsedAt,
                 false
         );
@@ -112,6 +120,10 @@ final class LiveModelInstance {
 
     ModelInstanceState state() {
         return state;
+    }
+
+    @Nullable InferenceServerAddress address() {
+        return address;
     }
 
     @Nullable LeaseRecord lease() {
@@ -176,6 +188,20 @@ final class LiveModelInstance {
 
     void setState(final ModelInstanceState newState) {
         state = newState;
+        changed();
+    }
+
+    /** Its worker runs it, and its MAIN part answers at {@code runningAt}. */
+    void markRunning(final InferenceServerAddress runningAt) {
+        state = RUNNING;
+        address = runningAt;
+        changed();
+    }
+
+    /** It takes its record's state and address: what reconciliation settled. */
+    void follow(final ModelInstance record) {
+        state = record.state();
+        address = record.address();
         changed();
     }
 

@@ -22,6 +22,7 @@ import com.strgmai.deck.exception.ProviderStreamFailedException;
 import com.strgmai.deck.exception.ProviderUnreachableException;
 import com.strgmai.deck.exception.UnknownLeaseException;
 import com.strgmai.deck.exception.UnknownProfileException;
+import com.strgmai.deck.exception.UpstreamConfigurationException;
 import com.strgmai.deck.mapper.DeckApiMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ConstraintViolationException;
@@ -118,6 +119,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
      */
     @ExceptionHandler(ProviderStreamFailedException.class)
     public ResponseEntity<Object> handle(final ProviderStreamFailedException exception) {
+        return errorResponse(BAD_GATEWAY, "upstream_error", message(exception), null);
+    }
+
+    /** DECK's own configuration for the server behind it is wrong: nothing the caller sent was, so a 502. */
+    @ExceptionHandler(UpstreamConfigurationException.class)
+    public ResponseEntity<Object> handle(final UpstreamConfigurationException exception) {
         return errorResponse(BAD_GATEWAY, "upstream_error", message(exception), null);
     }
 

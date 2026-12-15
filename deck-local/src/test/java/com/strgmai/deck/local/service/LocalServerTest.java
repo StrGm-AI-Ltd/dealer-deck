@@ -6,6 +6,7 @@ import static com.strgmai.deck.api.model.LeaseState.LOADING;
 import static com.strgmai.deck.api.model.LeaseState.READY;
 import static com.strgmai.deck.api.model.Readiness.LOADED;
 import static com.strgmai.deck.api.model.Readiness.UNLOADED;
+import static com.strgmai.deck.exception.ProviderErrorException.Reason.UNAVAILABLE;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
@@ -16,6 +17,7 @@ import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static com.strgmai.util.Nulls.mapNullable;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static com.strgmai.worker.api.model.InstanceState.FAILED;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.time.Instant.now;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,6 +27,8 @@ import static org.awaitility.Awaitility.await;
 import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseConflictException;
+import com.strgmai.deck.exception.LeaseInactiveException;
+import com.strgmai.deck.exception.ProviderErrorException;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.model.LifecycleState;
@@ -53,6 +57,8 @@ import com.strgmai.types.Share;
 import com.strgmai.types.TokenPrices;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceState;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -112,6 +118,7 @@ class LocalServerTest {
     private static final SessionRef SESSION_C = new SessionRef("agent-c/s-1");
 
     private final FakeWorkerPrograms workers = new FakeWorkerPrograms();
+    private final FakeInferenceServerChats inferenceServers = new FakeInferenceServerChats();
     private final FakeModelProfileRepository profileRepository = new FakeModelProfileRepository();
     private final FakeWorkerRepository workerRepository = new FakeWorkerRepository();
     /** The instance records: a test that needs a call to fail, or to wait, puts its own here before it makes the server. */
@@ -131,12 +138,14 @@ class LocalServerTest {
                         readinessInterval,
                         LOAD_TIMEOUT,
                         STOP_TIMEOUT,
+                        Duration.ofSeconds(5),
                         RECONCILE_INTERVAL
                 ),
                 profileRepository,
                 workerRepository,
                 modelInstanceRepository,
                 workers,
+                inferenceServers,
                 JSON
         );
     }
@@ -971,14 +980,65 @@ class LocalServerTest {
         assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
     }
 
+    /** A chat on a ready lease goes to its instance's inference server, with the key file for its engine. */
     @Test
-    void chatsComeWithTheNextPullRequest() {
+    void aChatGoesToItsInstancesInferenceServerWithItsEnginesKey() throws IOException {
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitReady(lease.id());
+
+        assertThat(chat(lease.id())).isEqualTo(FakeInferenceServerChats.ANSWER);
+        assertThat(inferenceServers.chatTargets()).singleElement()
+                .satisfies(chatTarget -> {
+                    assertThat(chatTarget.workerName()).isEqualTo(new WorkerName("board-1"));
+                    assertThat(chatTarget.address()).hasToString("192.0.2.11:20000");
+                    assertThat(chatTarget.keyFile())
+                            .isEqualTo(Path.of("/etc/deck/board-1-inference.key"));
+                    assertThat(chatTarget.profileId()).isEqualTo(SMALL);
+                });
+    }
+
+    /** A chat on a lease still loading waits for its instance to run, then goes to it, as the stub's does. */
+    @Test
+    void aChatOnALeaseStillLoadingWaitsForItsInstanceToRun() throws IOException {
+        workers.pollsToLoad = 5;
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
-        assertThatThrownBy(
-                () -> server.openChatStream(lease.id(), null, ChatRequest.parse("{\"messages\": []}", JSON))
-        )
-                .isInstanceOf(UnsupportedOperationException.class);
+        assertThat(chat(lease.id())).isEqualTo(FakeInferenceServerChats.ANSWER);
+        assertThat(server.lease(lease.id()).state()).isEqualTo(READY);
+    }
+
+    @Test
+    void aChatOnALeaseThatHasEndedIsRefused() {
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitReady(lease.id());
+        server.releaseLease(lease.id());
+
+        assertThatThrownBy(() -> chat(lease.id())).isInstanceOf(LeaseInactiveException.class);
+        assertThat(inferenceServers.chatTargets()).isEmpty();
+    }
+
+    /** A chat whose instance doesn't run within the load timeout is refused as unavailable: the start is held meanwhile. */
+    @Test
+    void aChatWhoseInstanceDoesntRunInTimeIsUnavailable() {
+        final var heldAfterPlan = new HeldAfterPlan();
+        modelInstanceRepository = heldAfterPlan;
+        server = newServer();
+        server.reconcile();
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        assertThatThrownBy(() -> chat(lease.id()))
+                .isInstanceOfSatisfying(
+                        ProviderErrorException.class,
+                        error -> assertThat(error.reason()).isEqualTo(UNAVAILABLE)
+                );
+        heldAfterPlan.letStartGoOn();
+    }
+
+    private String chat(final LeaseId leaseId) throws IOException {
+        final var answer = new ByteArrayOutputStream();
+        server.openChatStream(leaseId, null, ChatRequest.parse("{\"messages\": []}", JSON))
+                .writeTo(answer);
+        return answer.toString(UTF_8);
     }
 
     private OfferedProfile offered(final ModelProfileId profileId) {

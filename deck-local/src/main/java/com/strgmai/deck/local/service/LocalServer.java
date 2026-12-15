@@ -6,6 +6,7 @@ import static com.strgmai.deck.api.model.LeaseState.LOADING;
 import static com.strgmai.deck.api.model.LeaseState.READY;
 import static com.strgmai.deck.api.model.Readiness.LOADED;
 import static com.strgmai.deck.api.model.Readiness.UNLOADED;
+import static com.strgmai.deck.exception.ProviderErrorException.Reason.UNAVAILABLE;
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STARTING;
@@ -23,7 +24,10 @@ import static java.util.stream.Collectors.toSet;
 import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseConflictException;
+import com.strgmai.deck.exception.LeaseInactiveException;
+import com.strgmai.deck.exception.ProviderErrorException;
 import com.strgmai.deck.exception.UnknownProfileException;
+import com.strgmai.deck.local.client.InferenceServerChats;
 import com.strgmai.deck.local.client.model.InferenceServer;
 import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.config.LocalProperties;
@@ -37,11 +41,12 @@ import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.ModelProfile;
-import com.strgmai.deck.model.OfferedProfile;
 import com.strgmai.deck.model.OfferedProfile.Prices;
+import com.strgmai.deck.model.OfferedProfile;
 import com.strgmai.deck.model.OfferedProfiles;
 import com.strgmai.deck.model.ServerState;
 import com.strgmai.deck.model.Worker;
+import com.strgmai.deck.model.WorkerName;
 import com.strgmai.deck.repository.ModelInstanceRepository;
 import com.strgmai.deck.repository.ModelProfileRepository;
 import com.strgmai.deck.repository.WorkerRepository;
@@ -56,6 +61,7 @@ import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceState;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -109,6 +115,7 @@ public class LocalServer extends AbstractDeckServer {
     private final WorkerRepository workerRepository;
     private final ModelInstanceRepository modelInstanceRepository;
     private final WorkerPrograms workerPrograms;
+    private final InferenceServerChats inferenceServers;
     /** The workers and their instances. Guarded by {@link #lock}, as the leases are. */
     private final LocalCapacity capacity = new LocalCapacity();
     /** The profiles already warned about for lacking their engine and memory: DEALER reads the offer every few seconds. */
@@ -123,6 +130,7 @@ public class LocalServer extends AbstractDeckServer {
             final WorkerRepository workerRepository,
             final ModelInstanceRepository modelInstanceRepository,
             final WorkerPrograms workerPrograms,
+            final InferenceServerChats inferenceServers,
             final ObjectMapper mapper
     ) {
         super(properties, mapper);
@@ -131,6 +139,7 @@ public class LocalServer extends AbstractDeckServer {
         this.workerRepository = workerRepository;
         this.modelInstanceRepository = modelInstanceRepository;
         this.workerPrograms = workerPrograms;
+        this.inferenceServers = inferenceServers;
     }
 
     /** A profile on offer here can be placed: see {@link #canBePlaced}. */
@@ -483,7 +492,7 @@ public class LocalServer extends AbstractDeckServer {
             );
         }
         synchronized (lock) {
-            instance.setState(RUNNING);
+            instance.markRunning(address);
             final var lease = instance.lease();
             if (lease != null) {
                 markReady(lease);
@@ -735,17 +744,85 @@ public class LocalServer extends AbstractDeckServer {
         return usedInstance.map(LiveModelInstance::id);
     }
 
-    // TODO(#160): relay a chat to its lease's instance, in #160's next pull request
+    /**
+     * Relays a chat on lease {@code leaseId} to its instance's inference server, with the key its worker's configuration
+     * gives the profile's engine; DEALER's provider credential isn't used. A lease still loading waits for its instance to
+     * run, up to the load timeout, as the stub's does: one that ends meanwhile is a {@link LeaseInactiveException}, and one
+     * whose instance doesn't run in time a {@link ProviderErrorException}.
+     */
     @Override
     public ChatStream openChatStream(
             final LeaseId leaseId,
             final @Nullable String providerAuthorization,
             final ChatRequest chatRequest
     ) {
-        throw new UnsupportedOperationException(
-                "Chats on the LOCAL server come with #160's next pull request"
+        final var deadline = now().plus(localProperties.loadTimeout());
+        var foundChatTarget = chatTargetOf(leaseId);
+        while (foundChatTarget.isEmpty()) {
+            if (now().isAfter(deadline)) {
+                throw new ProviderErrorException(
+                        UNAVAILABLE,
+                        "Lease " + leaseId + "'s instance didn't run within " + localProperties.loadTimeout(),
+                        "",
+                        null
+                );
+            }
+            pause(localProperties.readinessInterval());
+            foundChatTarget = chatTargetOf(leaseId);
+        }
+        final var chatTarget = foundChatTarget.get();
+        return relayCompletion(
+                chatTarget.leaseRecord(),
+                chatRequest,
+                InferenceServerChats.inferenceServerLabel(chatTarget.workerName()),
+                inferenceServers.openChatStream(
+                        chatTarget.instanceId(),
+                        chatTarget.workerName(),
+                        chatTarget.address(),
+                        chatTarget.keyFile(),
+                        chatTarget.leaseRecord().profile(),
+                        chatRequest
+                )
         );
     }
+
+    /** Where a chat on lease {@code leaseId} goes once its instance runs; none while it loads. Throws once it has ended. */
+    private Optional<ChatTarget> chatTargetOf(final LeaseId leaseId) {
+        synchronized (lock) {
+            final var leaseRecord = activeLeaseRecord(leaseId);
+            return capacity.instanceLeasedBy(leaseId)
+                    .filter(instance -> instance.state() == RUNNING)
+                    .flatMap(instance -> Optional.ofNullable(instance.address())
+                            .map(address -> chatTarget(leaseRecord, instance, address)));
+        }
+    }
+
+    /** Where a chat on {@code leaseRecord}, on {@code instance}, goes: its address, and its engine's key file. Under the lock. */
+    private ChatTarget chatTarget(
+            final LeaseRecord leaseRecord,
+            final LiveModelInstance instance,
+            final InferenceServerAddress address
+    ) {
+        final var worker = capacity.mainWorkerOf(instance);
+        final var needs = requireNonNull(
+                leaseRecord.profile().localNeeds(),
+                "a lease here is on a LOCAL profile"
+        );
+        final var keyFile = requireNonNull(
+                worker.inferenceKeyFiles().get(needs.engine()),
+                "its worker runs its engine"
+        );
+        return new ChatTarget(leaseRecord, instance.id(), worker.name(), address, keyFile);
+    }
+
+    /** Where a lease's chat goes: its instance's inference server, on its worker, and the key file for its engine. */
+    private record ChatTarget(
+            LeaseRecord leaseRecord,
+            ModelInstanceId instanceId,
+            WorkerName workerName,
+            InferenceServerAddress address,
+            Path keyFile
+    ) {}
 
     /**
      * Compares DECK's records with what each worker runs, then takes the result as the server's view: at startup, and
@@ -800,7 +877,7 @@ public class LocalServer extends AbstractDeckServer {
         leavingInstances.forEach(instance -> {
             final var lease = instance.lease();
             if (lease != null) {
-                // TODO(#160): once chats go through DECK, a lease on a disabled worker ends when its current answers finish
+                // TODO(#424): a lease on a disabled worker ends once its chats under way have finished
                 lease.end(EVICTED);
                 instance.detach(at);
                 endedLeases.add(lease);

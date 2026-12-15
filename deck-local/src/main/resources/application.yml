@@ -19,4 +19,5 @@ deck:
     readiness-interval: 2s
     load-timeout: 10m
     stop-timeout: 2m
+    chat-timeout: 10m
     reconcile-interval: 30s

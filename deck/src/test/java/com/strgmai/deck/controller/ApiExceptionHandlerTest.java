@@ -9,6 +9,7 @@ import static org.springframework.http.MediaType.TEXT_PLAIN;
 
 import com.strgmai.deck.api.model.ErrorResponse;
 import com.strgmai.deck.exception.ProviderStreamFailedException;
+import com.strgmai.deck.exception.UpstreamConfigurationException;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
 import jakarta.validation.constraints.Min;
@@ -207,6 +208,18 @@ class ApiExceptionHandlerTest {
         final var response = new MockHttpServletResponse();
         response.flushBuffer();
         assertThat(handler.handle(new IllegalStateException("broken"), response)).isNull();
+    }
+
+    @Test
+    void aServerBehindDeckThatsConfiguredWronglyIsABadGateway() {
+        final var response = handler.handle(
+                new UpstreamConfigurationException("Inference server on worker board-1 rejected DECK's key")
+        );
+
+        assertThat(response.getStatusCode().value()).isEqualTo(502);
+        assertThat(String.valueOf(response.getBody()))
+                .contains("upstream_error")
+                .contains("Inference server on worker board-1 rejected DECK's key");
     }
 
     @Test

@@ -240,14 +240,17 @@ paths:
       summary: OpenAI-compatible streaming chat completion on a leased profile
       description: >-
         Streaming only. The response is a server-sent event stream of `ChatCompletionChunk`
-        objects, ending with `data: [DONE]` when the completion succeeds. If an external server's provider
-        stream breaks off, or ends before the completion does, after DECK has sent events, DECK sends an event
-        carrying an `ErrorResponse` (`data: {"error": {...}}`, type `upstream_error`) and ends the stream
-        without `[DONE]`; before any event, the failure is a `502`. An error event from the provider is passed
-        on the same way. The leased profile decides the model: the stub ignores the
-        request's `model`, and an external server replaces it with the profile's model. An external server
-        forwards `X-Provider-Authorization` to its provider as `Authorization`; in v0.5 DECK stores no
-        provider credentials (D104).
+        objects, ending with `data: [DONE]` when the completion succeeds. If the stream of an external
+        server's provider, or of a LOCAL server's inference server, breaks off, or ends before the completion
+        does, after DECK has sent events, DECK sends an event carrying an `ErrorResponse`
+        (`data: {"error": {...}}`, type `upstream_error`) and ends the stream without `[DONE]`; before any
+        event, the failure is a `502`. An error event from the provider is passed on the same way. The leased
+        profile decides the model: the stub ignores the request's `model`, and an external or LOCAL server
+        replaces it with the profile's model. An external server forwards `X-Provider-Authorization` to its
+        provider as `Authorization`; in v0.5 DECK stores no provider credentials (D104). A LOCAL server
+        relays the chat to the inference server of its lease's model instance on a board, with the key its
+        deployment configures for that board, and ignores `X-Provider-Authorization`; a chat on a lease still
+        loading waits for its instance to run, up to the server's load timeout.
       parameters:
         - name: X-Lease-Id
           in: header
@@ -349,7 +352,9 @@ paths:
         '502':
           description: >-
             The provider's error response couldn't be read, or its stream broke off or ended early before DECK
-            sent any event (external servers)
+            sent any event (external servers); on a LOCAL server, the same from a board's inference server, or
+            the inference server rejected the key DECK sent, or the key can't be read: the deployment's
+            configuration, not the request, is wrong
           content:
             application/json:
               schema:
@@ -359,7 +364,8 @@ paths:
         '503':
           description: >-
             Any other provider error (external servers). The provider's own error body is passed through; this
-            is the body DECK sends when the provider sent none.
+            is the body DECK sends when the provider sent none. On a LOCAL server, also a lease whose instance
+            didn't run within the server's load timeout.
           headers:
             Retry-After:
               description: Passed through from the provider when it sends one
@@ -372,7 +378,7 @@ paths:
               example:
                 error: {message: Provider nebius error 500, type: upstream_error}
         '504':
-          description: The provider couldn't be reached (external servers)
+          description: The provider (external servers) or the board's inference server (LOCAL servers) couldn't be reached
           content:
             application/json:
               schema:

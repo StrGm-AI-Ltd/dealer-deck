@@ -11,6 +11,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param readinessInterval how often a starting instance, or a stopping one, is asked about
  * @param loadTimeout how long an instance may take to load before its start fails
  * @param stopTimeout how long a stopping instance may take to free its memory
+ * @param chatTimeout how long a chat with a board's inference server may wait for its next event
  * @param reconcileInterval how long after one reconciliation with the boards the next one starts; scheduling reads it
  *        from its key, {@code deck.local.reconcile-interval}, so it's bound here to be checked when the server starts
  */
@@ -21,5 +22,6 @@ public record LocalProperties(
         Duration readinessInterval,
         Duration loadTimeout,
         Duration stopTimeout,
+        Duration chatTimeout,
         Duration reconcileInterval
 ) {}
