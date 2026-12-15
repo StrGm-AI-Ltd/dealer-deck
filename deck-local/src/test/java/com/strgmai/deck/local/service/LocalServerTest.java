@@ -6,7 +6,6 @@ import static com.strgmai.deck.api.model.LeaseState.LOADING;
 import static com.strgmai.deck.api.model.LeaseState.READY;
 import static com.strgmai.deck.api.model.Readiness.LOADED;
 import static com.strgmai.deck.api.model.Readiness.UNLOADED;
-import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.UNAVAILABLE;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
@@ -28,7 +27,7 @@ import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.exception.LeaseInactiveException;
-import com.strgmai.deck.exception.UpstreamRefusedException;
+import com.strgmai.deck.exception.LeaseNotReadyException;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.model.LifecycleState;
@@ -1019,21 +1018,27 @@ class LocalServerTest {
         assertThat(inferenceServerChats.chatTargets()).isEmpty();
     }
 
-    /** A chat whose instance doesn't run within the load timeout is refused as unavailable: the start is held meanwhile. */
+    /**
+     * A chat whose instance doesn't run within the load timeout is refused, with when to ask again: DECK's own wait ran
+     * out, rather than the inference server refusing it. The start is held meanwhile.
+     */
     @Test
-    void aChatWhoseInstanceDoesntRunInTimeIsUnavailable() {
+    void aChatWhoseInstanceDoesntRunInTimeIsRefusedUntilLater() {
         final var heldAfterPlan = new HeldAfterPlan();
         modelInstanceRepository = heldAfterPlan;
         server = newServer();
         server.reconcile();
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
-        assertThatThrownBy(() -> chat(lease.id()))
-                .isInstanceOfSatisfying(
-                        UpstreamRefusedException.class,
-                        error -> assertThat(error.reason()).isEqualTo(UNAVAILABLE)
-                );
-        heldAfterPlan.letStartGoOn();
+        try {
+            assertThatThrownBy(() -> chat(lease.id()))
+                    .isInstanceOf(LeaseNotReadyException.class)
+                    .hasMessageStartingWith("Lease " + lease.id() + "'s instance didn't run")
+                    .satisfies(notReady -> assertThat(((LeaseNotReadyException) notReady).retryAfter())
+                            .isEqualTo(READINESS_INTERVAL));
+        } finally {
+            heldAfterPlan.letStartGoOn();
+        }
     }
 
     private String chat(final LeaseId leaseId) throws IOException {

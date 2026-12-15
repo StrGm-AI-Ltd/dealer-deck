@@ -31,6 +31,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -39,6 +41,8 @@ import tools.jackson.databind.ObjectMapper;
  * server's own capacity state, so a capacity check and the grant it allows happen together.
  */
 public abstract class AbstractDeckServer implements DeckServer {
+    private static final Logger log = LoggerFactory.getLogger(AbstractDeckServer.class);
+
     protected final DeckProperties properties;
     protected final ObjectMapper mapper;
     /**
@@ -183,6 +187,12 @@ public abstract class AbstractDeckServer implements DeckServer {
                 if (!sentEvent) {
                     throw exception;
                 }
+                log.warn(
+                        "A chat on lease {} ended with an error event: {}",
+                        leaseRecord.id(),
+                        exception.getMessage(),
+                        exception
+                );
                 out.write(DeckApiMapper.errorEvent(mapper, exception.getMessage(), "upstream_error").getBytes(UTF_8));
                 out.flush();
             } finally {

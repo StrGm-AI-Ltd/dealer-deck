@@ -122,13 +122,17 @@ class OpenAiCompatibleChatStreamTest {
     void aServerThatCantBeReachedIsUnreachable() {
         final var unreachable = new OpenAiUnreachableException(
                 "Provider nebius unreachable: Connection refused",
+                false,
                 new ConnectException("Connection refused")
         );
 
         assertThatThrownBy(() -> OpenAiCompatibleChatStream.open(() -> {
             throw unreachable;
         }))
-                .isInstanceOf(UpstreamUnreachableException.class)
+                .isInstanceOfSatisfying(
+                        UpstreamUnreachableException.class,
+                        upstreamUnreachable -> assertThat(upstreamUnreachable.timedOut()).isFalse()
+                )
                 .hasMessage("Provider nebius unreachable: Connection refused")
                 .hasCause(unreachable);
     }

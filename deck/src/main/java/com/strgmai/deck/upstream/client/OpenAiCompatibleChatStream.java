@@ -58,6 +58,7 @@ public final class OpenAiCompatibleChatStream implements UpstreamChatStream {
         } catch (OpenAiUnreachableException exception) {
             throw new UpstreamUnreachableException(
                     String.valueOf(exception.getMessage()),
+                    exception.timedOut(),
                     exception
             );
         }

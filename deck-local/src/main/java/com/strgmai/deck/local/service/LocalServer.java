@@ -6,7 +6,6 @@ import static com.strgmai.deck.api.model.LeaseState.LOADING;
 import static com.strgmai.deck.api.model.LeaseState.READY;
 import static com.strgmai.deck.api.model.Readiness.LOADED;
 import static com.strgmai.deck.api.model.Readiness.UNLOADED;
-import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.UNAVAILABLE;
 import static com.strgmai.deck.local.client.InferenceServerChats.inferenceServerLabel;
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
@@ -26,7 +25,7 @@ import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.exception.LeaseInactiveException;
-import com.strgmai.deck.exception.UpstreamRefusedException;
+import com.strgmai.deck.exception.LeaseNotReadyException;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.local.client.InferenceServerChats;
 import com.strgmai.deck.local.client.model.InferenceServer;
@@ -749,7 +748,7 @@ public class LocalServer extends AbstractDeckServer {
      * Relays a chat on lease {@code leaseId} to its instance's inference server, with the key its worker's configuration
      * gives the profile's engine; DEALER's provider credential isn't used. A lease still loading waits for its instance to
      * run, up to the load timeout, as the stub's does: one that ends meanwhile is a {@link LeaseInactiveException}, and one
-     * whose instance doesn't run in time a {@link UpstreamRefusedException}.
+     * whose instance doesn't run in time a {@link LeaseNotReadyException}.
      */
     @Override
     public ChatStream openChatStream(
@@ -761,11 +760,10 @@ public class LocalServer extends AbstractDeckServer {
         var foundChatTarget = chatTargetOf(leaseId);
         while (foundChatTarget.isEmpty()) {
             if (now().isAfter(deadline)) {
-                throw new UpstreamRefusedException(
-                        UNAVAILABLE,
-                        "Lease " + leaseId + "'s instance didn't run within " + localProperties.loadTimeout(),
-                        "",
-                        null
+                throw new LeaseNotReadyException(
+                        leaseId,
+                        localProperties.loadTimeout(),
+                        localProperties.readinessInterval()
                 );
             }
             pause(localProperties.readinessInterval());

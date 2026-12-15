@@ -23,6 +23,7 @@ import com.strgmai.api.contract.ApiContract;
 import com.strgmai.deck.DeckWebTestApplication;
 import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.exception.LeaseInactiveException;
+import com.strgmai.deck.exception.LeaseNotReadyException;
 import com.strgmai.deck.exception.ProviderCredentialMissingException;
 import com.strgmai.deck.exception.UpstreamRefusedException;
 import com.strgmai.deck.exception.UpstreamStreamFailedException;
@@ -51,6 +52,7 @@ import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -424,14 +426,33 @@ class DeckWebIntegrationTest {
     }
 
     @Test
-    void anUnreachableProviderIsA504() throws Exception {
+    void anUpstreamServerThatTimesOutIsA504AndOneThatRefusesTheConnectionA502() throws Exception {
         when(server.openChatStream(any(), any(), any()))
-                .thenThrow(
-                        new UpstreamUnreachableException("Provider nebius unreachable: timed out")
-                );
+                .thenThrow(new UpstreamUnreachableException("Provider nebius unreachable: timed out", true))
+                .thenThrow(new UpstreamUnreachableException("Provider nebius unreachable: refused", false));
+        final var timedOut = chat("X-Lease-Id", "lease-1");
+        assertThat(timedOut.status()).isEqualTo(504);
+        assertThat(timedOut.errorType()).isEqualTo("upstream_error");
+        final var refused = chat("X-Lease-Id", "lease-1");
+        assertThat(refused.status()).isEqualTo(502);
+        assertThat(refused.errorType()).isEqualTo("upstream_error");
+    }
+
+    /** DECK's own wait for a lease's instance ran out: a 503, with when to ask again. */
+    @Test
+    void aLeaseWhoseInstanceDidntRunInTimeIsA503WithRetryAfter() throws Exception {
+        when(server.openChatStream(any(), any(), any()))
+                .thenThrow(new LeaseNotReadyException(
+                        LEASE_ID,
+                        Duration.ofMinutes(10),
+                        Duration.ofSeconds(2)
+                ));
         final var response = chat("X-Lease-Id", "lease-1");
-        assertThat(response.status()).isEqualTo(504);
-        assertThat(response.errorType()).isEqualTo("upstream_error");
+        assertThat(response.status()).isEqualTo(503);
+        assertThat(response.errorType()).isEqualTo("lease_not_ready");
+        assertThat(response.headers().firstValue("Retry-After")).hasValue("2");
+        assertThat(response.json().path("error").path("message").asString())
+                .isEqualTo("Lease " + LEASE_ID + "'s instance didn't run within 600 s");
     }
 
     /** The provider's refusal keeps its own body and Retry-After, under the status its reason maps to. */

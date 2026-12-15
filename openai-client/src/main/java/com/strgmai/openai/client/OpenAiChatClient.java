@@ -17,9 +17,12 @@ import com.strgmai.types.ModelName;
 import com.strgmai.util.IdleTimeoutInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -117,9 +120,15 @@ public class OpenAiChatClient {
                     : requireNonNullElse(cause.getMessage(), cause.getClass().getSimpleName());
             throw new OpenAiUnreachableException(
                     serverLabel + " unreachable: " + connectionFailure,
+                    isTimeout(cause),
                     exception
             );
         }
+    }
+
+    /** Whether the connection's failure is a timeout: connecting, or waiting for the answer to start. */
+    private static boolean isTimeout(final @Nullable Throwable cause) {
+        return cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException;
     }
 
     /** The server's error response as an exception: what its status means, and its body and Retry-After, as it sent them. */

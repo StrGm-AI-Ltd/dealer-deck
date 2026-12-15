@@ -238,11 +238,12 @@ class DeckOpenAiIntegrationTest {
         }
     }
 
+    /** A dropped connection isn't a timeout: a 502, not a 504. */
     @Test
     void aProviderThatDropsTheConnectionIsUnreachable() throws Exception {
         providerAnswers(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER));
         final var response = chat();
-        assertThat(response.status()).isEqualTo(504);
+        assertThat(response.status()).isEqualTo(502);
         assertThat(response.errorType()).isEqualTo("upstream_error");
         assertThat(response.json().path("error").path("message").asString())
                 .startsWith("Provider nebius unreachable: ")

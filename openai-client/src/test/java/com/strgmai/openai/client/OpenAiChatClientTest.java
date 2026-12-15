@@ -184,8 +184,28 @@ class OpenAiChatClientTest {
         }
 
         assertThatThrownBy(() -> openChatStream(clientOf("http://localhost:" + freePort + "/v1")))
-                .isInstanceOf(OpenAiUnreachableException.class)
+                .isInstanceOfSatisfying(
+                        OpenAiUnreachableException.class,
+                        unreachable -> assertThat(unreachable.timedOut()).isFalse()
+                )
                 .hasMessageStartingWith(LABEL + " unreachable: ");
+    }
+
+    /** An answer that doesn't start before the chat's cap is a timeout, which DECK tells apart from a refused connection. */
+    @Test
+    void anAnswerThatDoesntStartBeforeTheCapTimesOut() {
+        SERVER.stubFor(post("/v1/chat/completions").willReturn(aResponse()
+                .withHeader("Content-Type", "text/event-stream")
+                .withBody(FOUR_EVENTS)
+                .withFixedDelay(3000)));
+
+        final var impatientClient = clientOf(Duration.ofSeconds(2), Duration.ofSeconds(1));
+
+        assertThatThrownBy(() -> openChatStream(impatientClient))
+                .isInstanceOfSatisfying(
+                        OpenAiUnreachableException.class,
+                        unreachable -> assertThat(unreachable.timedOut()).isTrue()
+                );
     }
 
     /** #426: an answer that keeps sending, a piece every 500 ms, outlasts a 1-second idle timeout. */

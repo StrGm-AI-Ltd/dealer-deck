@@ -1,6 +1,7 @@
 package com.strgmai.deck.controller;
 
 import static com.strgmai.util.Nulls.mapNullable;
+import static java.lang.Math.max;
 import static java.util.Comparator.comparing;
 import static java.util.stream.Collectors.joining;
 import static org.springframework.http.HttpStatus.BAD_GATEWAY;
@@ -16,6 +17,7 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.exception.LeaseInactiveException;
+import com.strgmai.deck.exception.LeaseNotReadyException;
 import com.strgmai.deck.exception.ProviderCredentialMissingException;
 import com.strgmai.deck.exception.UpstreamRefusedException;
 import com.strgmai.deck.exception.UpstreamStreamFailedException;
@@ -108,9 +110,29 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 "Missing X-Provider-Authorization: this DECK server forwards the provider credential it receives (D104)", null);
     }
 
+    /**
+     * The upstream server couldn't be reached: a 504 when it timed out, and a 502 when it refused or dropped the
+     * connection, as an inference server whose process has gone does.
+     */
     @ExceptionHandler(UpstreamUnreachableException.class)
     public ResponseEntity<Object> handle(final UpstreamUnreachableException exception) {
-        return errorResponse(GATEWAY_TIMEOUT, "upstream_error", message(exception), null);
+        log.warn("Chat failed: {}", message(exception), exception);
+        return errorResponse(
+                exception.timedOut() ? GATEWAY_TIMEOUT : BAD_GATEWAY,
+                "upstream_error",
+                message(exception),
+                null
+        );
+    }
+
+    /** DECK's own wait for a lease's instance to run ran out: a 503, and when to ask again. */
+    @ExceptionHandler(LeaseNotReadyException.class)
+    public ResponseEntity<Object> handle(final LeaseNotReadyException exception) {
+        log.warn("Chat refused: {}", message(exception));
+        return ResponseEntity.status(SERVICE_UNAVAILABLE)
+                .contentType(APPLICATION_JSON)
+                .header("Retry-After", String.valueOf(max(1, exception.retryAfter().toSeconds())))
+                .body(DeckApiMapper.errorResponse(message(exception), "lease_not_ready", null));
     }
 
     /**
@@ -119,6 +141,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
      */
     @ExceptionHandler(UpstreamStreamFailedException.class)
     public ResponseEntity<Object> handle(final UpstreamStreamFailedException exception) {
+        log.warn("Chat failed: {}", message(exception), exception);
         return errorResponse(BAD_GATEWAY, "upstream_error", message(exception), null);
     }
 
@@ -131,6 +154,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     /** The upstream server's own error, passed on with its body and any Retry-After, under the status its reason maps to. */
     @ExceptionHandler(UpstreamRefusedException.class)
     public ResponseEntity<Object> handle(final UpstreamRefusedException exception) {
+        // the message only: the upstream server's error body can repeat the request's content
+        log.warn("Chat refused ({}): {}", exception.reason(), message(exception), exception);
         final var responseStatus = switch (exception.reason()) {
             case RATE_LIMITED -> TOO_MANY_REQUESTS;
             case CREDENTIAL_REJECTED -> UNAUTHORIZED;

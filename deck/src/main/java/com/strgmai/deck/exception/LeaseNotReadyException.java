@@ -1,0 +1,26 @@
+package com.strgmai.deck.exception;
+
+import com.strgmai.types.LeaseId;
+import java.time.Duration;
+
+/**
+ * A chat on a lease whose model instance didn't run within the server's load timeout: DECK's own wait ran out, rather
+ * than the upstream server refusing anything. The caller may ask again after {@code retryAfter}: by then the instance
+ * may run, or its start may have failed, which ends the lease.
+ */
+public class LeaseNotReadyException extends RuntimeException {
+    private final Duration retryAfter;
+
+    public LeaseNotReadyException(
+            final LeaseId leaseId,
+            final Duration waited,
+            final Duration retryAfter
+    ) {
+        super("Lease " + leaseId + "'s instance didn't run within " + waited.toSeconds() + " s");
+        this.retryAfter = retryAfter;
+    }
+
+    public Duration retryAfter() {
+        return retryAfter;
+    }
+}

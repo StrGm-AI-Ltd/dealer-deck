@@ -42,9 +42,13 @@ import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The lease store both DECK servers share, through a server that grants every lease, loading. */
+@ExtendWith(OutputCaptureExtension.class)
 class AbstractDeckServerTest {
     private static final ModelProfileId SMALL = new ModelProfileId("small-a");
     private static final ModelProfileId LARGE = new ModelProfileId("large");
@@ -242,7 +246,9 @@ class AbstractDeckServerTest {
 
     /** #116: once DECK has sent an event, a failure becomes an error event, and the stream ends without [DONE]. */
     @Test
-    void aStreamThatFailsAfterAnEventEndsWithAnErrorEvent() throws IOException {
+    void aStreamThatFailsAfterAnEventEndsWithAnErrorEvent(
+            final CapturedOutput output
+    ) throws IOException {
         assertThat(relay(FakeUpstream.sending(HELLO)))
                 .isEqualTo(
                         "data: hello\n\n" + errorEvent(SERVER_LABEL + "'s stream ended before the completion did")
@@ -252,6 +258,8 @@ class AbstractDeckServerTest {
         assertThat(relay(brokenUpstream))
                 .isEqualTo("data: hello\n\n" + errorEvent(SERVER_LABEL + "'s stream broke off"));
         assertThat(brokenUpstream.closed).isTrue();
+        assertThat(output)
+                .contains("ended with an error event: " + SERVER_LABEL + "'s stream broke off");
     }
 
     /** Before DECK has sent anything, a failure is thrown, so the caller gets a 502 instead of an empty 200. */
