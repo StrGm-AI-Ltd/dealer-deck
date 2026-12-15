@@ -320,6 +320,37 @@ class WorkerClientTest {
                 .hasMessage("Worker program error 401");
     }
 
+    /** A rejection whose error body names no message gives its body as the reason: what the worker said is never lost. */
+    @Test
+    void aRejectionWithoutAMessageGivesItsBodyAsTheReason() {
+        responsesFollowTheContract = false;
+        final var blankMessage = "{\"error\": {\"message\": \" \", \"type\": \"invalid_request_error\", \"code\": null, \"param\": null}}";
+        WORKER.stubFor(put(INSTANCE_PATH).willReturn(error(400, blankMessage)));
+
+        assertThatThrownBy(
+                () -> workerClient.startInferenceServerInstance(INSTANCE_ID, new InferenceServerStartRequest(MAIN, QWEN, 65536, Share.WHOLE, List.of()))
+        )
+                .isExactlyInstanceOf(WorkerRequestRejectedException.class)
+                .extracting(exception -> ((WorkerRequestRejectedException) exception).reason())
+                .isEqualTo(blankMessage);
+    }
+
+    /** A rejection whose body isn't JSON, as a proxy in the way might send, gives that body as the reason. */
+    @Test
+    void aRejectionWhoseBodyIsntJsonGivesItsBodyAsTheReason() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(put(INSTANCE_PATH).willReturn(aResponse().withStatus(400)
+                .withHeader("Content-Type", "text/plain")
+                .withBody("Bad Request")));
+
+        assertThatThrownBy(
+                () -> workerClient.startInferenceServerInstance(INSTANCE_ID, new InferenceServerStartRequest(MAIN, QWEN, 65536, Share.WHOLE, List.of()))
+        )
+                .isExactlyInstanceOf(WorkerRequestRejectedException.class)
+                .extracting(exception -> ((WorkerRequestRejectedException) exception).reason())
+                .isEqualTo("Bad Request");
+    }
+
     /** A start the worker rejects as invalid says why, in the words of its error body (#410). */
     @Test
     void aStartTheWorkerRejectsSaysWhy() {
