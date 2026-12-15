@@ -34,7 +34,10 @@ public class DeckApiController implements ModelProfilesApi, LeasesApi, MetricsAp
 
     @Override
     public ResponseEntity<Lease> acquireLease(final LeaseRequest leaseRequest) {
-        final var acquisition = server.acquireLease(leaseRequest.getProfileId(), leaseRequest.getSessionRef());
+        final var acquisition = server.acquireLease(
+                leaseRequest.getProfileId(),
+                leaseRequest.getSessionRef()
+        );
         final var lease = DeckApiMapper.lease(acquisition.lease());
         return acquisition.created() ? ResponseEntity.created(URI.create("/leases/" + lease.getId())).body(lease) : ResponseEntity.ok(lease);
     }

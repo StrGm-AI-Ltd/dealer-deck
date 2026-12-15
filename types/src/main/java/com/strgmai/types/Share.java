@@ -18,7 +18,9 @@ public record Share(Double value) implements MicroType<Double> {
         requireNonNull(value, "value");
         // written so that NaN, which fails every comparison, fails it too
         if (!(value > 0 && value <= 1)) {
-            throw new IllegalArgumentException("A share must be above 0 and at most 1, not " + value);
+            throw new IllegalArgumentException(
+                    "A share must be above 0 and at most 1, not " + value
+            );
         }
     }
 

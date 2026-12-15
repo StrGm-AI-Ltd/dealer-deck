@@ -67,7 +67,9 @@ public final class ChatChunkWriter {
         final var chunk = newChunk();
         chunk.putArray("choices");
         final var usage = chunk.putObject("usage");
-        usage.put("prompt_tokens", promptTokens).put("completion_tokens", completionTokens).put("total_tokens", promptTokens + completionTokens);
+        usage.put("prompt_tokens", promptTokens)
+                .put("completion_tokens", completionTokens)
+                .put("total_tokens", promptTokens + completionTokens);
         usage.putObject("prompt_tokens_details").put("cached_tokens", cachedTokens);
         writeEvent(chunk);
     }
@@ -80,7 +82,10 @@ public final class ChatChunkWriter {
 
     private ObjectNode newChunk() {
         final var chunk = mapper.createObjectNode();
-        chunk.put("id", completionId).put("object", "chat.completion.chunk").put("created", createdAt.getEpochSecond()).put("model", model.value());
+        chunk.put("id", completionId)
+                .put("object", "chat.completion.chunk")
+                .put("created", createdAt.getEpochSecond())
+                .put("model", model.value());
         return chunk;
     }
 

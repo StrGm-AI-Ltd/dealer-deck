@@ -12,7 +12,10 @@ class AuthorizationHeadersTest {
 
     @Test
     void anApiKeyReadsBackFromItsHeader() {
-        assertEquals(API_KEY, AuthorizationHeaders.apiKeyIn(AuthorizationHeaders.forApiKey(API_KEY)));
+        assertEquals(
+                API_KEY,
+                AuthorizationHeaders.apiKeyIn(AuthorizationHeaders.forApiKey(API_KEY))
+        );
     }
 
     @Test
@@ -26,6 +29,9 @@ class AuthorizationHeadersTest {
     @Test
     void bothAreBearerTokens() {
         assertEquals("Bearer " + API_KEY, AuthorizationHeaders.forApiKey(API_KEY));
-        assertEquals("Bearer " + PROVIDER_CREDENTIAL, AuthorizationHeaders.forProviderCredential(PROVIDER_CREDENTIAL));
+        assertEquals(
+                "Bearer " + PROVIDER_CREDENTIAL,
+                AuthorizationHeaders.forProviderCredential(PROVIDER_CREDENTIAL)
+        );
     }
 }

@@ -39,7 +39,8 @@ class EvictionTest extends FunctionalTest {
             assertThat(victimChat.remainingDataEvents().getLast().done()).isTrue();
             assertThat(vipChat.get(30, SECONDS).getLast().done()).isTrue();
         }
-        assertThat(DealerState.session(AGENT_A, victimSessionId).path("lease_state").asString()).isEqualTo("evicted");
+        assertThat(DealerState.session(AGENT_A, victimSessionId).path("lease_state").asString())
+                .isEqualTo("evicted");
         assertThat(DealerState.dealerState().path("evictions").valueStream())
                 .anyMatch(eviction -> eviction.path("victim_session").asString().equals(victimSessionId)
                         && eviction.path("by_client").asString().equals(VIP));

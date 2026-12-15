@@ -39,7 +39,9 @@ import tools.jackson.databind.json.JsonMapper;
 class ApiExceptionHandlerTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private final ApiExceptionHandler handler = new ApiExceptionHandler();
-    private final ServletWebRequest webRequest = new ServletWebRequest(new MockHttpServletRequest());
+    private final ServletWebRequest webRequest = new ServletWebRequest(
+            new MockHttpServletRequest()
+    );
 
     /** A bean whose one field breaks a constraint, for a real ConstraintViolation. */
     private record Bounded(@Min(1) int leases) {}
@@ -52,7 +54,10 @@ class ApiExceptionHandlerTest {
     }
 
     private static MethodParameter leaseIdParameter() throws NoSuchMethodException {
-        return new MethodParameter(ApiExceptionHandlerTest.class.getDeclaredMethod("handlerMethod", String.class), 0);
+        return new MethodParameter(
+                ApiExceptionHandlerTest.class.getDeclaredMethod("handlerMethod", String.class),
+                0
+        );
     }
 
     private static ErrorResponse errorBody(final ResponseEntity<Object> response) {
@@ -64,7 +69,9 @@ class ApiExceptionHandlerTest {
     void aConstraintViolationNamesTheParameter() {
         try (var validatorFactory = Validation.buildDefaultValidatorFactory()) {
             final var violations = validatorFactory.getValidator().validate(new Bounded(0));
-            final var response = handler.handle(new ConstraintViolationException("leases: must be at least 1", violations));
+            final var response = handler.handle(
+                    new ConstraintViolationException("leases: must be at least 1", violations)
+            );
             assertThat(response.getStatusCode()).isEqualTo(BAD_REQUEST);
             assertThat(errorBody(response).getError().getParam()).isEqualTo("leases");
         }
@@ -72,24 +79,54 @@ class ApiExceptionHandlerTest {
 
     @Test
     void aTypeMismatchNamesTheParameter() throws Exception {
-        final var mismatch = new MethodArgumentTypeMismatchException("x", Integer.class, "priority", leaseIdParameter(), null);
-        final var methodArgument = handler.handleTypeMismatch(mismatch, new HttpHeaders(), BAD_REQUEST, webRequest);
+        final var mismatch = new MethodArgumentTypeMismatchException(
+                "x",
+                Integer.class,
+                "priority",
+                leaseIdParameter(),
+                null
+        );
+        final var methodArgument = handler.handleTypeMismatch(
+                mismatch,
+                new HttpHeaders(),
+                BAD_REQUEST,
+                webRequest
+        );
         assertThat(errorBody(methodArgument).getError().getParam()).isEqualTo("priority");
-        assertThat(errorBody(methodArgument).getError().getMessage()).isEqualTo("Invalid value for priority: x");
-        final var property = handler.handleTypeMismatch(new TypeMismatchException("x", Integer.class), new HttpHeaders(), BAD_REQUEST, webRequest);
+        assertThat(errorBody(methodArgument).getError().getMessage())
+                .isEqualTo("Invalid value for priority: x");
+        final var property = handler.handleTypeMismatch(
+                new TypeMismatchException("x", Integer.class),
+                new HttpHeaders(),
+                BAD_REQUEST,
+                webRequest
+        );
         assertThat(errorBody(property).getError().getType()).isEqualTo("invalid_request_error");
     }
 
     @Test
     void aMissingParameterOrHeaderIsNamed() throws Exception {
-        final var parameter = handler.handleMissingServletRequestParameter(new MissingServletRequestParameterException("profileId", "String"),
-                new HttpHeaders(), BAD_REQUEST, webRequest);
+        final var parameter = handler.handleMissingServletRequestParameter(
+                new MissingServletRequestParameterException("profileId", "String"),
+                new HttpHeaders(),
+                BAD_REQUEST,
+                webRequest
+        );
         assertThat(errorBody(parameter).getError().getParam()).isEqualTo("profileId");
-        final var header = handler.handleServletRequestBindingException(new MissingRequestHeaderException("X-Lease-Id", leaseIdParameter()),
-                new HttpHeaders(), BAD_REQUEST, webRequest);
-        assertThat(errorBody(header).getError().getMessage()).isEqualTo("Missing required header X-Lease-Id");
-        final var binding = handler.handleServletRequestBindingException(new ServletRequestBindingException("Bad binding"), new HttpHeaders(),
-                BAD_REQUEST, webRequest);
+        final var header = handler.handleServletRequestBindingException(
+                new MissingRequestHeaderException("X-Lease-Id", leaseIdParameter()),
+                new HttpHeaders(),
+                BAD_REQUEST,
+                webRequest
+        );
+        assertThat(errorBody(header).getError().getMessage())
+                .isEqualTo("Missing required header X-Lease-Id");
+        final var binding = handler.handleServletRequestBindingException(
+                new ServletRequestBindingException("Bad binding"),
+                new HttpHeaders(),
+                BAD_REQUEST,
+                webRequest
+        );
         assertThat(errorBody(binding).getError().getMessage()).isEqualTo("Bad binding");
     }
 
@@ -103,8 +140,16 @@ class ApiExceptionHandlerTest {
             mismatch = exception;
         }
         assertThat(mismatch).isNotNull();
-        final var response = handler.handleHttpMessageNotReadable(new HttpMessageNotReadableException("unreadable", mismatch,
-                new MockHttpInputMessage(new byte[0])), new HttpHeaders(), BAD_REQUEST, webRequest);
+        final var response = handler.handleHttpMessageNotReadable(
+                new HttpMessageNotReadableException(
+                        "unreadable",
+                        mismatch,
+                        new MockHttpInputMessage(new byte[0])
+                ),
+                new HttpHeaders(),
+                BAD_REQUEST,
+                webRequest
+        );
         assertThat(errorBody(response).getError().getParam()).isEqualTo("values[0]");
     }
 
@@ -117,20 +162,42 @@ class ApiExceptionHandlerTest {
             withoutPath = exception;
         }
         assertThat(withoutPath).isNotNull();
-        final var response = handler.handleHttpMessageNotReadable(new HttpMessageNotReadableException("unreadable", withoutPath,
-                new MockHttpInputMessage(new byte[0])), new HttpHeaders(), BAD_REQUEST, webRequest);
-        assertThat(errorBody(response).getError().getMessage()).isEqualTo("The request body doesn't match the expected schema");
+        final var response = handler.handleHttpMessageNotReadable(
+                new HttpMessageNotReadableException(
+                        "unreadable",
+                        withoutPath,
+                        new MockHttpInputMessage(new byte[0])
+                ),
+                new HttpHeaders(),
+                BAD_REQUEST,
+                webRequest
+        );
+        assertThat(errorBody(response).getError().getMessage())
+                .isEqualTo("The request body doesn't match the expected schema");
         assertThat(errorBody(response).getError().getParam()).isNull();
     }
 
     /** Spring's other errors keep their own detail, or fall back to the status's reason. */
     @Test
     void anotherSpringErrorKeepsItsDetailOrItsReason() {
-        final var withDetail = handler.handleExceptionInternal(new HttpMediaTypeNotSupportedException(TEXT_PLAIN, List.of(APPLICATION_JSON)),
-                null, new HttpHeaders(), UNSUPPORTED_MEDIA_TYPE, webRequest);
-        assertThat(errorBody(withDetail).getError().getMessage()).startsWith("Content-Type 'text/plain' is not supported");
-        final var withoutDetail = handler.handleExceptionInternal(new IOException("broken"), null, new HttpHeaders(), SERVICE_UNAVAILABLE, webRequest);
-        assertThat(errorBody(withoutDetail).getError().getMessage()).isEqualTo("Service Unavailable");
+        final var withDetail = handler.handleExceptionInternal(
+                new HttpMediaTypeNotSupportedException(TEXT_PLAIN, List.of(APPLICATION_JSON)),
+                null,
+                new HttpHeaders(),
+                UNSUPPORTED_MEDIA_TYPE,
+                webRequest
+        );
+        assertThat(errorBody(withDetail).getError().getMessage())
+                .startsWith("Content-Type 'text/plain' is not supported");
+        final var withoutDetail = handler.handleExceptionInternal(
+                new IOException("broken"),
+                null,
+                new HttpHeaders(),
+                SERVICE_UNAVAILABLE,
+                webRequest
+        );
+        assertThat(errorBody(withoutDetail).getError().getMessage())
+                .isEqualTo("Service Unavailable");
         assertThat(errorBody(withoutDetail).getError().getType()).isEqualTo("server_error");
     }
 
@@ -145,7 +212,10 @@ class ApiExceptionHandlerTest {
     @Test
     void aBrokenStreamKeepsItsCause() {
         final var cause = new IOException("connection reset");
-        final var exception = new ProviderStreamFailedException("Provider nebius's stream broke off", cause);
+        final var exception = new ProviderStreamFailedException(
+                "Provider nebius's stream broke off",
+                cause
+        );
         assertThat(exception.getMessage()).isEqualTo("Provider nebius's stream broke off");
         assertThat(exception.getCause()).isSameAs(cause);
     }

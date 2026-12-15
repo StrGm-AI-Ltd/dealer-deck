@@ -69,14 +69,16 @@ class JooqWorkerRepositoryTest {
     void namesAreUniqueIgnoringCase() {
         insertWorker(BOARD_1_ID, "board-1", "ACTIVE");
 
-        assertThatThrownBy(() -> insertWorker(BOARD_2_ID, "BOARD-1", "ACTIVE")).isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> insertWorker(BOARD_2_ID, "BOARD-1", "ACTIVE"))
+                .isInstanceOf(DataAccessException.class);
     }
 
     @Test
     void aWorkerRunsOnlyEnginesDeckCanDrive() {
         insertWorker(BOARD_1_ID, "board-1", "ACTIVE");
 
-        assertThatThrownBy(() -> insertEngine(BOARD_1_ID, "VLLM")).isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> insertEngine(BOARD_1_ID, "VLLM"))
+                .isInstanceOf(DataAccessException.class);
     }
 
     @Test

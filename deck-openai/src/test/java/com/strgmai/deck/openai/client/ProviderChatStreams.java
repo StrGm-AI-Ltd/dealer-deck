@@ -20,7 +20,12 @@ public final class ProviderChatStreams {
 
     /** A stream that sends {@code events}, then ends. */
     public static ProviderChatStream of(final String events) {
-        return new ProviderChatStream(new ByteArrayInputStream(events.getBytes(UTF_8)), JSON, PROVIDER_LABEL, SERVED_MODEL_NAME);
+        return new ProviderChatStream(
+                new ByteArrayInputStream(events.getBytes(UTF_8)),
+                JSON,
+                PROVIDER_LABEL,
+                SERVED_MODEL_NAME
+        );
     }
 
     /** A stream that sends {@code events}, then breaks off. */
@@ -31,7 +36,11 @@ public final class ProviderChatStreams {
                 throw new IOException("connection reset");
             }
         };
-        return new ProviderChatStream(new SequenceInputStream(new ByteArrayInputStream(events.getBytes(UTF_8)), broken), JSON, PROVIDER_LABEL,
-                SERVED_MODEL_NAME);
+        return new ProviderChatStream(
+                new SequenceInputStream(new ByteArrayInputStream(events.getBytes(UTF_8)), broken),
+                JSON,
+                PROVIDER_LABEL,
+                SERVED_MODEL_NAME
+        );
     }
 }

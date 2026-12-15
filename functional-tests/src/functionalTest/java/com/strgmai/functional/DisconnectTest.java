@@ -31,7 +31,9 @@ class DisconnectTest extends FunctionalTest {
             assertThat(chat.nextDataEvent()).isNotNull();
             assertThat(inFlight(sessionId)).isEqualTo(1);
         }
-        await().atMost(NOTICE_TIMEOUT_MID_STREAM).untilAsserted(() -> assertThat(inFlight(sessionId)).isZero());
+        await()
+                .atMost(NOTICE_TIMEOUT_MID_STREAM)
+                .untilAsserted(() -> assertThat(inFlight(sessionId)).isZero());
     }
 
     @Test
@@ -43,7 +45,9 @@ class DisconnectTest extends FunctionalTest {
             assertThat(firstEvent).isNotNull();
             assertThat(firstEvent.keepAlive()).isTrue();
         }
-        await().atMost(NOTICE_TIMEOUT_SILENT).untilAsserted(() -> assertThat(inFlight(sessionId)).isZero());
+        await()
+                .atMost(NOTICE_TIMEOUT_SILENT)
+                .untilAsserted(() -> assertThat(inFlight(sessionId)).isZero());
     }
 
     private static int inFlight(final String sessionId) {

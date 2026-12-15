@@ -18,9 +18,18 @@ class UpstreamSettingsTest {
 
     @Test
     void anExternalServersUpstreamIsItsProvider() {
-        final var settings = new DeckSettings(EXTERNAL, USD, null, null, null, "nebius", NEBIUS_URL);
+        final var settings = new DeckSettings(
+                EXTERNAL,
+                USD,
+                null,
+                null,
+                null,
+                "nebius",
+                NEBIUS_URL
+        );
 
-        assertThat(UpstreamSettings.of(settings)).isEqualTo(new UpstreamSettings(EXTERNAL, "nebius", NEBIUS_URL));
+        assertThat(UpstreamSettings.of(settings))
+                .isEqualTo(new UpstreamSettings(EXTERNAL, "nebius", NEBIUS_URL));
     }
 
     /** D396: until the local DECK server (#160), a LOCAL server may front a model server on the operator's machines. */
@@ -28,7 +37,8 @@ class UpstreamSettingsTest {
     void aLocalServersUpstreamIsTheModelServerItFronts() {
         final var settings = new DeckSettings(LOCAL, USD, null, null, null, "omlx", OMLX_URL);
 
-        assertThat(UpstreamSettings.of(settings)).isEqualTo(new UpstreamSettings(LOCAL, "omlx", OMLX_URL));
+        assertThat(UpstreamSettings.of(settings))
+                .isEqualTo(new UpstreamSettings(LOCAL, "omlx", OMLX_URL));
     }
 
     @Test

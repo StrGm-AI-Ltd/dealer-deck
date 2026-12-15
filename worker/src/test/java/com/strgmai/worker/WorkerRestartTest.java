@@ -34,7 +34,12 @@ class WorkerRestartTest {
     }
 
     private static int portOf(final ConfigurableApplicationContext context) {
-        return parseInt(requireNonNull(context.getEnvironment().getProperty("local.server.port"), "the worker's port"));
+        return parseInt(
+                requireNonNull(
+                        context.getEnvironment().getProperty("local.server.port"),
+                        "the worker's port"
+                )
+        );
     }
 
     @Test
@@ -42,7 +47,12 @@ class WorkerRestartTest {
         final String address;
         try (var firstRun = startTheWorker()) {
             final var port = portOf(firstRun);
-            call(port, "PUT", PATH, "{\"role\": \"main\", \"model\": \"qwen3-8b\", \"contextWindow\": 32768}");
+            call(
+                    port,
+                    "PUT",
+                    PATH,
+                    "{\"role\": \"main\", \"model\": \"qwen3-8b\", \"contextWindow\": 32768}"
+            );
             address = await().atMost(WAIT)
                     .until(() -> call(port, "GET", PATH, null), response -> response.json().path("state").asString().equals("running"))
                     .json().path("address").asString();

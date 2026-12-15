@@ -51,18 +51,34 @@ public class ChatController {
             final HttpServletRequest servletRequest,
             final HttpServletResponse servletResponse
     ) {
-        final var clientConfig = (ClientConfig) servletRequest.getAttribute(AuthFilter.CLIENT_CONFIG_ATTRIBUTE);
+        final var clientConfig = (ClientConfig) servletRequest.getAttribute(
+                AuthFilter.CLIENT_CONFIG_ATTRIBUTE
+        );
         if (clientConfig == null) {
-            throw new ApiException(UNAUTHORIZED, "authentication_error", "A client API key is required");
+            throw new ApiException(
+                    UNAUTHORIZED,
+                    "authentication_error",
+                    "A client API key is required"
+            );
         }
         final ChatRequest chatRequest;
         try {
             chatRequest = ChatRequest.parse(rawBody, mapper);
         } catch (JacksonException exception) {
-            throw new ApiException(BAD_REQUEST, "invalid_request_error", "The request body isn't valid JSON", null, exception);
+            throw new ApiException(
+                    BAD_REQUEST,
+                    "invalid_request_error",
+                    "The request body isn't valid JSON",
+                    null,
+                    exception
+            );
         }
         if (!chatRequest.stream()) {
-            throw new ApiException(BAD_REQUEST, "invalid_request_error", "DEALER streams only in v0.5: set \"stream\": true");
+            throw new ApiException(
+                    BAD_REQUEST,
+                    "invalid_request_error",
+                    "DEALER streams only in v0.5: set \"stream\": true"
+            );
         }
         // TODO(#111): reject with 400 a request whose messages isn't an array of objects
         if (sessionIdHeader == null) {
@@ -85,7 +101,13 @@ public class ChatController {
         if (requestedModel == null) {
             throw new ApiException(BAD_REQUEST, "invalid_request_error", "Missing \"model\"");
         }
-        final var chatRelay = chatService.openChatStream(clientConfig, sessionId, requestedModel, priority, chatRequest);
+        final var chatRelay = chatService.openChatStream(
+                clientConfig,
+                sessionId,
+                requestedModel,
+                priority,
+                chatRequest
+        );
         // the headers are set as the stream starts, so they name the lease the completion runs on, also when a lost lease's
         // request was placed again on another one (#118)
         final StreamingResponseBody responseBody = out -> chatRelay.relayTo(out, chatErrorEvents::errorEvent, () -> {
@@ -97,6 +119,12 @@ public class ChatController {
 
     /** {@code cause}: why the header isn't a valid session id, or null when it's missing. */
     private static ApiException invalidSessionId(final @Nullable IllegalArgumentException cause) {
-        return new ApiException(BAD_REQUEST, "invalid_request_error", "Missing or invalid required header X-Session-Id", null, cause);
+        return new ApiException(
+                BAD_REQUEST,
+                "invalid_request_error",
+                "Missing or invalid required header X-Session-Id",
+                null,
+                cause
+        );
     }
 }

@@ -22,8 +22,12 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 class ProfileOfferCheckTest {
     private static final String WARNING = "This DECK server offers no profiles";
 
-    private final ModelProfileRepository modelProfileRepository = mock(ModelProfileRepository.class);
-    private final ProfileOfferCheck profileOfferCheck = new ProfileOfferCheck(modelProfileRepository);
+    private final ModelProfileRepository modelProfileRepository = mock(
+            ModelProfileRepository.class
+    );
+    private final ProfileOfferCheck profileOfferCheck = new ProfileOfferCheck(
+            modelProfileRepository
+    );
 
     @Test
     void aServerThatOffersNothingWarns(final CapturedOutput output) {
@@ -36,8 +40,16 @@ class ProfileOfferCheckTest {
 
     @Test
     void aServerThatOffersAProfileDoesnt(final CapturedOutput output) {
-        final var small = new ModelProfile(new ModelProfileId("small-a"), new ModelName("stub/small-a"), 32768, null, null,
-                new ModelName("stub/small-a"), TokenPrices.NONE, null);
+        final var small = new ModelProfile(
+                new ModelProfileId("small-a"),
+                new ModelName("stub/small-a"),
+                32768,
+                null,
+                null,
+                new ModelName("stub/small-a"),
+                TokenPrices.NONE,
+                null
+        );
         when(modelProfileRepository.profilesOnOffer(any())).thenReturn(List.of(small));
 
         profileOfferCheck.run(new DefaultApplicationArguments());

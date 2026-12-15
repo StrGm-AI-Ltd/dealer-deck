@@ -19,8 +19,16 @@ class LeaseRecordTest {
     private static final ModelProfileId PROFILE_ID = new ModelProfileId("small-a");
     private static final SessionRef SESSION_REF = new SessionRef("agent-a/s-1");
     private static final TokenPrices PRICES = new TokenPrices(1.0, 0.5, 2.0);
-    private static final ModelProfile PROFILE = new ModelProfile(PROFILE_ID, new ModelName("stub/small-a"), 32768, null, null,
-            new ModelName("stub/small-a"), PRICES, null);
+    private static final ModelProfile PROFILE = new ModelProfile(
+            PROFILE_ID,
+            new ModelName("stub/small-a"),
+            32768,
+            null,
+            null,
+            new ModelName("stub/small-a"),
+            PRICES,
+            null
+    );
 
     @Test
     void aLeaseGrantedReadyIsReadyAtOnceUnderAShortRandomId() {
@@ -43,7 +51,9 @@ class LeaseRecordTest {
         assertThat(leaseRecord.snapshot().readyAt()).isNull();
         leaseRecord.markReady();
         assertThat(leaseRecord.state()).isEqualTo(READY);
-        assertThat(leaseRecord.snapshot().readyAt()).isNotNull().isAfterOrEqualTo(leaseRecord.snapshot().createdAt());
+        assertThat(leaseRecord.snapshot().readyAt())
+                .isNotNull()
+                .isAfterOrEqualTo(leaseRecord.snapshot().createdAt());
     }
 
     @Test

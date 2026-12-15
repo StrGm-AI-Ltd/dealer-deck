@@ -31,7 +31,9 @@ public record ModelInstance(
         List<ModelInstancePart> parts
 ) {
     /** The MAIN part first (false sorts before true), then the largest share, then the worker's id, so ties keep one order. */
-    private static final Comparator<ModelInstancePart> MAIN_PART_FIRST = comparing((ModelInstancePart part) -> part.role() != MAIN)
+    private static final Comparator<ModelInstancePart> MAIN_PART_FIRST = comparing(
+            (ModelInstancePart part) -> part.role() != MAIN
+    )
             .thenComparing(part -> part.share().value(), reverseOrder())
             .thenComparing(part -> part.workerId().value());
 

@@ -16,7 +16,13 @@ class ChatChunkWriterTest {
     private static final Instant CREATED_AT = Instant.ofEpochSecond(1795545071);
 
     private final FlushCountingStream out = new FlushCountingStream();
-    private final ChatChunkWriter writer = new ChatChunkWriter(out, JSON, "chatcmpl-lease-1", CREATED_AT, new ModelName("stub/small-a"));
+    private final ChatChunkWriter writer = new ChatChunkWriter(
+            out,
+            JSON,
+            "chatcmpl-lease-1",
+            CREATED_AT,
+            new ModelName("stub/small-a")
+    );
 
     @Test
     void aCompletionIsItsChunksItsFinishItsUsageAndDone() throws IOException {

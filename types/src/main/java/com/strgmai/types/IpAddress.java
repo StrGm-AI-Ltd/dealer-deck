@@ -14,7 +14,9 @@ import java.util.regex.Pattern;
  */
 public record IpAddress(String value) implements MicroType<String> {
     /** Four decimal numbers from 0 to 255, without leading zeros, which some parsers read as octal. */
-    private static final Pattern IPV4 = Pattern.compile("^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$");
+    private static final Pattern IPV4 = Pattern.compile(
+            "^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$"
+    );
     /** What an IPv6 literal can start with and hold. The JDK parses a string that starts so and has a colon, and never looks it up. */
     private static final Pattern IPV6_CHARACTERS = Pattern.compile("^[0-9A-Fa-f:][0-9A-Fa-f:.]*$");
 
@@ -22,7 +24,9 @@ public record IpAddress(String value) implements MicroType<String> {
     public IpAddress {
         requireNonNull(value, "value");
         if (!IPV4.matcher(value).matches() && !isIpv6Literal(value)) {
-            throw new IllegalArgumentException("An IP address must be an IPv4 or IPv6 literal, not " + value);
+            throw new IllegalArgumentException(
+                    "An IP address must be an IPv4 or IPv6 literal, not " + value
+            );
         }
     }
 

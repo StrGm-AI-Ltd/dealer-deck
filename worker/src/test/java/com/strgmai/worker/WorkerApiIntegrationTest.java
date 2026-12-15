@@ -47,7 +47,12 @@ class WorkerApiIntegrationTest {
     }
 
     private WorkerTestServer.Response awaitState(final String path, final String state) {
-        return await().atMost(WAIT).until(() -> call(port, "GET", path, null), response -> response.json().path("state").asString().equals(state));
+        return await()
+                .atMost(WAIT)
+                .until(
+                        () -> call(port, "GET", path, null),
+                        response -> response.json().path("state").asString().equals(state)
+                );
     }
 
     private void awaitGone(final String path) {
@@ -55,7 +60,14 @@ class WorkerApiIntegrationTest {
     }
 
     private static int healthOf(final String address) {
-        return send(parseInt(address.substring(address.indexOf(':') + 1)), "GET", "/health", Map.of(), null).status();
+        return send(
+                parseInt(address.substring(address.indexOf(':') + 1)),
+                "GET",
+                "/health",
+                Map.of(),
+                null
+        )
+                .status();
     }
 
     @Test
@@ -64,7 +76,8 @@ class WorkerApiIntegrationTest {
         assertThat(status.status()).isEqualTo(200);
         assertThat(status.json().path("link").path("address").asString()).isEqualTo("127.0.0.1");
 
-        assertThat(send(port, "GET", "/openapi/worker.yaml", Map.of(), null).status()).isEqualTo(200);
+        assertThat(send(port, "GET", "/openapi/worker.yaml", Map.of(), null).status())
+                .isEqualTo(200);
     }
 
     @Test
@@ -73,11 +86,24 @@ class WorkerApiIntegrationTest {
         assertThat(withoutKey.status()).isEqualTo(401);
         assertThat(withoutKey.headers().firstValue("WWW-Authenticate")).hasValue("Bearer");
         assertThat(withoutKey.contentType()).startsWith("application/json");
-        ApiContract.WORKER.assertResponse("GET", "/instances", withoutKey.status(), withoutKey.contentType(), withoutKey.body());
+        ApiContract.WORKER.assertResponse(
+                "GET",
+                "/instances",
+                withoutKey.status(),
+                withoutKey.contentType(),
+                withoutKey.body()
+        );
 
-        final var otherKey = send(port, "GET", "/instances", Map.of("Authorization", AuthorizationHeaders.forApiKey(WORKER_KEY + "-other")), null);
+        final var otherKey = send(
+                port,
+                "GET",
+                "/instances",
+                Map.of("Authorization", AuthorizationHeaders.forApiKey(WORKER_KEY + "-other")),
+                null
+        );
         assertThat(otherKey.status()).isEqualTo(401);
-        assertThat(otherKey.json().path("error").path("type").asString()).isEqualTo("authentication_error");
+        assertThat(otherKey.json().path("error").path("type").asString())
+                .isEqualTo("authentication_error");
     }
 
     @Test
@@ -94,7 +120,8 @@ class WorkerApiIntegrationTest {
         assertThat(call(port, "PUT", path, SMALL_MODEL).status()).isEqualTo(200);
         final var conflict = call(port, "PUT", path, SMALL_MODEL.replace("32768", "65536"));
         assertThat(conflict.status()).isEqualTo(409);
-        assertThat(conflict.json().path("error").path("type").asString()).isEqualTo("instance_conflict");
+        assertThat(conflict.json().path("error").path("type").asString())
+                .isEqualTo("instance_conflict");
         assertThat(call(port, "GET", "/instances", null).json().path("instances").valueStream()
                 .map(instance -> instance.path("id").asString()))
                 .contains(path.substring("/instances/".length()));
@@ -110,12 +137,24 @@ class WorkerApiIntegrationTest {
     void aSplitModelsMainPartUsesItsHelperAndAnswersAtOneAddress() {
         final var helperPath = instancePath(2);
         final var mainPath = instancePath(3);
-        call(port, "PUT", helperPath, "{\"role\": \"helper\", \"model\": \"qwen4-35b-a3b\", \"share\": 0.45}");
-        final var helperAddress = awaitState(helperPath, "running").json().path("address").asString();
+        call(
+                port,
+                "PUT",
+                helperPath,
+                "{\"role\": \"helper\", \"model\": \"qwen4-35b-a3b\", \"share\": 0.45}"
+        );
+        final var helperAddress = awaitState(helperPath, "running")
+                .json()
+                .path("address")
+                .asString();
         assertThat(helperAddress).isEqualTo("127.0.0.1:" + WORKER.firstHelperPort());
 
-        call(port, "PUT", mainPath, "{\"role\": \"main\", \"model\": \"qwen4-35b-a3b\", \"contextWindow\": 65536, \"share\": 0.55, "
-                + "\"helpers\": [{\"address\": \"" + helperAddress + "\", \"share\": 0.45}]}");
+        call(
+                port,
+                "PUT",
+                mainPath,
+                "{\"role\": \"main\", \"model\": \"qwen4-35b-a3b\", \"contextWindow\": 65536, \"share\": 0.55, " + "\"helpers\": [{\"address\": \"" + helperAddress + "\", \"share\": 0.45}]}"
+        );
         final var mainAddress = awaitState(mainPath, "running").json().path("address").asString();
 
         assertThat(healthOf(mainAddress)).isEqualTo(200);
@@ -132,41 +171,106 @@ class WorkerApiIntegrationTest {
 
     @Test
     void aRequestTheWorkerCantAcceptIsA400ThatNamesItsField() {
-        final var headers = Map.of("Authorization", AuthorizationHeaders.forApiKey(WORKER_KEY), "Content-Type", "application/json");
+        final var headers = Map.of(
+                "Authorization",
+                AuthorizationHeaders.forApiKey(WORKER_KEY),
+                "Content-Type",
+                "application/json"
+        );
         final var path = instancePath(4);
-        assertThat(send(port, "GET", "/instances/not-a-uuid", headers, null).json().path("error").path("param").asString()).isEqualTo("instanceId");
-        assertThat(send(port, "PUT", path, headers, "{not json").json().path("error").path("message").asString())
+        assertThat(
+                send(port, "GET", "/instances/not-a-uuid", headers, null)
+                        .json()
+                        .path("error")
+                        .path("param")
+                        .asString()
+        )
+                .isEqualTo("instanceId");
+        assertThat(
+                send(port, "PUT", path, headers, "{not json")
+                        .json()
+                        .path("error")
+                        .path("message")
+                        .asString()
+        )
                 .isEqualTo("The request body isn't valid JSON");
-        final var noRole = send(port, "PUT", path, headers, "{\"model\": \"qwen3-8b\"}").json().path("error");
+        final var noRole = send(port, "PUT", path, headers, "{\"model\": \"qwen3-8b\"}")
+                .json()
+                .path("error");
         assertThat(noRole.path("param").asString()).isEqualTo("role");
         assertThat(noRole.path("message").asString()).startsWith("Invalid request body: role ");
-        assertThat(send(port, "PUT", path, headers, "{\"role\": \"main\", \"model\": \"qwen3-8b\", \"contextWindow\": 1, \"share\": 0}")
-                .json().path("error").path("param").asString()).isEqualTo("share");
+        assertThat(
+                send(
+                        port,
+                        "PUT",
+                        path,
+                        headers,
+                        "{\"role\": \"main\", \"model\": \"qwen3-8b\", \"contextWindow\": 1, \"share\": 0}"
+                )
+                        .json()
+                        .path("error")
+                        .path("param")
+                        .asString()
+        )
+                .isEqualTo("share");
         // an address is a host and a port (worker.yaml's InferenceServerAddress), never a URL
-        final var urlAddress = send(port, "PUT", path, headers, "{\"role\": \"main\", \"model\": \"qwen3-8b\", \"contextWindow\": 1, "
-                + "\"helpers\": [{\"address\": \"http://192.0.2.12:50052\", \"share\": 0.45}]}").json().path("error");
+        final var urlAddress = send(
+                port,
+                "PUT",
+                path,
+                headers,
+                "{\"role\": \"main\", \"model\": \"qwen3-8b\", \"contextWindow\": 1, " + "\"helpers\": [{\"address\": \"http://192.0.2.12:50052\", \"share\": 0.45}]}"
+        )
+                .json()
+                .path("error");
         assertThat(urlAddress.path("param").asString()).isEqualTo("helpers");
-        assertThat(urlAddress.path("message").asString()).isEqualTo("The request body's helpers doesn't match the expected schema");
-        assertThat(send(port, "PUT", path, headers, "[]").json().path("error").path("message").asString())
+        assertThat(urlAddress.path("message").asString())
+                .isEqualTo("The request body's helpers doesn't match the expected schema");
+        assertThat(
+                send(port, "PUT", path, headers, "[]")
+                        .json()
+                        .path("error")
+                        .path("message")
+                        .asString()
+        )
                 .isEqualTo("The request body is missing, or doesn't match the expected schema");
 
-        final var unknownModel = call(port, "PUT", path, "{\"role\": \"main\", \"model\": \"qwen5\", \"contextWindow\": 32768}");
+        final var unknownModel = call(
+                port,
+                "PUT",
+                path,
+                "{\"role\": \"main\", \"model\": \"qwen5\", \"contextWindow\": 32768}"
+        );
         assertThat(unknownModel.status()).isEqualTo(400);
         assertThat(unknownModel.json().path("error").path("param").asString()).isEqualTo("model");
-        final var noContext = call(port, "PUT", path, "{\"role\": \"main\", \"model\": \"qwen3-8b\"}");
-        assertThat(noContext.json().path("error").path("param").asString()).isEqualTo("contextWindow");
+        final var noContext = call(
+                port,
+                "PUT",
+                path,
+                "{\"role\": \"main\", \"model\": \"qwen3-8b\"}"
+        );
+        assertThat(noContext.json().path("error").path("param").asString())
+                .isEqualTo("contextWindow");
     }
 
     @Test
     void anUnknownInstancePathOrMethodGetsTheDocumentedErrorBody() {
         final var headers = Map.of("Authorization", AuthorizationHeaders.forApiKey(WORKER_KEY));
         assertThat(call(port, "GET", instancePath(5), null).status()).isEqualTo(404);
-        assertThat(call(port, "DELETE", instancePath(5), null).json().path("error").path("type").asString()).isEqualTo("not_found");
+        assertThat(
+                call(port, "DELETE", instancePath(5), null)
+                        .json()
+                        .path("error")
+                        .path("type")
+                        .asString()
+        )
+                .isEqualTo("not_found");
         final var unknownPath = send(port, "GET", "/nothing", headers, null).json().path("error");
         assertThat(unknownPath.path("message").asString()).isEqualTo("Unknown path: /nothing");
         assertThat(unknownPath.path("type").asString()).isEqualTo("not_found");
         final var wrongMethod = send(port, "POST", "/instances", headers, null);
         assertThat(wrongMethod.status()).isEqualTo(405);
-        assertThat(wrongMethod.json().path("error").path("type").asString()).isEqualTo("invalid_request_error");
+        assertThat(wrongMethod.json().path("error").path("type").asString())
+                .isEqualTo("invalid_request_error");
     }
 }

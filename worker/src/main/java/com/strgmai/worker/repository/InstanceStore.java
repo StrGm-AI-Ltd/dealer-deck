@@ -36,17 +36,29 @@ public class InstanceStore {
     /** The instances the worker kept, or none the first time it runs. */
     public List<StoredInstance> load() {
         if (!Files.exists(properties.stateFile())) {
-            log.info("No instances to read: {} doesn't exist yet, so this is the worker's first run", properties.stateFile());
+            log.info(
+                    "No instances to read: {} doesn't exist yet, so this is the worker's first run",
+                    properties.stateFile()
+            );
             return List.of();
         }
         try {
-            final List<StoredInstance> instances = mapper.readValue(Files.readString(properties.stateFile()), INSTANCES);
+            final List<StoredInstance> instances = mapper.readValue(
+                    Files.readString(properties.stateFile()),
+                    INSTANCES
+            );
             log.info("Read {} instances from {}", instances.size(), properties.stateFile());
             return instances;
         } catch (IOException exception) {
-            throw new UncheckedIOException("The worker's instances can't be read from " + properties.stateFile(), exception);
+            throw new UncheckedIOException(
+                    "The worker's instances can't be read from " + properties.stateFile(),
+                    exception
+            );
         } catch (JacksonException exception) {
-            throw new IllegalStateException("The worker's instances in " + properties.stateFile() + " aren't what it saved", exception);
+            throw new IllegalStateException(
+                    "The worker's instances in " + properties.stateFile() + " aren't what it saved",
+                    exception
+            );
         }
     }
 
@@ -55,12 +67,19 @@ public class InstanceStore {
         try {
             final var directory = stateFile.toAbsolutePath().getParent();
             Files.createDirectories(directory);
-            final var newFile = Files.createTempFile(directory, stateFile.getFileName().toString(), ".new");
+            final var newFile = Files.createTempFile(
+                    directory,
+                    stateFile.getFileName().toString(),
+                    ".new"
+            );
             Files.writeString(newFile, mapper.writeValueAsString(instances));
             Files.move(newFile, stateFile, ATOMIC_MOVE, REPLACE_EXISTING);
             log.debug("Saved {} instances to {}", instances.size(), stateFile);
         } catch (IOException exception) {
-            throw new UncheckedIOException("The worker's instances can't be saved to " + stateFile, exception);
+            throw new UncheckedIOException(
+                    "The worker's instances can't be saved to " + stateFile,
+                    exception
+            );
         }
     }
 }

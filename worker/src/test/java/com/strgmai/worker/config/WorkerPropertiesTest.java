@@ -17,22 +17,29 @@ import org.springframework.boot.context.properties.source.MapConfigurationProper
 class WorkerPropertiesTest {
     @Test
     void theGpusFreeMemoryNeedsTheFilesThatSayWhatsInUse() {
-        assertThatThrownBy(() -> new Gpu(1, 1, 1.0, List.of(), null)).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> new Gpu(1, 1, 1.0, List.of(), null))
+                .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("used-memory-files");
     }
 
     @Test
     void aPortRangeEndsAfterItStarts() {
-        assertThatThrownBy(() -> new PortRange(8200, 8100)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new PortRange(8200, 8100))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThat(new PortRange(8100, 8100).last()).isEqualTo(8100);
     }
 
     /** Spring binds a configured address to the type, as it does at the worker's start, which a host name then stops. */
     @Test
     void aConfiguredAddressIsAnIpLiteral() {
-        final var binder = new Binder(new MapConfigurationPropertySource(Map.of("worker.host", "192.0.2.11", "worker.link.address", "board-2")));
+        final var binder = new Binder(
+                new MapConfigurationPropertySource(
+                        Map.of("worker.host", "192.0.2.11", "worker.link.address", "board-2")
+                )
+        );
 
-        assertThat(binder.bind("worker.host", IpAddress.class).get()).isEqualTo(new IpAddress("192.0.2.11"));
+        assertThat(binder.bind("worker.host", IpAddress.class).get())
+                .isEqualTo(new IpAddress("192.0.2.11"));
         assertThatThrownBy(() -> binder.bind("worker.link.address", IpAddress.class))
                 .isInstanceOf(BindException.class)
                 .rootCause()

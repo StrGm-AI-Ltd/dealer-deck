@@ -22,7 +22,9 @@ class InferenceServerProbeTest {
     private static final IpAddress LOCALHOST = new IpAddress("127.0.0.1");
 
     @RegisterExtension
-    static final WireMockExtension LLAMA_SERVER = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
+    static final WireMockExtension LLAMA_SERVER = WireMockExtension.newInstance()
+            .options(wireMockConfig().dynamicPort())
+            .build();
 
     @TempDir
     private Path directory;
@@ -42,7 +44,10 @@ class InferenceServerProbeTest {
         LLAMA_SERVER.stubFor(get("/health").willReturn(aResponse().withStatus(503)));
         assertThat(probe().isReady(MAIN, LOCALHOST, LLAMA_SERVER.getPort())).isFalse();
 
-        LLAMA_SERVER.stubFor(get("/health").willReturn(aResponse().withStatus(200).withBody("{\"status\":\"ok\"}")));
+        LLAMA_SERVER.stubFor(
+                get("/health")
+                        .willReturn(aResponse().withStatus(200).withBody("{\"status\":\"ok\"}"))
+        );
         assertThat(probe().isReady(MAIN, LOCALHOST, LLAMA_SERVER.getPort())).isTrue();
 
         assertThat(probe().isReady(MAIN, LOCALHOST, closedPort())).isFalse();

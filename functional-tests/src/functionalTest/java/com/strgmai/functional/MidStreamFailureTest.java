@@ -23,14 +23,16 @@ class MidStreamFailureTest extends FunctionalTest {
     void aProviderStreamThatBreaksOffEndsWithDecksErrorEvent() throws Exception {
         final var error = errorAfterTwoEvents(STACK.providerProxy());
         assertThat(error.path("type").asString()).isEqualTo("upstream_error");
-        assertThat(error.path("message").asString()).isEqualTo("Provider " + FAKE + "'s stream broke off");
+        assertThat(error.path("message").asString())
+                .isEqualTo("Provider " + FAKE + "'s stream broke off");
     }
 
     @Test
     void aDeckStreamThatBreaksOffEndsWithDealersErrorEvent() throws Exception {
         final var error = errorAfterTwoEvents(STACK.deckOpenAiProxy());
         assertThat(error.path("type").asString()).isEqualTo("server_error");
-        assertThat(error.path("message").asString()).isEqualTo("DECK server " + FAKE + "'s stream broke off");
+        assertThat(error.path("message").asString())
+                .isEqualTo("DECK server " + FAKE + "'s stream broke off");
     }
 
     /** Breaks {@code connection} after the client got two events, and returns the error the stream then ends with. */

@@ -54,9 +54,17 @@ public final class DeckChatStream implements AutoCloseable {
         final var usage = usageChunk.path("usage");
         // Nebius attaches usage to every chunk: only a usage-only chunk (no choices) is the one a client gets only
         // when it asks for usage
-        return new DeckChatEvent(event.text(), usageChunk.path("choices").isEmpty() ? USAGE_ONLY : CHUNK,
-                new ChatUsage(JsonFields.number(usage.path("prompt_tokens")), JsonFields.number(usage.path("prompt_tokens_details").path("cached_tokens")),
-                        JsonFields.number(usage.path("completion_tokens"))));
+        return new DeckChatEvent(
+                event.text(),
+                usageChunk.path("choices").isEmpty() ? USAGE_ONLY : CHUNK,
+                new ChatUsage(
+                        JsonFields.number(usage.path("prompt_tokens")),
+                        JsonFields.number(
+                                usage.path("prompt_tokens_details").path("cached_tokens")
+                        ),
+                        JsonFields.number(usage.path("completion_tokens"))
+                )
+        );
     }
 
     @Override

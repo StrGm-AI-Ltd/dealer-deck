@@ -58,7 +58,10 @@ public final class ProviderChatStream implements AutoCloseable {
         try {
             event = events.nextEvent();
         } catch (IOException exception) {
-            throw new ProviderStreamFailedException(providerLabel + "'s stream broke off", exception);
+            throw new ProviderStreamFailedException(
+                    providerLabel + "'s stream broke off",
+                    exception
+            );
         }
         if (event == null) {
             return null;
@@ -81,7 +84,12 @@ public final class ProviderChatStream implements AutoCloseable {
                 .sum();
         final var kind = chunks.stream().anyMatch(chunk -> chunk.path("error").isObject()) ? ERROR : CHUNK;
         final var text = chunks.stream().anyMatch(chunk -> chunk.has(MODEL_FIELD)) ? withServedModelName(event.text()) : event.text();
-        return new ProviderChatEvent(text, kind, mapNullable(usageChunk, chunk -> providerUsage(chunk.path("usage"))), contentChars);
+        return new ProviderChatEvent(
+                text,
+                kind,
+                mapNullable(usageChunk, chunk -> providerUsage(chunk.path("usage"))),
+                contentChars
+        );
     }
 
     /** The event's text, each chunk that names a model naming the served one instead; its other lines as they were. */
@@ -108,8 +116,11 @@ public final class ProviderChatStream implements AutoCloseable {
     }
 
     private static ProviderUsage providerUsage(final JsonNode usage) {
-        return new ProviderUsage(JsonFields.number(usage.path("prompt_tokens")), JsonFields.number(usage.path("prompt_tokens_details").path("cached_tokens")),
-                JsonFields.number(usage.path("completion_tokens")));
+        return new ProviderUsage(
+                JsonFields.number(usage.path("prompt_tokens")),
+                JsonFields.number(usage.path("prompt_tokens_details").path("cached_tokens")),
+                JsonFields.number(usage.path("completion_tokens"))
+        );
     }
 
     @Override

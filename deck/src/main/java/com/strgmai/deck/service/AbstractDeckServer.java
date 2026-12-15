@@ -145,7 +145,10 @@ public abstract class AbstractDeckServer implements DeckServer {
     /** The most recent leases ({@code deck.recent-leases}), oldest first, for {@link #state()}. */
     protected List<LeaseSnapshot> recentLeases() {
         final var allLeases = allLeases();
-        return allLeases.subList(max(0, allLeases.size() - properties.recentLeases()), allLeases.size());
+        return allLeases.subList(
+                max(0, allLeases.size() - properties.recentLeases()),
+                allLeases.size()
+        );
     }
 
     /**

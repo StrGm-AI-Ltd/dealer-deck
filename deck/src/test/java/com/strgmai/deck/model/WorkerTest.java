@@ -15,8 +15,13 @@ import org.junit.jupiter.api.Test;
 
 /** A worker: which instances it takes and could hold, and its name and id. */
 class WorkerTest {
-    private static final WorkerId BOARD_1 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1"));
-    private static final Map<Engine, Path> LLAMA_CPP_KEY = Map.of(LLAMA_CPP, Path.of("/etc/deck/llama-cpp.key"));
+    private static final WorkerId BOARD_1 = new WorkerId(
+            UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1")
+    );
+    private static final Map<Engine, Path> LLAMA_CPP_KEY = Map.of(
+            LLAMA_CPP,
+            Path.of("/etc/deck/llama-cpp.key")
+    );
 
     @Test
     void onlyAnActiveWorkerWithTheEngineTakesNewInstances() {
@@ -47,7 +52,14 @@ class WorkerTest {
             final LifecycleState state,
             final Map<Engine, Path> inferenceKeyFiles
     ) {
-        return new Worker(BOARD_1, new WorkerName("board-1"), URI.create("http://192.0.2.11:8083"), Path.of("/etc/deck/board-1.key"),
-                gib(1), state, inferenceKeyFiles);
+        return new Worker(
+                BOARD_1,
+                new WorkerName("board-1"),
+                URI.create("http://192.0.2.11:8083"),
+                Path.of("/etc/deck/board-1.key"),
+                gib(1),
+                state,
+                inferenceKeyFiles
+        );
     }
 }

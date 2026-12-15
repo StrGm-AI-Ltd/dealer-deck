@@ -71,14 +71,24 @@ class StubServerTest {
     private final StubServer server = stub(1.0, 60);
 
     private StubServer stub(final double timeFactor, final int loadingWaitSeconds) {
-        return new StubServer(new DeckProperties(new ServerName("stub"), "deck-key", 30), new StubProperties(timeFactor, loadingWaitSeconds, POLL_MILLIS),
-                modelProfileRepository, JSON, pauses::add);
+        return new StubServer(
+                new DeckProperties(new ServerName("stub"), "deck-key", 30),
+                new StubProperties(timeFactor, loadingWaitSeconds, POLL_MILLIS),
+                modelProfileRepository,
+                JSON,
+                pauses::add
+        );
     }
 
     /** A stub whose database offers {@code profiles}. */
     private StubServer stubOffering(final List<ModelProfile> profiles) {
-        return new StubServer(new DeckProperties(new ServerName("stub"), "deck-key", 30), new StubProperties(1.0, 60, POLL_MILLIS),
-                repositoryOffering(profiles), JSON, pauses::add);
+        return new StubServer(
+                new DeckProperties(new ServerName("stub"), "deck-key", 30),
+                new StubProperties(1.0, 60, POLL_MILLIS),
+                repositoryOffering(profiles),
+                JSON,
+                pauses::add
+        );
     }
 
     private static OfferedProfile offeredProfile(
@@ -97,7 +107,16 @@ class StubServerTest {
             final Duration loadingTime
     ) {
         final var modelName = new ModelName("stub/" + profileId);
-        return new ModelProfile(profileId, modelName, contextWindow, loadingTime, null, modelName, TokenPrices.NONE, null);
+        return new ModelProfile(
+                profileId,
+                modelName,
+                contextWindow,
+                loadingTime,
+                null,
+                modelName,
+                TokenPrices.NONE,
+                null
+        );
     }
 
     private static ModelProfileRepository repositoryOffering(final List<ModelProfile> profiles) {
@@ -122,8 +141,10 @@ class StubServerTest {
             final int maxTokens,
             final boolean includeUsage
     ) {
-        return ChatRequest.parse("{\"stream\": true, \"max_tokens\": " + maxTokens + ", \"stream_options\": {\"include_usage\": " + includeUsage
-                + "}, \"messages\": [{\"role\": \"user\", \"content\": \"" + "x".repeat(promptChars) + "\"}]}", JSON);
+        return ChatRequest.parse(
+                "{\"stream\": true, \"max_tokens\": " + maxTokens + ", \"stream_options\": {\"include_usage\": " + includeUsage + "}, \"messages\": [{\"role\": \"user\", \"content\": \"" + "x".repeat(promptChars) + "\"}]}",
+                JSON
+        );
     }
 
     private String complete(
@@ -152,7 +173,9 @@ class StubServerTest {
         assertThat(profiles.serverName()).isEqualTo(new ServerName("stub"));
         assertThat(profiles.implementation()).isEqualTo(STUB);
         // by name, as the database lists them
-        assertThat(profiles.profiles()).extracting(OfferedProfile::id).containsExactly(LARGE, SMALL_A, SMALL_B);
+        assertThat(profiles.profiles())
+                .extracting(OfferedProfile::id)
+                .containsExactly(LARGE, SMALL_A, SMALL_B);
         final var smallA = offeredProfile(server, SMALL_A);
         assertThat(smallA.leaseReductions()).containsExactly(new LeaseReduction(LARGE, 1));
         assertThat(smallA.readiness()).isEqualTo(LOADED);
@@ -161,7 +184,8 @@ class StubServerTest {
         assertThat(smallA.maxLeases()).isEqualTo(1);
         assertThat(smallA.loadingTimeMs()).isEqualTo(3000);
         final var large = offeredProfile(server, LARGE);
-        assertThat(large.leaseReductions()).containsExactly(new LeaseReduction(SMALL_A, 1), new LeaseReduction(SMALL_B, 1));
+        assertThat(large.leaseReductions())
+                .containsExactly(new LeaseReduction(SMALL_A, 1), new LeaseReduction(SMALL_B, 1));
         assertThat(large.readiness()).isEqualTo(UNLOADED);
         assertThat(large.contextWindow()).isEqualTo(131072);
     }
@@ -169,14 +193,19 @@ class StubServerTest {
     @Test
     void onlyTheProfilesOnOfferAreOfferedAndLeased() {
         final var stub = stubOffering(List.of(stubProfile(SMALL_A, 32768, Duration.ofSeconds(3))));
-        assertThat(stub.modelProfiles().profiles()).extracting(OfferedProfile::id).containsExactly(SMALL_A);
+        assertThat(stub.modelProfiles().profiles())
+                .extracting(OfferedProfile::id)
+                .containsExactly(SMALL_A);
         assertThat(offeredProfile(stub, SMALL_A).leaseReductions()).isEmpty();
-        assertThatThrownBy(() -> stub.acquireLease(LARGE, new SessionRef("agent-a/s-1"))).isInstanceOf(UnknownProfileException.class);
+        assertThatThrownBy(() -> stub.acquireLease(LARGE, new SessionRef("agent-a/s-1")))
+                .isInstanceOf(UnknownProfileException.class);
     }
 
     @Test
     void aProfileWhoseHardwareTheStubDoesntSimulateIsAnError() {
-        final var stub = stubOffering(List.of(stubProfile(new ModelProfileId("medium"), 65536, Duration.ofSeconds(4))));
+        final var stub = stubOffering(
+                List.of(stubProfile(new ModelProfileId("medium"), 65536, Duration.ofSeconds(4)))
+        );
         assertThatThrownBy(stub::modelProfiles)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("medium");
@@ -184,8 +213,16 @@ class StubServerTest {
 
     @Test
     void aProfileWithoutALoadStepLoadsAtOnce() {
-        final var largeWithoutLoad = new ModelProfile(LARGE, new ModelName("stub/large"), 131072, null, null, new ModelName("stub/large"),
-                TokenPrices.NONE, null);
+        final var largeWithoutLoad = new ModelProfile(
+                LARGE,
+                new ModelName("stub/large"),
+                131072,
+                null,
+                null,
+                new ModelName("stub/large"),
+                TokenPrices.NONE,
+                null
+        );
         final var stub = stubOffering(List.of(largeWithoutLoad));
         assertThat(offeredProfile(stub, LARGE).loadingTimeMs()).isNull();
         final var leaseId = stub.acquireLease(LARGE, new SessionRef("agent-a/s-1")).lease().id();
@@ -196,14 +233,29 @@ class StubServerTest {
     @Test
     void aLeaseCostsItsProfilesPricesAndTheSpendAddsThemUp() throws IOException {
         final var prices = new TokenPrices(1.0, 0, 2.0);
-        final var pricedSmallA = new ModelProfile(SMALL_A, new ModelName("stub/small-a"), 32768, Duration.ofSeconds(3), null,
-                new ModelName("stub/small-a"), prices, null);
+        final var pricedSmallA = new ModelProfile(
+                SMALL_A,
+                new ModelName("stub/small-a"),
+                32768,
+                Duration.ofSeconds(3),
+                null,
+                new ModelName("stub/small-a"),
+                prices,
+                null
+        );
         final var stub = stubOffering(List.of(pricedSmallA));
         assertThat(offeredProfile(stub, SMALL_A).prices().outputPerMTok()).isEqualTo(2.0);
         final var leaseId = stub.acquireLease(SMALL_A, new SessionRef("agent-a/s-1")).lease().id();
         complete(stub, leaseId, chatRequest(400, 10, false));
         final var usage = stub.lease(leaseId).usage();
-        assertThat(stub.state().spendUsd()).isEqualTo(prices.costUsd(usage.promptTokens(), usage.cachedTokens(), usage.completionTokens()))
+        assertThat(stub.state().spendUsd())
+                .isEqualTo(
+                        prices.costUsd(
+                                usage.promptTokens(),
+                                usage.cachedTokens(),
+                                usage.completionTokens()
+                        )
+                )
                 .isPositive();
     }
 
@@ -220,7 +272,11 @@ class StubServerTest {
         final var leaseId = lease(SMALL_A, "agent-a/s-1");
         assertThat(server.lease(leaseId).state()).isEqualTo(READY);
         assertThat(offeredProfile(server, SMALL_A).activeLeases()).isEqualTo(1);
-        assertThat(server.state().workers()).containsExactly(new Worker("w1", "small-a", LEASED), new Worker("w2", "small-b", IDLE));
+        assertThat(server.state().workers())
+                .containsExactly(
+                        new Worker("w1", "small-a", LEASED),
+                        new Worker("w2", "small-b", IDLE)
+                );
         assertThat(server.state().spendUsd()).isZero();
     }
 
@@ -251,7 +307,8 @@ class StubServerTest {
 
     @Test
     void anUnknownProfileIsRefused() {
-        assertThatThrownBy(() -> lease(new ModelProfileId("none"), "agent-a/s-1")).isInstanceOf(UnknownProfileException.class);
+        assertThatThrownBy(() -> lease(new ModelProfileId("none"), "agent-a/s-1"))
+                .isInstanceOf(UnknownProfileException.class);
     }
 
     /** A lease on an unloaded profile loads it onto its workers, then becomes ready; the profiles they held are unloaded. */
@@ -267,13 +324,28 @@ class StubServerTest {
                 });
         final var leaseId = gatedStub.acquireLease(LARGE, new SessionRef("vip/v-1")).lease().id();
         assertThat(gatedStub.lease(leaseId).state()).isEqualTo(LeaseState.LOADING);
-        assertThat(gatedStub.state().workers()).extracting(Worker::state).containsOnly(WorkerState.LOADING);
-        assertThat(gatedStub.state().workers()).extracting(Worker::loadedProfile).containsOnly("loading large");
+        assertThat(gatedStub.state().workers())
+                .extracting(Worker::state)
+                .containsOnly(WorkerState.LOADING);
+        assertThat(gatedStub.state().workers())
+                .extracting(Worker::loadedProfile)
+                .containsOnly("loading large");
         loadGate.countDown();
-        await().atMost(Duration.ofSeconds(2)).untilAsserted(() -> assertThat(gatedStub.lease(leaseId).state()).isEqualTo(READY));
-        assertThat(gatedStub.state().workers()).containsExactly(new Worker("w1", "large", LEASED), new Worker("w2", "large", LEASED));
-        assertThat(gatedStub.modelProfiles().profiles()).extracting(OfferedProfile::id, OfferedProfile::readiness)
-                .containsExactly(tuple(LARGE, LOADED), tuple(SMALL_A, UNLOADED), tuple(SMALL_B, UNLOADED));
+        await()
+                .atMost(Duration.ofSeconds(2))
+                .untilAsserted(() -> assertThat(gatedStub.lease(leaseId).state()).isEqualTo(READY));
+        assertThat(gatedStub.state().workers())
+                .containsExactly(
+                        new Worker("w1", "large", LEASED),
+                        new Worker("w2", "large", LEASED)
+                );
+        assertThat(gatedStub.modelProfiles().profiles())
+                .extracting(OfferedProfile::id, OfferedProfile::readiness)
+                .containsExactly(
+                        tuple(LARGE, LOADED),
+                        tuple(SMALL_A, UNLOADED),
+                        tuple(SMALL_B, UNLOADED)
+                );
         assertThat(pauses).contains(LARGE_LOAD_MILLIS);
     }
 
@@ -292,8 +364,12 @@ class StubServerTest {
                 });
         final var leaseId = gatedStub.acquireLease(LARGE, new SessionRef("vip/v-1")).lease().id();
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            final var completion = executor.submit(() -> complete(gatedStub, leaseId, chatRequest(40, 3, false)));
-            await().atMost(Duration.ofSeconds(2)).untilAsserted(() -> assertThat(pauses).contains((long) POLL_MILLIS));
+            final var completion = executor.submit(
+                    () -> complete(gatedStub, leaseId, chatRequest(40, 3, false))
+            );
+            await()
+                    .atMost(Duration.ofSeconds(2))
+                    .untilAsserted(() -> assertThat(pauses).contains((long) POLL_MILLIS));
             assertThat(completion.isDone()).isFalse();
             loadGate.countDown();
             assertThat(contentChunks(completion.get())).isEqualTo(3);
@@ -311,8 +387,11 @@ class StubServerTest {
                         awaitQuietly(loadGate);
                     }
                 });
-        final var leaseId = impatientStub.acquireLease(LARGE, new SessionRef("vip/v-1")).lease().id();
-        assertThat(contentChunks(complete(impatientStub, leaseId, chatRequest(40, 2, false)))).isEqualTo(2);
+        final var leaseId = impatientStub.acquireLease(LARGE, new SessionRef("vip/v-1"))
+                .lease()
+                .id();
+        assertThat(contentChunks(complete(impatientStub, leaseId, chatRequest(40, 2, false))))
+                .isEqualTo(2);
         assertThat(pauses).doesNotContain((long) POLL_MILLIS);
         loadGate.countDown();
     }
@@ -322,8 +401,11 @@ class StubServerTest {
         final var leaseId = lease(SMALL_A, "agent-a/s-1");
         final var completion = complete(server, leaseId, chatRequest(400, 5, true));
         assertThat(contentChunks(completion)).isEqualTo(5);
-        assertThat(completion).contains("\"role\":\"assistant\",\"content\":\"Here \"").contains("\"finish_reason\":\"stop\"")
-                .contains("\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":5").endsWith("data: [DONE]\n\n");
+        assertThat(completion)
+                .contains("\"role\":\"assistant\",\"content\":\"Here \"")
+                .contains("\"finish_reason\":\"stop\"")
+                .contains("\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":5")
+                .endsWith("data: [DONE]\n\n");
         assertThat(server.lease(leaseId).usage()).isEqualTo(new TokenUsage(100, 0, 5, false));
     }
 

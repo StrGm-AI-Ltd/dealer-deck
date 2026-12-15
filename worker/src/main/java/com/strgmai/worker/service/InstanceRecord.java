@@ -93,7 +93,14 @@ final class InstanceRecord {
 
     /** The instance as it is now; {@code host} is where it listens, which its address names while it's running. */
     InstanceSnapshot snapshot(final IpAddress host) {
-        return new InstanceSnapshot(id, request, state, state == RUNNING ? InferenceServerAddress.of(host, port) : null, failure, createdAt);
+        return new InstanceSnapshot(
+                id,
+                request,
+                state,
+                state == RUNNING ? InferenceServerAddress.of(host, port) : null,
+                failure,
+                createdAt
+        );
     }
 
     /** The instance as the worker keeps it between runs. */

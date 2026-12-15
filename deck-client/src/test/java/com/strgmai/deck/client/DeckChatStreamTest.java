@@ -16,10 +16,8 @@ import tools.jackson.databind.json.JsonMapper;
 class DeckChatStreamTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String CONTENT = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"}}]}\n\n";
-    private static final String USAGE_ONLY = "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3,"
-            + "\"prompt_tokens_details\":{\"cached_tokens\":4}}}\n\n";
-    private static final String CONTENT_WITH_USAGE = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"}}],"
-            + "\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":1}}\n\n";
+    private static final String USAGE_ONLY = "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3," + "\"prompt_tokens_details\":{\"cached_tokens\":4}}}\n\n";
+    private static final String CONTENT_WITH_USAGE = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"}}]," + "\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":1}}\n\n";
     private static final String ERROR = "data: {\"error\":{\"message\":\"Provider nebius's stream broke off\",\"type\":\"upstream_error\"}}\n\n";
     private static final String DONE = "data: [DONE]\n\n";
 

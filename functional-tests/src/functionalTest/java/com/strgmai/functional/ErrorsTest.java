@@ -47,7 +47,12 @@ class ErrorsTest extends FunctionalTest {
     /** A failure within the first keep-alive interval is still an error status, with the provider's own body. */
     @Test
     void theProvidersRateLimitReachesTheClientAsA429() throws Exception {
-        ProviderStubs.answersWith(STREAM_MODEL, 429, "{\"error\":{\"message\":\"Rate limit reached\",\"type\":\"rate_limit\"}}", "7");
+        ProviderStubs.answersWith(
+                STREAM_MODEL,
+                429,
+                "{\"error\":{\"message\":\"Rate limit reached\",\"type\":\"rate_limit\"}}",
+                "7"
+        );
         try (var chat = Chats.open(AGENT_A_KEY, newSessionId(), STREAM_PROFILE, false, 50)) {
             assertThat(chat.status()).isEqualTo(429);
             assertThat(errorType(chat)).isEqualTo("rate_limit");
@@ -62,7 +67,9 @@ class ErrorsTest extends FunctionalTest {
             final var error = errorOf(chat);
             assertThat(error.path("type").asString()).isEqualTo("upstream_error");
             // a refused connection has no message of its own: it's named instead of reading "null"
-            assertThat(error.path("message").asString()).startsWith("Provider fake unreachable: ").doesNotEndWith("null");
+            assertThat(error.path("message").asString())
+                    .startsWith("Provider fake unreachable: ")
+                    .doesNotEndWith("null");
         }
     }
 
@@ -74,7 +81,9 @@ class ErrorsTest extends FunctionalTest {
     void aProviderStreamThatBreaksBeforeItsFirstEventIsA502() throws Exception {
         ProviderStubs.trickles(STREAM_MODEL, Duration.ofSeconds(10));
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            final var chatResponse = executor.submit(() -> Chats.open(AGENT_A_KEY, newSessionId(), STREAM_PROFILE, false, 50));
+            final var chatResponse = executor.submit(
+                    () -> Chats.open(AGENT_A_KEY, newSessionId(), STREAM_PROFILE, false, 50)
+            );
             Thread.sleep(BREAK_AFTER.toMillis());
             STACK.providerProxy().disable();
             try (var chat = chatResponse.get()) {

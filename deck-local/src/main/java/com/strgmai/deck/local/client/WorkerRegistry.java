@@ -52,7 +52,10 @@ public class WorkerRegistry implements WorkerPrograms {
     private final Map<WorkerId, CachedClient> clients = new ConcurrentHashMap<>();
 
     public WorkerRegistry(final LocalProperties properties) {
-        this.timeouts = new WorkerTimeouts(properties.workerConnectTimeout(), properties.workerReadTimeout());
+        this.timeouts = new WorkerTimeouts(
+                properties.workerConnectTimeout(),
+                properties.workerReadTimeout()
+        );
     }
 
     @Override
@@ -61,7 +64,11 @@ public class WorkerRegistry implements WorkerPrograms {
             return call(worker, WorkerClient::inferenceServerInstances);
         } catch (UnknownInferenceServerException exception) {
             // a 404 means an unknown instance only for a call that names one: for the list, the worker isn't working
-            throw new WorkerUnavailableException(worker.name(), "its program has no list of inference servers", exception);
+            throw new WorkerUnavailableException(
+                    worker.name(),
+                    "its program has no list of inference servers",
+                    exception
+            );
         }
     }
 
@@ -71,7 +78,9 @@ public class WorkerRegistry implements WorkerPrograms {
             final ModelInstanceId instanceId
     ) {
         try {
-            return Optional.of(call(worker, workerClient -> workerClient.inferenceServerInstance(instanceId)));
+            return Optional.of(
+                    call(worker, workerClient -> workerClient.inferenceServerInstance(instanceId))
+            );
         } catch (UnknownInferenceServerException exception) {
             // the expected answer for an instance the worker doesn't run, or no longer runs
             return Optional.empty();
@@ -84,7 +93,10 @@ public class WorkerRegistry implements WorkerPrograms {
             final ModelInstanceId instanceId,
             final InferenceServerStartRequest startRequest
     ) {
-        return call(worker, workerClient -> workerClient.startInferenceServerInstance(instanceId, startRequest));
+        return call(
+                worker,
+                workerClient -> workerClient.startInferenceServerInstance(instanceId, startRequest)
+        );
     }
 
     @Override
@@ -93,7 +105,11 @@ public class WorkerRegistry implements WorkerPrograms {
             call(worker, workerClient -> workerClient.stopInferenceServerInstance(instanceId));
         } catch (UnknownInferenceServerException exception) {
             // already gone: what a stop asks for
-            log.debug("Worker {} runs no inference server for instance {} any more", worker.name(), instanceId);
+            log.debug(
+                    "Worker {} runs no inference server for instance {} any more",
+                    worker.name(),
+                    instanceId
+            );
         }
     }
 
@@ -104,7 +120,11 @@ public class WorkerRegistry implements WorkerPrograms {
         } catch (UnknownInferenceServerException exception) {
             throw exception;
         } catch (WorkerConnectionException | WorkerContractException | WorkerResponseException exception) {
-            throw new WorkerUnavailableException(worker.name(), String.valueOf(exception.getMessage()), exception);
+            throw new WorkerUnavailableException(
+                    worker.name(),
+                    String.valueOf(exception.getMessage()),
+                    exception
+            );
         }
     }
 
@@ -117,7 +137,14 @@ public class WorkerRegistry implements WorkerPrograms {
 
     private CachedClient newClient(final Worker worker, final String workerKey) {
         log.debug("Worker {}'s program is at {}", worker.name(), worker.address());
-        return new CachedClient(worker.address(), workerKey, new WorkerClient(new WorkerEndpoint(worker.address().toString(), workerKey), timeouts));
+        return new CachedClient(
+                worker.address(),
+                workerKey,
+                new WorkerClient(
+                        new WorkerEndpoint(worker.address().toString(), workerKey),
+                        timeouts
+                )
+        );
     }
 
     /** The worker's key, read from its key file each time, so a replaced key takes effect at the next call. */
@@ -126,7 +153,11 @@ public class WorkerRegistry implements WorkerPrograms {
         try {
             workerKey = Files.readString(worker.keyFile()).strip();
         } catch (IOException exception) {
-            throw new WorkerUnavailableException(worker.name(), "its key file " + worker.keyFile() + " can't be read", exception);
+            throw new WorkerUnavailableException(
+                    worker.name(),
+                    "its key file " + worker.keyFile() + " can't be read",
+                    exception
+            );
         }
         if (workerKey.isEmpty()) {
             throw new WorkerUnavailableException(

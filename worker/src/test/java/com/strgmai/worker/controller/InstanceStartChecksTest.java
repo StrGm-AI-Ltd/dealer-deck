@@ -33,7 +33,12 @@ class InstanceStartChecksTest {
         final var instanceStart = splitMain();
 
         assertThat(InstanceStartChecks.checked(instanceStart)).isSameAs(instanceStart);
-        assertThat(InstanceStartChecks.checked(new InstanceStart(HELPER, QWEN).share(1.0).helpers(null))).isNotNull();
+        assertThat(
+                InstanceStartChecks.checked(
+                        new InstanceStart(HELPER, QWEN).share(1.0).helpers(null)
+                )
+        )
+                .isNotNull();
     }
 
     @Test
@@ -44,6 +49,17 @@ class InstanceStartChecksTest {
         assertRefused(splitMain().share(0.0), "share");
         assertRefused(splitMain().share(1.01), "share");
         assertRefused(splitMain().helpers(List.of(new InstanceHelper().share(0.45))), "helpers");
-        assertRefused(splitMain().helpers(List.of(new InstanceHelper(new InferenceServerAddress("10.0.0.2:50100"), 0.0))), "helpers");
+        assertRefused(
+                splitMain()
+                        .helpers(
+                                List.of(
+                                        new InstanceHelper(
+                                                new InferenceServerAddress("10.0.0.2:50100"),
+                                                0.0
+                                        )
+                                )
+                        ),
+                "helpers"
+        );
     }
 }

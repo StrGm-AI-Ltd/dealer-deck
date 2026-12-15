@@ -65,7 +65,11 @@ public class ProviderClient {
                     throw providerError(providerResponse);
                 })
                 .build();
-        this.providerChatApi = HttpServiceProxyFactory.builderFor(RestClientAdapter.create(restClient)).build().createClient(ProviderChatApi.class);
+        this.providerChatApi = HttpServiceProxyFactory.builderFor(
+                RestClientAdapter.create(restClient)
+        )
+                .build()
+                .createClient(ProviderChatApi.class);
     }
 
     /**
@@ -83,9 +87,17 @@ public class ProviderClient {
         providerRequest.put("stream", true);
         providerRequest.putObject("stream_options").put("include_usage", true);
         try {
-            final var events = providerChatApi.openChatStream(providerAuthorization, providerRequest.toString());
+            final var events = providerChatApi.openChatStream(
+                    providerAuthorization,
+                    providerRequest.toString()
+            );
             // an empty body is a stream that ended at once, before the completion did
-            return new ProviderChatStream(events == null ? InputStream.nullInputStream() : events, mapper, providerLabel, profile.modelName());
+            return new ProviderChatStream(
+                    events == null ? InputStream.nullInputStream() : events,
+                    mapper,
+                    providerLabel,
+                    profile.modelName()
+            );
         } catch (ResourceAccessException exception) {
             // the connection failure's own message, not the wrapper's; a refused connection's has none, so its name
             final var cause = exception.getCause();
@@ -106,7 +118,12 @@ public class ProviderClient {
         } catch (IOException exception) {
             return new ProviderErrorException(UNREADABLE, message, "", null, exception);
         }
-        return new ProviderErrorException(reason(providerStatus), message, providerErrorBody, providerResponse.getHeaders().getFirst("Retry-After"));
+        return new ProviderErrorException(
+                reason(providerStatus),
+                message,
+                providerErrorBody,
+                providerResponse.getHeaders().getFirst("Retry-After")
+        );
     }
 
     /** What the provider's error status means: retry later, a rejected credential, a rejected request, or anything else. */

@@ -14,7 +14,9 @@ import org.junit.jupiter.api.Test;
 class DatabaseMigrationsTest {
     private static final DeploymentMigrationsProperties TEST_DEPLOYMENT =
             new DeploymentMigrationsProperties(List.of("classpath:db/test-deployment"));
-    private static final DeploymentMigrationsProperties NO_DEPLOYMENT = new DeploymentMigrationsProperties(List.of());
+    private static final DeploymentMigrationsProperties NO_DEPLOYMENT = new DeploymentMigrationsProperties(
+            List.of()
+    );
     /** A migration of DECK's that comes after the deployment's have run, in a location of its own. */
     private static final String LATER_MIGRATION = "classpath:db/test-later-migration";
     /** The later migration's version: after any of DECK's own. */

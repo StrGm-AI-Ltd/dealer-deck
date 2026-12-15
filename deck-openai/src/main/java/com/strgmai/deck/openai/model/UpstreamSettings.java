@@ -17,9 +17,14 @@ public record UpstreamSettings(ServerType serverType, String provider, URI baseU
     /** The upstream in {@code settings}; throws if they have none, since this server can't run without one. */
     public static UpstreamSettings of(final DeckSettings settings) {
         if (settings.upstreamProvider() == null || settings.upstreamBaseUrl() == null) {
-            throw new IllegalStateException("An OpenAI-compatible DECK server sends its requests to the provider in its settings. "
-                    + "Set upstream_provider and upstream_base_url in deck_settings with a deployment migration");
+            throw new IllegalStateException(
+                    "An OpenAI-compatible DECK server sends its requests to the provider in its settings. " + "Set upstream_provider and upstream_base_url in deck_settings with a deployment migration"
+            );
         }
-        return new UpstreamSettings(settings.serverType(), settings.upstreamProvider(), settings.upstreamBaseUrl());
+        return new UpstreamSettings(
+                settings.serverType(),
+                settings.upstreamProvider(),
+                settings.upstreamBaseUrl()
+        );
     }
 }

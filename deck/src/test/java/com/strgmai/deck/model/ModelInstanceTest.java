@@ -16,9 +16,15 @@ import org.junit.jupiter.api.Test;
 
 /** A model instance keeps its parts in one order, whatever order they're given in. */
 class ModelInstanceTest {
-    private static final WorkerId BOARD_1 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1"));
-    private static final WorkerId BOARD_2 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2"));
-    private static final WorkerId BOARD_3 = new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f3"));
+    private static final WorkerId BOARD_1 = new WorkerId(
+            UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1")
+    );
+    private static final WorkerId BOARD_2 = new WorkerId(
+            UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2")
+    );
+    private static final WorkerId BOARD_3 = new WorkerId(
+            UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f3")
+    );
 
     @Test
     void theMainPartComesFirstThenTheHelpersByShareThenByWorker() {
@@ -37,9 +43,12 @@ class ModelInstanceTest {
                 new Share(0.2)
         );
 
-        final var instance = instanceWith(List.of(secondOfEqualHelpers, largerHelper, firstOfEqualHelpers, main));
+        final var instance = instanceWith(
+                List.of(secondOfEqualHelpers, largerHelper, firstOfEqualHelpers, main)
+        );
 
-        assertThat(instance.parts()).containsExactly(main, largerHelper, firstOfEqualHelpers, secondOfEqualHelpers);
+        assertThat(instance.parts())
+                .containsExactly(main, largerHelper, firstOfEqualHelpers, secondOfEqualHelpers);
     }
 
     private static ModelInstance instanceWith(final List<ModelInstancePart> parts) {

@@ -79,9 +79,23 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
     }
 
     private OfferedProfile offeredProfile(final ModelProfile profile) {
-        return new OfferedProfile(profile.id(), profile.modelName(), upstreamSettings.provider(), profile.contextWindow(), null,
-                LOADED, mapNullable(profile.loadingTime(), loadingTime -> toIntExact(loadingTime.toMillis())), List.of(),
-                Prices.of(profile.prices()), profile.maxConcurrency(), activeLeaseIds(profile.id()).size(), List.of());
+        return new OfferedProfile(
+                profile.id(),
+                profile.modelName(),
+                upstreamSettings.provider(),
+                profile.contextWindow(),
+                null,
+                LOADED,
+                mapNullable(
+                        profile.loadingTime(),
+                        loadingTime -> toIntExact(loadingTime.toMillis())
+                ),
+                List.of(),
+                Prices.of(profile.prices()),
+                profile.maxConcurrency(),
+                activeLeaseIds(profile.id()).size(),
+                List.of()
+        );
     }
 
     /** What DEALER is told this server is: its type in its settings. */
@@ -101,8 +115,10 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
     protected LeaseRecord grantLease(final ModelProfile profile, final SessionRef sessionRef) {
         final var activeLeaseIds = activeLeaseIds(profile.id());
         if (concurrencyInUse(profile, activeLeaseIds.size())) {
-            throw new LeaseConflictException("The instance budget of " + profile.id() + " (" + profile.maxConcurrency() + ") is in use",
-                    activeLeaseIds);
+            throw new LeaseConflictException(
+                    "The instance budget of " + profile.id() + " (" + profile.maxConcurrency() + ") is in use",
+                    activeLeaseIds
+            );
         }
         return registerLease(profile, sessionRef, READY);
     }
@@ -117,8 +133,15 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
 
     @Override
     public ServerState state() {
-        return new ServerState(properties.serverName(), implementation(), upstreamSettings.provider(), profiles(),
-                recentLeases(), List.of(), spendUsd());
+        return new ServerState(
+                properties.serverName(),
+                implementation(),
+                upstreamSettings.provider(),
+                profiles(),
+                recentLeases(),
+                List.of(),
+                spendUsd()
+        );
     }
 
     @Override
@@ -131,7 +154,11 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
             throw new ProviderCredentialMissingException();
         }
         final var leaseRecord = activeLeaseRecord(leaseId);
-        final var providerEvents = providerClient.openChatStream(providerAuthorization, leaseRecord.profile(), chatRequest);
+        final var providerEvents = providerClient.openChatStream(
+                providerAuthorization,
+                leaseRecord.profile(),
+                chatRequest
+        );
         final var promptTokens = TokenEstimates.fromChars(chatRequest.promptChars());
         // A provider stream that breaks off, or ends before the completion does, is a 502 before DECK has sent an
         // event; after that, the status is sent, so it becomes an error event, and the stream ends without [DONE] (#116)
@@ -145,7 +172,13 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
                 while ((event = providerEvents.nextEvent()) != null) {
                     if (event.usage() != null) {
                         sawUsage = true;
-                        addUsage(leaseRecord, event.usage().promptTokens(), event.usage().cachedTokens(), event.usage().completionTokens(), false);
+                        addUsage(
+                                leaseRecord,
+                                event.usage().promptTokens(),
+                                event.usage().cachedTokens(),
+                                event.usage().completionTokens(),
+                                false
+                        );
                     }
                     completionChars += event.contentChars();
                     out.write(event.text().getBytes(UTF_8));
@@ -156,19 +189,30 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
                     }
                 }
                 if (!completionEnded) {
-                    throw new ProviderStreamFailedException("Provider " + upstreamSettings.provider() + "'s stream ended before the completion did");
+                    throw new ProviderStreamFailedException(
+                            "Provider " + upstreamSettings.provider() + "'s stream ended before the completion did"
+                    );
                 }
             } catch (ProviderStreamFailedException exception) {
                 if (!sentEvent) {
                     throw exception;
                 }
-                out.write(DeckApiMapper.errorEvent(mapper, exception.getMessage(), "upstream_error").getBytes(UTF_8));
+                out.write(
+                        DeckApiMapper.errorEvent(mapper, exception.getMessage(), "upstream_error")
+                                .getBytes(UTF_8)
+                );
                 out.flush();
             } finally {
                 // no flush here: each event is flushed as it's written, and a flush with nothing sent would commit an
                 // empty 200 before a failure's 502 could replace it
                 if (!sawUsage) {
-                    addUsage(leaseRecord, promptTokens, 0, TokenEstimates.fromChars(completionChars), true);
+                    addUsage(
+                            leaseRecord,
+                            promptTokens,
+                            0,
+                            TokenEstimates.fromChars(completionChars),
+                            true
+                    );
                 }
             }
         };

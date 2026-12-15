@@ -38,10 +38,22 @@ public class WorkerStatusService {
                 .sum();
         final var freeOnTheGpu = max(0, gpu.memoryBytes() - usedMemoryBytes);
         final var freeMemoryBytes = gpu.memInfoFile() == null ? freeOnTheGpu : min(freeOnTheGpu, availableBytes(gpu.memInfoFile()));
-        log.debug("Free memory: {} bytes of {} ({} in use on the GPU, {} free by its counters)", freeMemoryBytes, gpu.memoryBytes(),
-                usedMemoryBytes, freeOnTheGpu);
-        return new WorkerResources(gpu.memoryBytes(), freeMemoryBytes, gpu.memoryBandwidthBytesPerSecond(), gpu.fp16Teraflops(),
-                properties.link().address(), properties.link().bytesPerSecond(), properties.storageReadBytesPerSecond());
+        log.debug(
+                "Free memory: {} bytes of {} ({} in use on the GPU, {} free by its counters)",
+                freeMemoryBytes,
+                gpu.memoryBytes(),
+                usedMemoryBytes,
+                freeOnTheGpu
+        );
+        return new WorkerResources(
+                gpu.memoryBytes(),
+                freeMemoryBytes,
+                gpu.memoryBandwidthBytesPerSecond(),
+                gpu.fp16Teraflops(),
+                properties.link().address(),
+                properties.link().bytesPerSecond(),
+                properties.storageReadBytesPerSecond()
+        );
     }
 
     /** A count of bytes, as a file such as amdgpu's {@code mem_info_gtt_used} holds it. */
@@ -49,7 +61,10 @@ public class WorkerStatusService {
         try {
             return parseLong(Files.readString(file).strip());
         } catch (IOException exception) {
-            throw new UncheckedIOException("The GPU's memory in use can't be read from " + file, exception);
+            throw new UncheckedIOException(
+                    "The GPU's memory in use can't be read from " + file,
+                    exception
+            );
         }
     }
 
@@ -62,7 +77,10 @@ public class WorkerStatusService {
                     .findFirst()
                     .orElseThrow(() -> new IllegalStateException(memInfoFile + " has no " + MEMORY_AVAILABLE + " line"));
         } catch (IOException exception) {
-            throw new UncheckedIOException("The system's available memory can't be read from " + memInfoFile, exception);
+            throw new UncheckedIOException(
+                    "The system's available memory can't be read from " + memInfoFile,
+                    exception
+            );
         }
     }
 }

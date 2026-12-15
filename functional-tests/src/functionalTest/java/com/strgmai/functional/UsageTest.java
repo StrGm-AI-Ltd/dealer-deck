@@ -37,7 +37,8 @@ class UsageTest extends FunctionalTest {
             assertThat(usageChunks).hasSize(1);
             final var usage = usageChunks.getFirst().json().path("usage");
             assertThat(usage.path("prompt_tokens").asLong()).isEqualTo(PROMPT_TOKENS);
-            assertThat(usage.path("prompt_tokens_details").path("cached_tokens").asLong()).isEqualTo(CACHED_TOKENS);
+            assertThat(usage.path("prompt_tokens_details").path("cached_tokens").asLong())
+                    .isEqualTo(CACHED_TOKENS);
             assertThat(usage.path("completion_tokens").asLong()).isEqualTo(COMPLETION_TOKENS);
         }
         awaitTheSessionCounted(sessionId);

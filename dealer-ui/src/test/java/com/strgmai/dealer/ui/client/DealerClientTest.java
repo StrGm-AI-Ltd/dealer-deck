@@ -66,7 +66,9 @@ class DealerClientTest {
                             "profile_id": null, "by_client": "vip", "reason": "priority 80 > 50 needs large"}]}""";
 
     @RegisterExtension
-    static final WireMockExtension DEALER = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
+    static final WireMockExtension DEALER = WireMockExtension.newInstance()
+            .options(wireMockConfig().dynamicPort())
+            .build();
 
     /** A test that stubs a response the document doesn't allow, on purpose, to see how the client copes, turns this off. */
     private boolean responsesFollowTheContract = true;
@@ -80,7 +82,13 @@ class DealerClientTest {
             final List<Endpoint> decks,
             final int timeoutSeconds
     ) {
-        return new UiProperties(new Endpoint("dealer", dealerUrl, METRICS_KEY), decks, 1000, timeoutSeconds, timeoutSeconds);
+        return new UiProperties(
+                new Endpoint("dealer", dealerUrl, METRICS_KEY),
+                decks,
+                1000,
+                timeoutSeconds,
+                timeoutSeconds
+        );
     }
 
     /** A first call loads the HTTP stack and warms up WireMock, so a timing check measures only the call it's about. */
@@ -94,42 +102,91 @@ class DealerClientTest {
         DEALER.getAllServeEvents().forEach(served -> {
             final var request = served.getRequest();
             final var headers = new LinkedHashMap<String, String>();
-            request.getHeaders().all().forEach(header -> headers.put(header.key(), header.firstValue()));
-            ApiContract.DEALER.assertRequest(request.getMethod().getName(), request.getUrl(), headers, null);
+            request.getHeaders()
+                    .all()
+                    .forEach(header -> headers.put(header.key(), header.firstValue()));
+            ApiContract.DEALER.assertRequest(
+                    request.getMethod().getName(),
+                    request.getUrl(),
+                    headers,
+                    null
+            );
             if (!responsesFollowTheContract) {
                 return;
             }
             final var response = served.getResponse();
             final var contentType = response.getHeaders().getContentTypeHeader();
             final var responseBody = response.getBodyAsString();
-            ApiContract.DEALER.assertResponse(request.getMethod().getName(), request.getUrl(), response.getStatus(),
-                    contentType.isPresent() ? contentType.mimeTypePart() : null, responseBody.isEmpty() ? null : responseBody);
+            ApiContract.DEALER.assertResponse(
+                    request.getMethod().getName(),
+                    request.getUrl(),
+                    response.getStatus(),
+                    contentType.isPresent() ? contentType.mimeTypePart() : null,
+                    responseBody.isEmpty() ? null : responseBody
+            );
         });
     }
 
     @Test
     void dealersStateIsReadWithTheMetricsKeyIntoTheUisRecords() {
         DEALER.stubFor(get("/metrics/state").willReturn(okJson(STATE)));
-        final var dealerSnapshot = new DealerClient(properties(DEALER.baseUrl(), List.of())).state();
+        final var dealerSnapshot = new DealerClient(properties(DEALER.baseUrl(), List.of()))
+                .state();
         assertThat(dealerSnapshot.sessions()).containsExactly(
                 new SessionSnapshot(new ClientName("agent-a"), new SessionId("s-1"), new ModelName("small-a"), new ServerName("stub"), LOCAL,
                         new ModelProfileId("small-a"), READY, Duration.ofMillis(4200), Duration.ofMillis(300), 3, 120, 40, 60, 0.00042),
                 new SessionSnapshot(new ClientName("agent-b"), new SessionId("s-2"), null, null, null, null, NONE, null,
                         Duration.ofMillis(1500), 1, 0, 0, 0, 0));
-        assertThat(dealerSnapshot.queue()).containsExactly(new LeaseRequestSnapshot(new ClientName("agent-b"), new SessionId("s-2"), new ModelName("large"),
-                new Priority(50), new Priority(70), Duration.ofMillis(1500), "stub/large"));
-        assertThat(dealerSnapshot.evictions()).containsExactly(new Eviction(Instant.ofEpochSecond(1795545071), new ClientName("agent-a"),
-                new SessionId("s-0"), new ServerName("stub"), null, new ClientName("vip"), "priority 80 > 50 needs large"));
-        assertThat(dealerSnapshot.clients()).containsExactly(new ConfiguredClient(new ClientName("agent-a"), new Priority(50), true));
-        DEALER.verify(getRequestedFor(urlEqualTo("/metrics/state")).withHeader("Authorization", equalTo("Bearer " + METRICS_KEY)));
+        assertThat(dealerSnapshot.queue())
+                .containsExactly(
+                        new LeaseRequestSnapshot(
+                                new ClientName("agent-b"),
+                                new SessionId("s-2"),
+                                new ModelName("large"),
+                                new Priority(50),
+                                new Priority(70),
+                                Duration.ofMillis(1500),
+                                "stub/large"
+                        )
+                );
+        assertThat(dealerSnapshot.evictions())
+                .containsExactly(
+                        new Eviction(
+                                Instant.ofEpochSecond(1795545071),
+                                new ClientName("agent-a"),
+                                new SessionId("s-0"),
+                                new ServerName("stub"),
+                                null,
+                                new ClientName("vip"),
+                                "priority 80 > 50 needs large"
+                        )
+                );
+        assertThat(dealerSnapshot.clients())
+                .containsExactly(
+                        new ConfiguredClient(new ClientName("agent-a"), new Priority(50), true)
+                );
+        DEALER.verify(
+                getRequestedFor(urlEqualTo("/metrics/state"))
+                        .withHeader("Authorization", equalTo("Bearer " + METRICS_KEY))
+        );
     }
 
     @Test
     void aRefusalIsAnException() {
-        DEALER.stubFor(get("/metrics/state").willReturn(aResponse().withStatus(401).withHeader("Content-Type", "application/json")
-                .withHeader("WWW-Authenticate", "Bearer")
-                .withBody("{\"error\": {\"message\": \"Missing or invalid API key\", \"type\": \"authentication_error\", \"param\": null, \"code\": null}}")));
-        assertThatThrownBy(() -> new DealerClient(properties(DEALER.baseUrl(), List.of())).state()).isInstanceOf(HttpClientErrorException.Unauthorized.class);
+        DEALER.stubFor(
+                get("/metrics/state")
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(401)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withHeader("WWW-Authenticate", "Bearer")
+                                        .withBody(
+                                                "{\"error\": {\"message\": \"Missing or invalid API key\", \"type\": \"authentication_error\", \"param\": null, \"code\": null}}"
+                                        )
+                        )
+        );
+        assertThatThrownBy(() -> new DealerClient(properties(DEALER.baseUrl(), List.of())).state())
+                .isInstanceOf(HttpClientErrorException.Unauthorized.class);
     }
 
     /** The document requires a body; an empty one fails clearly rather than as a null somewhere later. */
@@ -146,20 +203,28 @@ class DealerClientTest {
     @Test
     void aSlowDealerTimesOut() {
         warmUp();
-        DEALER.stubFor(get("/metrics/state").willReturn(okJson(STATE).withFixedDelay(SLOW_ANSWER_MILLIS)));
-        final var impatient = new DealerClient(properties(DEALER.baseUrl(), List.of(), SHORT_TIMEOUT_SECONDS));
+        DEALER.stubFor(
+                get("/metrics/state").willReturn(okJson(STATE).withFixedDelay(SLOW_ANSWER_MILLIS))
+        );
+        final var impatient = new DealerClient(
+                properties(DEALER.baseUrl(), List.of(), SHORT_TIMEOUT_SECONDS)
+        );
         final var started = nanoTime();
         assertThatThrownBy(impatient::state).isInstanceOf(ResourceAccessException.class);
-        assertThat(Duration.ofNanos(nanoTime() - started)).isLessThan(Duration.ofMillis(SLOW_ANSWER_MILLIS));
+        assertThat(Duration.ofNanos(nanoTime() - started))
+                .isLessThan(Duration.ofMillis(SLOW_ANSWER_MILLIS));
     }
 
     /** The connect timeout gives up long before the system's own, which takes a minute or more. */
     @Test
     void aDealerThatNeverAcceptsTheConnectionTimesOut() {
         warmUp();
-        final var impatient = new DealerClient(properties(UNROUTABLE_URL, List.of(), SHORT_TIMEOUT_SECONDS));
+        final var impatient = new DealerClient(
+                properties(UNROUTABLE_URL, List.of(), SHORT_TIMEOUT_SECONDS)
+        );
         final var started = nanoTime();
         assertThatThrownBy(impatient::state).isInstanceOf(ResourceAccessException.class);
-        assertThat(Duration.ofNanos(nanoTime() - started)).isLessThan(Duration.ofSeconds(TIMEOUT_SECONDS));
+        assertThat(Duration.ofNanos(nanoTime() - started))
+                .isLessThan(Duration.ofSeconds(TIMEOUT_SECONDS));
     }
 }

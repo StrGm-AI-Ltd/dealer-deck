@@ -196,10 +196,23 @@ public class LocalServer extends AbstractDeckServer {
     /** {@code profile} as DEALER sees it: loaded while an instance of it runs. Under the lock. */
     // TODO(#171): the free leases, and the mark of a profile that needs several workers
     private OfferedProfile offeredProfile(final ModelProfile profile) {
-        return new OfferedProfile(profile.id(), profile.modelName(), null, profile.contextWindow(), null,
+        return new OfferedProfile(
+                profile.id(),
+                profile.modelName(),
+                null,
+                profile.contextWindow(),
+                null,
                 capacity.isLoaded(profile.id()) ? LOADED : UNLOADED,
-                mapNullable(profile.loadingTime(), loadingTime -> toIntExact(loadingTime.toMillis())), List.of(), Prices.of(profile.prices()), null,
-                activeLeaseIds(profile.id()).size(), List.of());
+                mapNullable(
+                        profile.loadingTime(),
+                        loadingTime -> toIntExact(loadingTime.toMillis())
+                ),
+                List.of(),
+                Prices.of(profile.prices()),
+                null,
+                activeLeaseIds(profile.id()).size(),
+                List.of()
+        );
     }
 
     @Override
@@ -209,12 +222,23 @@ public class LocalServer extends AbstractDeckServer {
 
     @Override
     public ServerState state() {
-        return new ServerState(properties.serverName(), LOCAL, null, offeredProfiles(), recentLeases(), List.of(), spendUsd());
+        return new ServerState(
+                properties.serverName(),
+                LOCAL,
+                null,
+                offeredProfiles(),
+                recentLeases(),
+                List.of(),
+                spendUsd()
+        );
     }
 
     @Override
     protected LeaseRecord grantLease(final ModelProfile profile, final SessionRef sessionRef) {
-        final var needs = requireNonNull(profile.localNeeds(), "a profile on offer here has its needs");
+        final var needs = requireNonNull(
+                profile.localNeeds(),
+                "a profile on offer here has its needs"
+        );
         final var freeInstance = capacity.freeInstanceOf(profile.id());
         if (freeInstance.isPresent()) {
             return leaseOnFreeInstance(profile, sessionRef, freeInstance.get());
@@ -223,7 +247,13 @@ public class LocalServer extends AbstractDeckServer {
                 .orElseThrow(() -> refusal(profile, sessionRef, needs));
         // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
         final var lease = registerLease(profile, sessionRef, LOADING);
-        final var instance = capacity.reserve(placement, profile.id(), needs.memoryBytes(), lease, now());
+        final var instance = capacity.reserve(
+                placement,
+                profile.id(),
+                needs.memoryBytes(),
+                lease,
+                now()
+        );
         log.info(
                 "Lease {} on {} gets a new instance on worker {}, which first stops {} idle ones",
                 lease.id(),
@@ -279,8 +309,11 @@ public class LocalServer extends AbstractDeckServer {
             // found starting by reconciliation, with nothing waiting for it: wait for it now
             instance.startWork();
             final var worker = capacity.mainWorkerOf(instance);
-            Thread.ofVirtual().name("await-" + lease.id()).start(() -> runOrFail(instance, worker, profile, List.of(),
-                    () -> awaitRunning(instance, worker, profile)));
+            Thread.ofVirtual()
+                    .name("await-" + lease.id())
+                    .start(
+                            () -> runOrFail(instance, worker, profile, List.of(), () -> awaitRunning(instance, worker, profile))
+                    );
         }
         return lease;
     }
@@ -320,8 +353,13 @@ public class LocalServer extends AbstractDeckServer {
      * it, which a LOCAL profile keeps as its upstream model name (D403).
      */
     private static InferenceServerStartRequest startRequest(final ModelProfile profile) {
-        return new InferenceServerStartRequest(MAIN, new WorkerModelName(profile.upstreamModelName().value()), profile.contextWindow(),
-                Share.WHOLE, List.of());
+        return new InferenceServerStartRequest(
+                MAIN,
+                new WorkerModelName(profile.upstreamModelName().value()),
+                profile.contextWindow(),
+                Share.WHOLE,
+                List.of()
+        );
     }
 
     /** Asks {@code worker} to start the instance, and asks again once if the answer is lost: a start is safe to repeat. */
@@ -333,7 +371,12 @@ public class LocalServer extends AbstractDeckServer {
         try {
             workerPrograms.startInferenceServerInstance(worker, instanceId, startRequest);
         } catch (WorkerUnavailableException exception) {
-            log.warn("Worker {} didn't confirm the start of instance {}; asking again", worker.name(), instanceId, exception);
+            log.warn(
+                    "Worker {} didn't confirm the start of instance {}; asking again",
+                    worker.name(),
+                    instanceId,
+                    exception
+            );
             pause(localProperties.readinessInterval());
             workerPrograms.startInferenceServerInstance(worker, instanceId, startRequest);
         }
@@ -487,7 +530,11 @@ public class LocalServer extends AbstractDeckServer {
             return !modelInstanceRepository.forgetPlannedModelInstance(instanceId)
                     && modelInstanceRepository.modelInstance(instanceId).isPresent();
         } catch (RuntimeException recordFailure) {
-            log.error("Instance {}'s stop couldn't be recorded; reconciliation will settle it", instanceId, recordFailure);
+            log.error(
+                    "Instance {}'s stop couldn't be recorded; reconciliation will settle it",
+                    instanceId,
+                    recordFailure
+            );
             return true;
         }
     }
@@ -537,7 +584,12 @@ public class LocalServer extends AbstractDeckServer {
         try {
             return workerPrograms.inferenceServerInstance(worker, instanceId).isEmpty();
         } catch (WorkerUnavailableException exception) {
-            log.debug("Worker {} didn't say whether instance {} has stopped; asking again", worker.name(), instanceId, exception);
+            log.debug(
+                    "Worker {} didn't say whether instance {} has stopped; asking again",
+                    worker.name(),
+                    instanceId,
+                    exception
+            );
             return false;
         }
     }
@@ -572,7 +624,13 @@ public class LocalServer extends AbstractDeckServer {
             final List<LiveModelInstance> victims,
             final RuntimeException exception
     ) {
-        log.warn("An instance of {} on worker {} failed to start: {}", profile.id(), worker.name(), exception.getMessage(), exception);
+        log.warn(
+                "An instance of {} on worker {} failed to start: {}",
+                profile.id(),
+                worker.name(),
+                exception.getMessage(),
+                exception
+        );
         // a worker may run it unless none was asked to start it: its plan is forgotten now, or was never recorded
         final var mayRun = recordStopping(instance.id());
         final @Nullable LeaseRecord lease;
@@ -647,7 +705,9 @@ public class LocalServer extends AbstractDeckServer {
             super.releaseLease(leaseId);
             usedInstance = detachInstanceLeasedBy(leaseId, at);
         }
-        usedInstance.ifPresent(instanceId -> modelInstanceRepository.markModelInstanceUsed(instanceId, at));
+        usedInstance.ifPresent(
+                instanceId -> modelInstanceRepository.markModelInstanceUsed(instanceId, at)
+        );
     }
 
     @Override
@@ -659,7 +719,9 @@ public class LocalServer extends AbstractDeckServer {
             evicted = super.evictLease(leaseId);
             usedInstance = detachInstanceLeasedBy(leaseId, at);
         }
-        usedInstance.ifPresent(instanceId -> modelInstanceRepository.markModelInstanceUsed(instanceId, at));
+        usedInstance.ifPresent(
+                instanceId -> modelInstanceRepository.markModelInstanceUsed(instanceId, at)
+        );
         return evicted;
     }
 
@@ -680,7 +742,9 @@ public class LocalServer extends AbstractDeckServer {
             final @Nullable String providerAuthorization,
             final ChatRequest chatRequest
     ) {
-        throw new UnsupportedOperationException("Chats on the LOCAL server come with #160's next pull request");
+        throw new UnsupportedOperationException(
+                "Chats on the LOCAL server come with #160's next pull request"
+        );
     }
 
     /**
@@ -714,7 +778,9 @@ public class LocalServer extends AbstractDeckServer {
             endedLeases = leaveDisabledWorkers(leavingInstances);
         }
         goneLeases.forEach(lease -> log.warn("Lease {} failed: its instance has gone", lease.id()));
-        endedLeases.forEach(lease -> log.warn("Lease {} ended: its instance's worker is disabled", lease.id()));
+        endedLeases.forEach(
+                lease -> log.warn("Lease {} ended: its instance's worker is disabled", lease.id())
+        );
         leavingInstances.forEach(this::stopOnDisabledWorker);
         log.debug(
                 "Reconciled with {} of {} workers: {} live instances",
@@ -766,7 +832,12 @@ public class LocalServer extends AbstractDeckServer {
         try {
             inferenceServers = workerPrograms.inferenceServerInstances(worker);
         } catch (WorkerUnavailableException exception) {
-            log.warn("Worker {} couldn't be reconciled: {}", worker.name(), exception.getMessage(), exception);
+            log.warn(
+                    "Worker {} couldn't be reconciled: {}",
+                    worker.name(),
+                    exception.getMessage(),
+                    exception
+            );
             return false;
         }
         // under the lock, since other threads add, remove and finish instances as this runs; read after the worker answered:
@@ -811,7 +882,11 @@ public class LocalServer extends AbstractDeckServer {
             if (recordedSince.isPresent()) {
                 return;
             }
-            log.info("Stopping inference server {} on worker {}: DECK has no record of it", instanceId, worker.name());
+            log.info(
+                    "Stopping inference server {} on worker {}: DECK has no record of it",
+                    instanceId,
+                    worker.name()
+            );
             stopAtNextChance(worker, instanceId);
             return;
         }
@@ -828,7 +903,12 @@ public class LocalServer extends AbstractDeckServer {
                     "Worker " + worker.name() + " gave no state for inference server " + instanceId
             );
             case FAILED -> {
-                log.warn("Instance {} failed on worker {}: {}", instanceId, worker.name(), inferenceServer.failure());
+                log.warn(
+                        "Instance {} failed on worker {}: {}",
+                        instanceId,
+                        worker.name(),
+                        inferenceServer.failure()
+                );
                 recordEnd(record);
                 // the worker lists a failed instance until it's stopped
                 stopAtNextChance(worker, instanceId);
@@ -908,7 +988,12 @@ public class LocalServer extends AbstractDeckServer {
         try {
             workerPrograms.stopInferenceServerInstance(worker, instanceId);
         } catch (WorkerUnavailableException exception) {
-            log.warn("Worker {} couldn't stop inference server {}; the next reconciliation will ask again", worker.name(), instanceId, exception);
+            log.warn(
+                    "Worker {} couldn't stop inference server {}; the next reconciliation will ask again",
+                    worker.name(),
+                    instanceId,
+                    exception
+            );
         }
     }
 }

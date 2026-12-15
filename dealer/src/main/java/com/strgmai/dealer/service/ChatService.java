@@ -43,10 +43,24 @@ public class ChatService {
     ) {
         // TODO(#62): say which DECK servers and model profiles the client may use, instead of its external-routing flag
         if (scheduler.candidateProfiles(clientConfig, modelName).isEmpty()) {
-            throw new ModelNotFoundException("No DECK profile serves \"" + modelName + "\" for client " + clientConfig.name()
-                    + (clientConfig.externalRouting() ? "" : " (external routing is off for this client)"));
+            throw new ModelNotFoundException(
+                    "No DECK profile serves \"" + modelName + "\" for client " + clientConfig.name() + (clientConfig.externalRouting() ? "" : " (external routing is off for this client)")
+            );
         }
-        final var requestPlacement = scheduler.placeRequest(clientConfig, sessionId, modelName, priority);
-        return new ChatRelay(requestPlacement, chatRequest, modelName, priority, scheduler, decks, keepAliveInterval);
+        final var requestPlacement = scheduler.placeRequest(
+                clientConfig,
+                sessionId,
+                modelName,
+                priority
+        );
+        return new ChatRelay(
+                requestPlacement,
+                chatRequest,
+                modelName,
+                priority,
+                scheduler,
+                decks,
+                keepAliveInterval
+        );
     }
 }

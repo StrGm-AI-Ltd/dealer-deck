@@ -69,7 +69,9 @@ public record WorkerProperties(
     ) {
         public Gpu {
             if (usedMemoryFiles.isEmpty()) {
-                throw new IllegalArgumentException("worker.gpu.used-memory-files must name the files that say how much GPU memory is in use");
+                throw new IllegalArgumentException(
+                        "worker.gpu.used-memory-files must name the files that say how much GPU memory is in use"
+                );
             }
         }
     }
@@ -90,7 +92,9 @@ public record WorkerProperties(
     public record PortRange(int first, int last) {
         public PortRange {
             if (first > last) {
-                throw new IllegalArgumentException("A port range's first port (" + first + ") is after its last (" + last + ")");
+                throw new IllegalArgumentException(
+                        "A port range's first port (" + first + ") is after its last (" + last + ")"
+                );
             }
         }
     }

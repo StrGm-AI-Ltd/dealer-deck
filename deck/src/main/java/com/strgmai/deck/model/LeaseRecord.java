@@ -23,7 +23,9 @@ public final class LeaseRecord {
     /** How many of a random UUID's characters a lease id keeps. */
     private static final int ID_LENGTH = 8;
 
-    private final LeaseId id = new LeaseId("lease-" + randomUUID().toString().substring(0, ID_LENGTH));
+    private final LeaseId id = new LeaseId(
+            "lease-" + randomUUID().toString().substring(0, ID_LENGTH)
+    );
     private final ModelProfile profile;
     private final SessionRef sessionRef;
     private final Instant createdAt = now();

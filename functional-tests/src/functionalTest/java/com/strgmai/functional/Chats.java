@@ -39,8 +39,16 @@ final class Chats {
                 .put("stream", true)
                 .put("max_tokens", maxTokens);
         chatRequest.putObject("stream_options").put("include_usage", includeUsage);
-        chatRequest.putArray("messages").addObject().put("role", "user").put("content", "Say hello.");
-        return send(DealerDeckStack.stack().dealer().resolve("/v1/chat/completions"), clientKey, sessionId, chatRequest.toString());
+        chatRequest.putArray("messages")
+                .addObject()
+                .put("role", "user")
+                .put("content", "Say hello.");
+        return send(
+                DealerDeckStack.stack().dealer().resolve("/v1/chat/completions"),
+                clientKey,
+                sessionId,
+                chatRequest.toString()
+        );
     }
 
     /** A chat completion request with any body, to DEALER's chat endpoint; a null key sends no Authorization header. */
@@ -50,7 +58,10 @@ final class Chats {
             final String sessionId,
             final String body
     ) throws IOException, InterruptedException {
-        final var httpClient = HttpClient.newBuilder().version(HTTP_1_1).connectTimeout(CONNECT_TIMEOUT).build();
+        final var httpClient = HttpClient.newBuilder()
+                .version(HTTP_1_1)
+                .connectTimeout(CONNECT_TIMEOUT)
+                .build();
         final var request = HttpRequest.newBuilder(chatEndpoint)
                 .header("X-Session-Id", sessionId)
                 .header("Content-Type", "application/json")
@@ -61,6 +72,10 @@ final class Chats {
             request.header("Authorization", "Bearer " + clientKey);
         }
         final var sentAtNanos = nanoTime();
-        return new OpenedChat(httpClient, httpClient.send(request.build(), BodyHandlers.ofInputStream()), sentAtNanos);
+        return new OpenedChat(
+                httpClient,
+                httpClient.send(request.build(), BodyHandlers.ofInputStream()),
+                sentAtNanos
+        );
     }
 }

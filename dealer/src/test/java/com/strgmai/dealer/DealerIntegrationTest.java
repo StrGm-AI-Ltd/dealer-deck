@@ -72,12 +72,13 @@ class DealerIntegrationTest {
     private static final String LEASE = """
             {"id": "lease-1", "profileId": "small-a", "sessionRef": "agent-a/s-1", "state": "ready", "createdAtMs": 1000, "readyAtMs": 2000,
              "usage": {"promptTokens": 0, "cachedTokens": 0, "completionTokens": 0, "estimated": false}}""";
-    private static final String CHUNK = "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"stub/small-a\","
-            + "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}\n\n";
+    private static final String CHUNK = "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"stub/small-a\"," + "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}\n\n";
     private static final String DONE = "data: [DONE]\n\n";
 
     @RegisterExtension
-    static final WireMockExtension DECK = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
+    static final WireMockExtension DECK = WireMockExtension.newInstance()
+            .options(wireMockConfig().dynamicPort())
+            .build();
 
     @DynamicPropertySource
     static void theDeckServerIsTheStandIn(final DynamicPropertyRegistry registry) {
@@ -108,7 +109,15 @@ class DealerIntegrationTest {
     @BeforeEach
     void theDeckServerOffersAProfileAndLeases() throws Exception {
         DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
-        DECK.stubFor(post("/leases").willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json").withBody(LEASE)));
+        DECK.stubFor(
+                post("/leases")
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(201)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(LEASE)
+                        )
+        );
         DECK.stubFor(get(urlPathMatching("/leases/.*")).willReturn(okJson(LEASE)));
         DECK.stubFor(delete(urlPathMatching("/leases/.*")).willReturn(aResponse().withStatus(204)));
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
@@ -121,9 +130,16 @@ class DealerIntegrationTest {
         DECK.getAllServeEvents().forEach(served -> {
             final var request = served.getRequest();
             final var headers = new LinkedHashMap<String, String>();
-            request.getHeaders().all().forEach(header -> headers.put(header.key(), header.firstValue()));
+            request.getHeaders()
+                    .all()
+                    .forEach(header -> headers.put(header.key(), header.firstValue()));
             final var body = request.getBodyAsString();
-            ApiContract.DECK.assertRequest(request.getMethod().getName(), request.getUrl(), headers, body.isEmpty() ? null : body);
+            ApiContract.DECK.assertRequest(
+                    request.getMethod().getName(),
+                    request.getUrl(),
+                    headers,
+                    body.isEmpty() ? null : body
+            );
         });
     }
 
@@ -146,10 +162,20 @@ class DealerIntegrationTest {
             request.header(headers[headerIndex], headers[headerIndex + 1]);
         }
         final var httpResponse = HTTP_CLIENT.send(request.build(), BodyHandlers.ofString(UTF_8));
-        final var response = new Response(httpResponse.statusCode(), httpResponse.headers().firstValue("Content-Type").orElse(null), httpResponse.body(),
-                httpResponse.headers());
+        final var response = new Response(
+                httpResponse.statusCode(),
+                httpResponse.headers().firstValue("Content-Type").orElse(null),
+                httpResponse.body(),
+                httpResponse.headers()
+        );
         if (path.startsWith("/v1/") || path.startsWith("/metrics/")) {
-            ApiContract.DEALER.assertResponse(method, path, response.status(), response.contentType(), response.body().isEmpty() ? null : response.body());
+            ApiContract.DEALER.assertResponse(
+                    method,
+                    path,
+                    response.status(),
+                    response.contentType(),
+                    response.body().isEmpty() ? null : response.body()
+            );
         }
         return response;
     }
@@ -166,7 +192,11 @@ class DealerIntegrationTest {
     }
 
     private Response chatFor(final String model) throws IOException, InterruptedException {
-        return chat("{\"model\": \"" + model + "\", \"stream\": true, \"messages\": [{\"role\": \"user\", \"content\": \"Hi\"}]}", "X-Session-Id", newSessionId());
+        return chat(
+                "{\"model\": \"" + model + "\", \"stream\": true, \"messages\": [{\"role\": \"user\", \"content\": \"Hi\"}]}",
+                "X-Session-Id",
+                newSessionId()
+        );
     }
 
     private static void deckChatAnswers(final ResponseDefinitionBuilder response) {
@@ -174,7 +204,10 @@ class DealerIntegrationTest {
     }
 
     private static ResponseDefinitionBuilder events(final String body) {
-        return aResponse().withStatus(200).withHeader("Content-Type", "text/event-stream").withBody(body);
+        return aResponse()
+                .withStatus(200)
+                .withHeader("Content-Type", "text/event-stream")
+                .withBody(body);
     }
 
     @Test
@@ -202,7 +235,9 @@ class DealerIntegrationTest {
         assertThat(withoutKey.status()).isEqualTo(401);
         assertThat(withoutKey.contentType()).startsWith("application/json");
         assertThat(withoutKey.error().path("type").asString()).isEqualTo("authentication_error");
-        assertThat(send("GET", "/v1/models", METRICS_KEY, null).status()).as("the metrics key reads /metrics only").isEqualTo(401);
+        assertThat(send("GET", "/v1/models", METRICS_KEY, null).status())
+                .as("the metrics key reads /metrics only")
+                .isEqualTo(401);
         assertThat(send("GET", "/actuator/health", null, null).status()).isEqualTo(200);
         // the documents, Swagger UI and the error page need no key: whatever they answer, it isn't a 401
         for (final var path : List.of("/openapi/dealer.yaml", "/swagger-ui/index.html", "/v3/api-docs", "/error", "/favicon.ico")) {
@@ -218,7 +253,13 @@ class DealerIntegrationTest {
         assertThat(response.headers().firstValue("X-Dealer-Server")).hasValue("stub");
         assertThat(response.headers().firstValue("X-Dealer-Profile")).hasValue("small-a");
         assertThat(response.body()).isEqualTo(CHUNK + DONE);
-        final var prioritized = chat("{\"model\": \"small-a\", \"stream\": true, \"messages\": []}", "X-Session-Id", newSessionId(), "X-Request-Priority", "70");
+        final var prioritized = chat(
+                "{\"model\": \"small-a\", \"stream\": true, \"messages\": []}",
+                "X-Session-Id",
+                newSessionId(),
+                "X-Request-Priority",
+                "70"
+        );
         assertThat(prioritized.status()).isEqualTo(200);
         DECK.verify(postRequestedFor(urlEqualTo("/v1/chat/completions"))
                 .withHeader("Authorization", equalTo("Bearer " + DECK_KEY))
@@ -237,12 +278,29 @@ class DealerIntegrationTest {
                 .willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json").withBody(LEASE)).willSetStateTo("placed"));
         DECK.stubFor(post("/leases").inScenario("lost").whenScenarioStateIs("placed")
                 .willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json").withBody(LEASE.replace("lease-1", "lease-2"))));
-        DECK.stubFor(post("/v1/chat/completions").withHeader("X-Lease-Id", equalTo("lease-1")).willReturn(aResponse().withStatus(409)
-                .withHeader("Content-Type", "application/json")
-                .withBody("{\"error\": {\"message\": \"Lease lease-1 is released\", \"type\": \"lease_inactive\", \"code\": null, \"param\": null}}")));
-        DECK.stubFor(post("/v1/chat/completions").withHeader("X-Lease-Id", equalTo("lease-2")).willReturn(events(CHUNK + DONE)));
+        DECK.stubFor(
+                post("/v1/chat/completions")
+                        .withHeader("X-Lease-Id", equalTo("lease-1"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(409)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                "{\"error\": {\"message\": \"Lease lease-1 is released\", \"type\": \"lease_inactive\", \"code\": null, \"param\": null}}"
+                                        )
+                        )
+        );
+        DECK.stubFor(
+                post("/v1/chat/completions")
+                        .withHeader("X-Lease-Id", equalTo("lease-2"))
+                        .willReturn(events(CHUNK + DONE))
+        );
         final var sessionId = newSessionId();
-        final var response = chat("{\"model\": \"small-a\", \"stream\": true, \"messages\": []}", "X-Session-Id", sessionId);
+        final var response = chat(
+                "{\"model\": \"small-a\", \"stream\": true, \"messages\": []}",
+                "X-Session-Id",
+                sessionId
+        );
         assertThat(response.status()).isEqualTo(200);
         assertThat(response.headers().firstValue("X-Dealer-Server")).hasValue("stub");
         assertThat(response.headers().firstValue("X-Dealer-Profile")).hasValue("small-a");
@@ -260,7 +318,9 @@ class DealerIntegrationTest {
 
     /** A session in DEALER's state report. */
     private JsonNode sessionState(final String sessionId) throws IOException, InterruptedException {
-        return JSON.readTree(send("GET", "/metrics/state", METRICS_KEY, null).body()).path("sessions").valueStream()
+        return JSON.readTree(send("GET", "/metrics/state", METRICS_KEY, null).body())
+                .path("sessions")
+                .valueStream()
                 .filter(candidate -> candidate.path("session_id").asString().equals(sessionId))
                 .findFirst()
                 .orElseThrow();
@@ -269,18 +329,62 @@ class DealerIntegrationTest {
     @Test
     void aChatRequestThatIsntValidIsRejected() throws Exception {
         final var session = newSessionId();
-        assertThat(chat("{", "X-Session-Id", session).error().path("message").asString()).isEqualTo("The request body isn't valid JSON");
-        assertThat(chat("{\"model\": \"small-a\", \"stream\": false, \"messages\": []}", "X-Session-Id", session).error().path("message").asString())
+        assertThat(chat("{", "X-Session-Id", session).error().path("message").asString())
+                .isEqualTo("The request body isn't valid JSON");
+        assertThat(
+                chat(
+                        "{\"model\": \"small-a\", \"stream\": false, \"messages\": []}",
+                        "X-Session-Id",
+                        session
+                )
+                        .error()
+                        .path("message")
+                        .asString()
+        )
                 .startsWith("DEALER streams only");
-        assertThat(chat("{\"model\": \"small-a\", \"stream\": true, \"messages\": []}").error().path("message").asString())
+        assertThat(
+                chat("{\"model\": \"small-a\", \"stream\": true, \"messages\": []}")
+                        .error()
+                        .path("message")
+                        .asString()
+        )
                 .isEqualTo("Missing or invalid required header X-Session-Id");
-        assertThat(chat("{\"model\": \"small-a\", \"stream\": true, \"messages\": []}", "X-Session-Id", " ").status()).isEqualTo(400);
-        final var badPriority = chat("{\"model\": \"small-a\", \"stream\": true, \"messages\": []}", "X-Session-Id", session, "X-Request-Priority", "101");
+        assertThat(
+                chat(
+                        "{\"model\": \"small-a\", \"stream\": true, \"messages\": []}",
+                        "X-Session-Id",
+                        " "
+                )
+                        .status()
+        )
+                .isEqualTo(400);
+        final var badPriority = chat(
+                "{\"model\": \"small-a\", \"stream\": true, \"messages\": []}",
+                "X-Session-Id",
+                session,
+                "X-Request-Priority",
+                "101"
+        );
         assertThat(badPriority.status()).isEqualTo(400);
         assertThat(badPriority.error().path("param").asString()).isEqualTo("X-Request-Priority");
-        assertThat(chat("{\"model\": \"small-a\", \"stream\": true, \"messages\": []}", "X-Session-Id", session, "X-Request-Priority", "high").status())
+        assertThat(
+                chat(
+                        "{\"model\": \"small-a\", \"stream\": true, \"messages\": []}",
+                        "X-Session-Id",
+                        session,
+                        "X-Request-Priority",
+                        "high"
+                )
+                        .status()
+        )
                 .isEqualTo(400);
-        assertThat(chat("{\"stream\": true, \"messages\": []}", "X-Session-Id", session).error().path("message").asString()).isEqualTo("Missing \"model\"");
+        assertThat(
+                chat("{\"stream\": true, \"messages\": []}", "X-Session-Id", session)
+                        .error()
+                        .path("message")
+                        .asString()
+        )
+                .isEqualTo("Missing \"model\"");
     }
 
     @Test
@@ -294,7 +398,12 @@ class DealerIntegrationTest {
     @Test
     void decksRefusalIsPassedOn() throws Exception {
         final var deckErrorBody = "{\"error\": {\"message\": \"Rate limit reached\", \"type\": \"rate_limit\"}}";
-        deckChatAnswers(aResponse().withStatus(429).withHeader("Content-Type", "application/json").withBody(deckErrorBody));
+        deckChatAnswers(
+                aResponse()
+                        .withStatus(429)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody(deckErrorBody)
+        );
         final var response = chatFor("small-a");
         assertThat(response.status()).isEqualTo(429);
         assertThat(response.contentType()).startsWith("application/json");
@@ -308,7 +417,8 @@ class DealerIntegrationTest {
         deckChatAnswers(events(""));
         final var response = chatFor("small-a");
         assertThat(response.status()).isEqualTo(502);
-        assertThat(response.error().path("message").asString()).isEqualTo("DECK server stub's stream ended before the completion did");
+        assertThat(response.error().path("message").asString())
+                .isEqualTo("DECK server stub's stream ended before the completion did");
     }
 
     /** #116: a DECK stream that ends without [DONE] after an event ends with DEALER's error event. */
@@ -317,7 +427,10 @@ class DealerIntegrationTest {
         deckChatAnswers(events(CHUNK));
         final var response = chatFor("small-a");
         assertThat(response.status()).isEqualTo(200);
-        assertThat(response.body()).startsWith(CHUNK).contains("\"type\":\"server_error\"").doesNotContain("[DONE]");
+        assertThat(response.body())
+                .startsWith(CHUNK)
+                .contains("\"type\":\"server_error\"")
+                .doesNotContain("[DONE]");
     }
 
     /** While DECK is silent, DEALER keeps the stream alive with comments, which SSE clients ignore. */
@@ -333,8 +446,10 @@ class DealerIntegrationTest {
     void springMvcsOwnErrorsHaveTheDocumentedBody() throws Exception {
         final var unknownPath = send("GET", "/no-such-path", AGENT_A_KEY, null);
         assertThat(unknownPath.status()).isEqualTo(404);
-        assertThat(unknownPath.error().path("message").asString()).isEqualTo("Unknown path: /no-such-path");
+        assertThat(unknownPath.error().path("message").asString())
+                .isEqualTo("Unknown path: /no-such-path");
         final var wrongMethod = send("PUT", "/no-such-path", AGENT_A_KEY, null);
-        assertThat(wrongMethod.error().path("type").asString()).isIn("not_found", "invalid_request_error");
+        assertThat(wrongMethod.error().path("type").asString())
+                .isIn("not_found", "invalid_request_error");
     }
 }

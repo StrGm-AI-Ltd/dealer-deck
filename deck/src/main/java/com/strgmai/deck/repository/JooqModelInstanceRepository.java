@@ -125,7 +125,11 @@ public class JooqModelInstanceRepository implements ModelInstanceRepository {
         final var forgotten = dslContext.deleteFrom(MODEL_INSTANCE)
                 .where(MODEL_INSTANCE.ID.eq(instanceId.value()), MODEL_INSTANCE.STATE.eq(PLANNED.name()))
                 .execute() == 1;
-        log.debug("Instance {} {}", instanceId, forgotten ? "forgotten before it started" : "not forgotten: it isn't PLANNED");
+        log.debug(
+                "Instance {} {}",
+                instanceId,
+                forgotten ? "forgotten before it started" : "not forgotten: it isn't PLANNED"
+        );
         return forgotten;
     }
 
@@ -137,17 +141,27 @@ public class JooqModelInstanceRepository implements ModelInstanceRepository {
             final Instant at
     ) {
         if (!from.canMoveTo(to)) {
-            throw new IllegalArgumentException("A model instance can't move from " + from + " to " + to);
+            throw new IllegalArgumentException(
+                    "A model instance can't move from " + from + " to " + to
+            );
         }
         if (to == RUNNING) {
-            throw new IllegalArgumentException("A running model instance has an address: record it with markModelInstanceRunning");
+            throw new IllegalArgumentException(
+                    "A running model instance has an address: record it with markModelInstanceRunning"
+            );
         }
         final var moved = dslContext.update(MODEL_INSTANCE)
                 .set(MODEL_INSTANCE.STATE, to.name())
                 .set(MODEL_INSTANCE.STOPPED_AT, stoppedAt(to, at))
                 .where(MODEL_INSTANCE.ID.eq(instanceId.value()), MODEL_INSTANCE.STATE.eq(from.name()))
                 .execute() == 1;
-        log.debug("Instance {}: {} to {} {}", instanceId, from, to, moved ? "done" : "not done: it wasn't " + from);
+        log.debug(
+                "Instance {}: {} to {} {}",
+                instanceId,
+                from,
+                to,
+                moved ? "done" : "not done: it wasn't " + from
+        );
         return moved;
     }
 
@@ -165,7 +179,11 @@ public class JooqModelInstanceRepository implements ModelInstanceRepository {
                 .set(MODEL_INSTANCE.ADDRESS, address.value())
                 .where(MODEL_INSTANCE.ID.eq(instanceId.value()), MODEL_INSTANCE.STATE.eq(STARTING.name()))
                 .execute() == 1;
-        log.debug("Instance {} {}", instanceId, marked ? "is running at " + address : "isn't marked running: it isn't STARTING");
+        log.debug(
+                "Instance {} {}",
+                instanceId,
+                marked ? "is running at " + address : "isn't marked running: it isn't STARTING"
+        );
         return marked;
     }
 

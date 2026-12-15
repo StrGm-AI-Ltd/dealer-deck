@@ -13,7 +13,9 @@ import java.util.regex.Pattern;
  */
 public record InferenceServerAddress(String value) implements MicroType<String> {
     /** worker.yaml's pattern: a host name, an IPv4 address or a bracketed IPv6 one, then a colon and the port. */
-    private static final Pattern HOST_AND_PORT = Pattern.compile("^(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9.-]+):([0-9]{1,5})$");
+    private static final Pattern HOST_AND_PORT = Pattern.compile(
+            "^(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9.-]+):([0-9]{1,5})$"
+    );
     private static final int MAX_PORT = 65_535;
 
     @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
@@ -21,7 +23,9 @@ public record InferenceServerAddress(String value) implements MicroType<String> 
         requireNonNull(value, "value");
         final var hostAndPort = HOST_AND_PORT.matcher(value);
         if (!hostAndPort.matches() || parseInt(hostAndPort.group(2)) == 0 || parseInt(hostAndPort.group(2)) > MAX_PORT) {
-            throw new IllegalArgumentException("An inference server's address must be a host and a port from 1 to " + MAX_PORT + ", not " + value);
+            throw new IllegalArgumentException(
+                    "An inference server's address must be a host and a port from 1 to " + MAX_PORT + ", not " + value
+            );
         }
     }
 

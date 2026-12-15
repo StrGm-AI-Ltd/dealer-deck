@@ -30,13 +30,26 @@ public final class WorkerApiMapper {
         final var helpers = requireNonNullElse(instanceStart.getHelpers(), List.<InstanceHelper>of()).stream()
                 .map(helper -> new HelperRef(helper.getAddress(), helper.getShare()))
                 .toList();
-        return new InstanceRequest(instanceStart.getRole(), instanceStart.getModel(), instanceStart.getContextWindow(),
-                requireNonNullElse(instanceStart.getShare(), WHOLE_MODEL), helpers);
+        return new InstanceRequest(
+                instanceStart.getRole(),
+                instanceStart.getModel(),
+                instanceStart.getContextWindow(),
+                requireNonNullElse(instanceStart.getShare(), WHOLE_MODEL),
+                helpers
+        );
     }
 
     public static Instance instance(final InstanceSnapshot snapshot) {
-        return new Instance(snapshot.id(), snapshot.request().role(), snapshot.request().model(), snapshot.request().share(),
-                snapshot.state(), snapshot.address(), snapshot.failure(), snapshot.createdAt().toEpochMilli());
+        return new Instance(
+                snapshot.id(),
+                snapshot.request().role(),
+                snapshot.request().model(),
+                snapshot.request().share(),
+                snapshot.state(),
+                snapshot.address(),
+                snapshot.failure(),
+                snapshot.createdAt().toEpochMilli()
+        );
     }
 
     public static Instances instances(final List<InstanceSnapshot> snapshots) {

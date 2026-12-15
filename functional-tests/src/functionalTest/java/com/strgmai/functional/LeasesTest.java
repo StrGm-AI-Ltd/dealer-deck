@@ -29,7 +29,9 @@ class LeasesTest extends FunctionalTest {
         ProviderStubs.streams(STREAM_MODEL, 3, Duration.ofMillis(300));
         final var sessionId = newSessionId();
         completeChat(sessionId);
-        final var firstLeaseId = DealerState.session(AGENT_A, sessionId).path("lease_id").asString();
+        final var firstLeaseId = DealerState.session(AGENT_A, sessionId)
+                .path("lease_id")
+                .asString();
         completeChat(sessionId);
         await().atMost(Duration.ofSeconds(2)).untilAsserted(() -> {
             final var session = DealerState.session(AGENT_A, sessionId);
@@ -45,7 +47,10 @@ class LeasesTest extends FunctionalTest {
         ProviderStubs.streams(STREAM_MODEL, 5, Duration.ofSeconds(2));
         final var sessionId = newSessionId();
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            final var chats = List.of(executor.submit(() -> completeChat(sessionId)), executor.submit(() -> completeChat(sessionId)));
+            final var chats = List.of(
+                    executor.submit(() -> completeChat(sessionId)),
+                    executor.submit(() -> completeChat(sessionId))
+            );
             for (final var chat : chats) {
                 assertThat(chat.get().getLast().done()).isTrue();
             }
@@ -70,7 +75,10 @@ class LeasesTest extends FunctionalTest {
         completeChat(sessionId);
         final var lostLeaseId = DealerState.session(AGENT_A, sessionId).path("lease_id").asString();
         assertThat(DealerState.releaseOnDeckOpenAi(lostLeaseId)).isEqualTo(204);
-        assertThat(completeChat(sessionId)).extracting(ArrivedEvent::data).last().isEqualTo("[DONE]");
+        assertThat(completeChat(sessionId))
+                .extracting(ArrivedEvent::data)
+                .last()
+                .isEqualTo("[DONE]");
         assertTheSessionHoldsANewLease(sessionId, lostLeaseId);
         assertThat(DealerState.session(AGENT_A, sessionId).path("requests").asInt()).isEqualTo(2);
     }
@@ -102,7 +110,10 @@ class LeasesTest extends FunctionalTest {
             restarted.set(true);
             agent.get(1, MINUTES);
         }
-        assertThat(completeChat(sessionId)).extracting(ArrivedEvent::data).last().isEqualTo("[DONE]");
+        assertThat(completeChat(sessionId))
+                .extracting(ArrivedEvent::data)
+                .last()
+                .isEqualTo("[DONE]");
         assertTheSessionHoldsANewLease(sessionId, lostLeaseId);
     }
 

@@ -71,27 +71,66 @@ public final class DealerApiMapper {
 
     // TODO(#62): report each client's DECK servers and model profiles instead of its external-routing flag
     private static ClientInfo clientInfo(final ClientConfig clientConfig) {
-        return new ClientInfo(clientConfig.name(), clientConfig.priority(), clientConfig.externalRouting());
+        return new ClientInfo(
+                clientConfig.name(),
+                clientConfig.priority(),
+                clientConfig.externalRouting()
+        );
     }
 
     private static ServerInfo serverInfo(final ServerStatus serverStatus) {
-        return new ServerInfo(serverStatus.serverName(), serverStatus.url(), serverStatus.serverType(), serverStatus.reachable(), serverStatus.profiles());
+        return new ServerInfo(
+                serverStatus.serverName(),
+                serverStatus.url(),
+                serverStatus.serverType(),
+                serverStatus.reachable(),
+                serverStatus.profiles()
+        );
     }
 
     private static QueuedRequest queuedRequest(final LeaseRequestSnapshot leaseRequest) {
-        return new QueuedRequest(leaseRequest.clientName(), leaseRequest.sessionId(), leaseRequest.modelName(), leaseRequest.clientPriority(),
-                leaseRequest.requestPriority(), leaseRequest.waiting().toMillis(), leaseRequest.reservedProfile());
+        return new QueuedRequest(
+                leaseRequest.clientName(),
+                leaseRequest.sessionId(),
+                leaseRequest.modelName(),
+                leaseRequest.clientPriority(),
+                leaseRequest.requestPriority(),
+                leaseRequest.waiting().toMillis(),
+                leaseRequest.reservedProfile()
+        );
     }
 
     private static SessionInfo sessionInfo(final SessionSnapshot session) {
-        return new SessionInfo(session.clientName(), session.sessionId(), session.modelName(), session.deckServer(), session.serverType(),
-                session.profileId(), session.leaseId(), session.leaseState(), mapNullable(session.leaseAge(), Duration::toMillis),
-                session.idle().toMillis(), session.inFlight(), session.evictPending(), session.requests(), session.promptTokens(),
-                session.cachedTokens(), session.completionTokens(), session.costUsd());
+        return new SessionInfo(
+                session.clientName(),
+                session.sessionId(),
+                session.modelName(),
+                session.deckServer(),
+                session.serverType(),
+                session.profileId(),
+                session.leaseId(),
+                session.leaseState(),
+                mapNullable(session.leaseAge(), Duration::toMillis),
+                session.idle().toMillis(),
+                session.inFlight(),
+                session.evictPending(),
+                session.requests(),
+                session.promptTokens(),
+                session.cachedTokens(),
+                session.completionTokens(),
+                session.costUsd()
+        );
     }
 
     private static EvictionEvent evictionEvent(final Eviction eviction) {
-        return new EvictionEvent(eviction.createdAt().getEpochSecond(), eviction.victimClient(), eviction.victimSession(), eviction.deckServer(),
-                eviction.profileId(), eviction.byClient(), eviction.reason());
+        return new EvictionEvent(
+                eviction.createdAt().getEpochSecond(),
+                eviction.victimClient(),
+                eviction.victimSession(),
+                eviction.deckServer(),
+                eviction.profileId(),
+                eviction.byClient(),
+                eviction.reason()
+        );
     }
 }

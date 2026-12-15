@@ -37,8 +37,12 @@ class AbstractDeckServerTest {
     private static final SessionRef SESSION = new SessionRef("agent-a/s-1");
     private static final SessionRef OTHER_SESSION = new SessionRef("agent-b/s-1");
     private static final int RECENT_LEASES = 2;
-    private static final Map<ModelProfileId, ModelProfile> PROFILES = Map.of(SMALL, profile(SMALL, new TokenPrices(1.0, 0, 0)),
-            LARGE, profile(LARGE, new TokenPrices(3.0, 0, 0)));
+    private static final Map<ModelProfileId, ModelProfile> PROFILES = Map.of(
+            SMALL,
+            profile(SMALL, new TokenPrices(1.0, 0, 0)),
+            LARGE,
+            profile(LARGE, new TokenPrices(3.0, 0, 0))
+    );
 
     private final GrantingServer server = new GrantingServer();
 
@@ -60,7 +64,8 @@ class AbstractDeckServerTest {
         assertThat(server.lockHeldWhileReadingProfile).containsExactly(false);
         assertThat(server.grantedLeaseRecords.getFirst().profile()).isEqualTo(PROFILES.get(SMALL));
 
-        assertThatThrownBy(() -> server.acquireLease(new ModelProfileId("unknown"), SESSION)).isInstanceOf(UnknownProfileException.class);
+        assertThatThrownBy(() -> server.acquireLease(new ModelProfileId("unknown"), SESSION))
+                .isInstanceOf(UnknownProfileException.class);
         assertThat(server.grantedLeaseRecords).hasSize(1);
     }
 
@@ -85,7 +90,9 @@ class AbstractDeckServerTest {
         assertThat(ids(server.leases(SMALL, SESSION))).containsExactly(small.id());
         assertThat(server.leases(LARGE, null)).isEmpty();
         assertThat(server.activeLeaseIds(SMALL)).containsExactly(small.id(), otherSmall.id());
-        assertThat(server.activeLeaseRecords()).extracting(LeaseRecord::id).containsExactly(small.id(), otherSmall.id());
+        assertThat(server.activeLeaseRecords())
+                .extracting(LeaseRecord::id)
+                .containsExactly(small.id(), otherSmall.id());
     }
 
     @Test
@@ -101,10 +108,15 @@ class AbstractDeckServerTest {
     @Test
     void anUnknownLeaseIsRefused() {
         final var unknown = new LeaseId("lease-none");
-        assertThatThrownBy(() -> server.lease(unknown)).isInstanceOf(UnknownLeaseException.class).hasMessage("Unknown lease: lease-none");
-        assertThatThrownBy(() -> server.releaseLease(unknown)).isInstanceOf(UnknownLeaseException.class);
-        assertThatThrownBy(() -> server.evictLease(unknown)).isInstanceOf(UnknownLeaseException.class);
-        assertThatThrownBy(() -> server.activeLeaseRecord(unknown)).isInstanceOf(UnknownLeaseException.class);
+        assertThatThrownBy(() -> server.lease(unknown))
+                .isInstanceOf(UnknownLeaseException.class)
+                .hasMessage("Unknown lease: lease-none");
+        assertThatThrownBy(() -> server.releaseLease(unknown))
+                .isInstanceOf(UnknownLeaseException.class);
+        assertThatThrownBy(() -> server.evictLease(unknown))
+                .isInstanceOf(UnknownLeaseException.class);
+        assertThatThrownBy(() -> server.activeLeaseRecord(unknown))
+                .isInstanceOf(UnknownLeaseException.class);
     }
 
     @Test
@@ -119,12 +131,15 @@ class AbstractDeckServerTest {
 
     @Test
     void aLoadingLeaseBecomesReadyAndCollectsUsage() {
-        final var leaseRecord = server.activeLeaseRecord(server.acquireLease(SMALL, SESSION).lease().id());
+        final var leaseRecord = server.activeLeaseRecord(
+                server.acquireLease(SMALL, SESSION).lease().id()
+        );
         assertThat(server.isLoading(leaseRecord)).isTrue();
         server.markReady(leaseRecord);
         assertThat(server.isLoading(leaseRecord)).isFalse();
         server.addUsage(leaseRecord, 10, 2, 3, true);
-        assertThat(server.lease(leaseRecord.id()).usage()).isEqualTo(new LeaseSnapshot.TokenUsage(10, 2, 3, true));
+        assertThat(server.lease(leaseRecord.id()).usage())
+                .isEqualTo(new LeaseSnapshot.TokenUsage(10, 2, 3, true));
     }
 
     @Test
@@ -147,12 +162,23 @@ class AbstractDeckServerTest {
         server.acquireLease(SMALL, SESSION);
         server.acquireLease(LARGE, SESSION);
         server.acquireLease(SMALL, OTHER_SESSION);
-        server.grantedLeaseRecords.forEach(leaseRecord -> server.addUsage(leaseRecord, 1_000_000, 0, 0, false));
+        server.grantedLeaseRecords.forEach(
+                leaseRecord -> server.addUsage(leaseRecord, 1_000_000, 0, 0, false)
+        );
         assertThat(server.spendUsd()).isCloseTo(1.0 + 3.0 + 1.0, within(1e-9));
     }
 
     private static ModelProfile profile(final ModelProfileId profileId, final TokenPrices prices) {
-        return new ModelProfile(profileId, new ModelName(profileId.value()), 32768, null, null, new ModelName(profileId.value()), prices, null);
+        return new ModelProfile(
+                profileId,
+                new ModelName(profileId.value()),
+                32768,
+                null,
+                null,
+                new ModelName(profileId.value()),
+                prices,
+                null
+        );
     }
 
     private static List<LeaseId> ids(final List<LeaseSnapshot> leases) {
@@ -166,7 +192,10 @@ class AbstractDeckServerTest {
         final List<LeaseRecord> grantedLeaseRecords = new ArrayList<>();
 
         GrantingServer() {
-            super(new DeckProperties(new ServerName("test"), "deck-key", RECENT_LEASES), JsonMapper.builder().build());
+            super(
+                    new DeckProperties(new ServerName("test"), "deck-key", RECENT_LEASES),
+                    JsonMapper.builder().build()
+            );
         }
 
         /** Whether the lock was held while a profile was read, once one has been. */

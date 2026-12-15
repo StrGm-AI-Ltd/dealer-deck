@@ -30,29 +30,52 @@ class LlamaCppArgumentsTest {
     /** D398: llama.cpp's own memory fit places the layers; an argument that sets the placement would turn it off. */
     @Test
     void aModelsArgumentsMustntSetHowItsLayersArePlacedHoweverTheyreSpelt() {
-        LlamaCppArguments.PLACEMENT_ARGS.forEach(placementArg -> assertRefused(new WorkerModel(MODEL_FILE, List.of(placementArg, "1"), List.of())));
+        LlamaCppArguments.PLACEMENT_ARGS.forEach(
+                placementArg -> assertRefused(new WorkerModel(MODEL_FILE, List.of(placementArg, "1"), List.of()))
+        );
         List.of("--n_gpu_layers", "--tensor_split=0.4,0.6", "--n_cpu_moe", "--split-mode=row")
                 .forEach(spelling -> assertRefused(new WorkerModel(MODEL_FILE, List.of(spelling), List.of())));
-        assertThatCode(() -> LlamaCppArguments.check(Map.of(QWEN, new WorkerModel(MODEL_FILE, List.of("--jinja", "-lm", "mmap"), List.of("--cache")))))
+        assertThatCode(
+                () -> LlamaCppArguments.check(Map.of(QWEN, new WorkerModel(MODEL_FILE, List.of("--jinja", "-lm", "mmap"), List.of("--cache"))))
+        )
                 .doesNotThrowAnyException();
     }
 
     /** A model's arguments come after the worker's, and llama.cpp takes the last value: they mustn't override them. */
     @Test
     void aModelsArgumentsMustntSetWhatTheWorkerSets() {
-        LlamaCppArguments.MAIN_ARGS_THE_WORKER_SETS.forEach(arg -> assertRefused(new WorkerModel(MODEL_FILE, List.of(arg, "x"), List.of())));
-        LlamaCppArguments.HELPER_ARGS_THE_WORKER_SETS.forEach(arg -> assertRefused(new WorkerModel(MODEL_FILE, List.of(), List.of(arg, "x"))));
+        LlamaCppArguments.MAIN_ARGS_THE_WORKER_SETS.forEach(
+                arg -> assertRefused(new WorkerModel(MODEL_FILE, List.of(arg, "x"), List.of()))
+        );
+        LlamaCppArguments.HELPER_ARGS_THE_WORKER_SETS.forEach(
+                arg -> assertRefused(new WorkerModel(MODEL_FILE, List.of(), List.of(arg, "x")))
+        );
     }
 
     /** A model that breaks llama.cpp's rules stops the worker at startup, when the launcher is made. */
     @Test
     void aModelThatBreaksTheRulesStopsTheWorker() {
         final var properties = WorkerFixtures.properties(directory);
-        final var withAPlacement = new WorkerProperties(properties.keyFile(), properties.inferenceKeyFile(), properties.host(), properties.link(),
-                properties.gpu(), properties.storageReadBytesPerSecond(), properties.llamaCpp(), properties.mainPorts(), properties.helperPorts(),
-                properties.stateFile(), properties.logDirectory(), properties.readinessInterval(), properties.probeTimeout(), properties.stopGrace(),
-                Map.of(QWEN, new WorkerModel(MODEL_FILE, List.of("-ngl", "999"), List.of())));
+        final var withAPlacement = new WorkerProperties(
+                properties.keyFile(),
+                properties.inferenceKeyFile(),
+                properties.host(),
+                properties.link(),
+                properties.gpu(),
+                properties.storageReadBytesPerSecond(),
+                properties.llamaCpp(),
+                properties.mainPorts(),
+                properties.helperPorts(),
+                properties.stateFile(),
+                properties.logDirectory(),
+                properties.readinessInterval(),
+                properties.probeTimeout(),
+                properties.stopGrace(),
+                Map.of(QWEN, new WorkerModel(MODEL_FILE, List.of("-ngl", "999"), List.of()))
+        );
 
-        assertThatThrownBy(() -> new LlamaCppLauncher(withAPlacement)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("-ngl");
+        assertThatThrownBy(() -> new LlamaCppLauncher(withAPlacement))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("-ngl");
     }
 }

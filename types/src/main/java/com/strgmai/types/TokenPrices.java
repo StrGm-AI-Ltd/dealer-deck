@@ -19,7 +19,6 @@ public record TokenPrices(double inputPerMTok, double cachedInputPerMTok, double
             final long cachedTokens,
             final long completionTokens
     ) {
-        return ((promptTokens - cachedTokens) * inputPerMTok + cachedTokens * cachedInputPerMTok + completionTokens * outputPerMTok)
-                / TOKENS_PER_MILLION;
+        return ((promptTokens - cachedTokens) * inputPerMTok + cachedTokens * cachedInputPerMTok + completionTokens * outputPerMTok) / TOKENS_PER_MILLION;
     }
 }

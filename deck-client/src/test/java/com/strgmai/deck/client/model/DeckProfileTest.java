@@ -9,8 +9,13 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class DeckProfileTest {
-    private static final DeckProfile PROFILE = new DeckProfile(new ModelProfileId("nebius/large"), new ModelName("Qwen3-235B"), 32_768, TokenPrices.NONE,
-            List.of(new ModelProfileId("nebius/small")));
+    private static final DeckProfile PROFILE = new DeckProfile(
+            new ModelProfileId("nebius/large"),
+            new ModelName("Qwen3-235B"),
+            32_768,
+            TokenPrices.NONE,
+            List.of(new ModelProfileId("nebius/small"))
+    );
 
     @Test
     void itFitsAContextUpToItsWindow() {

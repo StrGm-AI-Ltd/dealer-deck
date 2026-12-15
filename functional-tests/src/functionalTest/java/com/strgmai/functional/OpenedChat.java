@@ -104,7 +104,11 @@ final class OpenedChat implements AutoCloseable {
     }
 
     private ArrivedEvent arrived(final List<String> data) {
-        return new ArrivedEvent(String.join("\n", data), data.isEmpty(), Duration.ofNanos(nanoTime() - sentAtNanos));
+        return new ArrivedEvent(
+                String.join("\n", data),
+                data.isEmpty(),
+                Duration.ofNanos(nanoTime() - sentAtNanos)
+        );
     }
 
     /** Drops the connection, as a client that goes away does. */

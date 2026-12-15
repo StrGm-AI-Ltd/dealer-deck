@@ -62,8 +62,16 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         }
 
         private InferenceServer report() {
-            return new InferenceServer(instanceId, startRequest.role(), startRequest.model(), startRequest.share(), state,
-                    state == RUNNING ? address : null, failure, CREATED_AT);
+            return new InferenceServer(
+                    instanceId,
+                    startRequest.role(),
+                    startRequest.model(),
+                    startRequest.share(),
+                    state,
+                    state == RUNNING ? address : null,
+                    failure,
+                    CREATED_AT
+            );
         }
     }
 
@@ -148,8 +156,11 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             throw new WorkerUnavailableException(worker.name(), "start refused (simulated)");
         }
         startRequests.add(startRequest);
-        final var server = serversOn(worker.id()).computeIfAbsent(instanceId, id -> new FakeServer(id, startRequest,
-                InferenceServerAddress.of(new IpAddress("192.0.2.11"), nextPort.getAndIncrement())));
+        final var server = serversOn(worker.id())
+                .computeIfAbsent(
+                        instanceId,
+                        id -> new FakeServer(id, startRequest, InferenceServerAddress.of(new IpAddress("192.0.2.11"), nextPort.getAndIncrement()))
+                );
         if (losingNextStartAnswer.remove(worker.id())) {
             throw new WorkerUnavailableException(worker.name(), "answer lost (simulated)");
         }
@@ -184,8 +195,17 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             final ModelInstanceId instanceId,
             final InstanceState state
     ) {
-        final var server = new FakeServer(instanceId, new InferenceServerStartRequest(MAIN, new WorkerModelName("qwen3-8b"), 32768,
-                Share.WHOLE, List.of()), InferenceServerAddress.of(new IpAddress("192.0.2.11"), nextPort.getAndIncrement()));
+        final var server = new FakeServer(
+                instanceId,
+                new InferenceServerStartRequest(
+                        MAIN,
+                        new WorkerModelName("qwen3-8b"),
+                        32768,
+                        Share.WHOLE,
+                        List.of()
+                ),
+                InferenceServerAddress.of(new IpAddress("192.0.2.11"), nextPort.getAndIncrement())
+        );
         server.state = state;
         if (state == FAILED) {
             server.failure = "The inference server stopped with exit code 137";

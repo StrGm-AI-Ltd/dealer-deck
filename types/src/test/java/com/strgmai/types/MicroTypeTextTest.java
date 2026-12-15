@@ -15,7 +15,8 @@ class MicroTypeTextTest {
     @ParameterizedTest
     @MethodSource("com.strgmai.types.MicroTypeEqualityTest#microTypes")
     void itsTextIsItsValue(final Samples samples) {
-        assertThat(samples.microType().toString()).isEqualTo(String.valueOf(samples.microType().value()));
+        assertThat(samples.microType().toString())
+                .isEqualTo(String.valueOf(samples.microType().value()));
     }
 
     @ParameterizedTest
@@ -23,11 +24,13 @@ class MicroTypeTextTest {
     void itsJsonIsItsPlainValueAndReadsBack(final Samples samples) {
         final var json = JSON.writeValueAsString(samples.microType());
         assertThat(json).isEqualTo(JSON.writeValueAsString(samples.microType().value()));
-        assertThat(JSON.readValue(json, samples.microType().getClass())).isEqualTo(samples.microType());
+        assertThat(JSON.readValue(json, samples.microType().getClass()))
+                .isEqualTo(samples.microType());
     }
 
     @Test
     void aSessionsReferenceNamesItsClientAndItsId() {
-        assertThat(SessionRef.of(new ClientName("agent-a"), new SessionId("s-1"))).isEqualTo(new SessionRef("agent-a/s-1"));
+        assertThat(SessionRef.of(new ClientName("agent-a"), new SessionId("s-1")))
+                .isEqualTo(new SessionRef("agent-a/s-1"));
     }
 }

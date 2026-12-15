@@ -17,15 +17,34 @@ import org.junit.jupiter.api.Test;
 /** llama.cpp's commands: never a layer split (D398), and the RPC server only on the link between the workers. */
 class LlamaCppCommandsTest {
     private static final Path DIRECTORY = Path.of("/var/lib/deck-worker");
-    private static final List<String> PLACEMENT_ARGS = List.of("-ngl", "--n-gpu-layers", "-ts", "--tensor-split", "--fit");
+    private static final List<String> PLACEMENT_ARGS = List.of(
+            "-ngl",
+            "--n-gpu-layers",
+            "-ts",
+            "--tensor-split",
+            "--fit"
+    );
 
     @Test
     void aModelOnOneWorkerIsALlamaServerWithItsContextAndTheInferenceKey() {
         final var request = new InstanceRequest(MAIN, QWEN_8B, 32768, 1.0, List.of());
 
-        assertThat(LlamaCppCommands.command(WorkerFixtures.properties(DIRECTORY), request, 8100)).containsExactly(
-                "setsid", "/opt/llama/llama-server", "-m", "/models/qwen3-8b.gguf", "-c", "32768", "--host", "192.0.2.11", "--port", "8100",
-                "--api-key-file", "/var/lib/deck-worker/inference.key", "--jinja");
+        assertThat(LlamaCppCommands.command(WorkerFixtures.properties(DIRECTORY), request, 8100))
+                .containsExactly(
+                        "setsid",
+                        "/opt/llama/llama-server",
+                        "-m",
+                        "/models/qwen3-8b.gguf",
+                        "-c",
+                        "32768",
+                        "--host",
+                        "192.0.2.11",
+                        "--port",
+                        "8100",
+                        "--api-key-file",
+                        "/var/lib/deck-worker/inference.key",
+                        "--jinja"
+                );
     }
 
     @Test
@@ -33,7 +52,11 @@ class LlamaCppCommandsTest {
         final var request = new InstanceRequest(MAIN, QWEN_35B, 65536, 0.55,
                 List.of(new HelperRef(new InferenceServerAddress("10.0.0.2:50052"), 0.25), new HelperRef(new InferenceServerAddress("10.0.0.3:50052"), 0.2)));
 
-        final var command = LlamaCppCommands.command(WorkerFixtures.properties(DIRECTORY), request, 8101);
+        final var command = LlamaCppCommands.command(
+                WorkerFixtures.properties(DIRECTORY),
+                request,
+                8101
+        );
 
         assertThat(command).containsSubsequence("--rpc", "10.0.0.2:50052,10.0.0.3:50052");
         assertThat(command).doesNotContainAnyElementsOf(PLACEMENT_ARGS);

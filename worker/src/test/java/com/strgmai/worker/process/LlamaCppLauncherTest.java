@@ -31,7 +31,9 @@ import org.junit.jupiter.api.io.TempDir;
 /** The launcher starts real processes, here the fake servers, and finds them again by their id and start time. */
 class LlamaCppLauncherTest {
     private static final Duration WAIT = Duration.ofSeconds(10);
-    private static final ModelInstanceId INSTANCE = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10"));
+    private static final ModelInstanceId INSTANCE = new ModelInstanceId(
+            UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10")
+    );
 
     @TempDir
     private Path directory;
@@ -47,12 +49,31 @@ class LlamaCppLauncherTest {
 
     private WorkerProperties properties(final @Nullable Path libraryPath) {
         FakeLlamaCpp.writeInto(directory);
-        return new WorkerProperties(directory.resolve("worker.key"), directory.resolve("inference.key"), new IpAddress("127.0.0.1"), new Link(new IpAddress("127.0.0.1"), 1),
-                new Gpu(1, 1, 1.0, List.of(directory.resolve("used")), null), 1,
-                new LlamaCpp(directory.resolve("llama-server"), directory.resolve("rpc-server"), libraryPath, List.of("env")),
-                new PortRange(8100, 8109), new PortRange(50052, 50061), directory.resolve("instances.json"), directory.resolve("logs"),
-                Duration.ofMillis(50), Duration.ofMillis(500), Duration.ofSeconds(1),
-                Map.of(QWEN_8B, new WorkerModel(Path.of("/models/qwen3-8b.gguf"), List.of(), List.of())));
+        return new WorkerProperties(
+                directory.resolve("worker.key"),
+                directory.resolve("inference.key"),
+                new IpAddress("127.0.0.1"),
+                new Link(new IpAddress("127.0.0.1"), 1),
+                new Gpu(1, 1, 1.0, List.of(directory.resolve("used")), null),
+                1,
+                new LlamaCpp(
+                        directory.resolve("llama-server"),
+                        directory.resolve("rpc-server"),
+                        libraryPath,
+                        List.of("env")
+                ),
+                new PortRange(8100, 8109),
+                new PortRange(50052, 50061),
+                directory.resolve("instances.json"),
+                directory.resolve("logs"),
+                Duration.ofMillis(50),
+                Duration.ofMillis(500),
+                Duration.ofSeconds(1),
+                Map.of(
+                        QWEN_8B,
+                        new WorkerModel(Path.of("/models/qwen3-8b.gguf"), List.of(), List.of())
+                )
+        );
     }
 
     @Test
@@ -60,13 +81,20 @@ class LlamaCppLauncherTest {
         final var port = FakeLlamaCpp.freePorts(1);
         final var launcher = new LlamaCppLauncher(properties(directory.resolve("lib")));
 
-        final var process = launcher.start(INSTANCE, new InstanceRequest(MAIN, QWEN_8B, 32768, 1.0, List.of()), port);
+        final var process = launcher.start(
+                INSTANCE,
+                new InstanceRequest(MAIN, QWEN_8B, 32768, 1.0, List.of()),
+                port
+        );
         started = process;
 
         assertThat(process.isAlive()).isTrue();
-        await().atMost(WAIT).ignoreExceptions().untilAsserted(() -> assertThat(FakeLlamaCpp.arguments(directory, "llama-server", port))
-                .contains("-m /models/qwen3-8b.gguf -c 32768 --host 127.0.0.1 --port " + port)
-                .contains("LD_LIBRARY_PATH=" + directory.resolve("lib")));
+        await()
+                .atMost(WAIT)
+                .ignoreExceptions()
+                .untilAsserted(
+                        () -> assertThat(FakeLlamaCpp.arguments(directory, "llama-server", port)).contains("-m /models/qwen3-8b.gguf -c 32768 --host 127.0.0.1 --port " + port).contains("LD_LIBRARY_PATH=" + directory.resolve("lib"))
+                );
         assertThat(directory.resolve("logs/" + INSTANCE + "-main.log")).exists();
     }
 
@@ -75,12 +103,20 @@ class LlamaCppLauncherTest {
     void aProcessIsFoundAgainOnlyWhileItRunsTheRolesServerOnItsPort() throws IOException {
         final var port = FakeLlamaCpp.freePorts(1);
         final var launcher = new LlamaCppLauncher(properties(null));
-        final var process = launcher.start(INSTANCE, new InstanceRequest(HELPER, QWEN_8B, null, 1.0, List.of()), port);
+        final var process = launcher.start(
+                INSTANCE,
+                new InstanceRequest(HELPER, QWEN_8B, null, 1.0, List.of()),
+                port
+        );
         started = process;
-        await().atMost(WAIT).ignoreExceptions().until(() -> FakeLlamaCpp.arguments(directory, "rpc-server", port) != null);
+        await()
+                .atMost(WAIT)
+                .ignoreExceptions()
+                .until(() -> FakeLlamaCpp.arguments(directory, "rpc-server", port) != null);
 
         final var foundAgain = launcher.find(process.pid(), HELPER, port);
-        assertThat(foundAgain).hasValueSatisfying(found -> assertThat(found.pid()).isEqualTo(process.pid()));
+        assertThat(foundAgain)
+                .hasValueSatisfying(found -> assertThat(found.pid()).isEqualTo(process.pid()));
         assertThat(launcher.find(process.pid(), HELPER, port + 1)).isEmpty();
         assertThat(launcher.find(process.pid(), MAIN, port)).isEmpty();
         assertThat(launcher.find(ProcessHandle.current().pid(), HELPER, port)).isEmpty();
@@ -96,7 +132,16 @@ class LlamaCppLauncherTest {
     /** D398: llama.cpp reads its arguments from LLAMA_ARG_ variables too, so the servers never get the worker's. */
     @Test
     void theServersNeverGetLlamaCppsArgumentVariables() {
-        final var environment = new HashMap<>(Map.of("LLAMA_ARG_N_GPU_LAYERS", "999", "LLAMA_ARG_TENSOR_SPLIT", "1,1", "PATH", "/usr/bin"));
+        final var environment = new HashMap<>(
+                Map.of(
+                        "LLAMA_ARG_N_GPU_LAYERS",
+                        "999",
+                        "LLAMA_ARG_TENSOR_SPLIT",
+                        "1,1",
+                        "PATH",
+                        "/usr/bin"
+                )
+        );
 
         LlamaCppLauncher.withoutLlamaArguments(environment);
 

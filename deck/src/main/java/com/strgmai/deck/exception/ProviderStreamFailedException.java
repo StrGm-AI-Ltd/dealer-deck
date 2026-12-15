@@ -15,6 +15,9 @@ public class ProviderStreamFailedException extends RuntimeException {
     /** Never null: every constructor takes a message, which the error event sent to DEALER carries. */
     @Override
     public String getMessage() {
-        return requireNonNull(super.getMessage(), "a ProviderStreamFailedException always has a message");
+        return requireNonNull(
+                super.getMessage(),
+                "a ProviderStreamFailedException always has a message"
+        );
     }
 }

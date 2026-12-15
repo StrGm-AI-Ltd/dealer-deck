@@ -26,7 +26,10 @@ class ProviderChatStreamTest {
             assertThat(content.kind()).isEqualTo(CHUNK);
             assertThat(content.contentChars()).isEqualTo(6);
             assertThat(content.usage()).isNull();
-            assertThat(content.text()).isEqualTo("data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}},{\"delta\":{\"content\":\"!\"}}]}\n\n");
+            assertThat(content.text())
+                    .isEqualTo(
+                            "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}},{\"delta\":{\"content\":\"!\"}}]}\n\n"
+                    );
             final var usage = stream.nextEvent();
             assertThat(usage).isNotNull();
             assertThat(usage.usage()).isEqualTo(new ProviderUsage(12, 4, 3));
@@ -45,11 +48,17 @@ class ProviderChatStreamTest {
                 + "data: {\"id\":\"c1\",\"model\":\"Qwen/Qwen3-30B-A3B\",\"choices\":[]}\n")) {
             final var chunk = stream.nextEvent();
             assertThat(chunk).isNotNull();
-            assertThat(chunk.text()).isEqualTo("id: 7\ndata: {\"id\":\"c1\",\"model\":\"" + ProviderChatStreams.SERVED_MODEL_NAME + "\",\"choices\":[]}\n\n");
+            assertThat(chunk.text())
+                    .isEqualTo(
+                            "id: 7\ndata: {\"id\":\"c1\",\"model\":\"" + ProviderChatStreams.SERVED_MODEL_NAME + "\",\"choices\":[]}\n\n"
+                    );
             // a stream that ends without the blank line that ends an event keeps its last line's end
             final var lastChunk = stream.nextEvent();
             assertThat(lastChunk).isNotNull();
-            assertThat(lastChunk.text()).isEqualTo("data: {\"id\":\"c1\",\"model\":\"" + ProviderChatStreams.SERVED_MODEL_NAME + "\",\"choices\":[]}\n");
+            assertThat(lastChunk.text())
+                    .isEqualTo(
+                            "data: {\"id\":\"c1\",\"model\":\"" + ProviderChatStreams.SERVED_MODEL_NAME + "\",\"choices\":[]}\n"
+                    );
         }
     }
 
@@ -59,8 +68,10 @@ class ProviderChatStreamTest {
         try (var stream = ProviderChatStreams.of("data: {\"model\":\"Qwen/Qwen3-30B-A3B\",\"choices\":[]}\ndata: {\"choices\":[]}\ndata: hello\n\n")) {
             final var event = stream.nextEvent();
             assertThat(event).isNotNull();
-            assertThat(event.text()).isEqualTo("data: {\"model\":\"" + ProviderChatStreams.SERVED_MODEL_NAME + "\",\"choices\":[]}\n"
-                    + "data: {\"choices\":[]}\ndata: hello\n\n");
+            assertThat(event.text())
+                    .isEqualTo(
+                            "data: {\"model\":\"" + ProviderChatStreams.SERVED_MODEL_NAME + "\",\"choices\":[]}\n" + "data: {\"choices\":[]}\ndata: hello\n\n"
+                    );
         }
     }
 

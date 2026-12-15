@@ -62,7 +62,10 @@ final class DealerDeckStack {
     /** Where the OpenAI-compatible DECK's deployment migrations are, in its container. */
     private static final String DEPLOYMENT_MIGRATIONS = "/deployment";
     /** The OpenAI-compatible DECK's deployment migrations: its settings, then its profiles. */
-    private static final List<String> DEPLOYMENT_MIGRATION_FILES = List.of("V1__deck_settings.sql", "V2__profiles.sql");
+    private static final List<String> DEPLOYMENT_MIGRATION_FILES = List.of(
+            "V1__deck_settings.sql",
+            "V2__profiles.sql"
+    );
 
     static final String DECK_STUB_KEY = "deck-key-stub";
     static final String DECK_OPENAI_KEY = "deck-key-fake";
@@ -143,7 +146,9 @@ final class DealerDeckStack {
     }
 
     private static URI baseUri(final GenericContainer<?> container) {
-        return URI.create("http://" + container.getHost() + ":" + container.getMappedPort(APPLICATION_PORT));
+        return URI.create(
+                "http://" + container.getHost() + ":" + container.getMappedPort(APPLICATION_PORT)
+        );
     }
 
     private static final class Holder {
@@ -167,18 +172,36 @@ final class DealerDeckStack {
                 .withPassword(DATABASE_PASSWORD);
         final var deckStubDatabase = deckDatabase("deck-stub-db");
         final var deckOpenAiDatabase = deckDatabase("deck-openai-db");
-        Startables.deepStart(wiremock, toxiproxy, database, deckStubDatabase, deckOpenAiDatabase).join();
-        final var toxiproxyClient = new ToxiproxyClient(toxiproxy.getHost(), toxiproxy.getControlPort());
+        Startables.deepStart(wiremock, toxiproxy, database, deckStubDatabase, deckOpenAiDatabase)
+                .join();
+        final var toxiproxyClient = new ToxiproxyClient(
+                toxiproxy.getHost(),
+                toxiproxy.getControlPort()
+        );
         final Proxy providerProxy;
         final Proxy deckOpenAiProxy;
         try {
-            providerProxy = toxiproxyClient.createProxy("provider", "0.0.0.0:" + PROVIDER_PROXY_PORT, "wiremock:" + APPLICATION_PORT);
-            deckOpenAiProxy = toxiproxyClient.createProxy("deck-openai", "0.0.0.0:" + DECK_OPENAI_PROXY_PORT, "deck-openai:" + APPLICATION_PORT);
+            providerProxy = toxiproxyClient.createProxy(
+                    "provider",
+                    "0.0.0.0:" + PROVIDER_PROXY_PORT,
+                    "wiremock:" + APPLICATION_PORT
+            );
+            deckOpenAiProxy = toxiproxyClient.createProxy(
+                    "deck-openai",
+                    "0.0.0.0:" + DECK_OPENAI_PROXY_PORT,
+                    "deck-openai:" + APPLICATION_PORT
+            );
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
-        final var deckStub = withDatabase(application("deck-stub", List.of("--deck.time-factor=1")), "deck-stub-db");
-        final var deckOpenAi = application("deck-openai", List.of("--deck.server-name=" + FAKE, "--deck.api-key=" + DECK_OPENAI_KEY));
+        final var deckStub = withDatabase(
+                application("deck-stub", List.of("--deck.time-factor=1")),
+                "deck-stub-db"
+        );
+        final var deckOpenAi = application(
+                "deck-openai",
+                List.of("--deck.server-name=" + FAKE, "--deck.api-key=" + DECK_OPENAI_KEY)
+        );
         withDatabase(deckOpenAi, "deck-openai-db")
                 .withEnv("DECK_DEPLOYMENTMIGRATIONS_LOCATIONS", "filesystem:" + DEPLOYMENT_MIGRATIONS);
         DEPLOYMENT_MIGRATION_FILES.forEach(migration -> deckOpenAi.withCopyFileToContainer(
@@ -202,8 +225,18 @@ final class DealerDeckStack {
                 .withEnv("DEALER_DB_USERNAME", DATABASE)
                 .withEnv("DEALER_DB_PASSWORD", DATABASE_PASSWORD);
         dealer.start();
-        final var provider = new WireMock(wiremock.getHost(), wiremock.getMappedPort(APPLICATION_PORT));
-        return new DealerDeckStack(dealer, deckStub, deckOpenAi, provider, providerProxy, deckOpenAiProxy);
+        final var provider = new WireMock(
+                wiremock.getHost(),
+                wiremock.getMappedPort(APPLICATION_PORT)
+        );
+        return new DealerDeckStack(
+                dealer,
+                deckStub,
+                deckOpenAi,
+                provider,
+                providerProxy,
+                deckOpenAiProxy
+        );
     }
 
     /** A DECK server's own PostgreSQL, on the network under {@code alias}. */
@@ -221,7 +254,10 @@ final class DealerDeckStack {
             final GenericContainer<?> deck,
             final String databaseHost
     ) {
-        return deck.withEnv("DECK_DB_URL", "jdbc:postgresql://" + databaseHost + ":" + PostgreSQLContainer.POSTGRESQL_PORT + "/" + DECK_DATABASE)
+        return deck.withEnv(
+                "DECK_DB_URL",
+                "jdbc:postgresql://" + databaseHost + ":" + PostgreSQLContainer.POSTGRESQL_PORT + "/" + DECK_DATABASE
+        )
                 .withEnv("DECK_DB_USERNAME", DECK_DATABASE)
                 .withEnv("DECK_DB_PASSWORD", DECK_DATABASE_PASSWORD);
     }
@@ -231,7 +267,16 @@ final class DealerDeckStack {
             final String application,
             final List<String> arguments
     ) {
-        final var command = Stream.concat(Stream.of("java", HEAP_LIMIT, "-jar", "/app.jar", "--server.port=" + APPLICATION_PORT), arguments.stream())
+        final var command = Stream.concat(
+                Stream.of(
+                        "java",
+                        HEAP_LIMIT,
+                        "-jar",
+                        "/app.jar",
+                        "--server.port=" + APPLICATION_PORT
+                ),
+                arguments.stream()
+        )
                 .toArray(String[]::new);
         return new GenericContainer<>(JAVA_IMAGE)
                 .withNetwork(NETWORK)

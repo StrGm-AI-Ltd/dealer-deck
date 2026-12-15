@@ -20,8 +20,14 @@ class ServerSentEventReaderTest {
     @Test
     void eachEventKeepsItsTextAndDataUntilTheStreamEnds() throws IOException {
         try (var reader = readerOf("data: {\"a\":1}\n\n: a comment\ndata: [DONE]\n\n")) {
-            assertEquals(new ServerSentEvent("data: {\"a\":1}\n\n", List.of("{\"a\":1}")), reader.nextEvent());
-            assertEquals(new ServerSentEvent(": a comment\ndata: [DONE]\n\n", List.of("[DONE]")), reader.nextEvent());
+            assertEquals(
+                    new ServerSentEvent("data: {\"a\":1}\n\n", List.of("{\"a\":1}")),
+                    reader.nextEvent()
+            );
+            assertEquals(
+                    new ServerSentEvent(": a comment\ndata: [DONE]\n\n", List.of("[DONE]")),
+                    reader.nextEvent()
+            );
             assertNull(reader.nextEvent());
         }
     }

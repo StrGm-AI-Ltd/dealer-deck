@@ -102,7 +102,9 @@ public final class ChatRelay {
             final Runnable beforeFirstWrite
     ) throws IOException {
         final BlockingQueue<DeckOutcome> deckOutcomes = new ArrayBlockingQueue<>(QUEUED_EVENTS);
-        final var reader = Thread.ofVirtual().name("deck-reader-" + requestPlacement.leaseId()).start(() -> readDeck(deckOutcomes));
+        final var reader = Thread.ofVirtual()
+                .name("deck-reader-" + requestPlacement.leaseId())
+                .start(() -> readDeck(deckOutcomes));
         long promptTokens = 0;
         long cachedTokens = 0;
         long completionTokens = 0;
@@ -110,7 +112,10 @@ public final class ChatRelay {
         boolean completionEnded = false;
         try {
             while (true) {
-                final var deckOutcome = deckOutcomes.poll(keepAliveInterval.toMillis(), MILLISECONDS);
+                final var deckOutcome = deckOutcomes.poll(
+                        keepAliveInterval.toMillis(),
+                        MILLISECONDS
+                );
                 if (deckOutcome == null) {
                     if (!started) {
                         beforeFirstWrite.run();
@@ -161,7 +166,12 @@ public final class ChatRelay {
                 endedRequestPlacement = requestPlacement;
             }
             // TODO(#114): log the request's usage whether or not the client asked for it, for metrics and possibly routing decisions
-            scheduler.endRequest(endedRequestPlacement, promptTokens, cachedTokens, completionTokens);
+            scheduler.endRequest(
+                    endedRequestPlacement,
+                    promptTokens,
+                    cachedTokens,
+                    completionTokens
+            );
         }
     }
 
@@ -204,7 +214,12 @@ public final class ChatRelay {
             currentThread().interrupt();
             return;
         } catch (IOException exception) {
-            streamEnd = new DeckFailed(new DeckStreamFailedException("DECK server " + serverName() + "'s stream broke off", exception));
+            streamEnd = new DeckFailed(
+                    new DeckStreamFailedException(
+                            "DECK server " + serverName() + "'s stream broke off",
+                            exception
+                    )
+            );
         } catch (RuntimeException exception) {
             streamEnd = new DeckFailed(exception);
         }
@@ -227,23 +242,34 @@ public final class ChatRelay {
         try {
             return openCompletionOn(firstRequestPlacement);
         } catch (LeaseLostException exception) {
-            final var newRequestPlacement = scheduler.replaceLostLease(firstRequestPlacement, exception, modelName, requestPriority);
+            final var newRequestPlacement = scheduler.replaceLostLease(
+                    firstRequestPlacement,
+                    exception,
+                    modelName,
+                    requestPriority
+            );
             if (!moveTo(newRequestPlacement)) {
                 return null;
             }
             try {
                 return openCompletionOn(newRequestPlacement);
             } catch (LeaseLostException again) {
-                throw new LeaseUnavailableException("DECK server " + newRequestPlacement.profileRef().serverRef().name() + " lost lease "
-                        + newRequestPlacement.leaseId() + " too: try again later", again);
+                throw new LeaseUnavailableException(
+                        "DECK server " + newRequestPlacement.profileRef().serverRef().name() + " lost lease " + newRequestPlacement.leaseId() + " too: try again later",
+                        again
+                );
             }
         }
     }
 
     private DeckChatStream openCompletionOn(final RequestPlacement targetRequestPlacement) {
         scheduler.awaitReady(targetRequestPlacement);
-        return decks.openChatStream(targetRequestPlacement.profileRef().serverRef(), targetRequestPlacement.leaseId(), targetRequestPlacement.profileRef().profile().modelName(),
-                chatRequest);
+        return decks.openChatStream(
+                targetRequestPlacement.profileRef().serverRef(),
+                targetRequestPlacement.leaseId(),
+                targetRequestPlacement.profileRef().profile().modelName(),
+                chatRequest
+        );
     }
 
     /**

@@ -23,7 +23,9 @@ class DeckClientsTest {
     private static final String CLOSED_URL = "http://127.0.0.1:1";
 
     @RegisterExtension
-    static final WireMockExtension DECK = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
+    static final WireMockExtension DECK = WireMockExtension.newInstance()
+            .options(wireMockConfig().dynamicPort())
+            .build();
 
     @Test
     void eachDeckServerHasItsOwnClient() {
@@ -34,8 +36,14 @@ class DeckClientsTest {
                 JsonMapper.builder().build());
         assertThat(deckClients.clientsByName()).containsOnlyKeys("stub", "nebius");
         assertThat(deckClients.clientsByName().keySet()).containsExactly("stub", "nebius");
-        final var stubClient = requireNonNull(deckClients.clientsByName().get("stub"), "the stub server is configured");
-        final var nebiusClient = requireNonNull(deckClients.clientsByName().get("nebius"), "the nebius server is configured");
+        final var stubClient = requireNonNull(
+                deckClients.clientsByName().get("stub"),
+                "the stub server is configured"
+        );
+        final var nebiusClient = requireNonNull(
+                deckClients.clientsByName().get("nebius"),
+                "the nebius server is configured"
+        );
         assertThat(stubClient.state().implementation()).isEqualTo(STUB);
         assertThatThrownBy(nebiusClient::state).isInstanceOf(DeckConnectionException.class);
     }
