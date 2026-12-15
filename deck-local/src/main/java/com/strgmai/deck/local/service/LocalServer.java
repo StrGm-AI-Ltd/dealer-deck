@@ -256,12 +256,9 @@ public class LocalServer extends AbstractDeckServer {
         runOrFail(instance, worker, profile, placement.victims(), () -> {
             placement.victims().forEach(victim -> stopToMakeRoom(victim, worker));
             modelInstanceRepository.plan(instance.id(), profile.id(), instance.parts(), now());
-            modelInstanceRepository.changeModelInstanceState(
-                    instance.id(),
-                    PLANNED,
-                    STARTING,
-                    now()
-            );
+            if (!modelInstanceRepository.changeModelInstanceState(instance.id(), PLANNED, STARTING, now())) {
+                throw new ModelInstanceStartFailedException(instance.id(), "its record isn't PLANNED any more");
+            }
             synchronized (lock) {
                 instance.setState(STARTING);
             }
@@ -388,7 +385,9 @@ public class LocalServer extends AbstractDeckServer {
             final ModelProfile profile,
             final InferenceServerAddress address
     ) {
-        modelInstanceRepository.markModelInstanceRunning(instance.id(), address);
+        if (!modelInstanceRepository.markModelInstanceRunning(instance.id(), address)) {
+            throw new ModelInstanceStartFailedException(instance.id(), "its record isn't STARTING any more");
+        }
         synchronized (lock) {
             instance.setState(RUNNING);
             final var lease = instance.lease();
@@ -455,15 +454,15 @@ public class LocalServer extends AbstractDeckServer {
         return true;
     }
 
-    /** Records that an instance's inference server has gone, and gives back its memory; a failed record is reconciliation's. */
+    /**
+     * Records that an instance's inference server has gone, and gives back its memory, which the board has let go; a record
+     * that isn't STOPPING, or can't be written, is reconciliation's to settle.
+     */
     private void recordGone(final LiveModelInstance instance) {
         try {
-            modelInstanceRepository.changeModelInstanceState(
-                    instance.id(),
-                    STOPPING,
-                    STOPPED,
-                    now()
-            );
+            if (!modelInstanceRepository.changeModelInstanceState(instance.id(), STOPPING, STOPPED, now())) {
+                log.warn("Instance {}'s end wasn't recorded: its record isn't STOPPING; reconciliation will settle it", instance.id());
+            }
         } catch (RuntimeException recordFailure) {
             log.error(
                     "Instance {}'s end couldn't be recorded; reconciliation will",
@@ -756,22 +755,40 @@ public class LocalServer extends AbstractDeckServer {
             }
             case RUNNING -> {
                 if (record.state() != RUNNING) {
-                    modelInstanceRepository.changeModelInstanceState(instanceId, PLANNED, STARTING, now());
-                    modelInstanceRepository.markModelInstanceRunning(instanceId, requireNonNull(inferenceServer.address(), "a running inference server has an address"));
-                    log.info("Instance {} is running on worker {} at {}", instanceId, worker.name(), inferenceServer.address());
+                    recordStarted(record);
+                    recordRunning(worker, inferenceServer);
                 }
             }
-            case STARTING -> modelInstanceRepository.changeModelInstanceState(instanceId, PLANNED, STARTING, now());
+            case STARTING -> recordStarted(record);
             case STOPPING -> log.debug("Instance {} is stopping on worker {}", instanceId, worker.name());
+        }
+    }
+
+    /** Records that a worker has started a PLANNED instance; one already STARTING needs nothing. */
+    private void recordStarted(final ModelInstance record) {
+        if (record.state() == PLANNED && !modelInstanceRepository.changeModelInstanceState(record.id(), PLANNED, STARTING, now())) {
+            log.warn("Instance {}'s start wasn't recorded: its record changed since reconciliation read it", record.id());
+        }
+    }
+
+    /** Records that {@code worker} runs {@code inferenceServer}, once it has been recorded as STARTING. */
+    private void recordRunning(final Worker worker, final InferenceServer inferenceServer) {
+        final var address = requireNonNull(inferenceServer.address(), "a running inference server has an address");
+        if (modelInstanceRepository.markModelInstanceRunning(inferenceServer.instanceId(), address)) {
+            log.info("Instance {} is running on worker {} at {}", inferenceServer.instanceId(), worker.name(), address);
+        } else {
+            log.warn("Instance {} runs on worker {}, but its record changed since reconciliation read it; the next reconciliation will settle it",
+                    inferenceServer.instanceId(), worker.name());
         }
     }
 
     /** Records that an instance has ended: a planned one is forgotten, any other is stopped. */
     private void recordEnd(final ModelInstance record) {
-        if (record.state() == PLANNED) {
-            modelInstanceRepository.forgetPlannedModelInstance(record.id());
-        } else {
-            modelInstanceRepository.changeModelInstanceState(record.id(), record.state(), STOPPED, now());
+        final var recorded = record.state() == PLANNED
+                ? modelInstanceRepository.forgetPlannedModelInstance(record.id())
+                : modelInstanceRepository.changeModelInstanceState(record.id(), record.state(), STOPPED, now());
+        if (!recorded) {
+            log.warn("Instance {}'s end wasn't recorded: its record changed since reconciliation read it", record.id());
         }
     }
 

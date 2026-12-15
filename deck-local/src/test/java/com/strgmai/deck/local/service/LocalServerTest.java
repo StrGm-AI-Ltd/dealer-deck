@@ -56,6 +56,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -465,6 +467,103 @@ class LocalServerTest {
         awaitReady(second.id());
         assertThat(workers.startRequests()).hasSize(2);
         assertThat(modelInstanceRepository.liveModelInstances()).hasSize(2);
+    }
+
+    /** A start whose record isn't PLANNED any more fails its lease, and asks no worker to start it (#411). */
+    @Test
+    void aStartWhoseRecordIsntPlannedAnyMoreFailsItsLeaseAndStartsNothing() {
+        final var records = new UnchangingRecords();
+        records.refuseMovesTo(STARTING);
+        modelInstanceRepository = records;
+        server = newServer();
+        server.reconcile();
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitState(lease.id(), EVICTED);
+        assertThat(workers.startRequests()).isEmpty();
+        assertThat(modelInstanceRepository.liveModelInstances()).isEmpty();
+    }
+
+    /** An instance whose record isn't STARTING any more when it runs fails its lease, and is stopped (#411). */
+    @Test
+    void anInstanceWhoseRecordIsntStartingAnyMoreWhenItRunsFailsItsLeaseAndIsStopped() {
+        final var records = new UnchangingRecords();
+        records.refuseRunning();
+        modelInstanceRepository = records;
+        server = newServer();
+        server.reconcile();
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitState(lease.id(), EVICTED);
+        awaitNoLiveInstances();
+        assertThat(workers.stopped()).hasSize(1);
+    }
+
+    /** An idle instance whose end can't be recorded once it has stopped still makes room, and the log says so (#411). */
+    @Test
+    void anIdleInstanceWhoseEndCantBeRecordedStillMakesRoom(final CapturedOutput output) {
+        final var records = new UnchangingRecords();
+        modelInstanceRepository = records;
+        server = newServer();
+        disable(BOARD_2);
+        final var first = server.acquireLease(LARGE, SESSION_A).lease();
+        awaitReady(first.id());
+        server.releaseLease(first.id());
+        records.refuseMovesTo(STOPPED);
+
+        final var second = server.acquireLease(OTHER_LARGE, SESSION_B).lease();
+
+        awaitReady(second.id());
+        assertThat(output.getOut()).contains("end wasn't recorded: its record isn't STOPPING");
+    }
+
+    /** Reconciliation that can't record a PLANNED instance's start leaves it to the next one, and says so (#411). */
+    @Test
+    void reconciliationThatCantRecordAStartSaysSo(final CapturedOutput output) {
+        final var records = new UnchangingRecords();
+        modelInstanceRepository = records;
+        server = newServer();
+        final var instanceId = planInstance();
+        workers.runs(BOARD_1, instanceId, InstanceState.STARTING);
+        records.refuseMovesTo(STARTING);
+
+        server.reconcile();
+
+        assertThat(output.getOut()).contains("Instance " + instanceId + "'s start wasn't recorded");
+        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(PLANNED);
+    }
+
+    /** Reconciliation that can't record that an instance runs leaves it to the next one, and says so (#411). */
+    @Test
+    void reconciliationThatCantRecordAnInstanceRunningSaysSo(final CapturedOutput output) {
+        final var records = new UnchangingRecords();
+        modelInstanceRepository = records;
+        server = newServer();
+        final var instanceId = planInstance();
+        workers.runs(BOARD_1, instanceId, InstanceState.RUNNING);
+        records.refuseRunning();
+
+        server.reconcile();
+
+        assertThat(output.getOut()).contains("Instance " + instanceId + " runs on worker board-1, but its record changed");
+        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(STARTING);
+    }
+
+    /** Reconciliation that can't record an instance's end leaves it to the next one, and says so (#411). */
+    @Test
+    void reconciliationThatCantRecordAnEndSaysSo(final CapturedOutput output) {
+        final var records = new UnchangingRecords();
+        modelInstanceRepository = records;
+        server = newServer();
+        final var instanceId = recordInstance(STARTING);
+        records.refuseMovesTo(STOPPED);
+
+        server.reconcile();
+
+        assertThat(output.getOut()).contains("Instance " + instanceId + "'s end wasn't recorded");
+        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(STARTING);
     }
 
     @Test
@@ -918,6 +1017,38 @@ class LocalServerTest {
             final var planned = super.plan(instanceId, profileId, parts, at);
             await().atMost(WAIT).untilTrue(startMayGoOn);
             return planned;
+        }
+    }
+
+    /** Instance records whose chosen changes don't happen and return false, as when something else changed them first. */
+    private static final class UnchangingRecords extends FakeModelInstanceRepository {
+        private final Set<ModelInstanceState> refusedMoveTargets = ConcurrentHashMap.newKeySet();
+        private volatile boolean refusingRunning;
+
+        void refuseMovesTo(final ModelInstanceState to) {
+            refusedMoveTargets.add(to);
+        }
+
+        void refuseRunning() {
+            refusingRunning = true;
+        }
+
+        @Override
+        public boolean changeModelInstanceState(
+                final ModelInstanceId instanceId,
+                final ModelInstanceState from,
+                final ModelInstanceState to,
+                final Instant at
+        ) {
+            return !refusedMoveTargets.contains(to) && super.changeModelInstanceState(instanceId, from, to, at);
+        }
+
+        @Override
+        public boolean markModelInstanceRunning(
+                final ModelInstanceId instanceId,
+                final InferenceServerAddress address
+        ) {
+            return !refusingRunning && super.markModelInstanceRunning(instanceId, address);
         }
     }
 
