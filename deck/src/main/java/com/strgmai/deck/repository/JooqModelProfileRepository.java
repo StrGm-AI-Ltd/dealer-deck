@@ -97,8 +97,13 @@ public class JooqModelProfileRepository implements ModelProfileRepository {
 
     /** A LOCAL profile's engine and memory, which the database keeps set together; null on the EXTERNAL server. */
     private static @Nullable LocalProfileNeeds localNeeds(final Record profile) {
-        final var engine = profile.get(MODEL_PROFILE.ENGINE);
-        return engine == null ? null : new LocalProfileNeeds(Engine.valueOf(engine), profile.get(MODEL_PROFILE.MEMORY_BYTES));
+        return mapNullable(
+                profile.get(MODEL_PROFILE.ENGINE),
+                engine -> new LocalProfileNeeds(
+                        Engine.valueOf(engine),
+                        profile.get(MODEL_PROFILE.MEMORY_BYTES)
+                )
+        );
     }
 
     // TODO(#104): money amounts with the server's currency, instead of doubles
