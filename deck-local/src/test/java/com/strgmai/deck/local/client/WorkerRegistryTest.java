@@ -27,7 +27,7 @@ import com.strgmai.deck.local.exception.WorkerUnreachableException;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
-import com.strgmai.types.MemoryBytes;
+import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
@@ -300,7 +300,7 @@ class WorkerRegistryTest {
                  "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000},
                  "storage": {"readBytesPerSecond": 1500000000}}""")));
 
-        assertThat(registry.freeMemory(worker)).isEqualTo(new MemoryBytes(15728640000L));
+        assertThat(registry.freeMemory(worker)).isEqualTo(new FreeMemoryBytes(15728640000L));
     }
 
     @Test

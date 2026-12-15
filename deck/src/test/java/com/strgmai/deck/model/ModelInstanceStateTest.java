@@ -36,4 +36,12 @@ class ModelInstanceStateTest {
                 .toList())
                 .containsExactlyInAnyOrder(PLANNED, STARTING, RUNNING);
     }
+
+    @Test
+    void anInstanceIsBeforeRunningWhilePlannedOrStarting() {
+        assertThat(Arrays.stream(ModelInstanceState.values())
+                .filter(ModelInstanceState::isBeforeRunning)
+                .toList())
+                .containsExactlyInAnyOrder(PLANNED, STARTING);
+    }
 }

@@ -28,6 +28,8 @@ final class StandInBoard {
     static final String WORKERS_MODEL_NAME = "qwen3-8b";
     private static final String INSTANCES = "/instances/[0-9a-f-]+";
     private static final String CHAT_COMPLETIONS = "/v1/chat/completions";
+    /** What a board reads free until a scenario says otherwise, as worker.yaml's example has it: about 14.6 GiB. */
+    static final long BOARD_FREE_MEMORY_BYTES = 15728640000L;
     private static final String ANSWER = """
             data: {"model":"qwen3-8b","choices":[{"index":0,"delta":{"content":"Hello"}}]}
 
@@ -43,6 +45,7 @@ final class StandInBoard {
         server.start();
         final var running = running("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10");
         server.stubFor(get(urlEqualTo("/instances")).willReturn(okJson("{\"instances\": []}")));
+        readsFreeMemory(BOARD_FREE_MEMORY_BYTES);
         server.stubFor(put(urlPathMatching(INSTANCES)).willReturn(aResponse()
                 .withStatus(201)
                 .withHeader("Content-Type", "application/json")
@@ -52,6 +55,14 @@ final class StandInBoard {
         server.stubFor(post(urlEqualTo(CHAT_COMPLETIONS)).willReturn(aResponse()
                 .withHeader("Content-Type", "text/event-stream")
                 .withBody(ANSWER)));
+    }
+
+    /** The board's status from now on: it reads {@code freeMemoryBytes} free, of its 15.2 GiB. */
+    void readsFreeMemory(final long freeMemoryBytes) {
+        server.stubFor(get(urlEqualTo("/status")).willReturn(okJson("""
+                {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": %d, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
+                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}"""
+                .formatted(freeMemoryBytes))));
     }
 
     /** Where DECK reaches the board's worker program. */
@@ -80,6 +91,11 @@ final class StandInBoard {
                         .withHeader("Authorization", equalTo("Bearer " + inferenceKey))
                         .withRequestBody(matchingJsonPath("$.model", equalTo(workersModelName))))
                 .size();
+    }
+
+    /** Has the board's worker list no instances, as a board whose inference servers have all gone does. */
+    void listsNoInstances() {
+        server.stubFor(get(urlEqualTo("/instances")).willReturn(okJson("{\"instances\": []}")));
     }
 
     /**

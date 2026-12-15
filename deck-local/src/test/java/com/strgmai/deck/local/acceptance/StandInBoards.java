@@ -31,6 +31,17 @@ final class StandInBoards {
         return board;
     }
 
+    /**
+     * Has every board start over: it lists no instances, so DECK records those of earlier scenarios as gone when it next
+     * reconciles, and it reads its usual free memory.
+     */
+    static void startOver() {
+        BOARDS.values().forEach(board -> {
+            board.listsNoInstances();
+            board.readsFreeMemory(StandInBoard.BOARD_FREE_MEMORY_BYTES);
+        });
+    }
+
     /** Has every board's worker list the instances it runs, as DECK will find them when it next reconciles. */
     static void listTheInstancesTheyRun() {
         BOARDS.values().forEach(StandInBoard::listsTheInstancesItRuns);

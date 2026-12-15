@@ -84,6 +84,10 @@ final class DealerDeckStack {
     static final String BOARDS = "boards";
     /** The key the board's inference servers take, which the LOCAL server reads from its engine's key file. */
     static final String INFERENCE_KEY = "the-inference-key";
+    /** The board's status, as worker.yaml's example has it. */
+    private static final String BOARD_STATUS = """
+            {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
+             "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}""";
     /** Where the board's inference server answers, as its worker reports it: on the stand-in board itself. */
     static final String INFERENCE_SERVER_ADDRESS = "board:8080";
     /** The LOCAL DECK's deployment migrations, and its key files. */
@@ -328,6 +332,8 @@ final class DealerDeckStack {
      */
     private static void theBoardRunsWhatItsAskedTo(final WireMock board) {
         board.register(get(urlEqualTo("/instances")).willReturn(okJson("{\"instances\": []}")));
+        // the board's real free memory, which DECK reads before it starts anything there (D411): about 14.6 GiB
+        board.register(get(urlEqualTo("/status")).willReturn(okJson(BOARD_STATUS)));
         board.register(put(urlPathMatching("/instances/[0-9a-f-]+")).willReturn(aResponse()
                 .withStatus(201)
                 .withHeader("Content-Type", "application/json")

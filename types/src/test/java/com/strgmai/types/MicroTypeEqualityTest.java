@@ -63,7 +63,8 @@ class MicroTypeEqualityTest {
                 samples("Share", Share::new, SHARE_VALUE, OTHER_SHARE_VALUE),
                 samples("InferenceServerAddress", InferenceServerAddress::new, ADDRESS_VALUE, OTHER_ADDRESS_VALUE),
                 samples("IpAddress", IpAddress::new, IP_VALUE, OTHER_IP_VALUE),
-                samples("MemoryBytes", MemoryBytes::new, MEMORY_VALUE, OTHER_MEMORY_VALUE));
+                samples("MemoryBytes", MemoryBytes::new, MEMORY_VALUE, OTHER_MEMORY_VALUE),
+                samples("FreeMemoryBytes", FreeMemoryBytes::new, MEMORY_VALUE, OTHER_MEMORY_VALUE));
     }
 
     private static <T> Named<Samples> samples(

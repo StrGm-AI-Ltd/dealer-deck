@@ -5,6 +5,7 @@ import static com.strgmai.worker.api.model.InstanceState.FAILED;
 import static com.strgmai.worker.api.model.InstanceState.RUNNING;
 import static com.strgmai.worker.api.model.InstanceState.STARTING;
 import static com.strgmai.worker.api.model.InstanceState.STOPPING;
+import static java.lang.Math.max;
 import static java.util.Objects.requireNonNull;
 
 import com.strgmai.deck.local.client.model.InferenceServer;
@@ -16,6 +17,7 @@ import com.strgmai.deck.local.exception.WorkerUnreachableException;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.InferenceServerAddress;
+import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.IpAddress;
 import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelInstanceId;
@@ -47,7 +49,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     /** The client's failure behind a simulated one. */
     private static final Exception SIMULATED_FAULT = new IllegalStateException("simulated");
     /** What a worker reports free unless a test says otherwise: more than any board has, so the plan decides. */
-    private static final MemoryBytes PLENTY_OF_MEMORY = new MemoryBytes(1L << 40);
+    private static final FreeMemoryBytes PLENTY_OF_MEMORY = new FreeMemoryBytes(1L << 40);
 
     /** A simulated inference server: its start request, its state, and how many questions it has had while loading. */
     private static final class FakeServer {
@@ -93,7 +95,17 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Set<WorkerId> unreachableAtNextStart = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingKeyAtStarts = ConcurrentHashMap.newKeySet();
     private final AtomicInteger refusedStarts = new AtomicInteger();
-    private final Map<WorkerId, MemoryBytes> reportedFreeMemory = new ConcurrentHashMap<>();
+    private final Map<WorkerId, FreeMemoryBytes> reportedFreeMemory = new ConcurrentHashMap<>();
+    private final Map<WorkerId, SimulatedMemory> simulatedMemory = new ConcurrentHashMap<>();
+    private final Set<WorkerId> withoutStatus = ConcurrentHashMap.newKeySet();
+    private final Map<WorkerId, AtomicInteger> statusReadsLeft = new ConcurrentHashMap<>();
+
+    /** A worker's memory, simulated: every server takes {@code perServer} once running or stopping, half while starting. */
+    private record SimulatedMemory(long totalBytes, long perServerBytes) {
+        long takenBy(final FakeServer server) {
+            return server.state == STARTING ? perServerBytes / 2 : perServerBytes;
+        }
+    }
     private final Set<WorkerId> losingNextStartAnswer = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> ignoringStops = ConcurrentHashMap.newKeySet();
     private final Set<ModelInstanceId> ignoredStops = ConcurrentHashMap.newKeySet();
@@ -215,16 +227,69 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         }
     }
 
-    /** The free memory {@code worker} reports, set by the test: plenty, unless it says otherwise. */
+    /**
+     * The free memory {@code worker} reports: what its simulated memory has left, or what the test set, or plenty. Reading
+     * it isn't a question about a server, so it doesn't move a stopping server along.
+     */
     @Override
-    public synchronized MemoryBytes freeMemory(final Worker worker) {
-        answerOrThrow(worker);
-        return reportedFreeMemory.getOrDefault(worker.id(), PLENTY_OF_MEMORY);
+    public synchronized FreeMemoryBytes freeMemory(final Worker worker) {
+        if (unreachable.contains(worker.id())) {
+            throw new WorkerUnreachableException(
+                    worker.name(),
+                    "unreachable (simulated)",
+                    SIMULATED_FAULT
+            );
+        }
+        if (givesNoStatus(worker.id())) {
+            throw new WorkerUnavailableException(
+                    worker.name(),
+                    "no status (simulated)",
+                    SIMULATED_FAULT
+            );
+        }
+        final var memory = simulatedMemory.get(worker.id());
+        if (memory == null) {
+            return reportedFreeMemory.getOrDefault(worker.id(), PLENTY_OF_MEMORY);
+        }
+        final long usedBytes = serversOn(worker.id()).values().stream()
+                .mapToLong(memory::takenBy)
+                .sum();
+        return new FreeMemoryBytes(max(0, memory.totalBytes() - usedBytes));
+    }
+
+    /** Whether {@code worker}'s status fails now: always, or once its reads left are used up. */
+    private boolean givesNoStatus(final WorkerId workerId) {
+        final var readsLeft = statusReadsLeft.get(workerId);
+        final var readsUsedUp = readsLeft != null && readsLeft.getAndDecrement() <= 0;
+        return withoutStatus.contains(workerId) || readsUsedUp;
     }
 
     /** {@code worker} reports {@code freeMemory} free from now on. */
-    void reportFreeMemory(final WorkerId workerId, final MemoryBytes freeMemory) {
+    void reportFreeMemory(final WorkerId workerId, final FreeMemoryBytes freeMemory) {
         reportedFreeMemory.put(workerId, freeMemory);
+    }
+
+    /** {@code worker} has {@code total} memory, and each server it runs takes {@code perServer}, half of it while starting. */
+    void simulateMemory(
+            final WorkerId workerId,
+            final MemoryBytes total,
+            final MemoryBytes perServer
+    ) {
+        simulatedMemory.put(workerId, new SimulatedMemory(total.value(), perServer.value()));
+    }
+
+    /** {@code worker} answers everything but its status, which fails. */
+    void failStatus(final WorkerId workerId) {
+        withoutStatus.add(workerId);
+    }
+
+    void restoreStatus(final WorkerId workerId) {
+        withoutStatus.remove(workerId);
+    }
+
+    /** {@code worker} gives its status {@code reads} more times, then its status fails. */
+    void failStatusAfter(final WorkerId workerId, final int reads) {
+        statusReadsLeft.put(workerId, new AtomicInteger(reads));
     }
 
     /** An inference server already on {@code worker}, as if started before: running, or in {@code state}. */

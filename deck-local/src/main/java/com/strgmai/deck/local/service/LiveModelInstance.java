@@ -36,8 +36,8 @@ final class LiveModelInstance {
     private @Nullable InferenceServerAddress address;
     private @Nullable LeaseRecord lease;
     private Instant lastUsedAt;
-    /** The session of the lease that used it last, whose prompt its cache may still hold; none until a lease has ended. */
-    private @Nullable SessionRef lastSession;
+    /** The session of the last lease it served while running, whose prompt its cache may still hold; none before one. */
+    private @Nullable SessionRef lastSessionRef;
     /** A start or a stop is under way, so reconciliation leaves the instance to it. */
     private boolean busy;
     /** The number of its latest change. */
@@ -142,9 +142,9 @@ final class LiveModelInstance {
         return lastUsedAt;
     }
 
-    /** Whether {@code sessionRef}'s lease was the last to use it. */
+    /** Whether {@code sessionRef}'s lease was the last it served while running. */
     boolean wasLastUsedBy(final SessionRef sessionRef) {
-        return sessionRef.equals(lastSession);
+        return sessionRef.equals(lastSessionRef);
     }
 
     boolean isBusy() {
@@ -192,9 +192,15 @@ final class LiveModelInstance {
         changed();
     }
 
-    /** Its lease has ended: it goes on running, for the next lease on its profile, and remembers whose lease it was. */
+    /**
+     * Its lease has ended: it goes on running, for the next lease on its profile. If it ran, it remembers whose lease it
+     * was: only then can its cache hold that session's prompt.
+     */
     void detach(final Instant now) {
-        lastSession = requireNonNull(lease, "only an instance with a lease is detached").sessionRef();
+        final var endedLease = requireNonNull(lease, "only an instance with a lease is detached");
+        if (state == RUNNING) {
+            lastSessionRef = endedLease.sessionRef();
+        }
         lease = null;
         lastUsedAt = now;
         changed();
