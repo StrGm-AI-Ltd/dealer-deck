@@ -13,22 +13,23 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.strgmai.deck.api.model.Implementation;
+import com.strgmai.deck.upstream.client.OpenAiCompatibleChatStream;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.exception.LeaseInactiveException;
 import com.strgmai.deck.exception.ProviderCredentialMissingException;
-import com.strgmai.deck.exception.ProviderStreamFailedException;
+import com.strgmai.deck.exception.UpstreamStreamFailedException;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.mapper.DeckApiMapper;
 import com.strgmai.deck.model.LeaseSnapshot.TokenUsage;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.OfferedProfile;
-import com.strgmai.deck.openai.client.ProviderChatStream;
-import com.strgmai.deck.openai.client.ProviderChatStreams;
 import com.strgmai.deck.openai.client.ProviderClient;
 import com.strgmai.deck.openai.model.UpstreamSettings;
 import com.strgmai.deck.repository.ModelProfileRepository;
 import com.strgmai.deck.util.TokenEstimates;
+import com.strgmai.openai.client.OpenAiChatStream;
+import com.strgmai.openai.client.OpenAiChatStreams;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
@@ -122,10 +123,10 @@ class OpenAiCompatibleServerTest {
     /** The provider sends {@code providerEvents}, and the completion is written to a buffer. */
     private String relay(
             final LeaseId leaseId,
-            final ProviderChatStream providerEvents
+            final OpenAiChatStream providerEvents
     ) throws IOException {
         when(providerClient.openChatStream(eq(CREDENTIAL), any(), any()))
-                .thenReturn(providerEvents);
+                .thenReturn(OpenAiCompatibleChatStream.open(() -> providerEvents));
         final var out = new ByteArrayOutputStream();
         server.openChatStream(leaseId, CREDENTIAL, CHAT_REQUEST).writeTo(out);
         return out.toString(UTF_8);
@@ -187,7 +188,7 @@ class OpenAiCompatibleServerTest {
     @Test
     void aCompletionIsRelayedAndItsUsageCountsAtTheProfilesPrices() throws IOException {
         final var leaseId = lease(QWEN_PROFILE, "agent-a/s-1");
-        assertThat(relay(leaseId, ProviderChatStreams.of(CHUNK + USAGE + DONE)))
+        assertThat(relay(leaseId, OpenAiChatStreams.of(CHUNK + USAGE + DONE)))
                 .isEqualTo(CHUNK + USAGE + DONE);
         verify(providerClient).openChatStream(CREDENTIAL, CAPPED, CHAT_REQUEST);
         assertThat(server.lease(leaseId).usage()).isEqualTo(new TokenUsage(1000, 200, 500, false));
@@ -227,7 +228,7 @@ class OpenAiCompatibleServerTest {
                         null
                 )
         );
-        relay(leaseId, ProviderChatStreams.of(CHUNK + USAGE + DONE));
+        relay(leaseId, OpenAiChatStreams.of(CHUNK + USAGE + DONE));
         assertThat(server.state().spendUsd()).isEqualTo(QWEN_PRICES.costUsd(1000, 200, 500));
         assertThat(server.modelProfiles().profiles().getFirst().prices().inputPerMTok())
                 .isEqualTo(1.0);
@@ -238,7 +239,7 @@ class OpenAiCompatibleServerTest {
     void aChatOnAGrantedLeaseUsesTheProfileItWasGranted() throws IOException {
         final var leaseId = lease(QWEN_PROFILE, "agent-a/s-1");
         when(modelProfileRepository.profileOnOffer(any(), any())).thenReturn(Optional.empty());
-        assertThat(relay(leaseId, ProviderChatStreams.of(CHUNK + DONE))).isEqualTo(CHUNK + DONE);
+        assertThat(relay(leaseId, OpenAiChatStreams.of(CHUNK + DONE))).isEqualTo(CHUNK + DONE);
         verify(providerClient).openChatStream(CREDENTIAL, CAPPED, CHAT_REQUEST);
     }
 
@@ -246,7 +247,7 @@ class OpenAiCompatibleServerTest {
     @Test
     void aCompletionWithoutUsageIsEstimated() throws IOException {
         final var leaseId = lease(QWEN_PROFILE, "agent-a/s-1");
-        relay(leaseId, ProviderChatStreams.of(CHUNK + DONE));
+        relay(leaseId, OpenAiChatStreams.of(CHUNK + DONE));
         assertThat(server.lease(leaseId).usage())
                 .isEqualTo(new TokenUsage(TokenEstimates.fromChars(CHAT_REQUEST.promptChars()), 0, TokenEstimates.fromChars(20), true));
     }
@@ -257,7 +258,7 @@ class OpenAiCompatibleServerTest {
         assertThat(
                 relay(
                         lease(QWEN_PROFILE, "agent-a/s-1"),
-                        ProviderChatStreams.of(CHUNK + providerError)
+                        OpenAiChatStreams.of(CHUNK + providerError)
                 )
         )
                 .isEqualTo(CHUNK + providerError);
@@ -266,10 +267,10 @@ class OpenAiCompatibleServerTest {
     /** #116: once DECK has sent an event, a failure becomes an error event, and the stream ends without [DONE]. */
     @Test
     void aStreamThatFailsAfterAnEventEndsWithAnErrorEvent() throws IOException {
-        assertThat(relay(lease(QWEN_PROFILE, "agent-a/s-1"), ProviderChatStreams.of(CHUNK)))
+        assertThat(relay(lease(QWEN_PROFILE, "agent-a/s-1"), OpenAiChatStreams.of(CHUNK)))
                 .isEqualTo(CHUNK + errorEvent("Provider nebius's stream ended before the completion did"));
         assertThat(
-                relay(lease(LLAMA_PROFILE, "agent-a/s-2"), ProviderChatStreams.breakingAfter(CHUNK))
+                relay(lease(LLAMA_PROFILE, "agent-a/s-2"), OpenAiChatStreams.breakingAfter(CHUNK))
         )
                 .isEqualTo(CHUNK + errorEvent("Provider nebius's stream broke off"));
     }
@@ -278,11 +279,11 @@ class OpenAiCompatibleServerTest {
     @Test
     void aStreamThatFailsBeforeAnyEventThrows() {
         final var leaseId = lease(QWEN_PROFILE, "agent-a/s-1");
-        assertThatThrownBy(() -> relay(leaseId, ProviderChatStreams.of("")))
-                .isInstanceOf(ProviderStreamFailedException.class)
+        assertThatThrownBy(() -> relay(leaseId, OpenAiChatStreams.of("")))
+                .isInstanceOf(UpstreamStreamFailedException.class)
                 .hasMessage("Provider nebius's stream ended before the completion did");
-        assertThatThrownBy(() -> relay(leaseId, ProviderChatStreams.breakingAfter("")))
-                .isInstanceOf(ProviderStreamFailedException.class)
+        assertThatThrownBy(() -> relay(leaseId, OpenAiChatStreams.breakingAfter("")))
+                .isInstanceOf(UpstreamStreamFailedException.class)
                 .hasMessage("Provider nebius's stream broke off");
     }
 }

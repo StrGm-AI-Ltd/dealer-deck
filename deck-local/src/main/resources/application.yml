@@ -19,4 +19,13 @@ deck:
     readiness-interval: 2s
     load-timeout: 10m
     stop-timeout: 2m
+    # A chat with a board's inference server: how long its answer may send nothing before it's cut off, which has to
+    # cover a long prompt's processing before the first token, and the most the whole chat may take (#426). DEALER's own
+    # chat timeouts are longer, so a failure here reaches the client as DECK's error.
+    chat-idle-timeout: 5m
+    chat-max-duration: 60m
     reconcile-interval: 30s
+    # Where each engine's inference servers answer chats: {address} becomes the address a worker reports for an
+    # instance. The scheme and the path are the deployment's: llama.cpp's server answers OpenAI's chat API under /v1.
+    inference-server-endpoints:
+      llama-cpp: "http://{address}/v1"

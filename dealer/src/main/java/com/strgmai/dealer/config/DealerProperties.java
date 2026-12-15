@@ -58,13 +58,16 @@ public record DealerProperties(
     ) {}
 
     /**
-     * DEALER's calls to DECK: the lease and model-profile calls ({@code deck*}), and a forwarded chat request, whose
-     * time limit covers its whole stream ({@code chat*}).
+     * DEALER's calls to DECK: the lease and model-profile calls ({@code deck*}), and a forwarded chat request
+     * ({@code chat*}, #426): how long its answer may send nothing, once it has started, before it's cut off
+     * ({@code chatIdleSeconds}), and the most it may take, which also bounds the wait for the answer to start
+     * ({@code chatMaxMinutes}). Both are longer than DECK's own, so DECK reports a failure behind it first.
      */
     public record Timeouts(
             int deckConnectSeconds,
             int deckReadSeconds,
             int chatConnectSeconds,
-            int chatRequestMinutes
+            int chatIdleSeconds,
+            int chatMaxMinutes
     ) {}
 }

@@ -1,4 +1,4 @@
-package com.strgmai.deck.openai.client;
+package com.strgmai.openai.client;
 
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 import static org.springframework.http.MediaType.TEXT_EVENT_STREAM_VALUE;
@@ -10,13 +10,13 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.service.annotation.HttpExchange;
 import org.springframework.web.service.annotation.PostExchange;
 
-/** An OpenAI-compatible provider's streamed chat completion: its server-sent events come back as they arrive. */
+/** An OpenAI-compatible server's streamed chat completion: its server-sent events come back as they arrive. */
 @HttpExchange
-interface ProviderChatApi {
+interface OpenAiChatApi {
     @PostExchange(url = "chat/completions", contentType = APPLICATION_JSON_VALUE, accept = TEXT_EVENT_STREAM_VALUE)
-    // null when the provider's response has no body: RestClient's answer to an empty body
+    // null when the server's response has no body: RestClient's answer to an empty body
     @Nullable InputStream openChatStream(
-            @RequestHeader("Authorization") String providerAuthorization,
+            @RequestHeader("Authorization") String authorization,
             @RequestBody String chatRequest
     );
 }

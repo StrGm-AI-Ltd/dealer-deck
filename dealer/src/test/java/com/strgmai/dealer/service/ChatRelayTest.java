@@ -32,6 +32,7 @@ import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.Priority;
 import com.strgmai.types.ServerName;
 import com.strgmai.types.SessionId;
+import com.strgmai.util.IdleTimeoutException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -244,6 +245,18 @@ class ChatRelayTest {
                 .hasMessage("DECK server stub's stream broke off")
                 .hasCauseInstanceOf(IOException.class);
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
+    }
+
+    /** #426: DECK's answer going silent says so, rather than that it broke off. */
+    @Test
+    void aDeckStreamThatGoesSilentEndsWithAnErrorEventThatSaysSo() throws IOException {
+        when(decks.openChatStream(any(), any(), any(), any()))
+                .thenReturn(DeckChatStreams.goingSilentAfter(CHUNK, Duration.ofSeconds(360)));
+        assertThat(relayTo(relay(false))).isEqualTo(CHUNK + ERROR_EVENT);
+        assertThat(renderedFailure.get())
+                .isInstanceOf(DeckStreamFailedException.class)
+                .hasMessage("DECK server stub sent nothing for 360 s")
+                .hasCauseInstanceOf(IdleTimeoutException.class);
     }
 
     @Test

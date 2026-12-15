@@ -120,7 +120,7 @@ class SchedulerTest {
                 new DealerProperties(
                         "metrics-key",
                         new Timers(minLeaseSeconds, 10, readinessTimeoutSeconds, 5, 500, 1000, 5),
-                        new Timeouts(5, 10, 5, 5),
+                        new Timeouts(5, 10, 5, 300, 5),
                         evictionHistory,
                         List.of(AGENT_A, AGENT_B, VIP),
                         List.of()
@@ -883,7 +883,7 @@ class SchedulerTest {
                 new DealerProperties(
                         "metrics-key",
                         new Timers(10, 0, 1, 5, 500, 1000, 5),
-                        new Timeouts(5, 10, 5, 5),
+                        new Timeouts(5, 10, 5, 300, 5),
                         10,
                         List.of(AGENT_A),
                         List.of()

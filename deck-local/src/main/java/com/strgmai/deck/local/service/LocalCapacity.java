@@ -140,7 +140,7 @@ final class LocalCapacity {
                     instance.state()
             );
         }
-        instance.setState(record.state());
+        instance.follow(record);
     }
 
     /**

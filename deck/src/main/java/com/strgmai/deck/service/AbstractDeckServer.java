@@ -3,17 +3,27 @@ package com.strgmai.deck.service;
 import static com.strgmai.deck.api.model.LeaseState.EVICTED;
 import static com.strgmai.deck.api.model.LeaseState.LOADING;
 import static com.strgmai.deck.api.model.LeaseState.RELEASED;
+import static com.strgmai.deck.model.UpstreamChatEvent.Kind.CHUNK;
 import static java.lang.Math.max;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.strgmai.deck.api.model.LeaseState;
+import com.strgmai.deck.service.UpstreamChatStream;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseInactiveException;
+import com.strgmai.deck.exception.UpstreamRefusedException;
+import com.strgmai.deck.exception.UpstreamStreamFailedException;
+import com.strgmai.deck.exception.UpstreamUnreachableException;
 import com.strgmai.deck.exception.UnknownLeaseException;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.model.LeaseAcquisition;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LeaseSnapshot;
+import com.strgmai.deck.mapper.DeckApiMapper;
 import com.strgmai.deck.model.ModelProfile;
+import com.strgmai.deck.model.UpstreamChatEvent;
+import com.strgmai.deck.util.TokenEstimates;
+import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
@@ -21,6 +31,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -29,6 +41,8 @@ import tools.jackson.databind.ObjectMapper;
  * server's own capacity state, so a capacity check and the grant it allows happen together.
  */
 public abstract class AbstractDeckServer implements DeckServer {
+    private static final Logger log = LoggerFactory.getLogger(AbstractDeckServer.class);
+
     protected final DeckProperties properties;
     protected final ObjectMapper mapper;
     /**
@@ -123,6 +137,80 @@ public abstract class AbstractDeckServer implements DeckServer {
         synchronized (lock) {
             leaseRecord.addUsage(promptTokens, cachedTokens, completionTokens, estimated);
         }
+    }
+
+    /**
+     * Relays the completion streaming from the server behind DECK as lease {@code leaseRecord}'s chat, whatever API the
+     * server speaks (D405): each event as its adapter hands it over. When the stream ends, the completion's usage is
+     * added to the lease once: the last the server reported, since a usage report is the completion's total so far and
+     * a server may report it on every chunk (#428), or an estimate from the characters when it reported none.
+     * {@code serverLabel} names the server in errors, e.g. "Provider nebius".
+     * <ul>
+     * <li>The adapter has already turned a server that refuses the chat into a {@link UpstreamRefusedException}, and one
+     * that can't be reached into a {@link UpstreamUnreachableException}, when it opened {@code upstreamChatStream}.</li>
+     * <li>A stream that breaks off, or ends before the completion does, is a {@link UpstreamStreamFailedException} before
+     * DECK has sent an event; after that, the status is sent, so it becomes an error event, and the stream ends without
+     * {@code [DONE]} (#116).</li>
+     * </ul>
+     */
+    protected ChatStream relayCompletion(
+            final LeaseRecord leaseRecord,
+            final ChatRequest chatRequest,
+            final String serverLabel,
+            final UpstreamChatStream upstreamChatStream
+    ) {
+        final var promptTokens = TokenEstimates.fromChars(chatRequest.promptChars());
+        return out -> {
+            UpstreamChatEvent.@Nullable Usage reportedUsage = null;
+            long completionChars = 0;
+            boolean sentEvent = false;
+            boolean completionEnded = false;
+            try (upstreamChatStream) {
+                UpstreamChatEvent event;
+                while ((event = upstreamChatStream.nextEvent()) != null) {
+                    if (event.usage() != null) {
+                        reportedUsage = event.usage();
+                    }
+                    completionChars += event.contentChars();
+                    out.write(event.text().getBytes(UTF_8));
+                    out.flush();
+                    sentEvent = true;
+                    if (event.kind() != CHUNK) {
+                        completionEnded = true;
+                    }
+                }
+                if (!completionEnded) {
+                    throw new UpstreamStreamFailedException(serverLabel + "'s stream ended before the completion did");
+                }
+            } catch (UpstreamStreamFailedException exception) {
+                if (!sentEvent) {
+                    throw exception;
+                }
+                log.warn(
+                        "A chat on lease {} ended with an error event: {}",
+                        leaseRecord.id(),
+                        exception.getMessage(),
+                        exception
+                );
+                // TODO(#425): the error event in DEALER and DECK's own protocol, if they get one, rather than OpenAI's format
+                out.write(DeckApiMapper.errorEvent(mapper, exception.getMessage(), "upstream_error").getBytes(UTF_8));
+                out.flush();
+            } finally {
+                // no flush here: each event is flushed as it's written, and a flush with nothing sent would commit an
+                // empty 200 before a failure's 502 could replace it
+                if (reportedUsage != null) {
+                    addUsage(
+                            leaseRecord,
+                            reportedUsage.promptTokens(),
+                            reportedUsage.cachedTokens(),
+                            reportedUsage.completionTokens(),
+                            false
+                    );
+                } else {
+                    addUsage(leaseRecord, promptTokens, 0, TokenEstimates.fromChars(completionChars), true);
+                }
+            }
+        };
     }
 
     /** Every lease, oldest first. */

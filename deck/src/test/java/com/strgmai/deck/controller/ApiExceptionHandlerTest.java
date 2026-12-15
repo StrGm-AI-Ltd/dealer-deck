@@ -1,5 +1,6 @@
 package com.strgmai.deck.controller;
 
+import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.RATE_LIMITED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
@@ -8,14 +9,20 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.http.MediaType.TEXT_PLAIN;
 
 import com.strgmai.deck.api.model.ErrorResponse;
-import com.strgmai.deck.exception.ProviderStreamFailedException;
+import com.strgmai.deck.exception.UpstreamRefusedException;
+import com.strgmai.deck.exception.UpstreamStreamFailedException;
+import com.strgmai.deck.exception.UpstreamConfigurationException;
+import com.strgmai.deck.exception.UpstreamUnreachableException;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
 import jakarta.validation.constraints.Min;
 import java.io.IOException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.TypeMismatchException;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -36,6 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
  * The handler's answers to Spring MVC's own errors that DECK's current API can't raise over HTTP (it has no constrained
  * parameters, no required parameters or headers), which still get the documented body, so a future endpoint does too.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class ApiExceptionHandlerTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private final ApiExceptionHandler handler = new ApiExceptionHandler();
@@ -209,10 +217,43 @@ class ApiExceptionHandlerTest {
         assertThat(handler.handle(new IllegalStateException("broken"), response)).isNull();
     }
 
+    /** An operator learns from DECK's log that the server behind it failed: its message, never its error body. */
+    @Test
+    void anUpstreamServersFailuresAreLoggedWithoutItsErrorBody(final CapturedOutput output) {
+        final var unreachable = "Inference server on worker board-1 unreachable: ConnectException";
+        final var silent = "Inference server on worker board-1 sent nothing for 300 s";
+        handler.handle(new UpstreamRefusedException(
+                RATE_LIMITED,
+                "Provider nebius error 429",
+                "{\"echo\": \"a prompt\"}",
+                "7"
+        ));
+        handler.handle(new UpstreamUnreachableException(unreachable, false));
+        handler.handle(new UpstreamStreamFailedException(silent));
+
+        assertThat(output)
+                .contains("Chat refused (RATE_LIMITED): Provider nebius error 429")
+                .contains("Chat failed: " + unreachable)
+                .contains("Chat failed: " + silent)
+                .doesNotContain("a prompt");
+    }
+
+    @Test
+    void aServerBehindDeckThatsConfiguredWronglyIsABadGateway() {
+        final var response = handler.handle(
+                new UpstreamConfigurationException("Inference server on worker board-1 rejected DECK's key")
+        );
+
+        assertThat(response.getStatusCode().value()).isEqualTo(502);
+        assertThat(String.valueOf(response.getBody()))
+                .contains("upstream_error")
+                .contains("Inference server on worker board-1 rejected DECK's key");
+    }
+
     @Test
     void aBrokenStreamKeepsItsCause() {
         final var cause = new IOException("connection reset");
-        final var exception = new ProviderStreamFailedException(
+        final var exception = new UpstreamStreamFailedException(
                 "Provider nebius's stream broke off",
                 cause
         );

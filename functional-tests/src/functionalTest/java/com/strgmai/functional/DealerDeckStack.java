@@ -1,5 +1,11 @@
 package com.strgmai.functional;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.put;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static java.util.Objects.requireNonNull;
 
 import com.github.tomakehurst.wiremock.client.WireMock;
@@ -19,20 +25,24 @@ import org.testcontainers.containers.Network;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.lifecycle.Startables;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.toxiproxy.ToxiproxyContainer;
 import org.testcontainers.utility.MountableFile;
 
 /**
- * DEALER and two DECK servers, run from their boot jars in containers on one network, and started once for all the
+ * DEALER and three DECK servers, run from their boot jars in containers on one network, and started once for all the
  * tests in the JVM:
  * <ul>
  * <li>{@code deck-stub}: the stub DECK, which simulates its models;</li>
  * <li>{@code deck-openai}: an OpenAI-compatible DECK, whose provider is WireMock, reached through Toxiproxy;</li>
- * <li>{@code dealer}: DEALER, with both DECK servers. It reaches the OpenAI-compatible one through Toxiproxy too, so a
- * test can break either connection;</li>
+ * <li>{@code deck-local}: the LOCAL DECK, which runs models on its workers' boards: one board, {@code board}, a
+ * WireMock that plays both its worker program and the llama.cpp server an instance runs on it;</li>
+ * <li>{@code dealer}: DEALER, with the three DECK servers. It reaches the OpenAI-compatible one through Toxiproxy too, so
+ * a test can break either connection;</li>
  * <li>{@code dealer-db}: DEALER's PostgreSQL, in the image the build pins;</li>
- * <li>{@code deck-stub-db} and {@code deck-openai-db}: each DECK server's own PostgreSQL. The stub ships its settings;
- * the OpenAI-compatible DECK gets its own, and its profiles, from deployment migrations, as an installation does.</li>
+ * <li>{@code deck-stub-db}, {@code deck-openai-db} and {@code deck-local-db}: each DECK server's own PostgreSQL. The stub
+ * ships its settings; the others get theirs, their profiles and the LOCAL server's worker from deployment migrations,
+ * as an installation does.</li>
  * </ul>
  * Ryuk, Testcontainers' reaper, removes the containers when the JVM exits.
  */
@@ -69,6 +79,25 @@ final class DealerDeckStack {
 
     static final String DECK_STUB_KEY = "deck-key-stub";
     static final String DECK_OPENAI_KEY = "deck-key-fake";
+    static final String DECK_LOCAL_KEY = "deck-key-boards";
+    /** The LOCAL DECK server's name: its profiles are {@code boards/<model>}. */
+    static final String BOARDS = "boards";
+    /** The key the board's inference servers take, which the LOCAL server reads from its engine's key file. */
+    static final String INFERENCE_KEY = "the-inference-key";
+    /** Where the board's inference server answers, as its worker reports it: on the stand-in board itself. */
+    static final String INFERENCE_SERVER_ADDRESS = "board:8080";
+    /** The LOCAL DECK's deployment migrations, and its key files. */
+    private static final List<String> LOCAL_DEPLOYMENT_MIGRATION_FILES = List.of(
+            "V1__deck_settings.sql",
+            "V2__boards.sql"
+    );
+    private static final String LOCAL_KEYS = "/etc/deck";
+    private static final String WORKER_KEY = "the-worker-key";
+    /** An instance as the board's worker program reports it: running, at the stand-in's address. */
+    private static final String RUNNING_INSTANCE = """
+            {"id": "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10", "role": "main", "model": "qwen3-8b",
+             "share": 1.0, "state": "running", "address": "%s", "failure": null,
+             "createdAtMs": 1796774400000}""".formatted(INFERENCE_SERVER_ADDRESS);
     static final String METRICS_KEY = "metrics-key";
     /** The provider credential DEALER holds for the OpenAI-compatible DECK, which forwards it to the provider. */
     static final String PROVIDER_CREDENTIAL = "provider-secret";
@@ -88,6 +117,7 @@ final class DealerDeckStack {
     private final GenericContainer<?> deckStub;
     private final GenericContainer<?> deckOpenAi;
     private final WireMock provider;
+    private final WireMock board;
     private final Proxy providerProxy;
     private final Proxy deckOpenAiProxy;
 
@@ -96,6 +126,7 @@ final class DealerDeckStack {
             final GenericContainer<?> deckStub,
             final GenericContainer<?> deckOpenAi,
             final WireMock provider,
+            final WireMock board,
             final Proxy providerProxy,
             final Proxy deckOpenAiProxy
     ) {
@@ -103,6 +134,7 @@ final class DealerDeckStack {
         this.deckStub = deckStub;
         this.deckOpenAi = deckOpenAi;
         this.provider = provider;
+        this.board = board;
         this.providerProxy = providerProxy;
         this.deckOpenAiProxy = deckOpenAiProxy;
     }
@@ -133,6 +165,11 @@ final class DealerDeckStack {
     /** The provider behind the OpenAI-compatible DECK. */
     WireMock provider() {
         return provider;
+    }
+
+    /** The LOCAL DECK's board: its worker program, and the llama.cpp server an instance runs on it. */
+    WireMock board() {
+        return board;
     }
 
     /** The connection from the OpenAI-compatible DECK to its provider. */
@@ -170,10 +207,29 @@ final class DealerDeckStack {
                 .withDatabaseName(DATABASE)
                 .withUsername(DATABASE)
                 .withPassword(DATABASE_PASSWORD);
+        final var boardContainer = new GenericContainer<>(WIREMOCK_IMAGE)
+                .withNetwork(NETWORK)
+                .withNetworkAliases("board")
+                .withExposedPorts(APPLICATION_PORT)
+                .waitingFor(Wait.forHttp("/__admin/mappings").forStatusCode(200));
         final var deckStubDatabase = deckDatabase("deck-stub-db");
         final var deckOpenAiDatabase = deckDatabase("deck-openai-db");
-        Startables.deepStart(wiremock, toxiproxy, database, deckStubDatabase, deckOpenAiDatabase)
+        final var deckLocalDatabase = deckDatabase("deck-local-db");
+        Startables.deepStart(
+                wiremock,
+                boardContainer,
+                toxiproxy,
+                database,
+                deckStubDatabase,
+                deckOpenAiDatabase,
+                deckLocalDatabase
+        )
                 .join();
+        final var board = new WireMock(
+                boardContainer.getHost(),
+                boardContainer.getMappedPort(APPLICATION_PORT)
+        );
+        theBoardRunsWhatItsAskedTo(board);
         final var toxiproxyClient = new ToxiproxyClient(
                 toxiproxy.getHost(),
                 toxiproxy.getControlPort()
@@ -206,7 +262,29 @@ final class DealerDeckStack {
                 .withEnv("DECK_DEPLOYMENTMIGRATIONS_LOCATIONS", "filesystem:" + DEPLOYMENT_MIGRATIONS);
         DEPLOYMENT_MIGRATION_FILES.forEach(migration -> deckOpenAi.withCopyFileToContainer(
                 MountableFile.forClasspathResource("deck-openai-deployment/" + migration), DEPLOYMENT_MIGRATIONS + "/" + migration));
-        Startables.deepStart(deckStub, deckOpenAi).join();
+        final var deckLocal = application(
+                "deck-local",
+                List.of(
+                        "--deck.server-name=" + BOARDS,
+                        "--deck.api-key=" + DECK_LOCAL_KEY,
+                        "--deck.local.readiness-interval=200ms",
+                        // the tests' stand-in board always reports the one instance it was asked to run
+                        "--deck.local.reconcile-interval=1h"
+                )
+        );
+        final var deploymentMigrations = "filesystem:" + DEPLOYMENT_MIGRATIONS;
+        withDatabase(deckLocal, "deck-local-db")
+                .withEnv("DECK_DEPLOYMENTMIGRATIONS_LOCATIONS", deploymentMigrations)
+                .withCopyToContainer(Transferable.of(WORKER_KEY), LOCAL_KEYS + "/board-1.key")
+                .withCopyToContainer(
+                        Transferable.of(INFERENCE_KEY),
+                        LOCAL_KEYS + "/board-1-inference.key"
+                );
+        LOCAL_DEPLOYMENT_MIGRATION_FILES.forEach(migration -> deckLocal.withCopyFileToContainer(
+                MountableFile.forClasspathResource("deck-local-deployment/" + migration),
+                DEPLOYMENT_MIGRATIONS + "/" + migration
+        ));
+        Startables.deepStart(deckStub, deckOpenAi, deckLocal).join();
         final var dealer = application("dealer", List.of(
                         "--dealer.timers.min-lease-seconds=1",
                         "--dealer.timers.idle-seconds=" + IDLE_TIMEOUT.toSeconds(),
@@ -221,6 +299,10 @@ final class DealerDeckStack {
                 .withEnv("DEALER_SERVERS_1_KEY", DECK_OPENAI_KEY)
                 .withEnv("DEALER_SERVERS_1_PROVIDERCREDENTIALENV", "FAKE_PROVIDER_KEY")
                 .withEnv("FAKE_PROVIDER_KEY", PROVIDER_CREDENTIAL)
+                .withEnv("DEALER_SERVERS_2_NAME", BOARDS)
+                .withEnv("DEALER_SERVERS_2_URL", "http://deck-local:" + APPLICATION_PORT)
+                .withEnv("DEALER_SERVERS_2_EGRESS", "local")
+                .withEnv("DEALER_SERVERS_2_KEY", DECK_LOCAL_KEY)
                 .withEnv("DEALER_DB_URL", "jdbc:postgresql://" + DATABASE_HOST + ":" + PostgreSQLContainer.POSTGRESQL_PORT + "/" + DATABASE)
                 .withEnv("DEALER_DB_USERNAME", DATABASE)
                 .withEnv("DEALER_DB_PASSWORD", DATABASE_PASSWORD);
@@ -234,8 +316,27 @@ final class DealerDeckStack {
                 deckStub,
                 deckOpenAi,
                 provider,
+                board,
                 providerProxy,
                 deckOpenAiProxy
+        );
+    }
+
+    /**
+     * The board's worker program, as worker.yaml says it answers: it runs nothing at first, starts an instance when
+     * asked, and reports it running at once, at {@link #INFERENCE_SERVER_ADDRESS}. A test stubs the instance's chats.
+     */
+    private static void theBoardRunsWhatItsAskedTo(final WireMock board) {
+        board.register(get(urlEqualTo("/instances")).willReturn(okJson("{\"instances\": []}")));
+        board.register(put(urlPathMatching("/instances/[0-9a-f-]+")).willReturn(aResponse()
+                .withStatus(201)
+                .withHeader("Content-Type", "application/json")
+                .withBody(
+                        RUNNING_INSTANCE.replace("\"running\"", "\"starting\"")
+                                .replace("\"" + INFERENCE_SERVER_ADDRESS + "\"", "null")
+                )));
+        board.register(
+                get(urlPathMatching("/instances/[0-9a-f-]+")).willReturn(okJson(RUNNING_INSTANCE))
         );
     }
 

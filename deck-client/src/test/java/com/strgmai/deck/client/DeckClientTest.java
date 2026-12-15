@@ -42,6 +42,7 @@ import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.TokenPrices;
+import com.strgmai.util.IdleTimeoutException;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import java.io.IOException;
 import java.time.Duration;
@@ -65,9 +66,14 @@ class DeckClientTest {
             TIMEOUT,
             TIMEOUT,
             TIMEOUT,
+            TIMEOUT,
             TIMEOUT
     );
     private static final Duration SHORT = Duration.ofMillis(300);
+    private static final ChatRequest SLOW_CHAT = ChatRequest.parse(
+            "{\"stream\": true, \"messages\": []}",
+            JSON
+    );
     private static final int SLOW_ANSWER_MILLIS = 8000;
     /** An address in a range no network routes (RFC 5737's TEST-NET-1), so a connection to it is never accepted. */
     private static final String UNROUTABLE_URL = "http://192.0.2.1:80";
@@ -313,7 +319,7 @@ class DeckClientTest {
         );
         final var impatient = new DeckClient(
                 new DeckEndpoint(DECK.baseUrl(), DECK_KEY, null),
-                new DeckTimeouts(TIMEOUT, SHORT, TIMEOUT, TIMEOUT),
+                new DeckTimeouts(TIMEOUT, SHORT, TIMEOUT, TIMEOUT, TIMEOUT),
                 JSON
         );
         assertThatThrownBy(() -> impatient.lease(LEASE_ID))
@@ -334,7 +340,7 @@ class DeckClientTest {
         );
         final var impatient = new DeckClient(
                 new DeckEndpoint(DECK.baseUrl(), DECK_KEY, null),
-                new DeckTimeouts(TIMEOUT, TIMEOUT, TIMEOUT, SHORT),
+                new DeckTimeouts(TIMEOUT, TIMEOUT, TIMEOUT, TIMEOUT, SHORT),
                 JSON
         );
         assertThatThrownBy(
@@ -351,7 +357,7 @@ class DeckClientTest {
         deckClient.lease(LEASE_ID);
         final var nowhere = new DeckClient(
                 new DeckEndpoint(UNROUTABLE_URL, DECK_KEY, null),
-                new DeckTimeouts(SHORT, TIMEOUT, SHORT, TIMEOUT),
+                new DeckTimeouts(SHORT, TIMEOUT, SHORT, TIMEOUT, TIMEOUT),
                 JSON
         );
         final var started = nanoTime();
@@ -474,6 +480,68 @@ class DeckClientTest {
                 .withRequestBody(matchingJsonPath("$.model", equalTo("Qwen3-235B")))
                 .withRequestBody(matchingJsonPath("$.stream_options.include_usage", equalTo("true")))
                 .withRequestBody(matchingJsonPath("$.temperature", equalTo("0.2"))));
+    }
+
+    /** #426: DECK's answer that keeps sending, a piece every 500 ms, outlasts a 1-second idle timeout. */
+    @Test
+    void aChatAnswerThatKeepsSendingOutlastsTheIdleTimeout() throws IOException {
+        deckAnswersSlowly(4, 2000);
+
+        try (var events = openSlowChat()) {
+            assertThat(eventsReadToTheEnd(events)).isEqualTo(4);
+        }
+    }
+
+    /** #426: DECK's answer that sends nothing for longer than the idle timeout is cut off. */
+    @Test
+    void aChatAnswerThatGoesSilentIsCutOff() throws IOException {
+        deckAnswersSlowly(2, 4000);
+
+        try (var events = openSlowChat()) {
+            assertThatThrownBy(() -> eventsReadToTheEnd(events))
+                    .isInstanceOf(IdleTimeoutException.class)
+                    .hasMessage("No data for 1 s");
+        }
+    }
+
+    /** A chat with a client whose chats may send nothing for a second, and take ten. */
+    private static DeckChatStream openSlowChat() {
+        final var deckClient = new DeckClient(
+                new DeckEndpoint(DECK.baseUrl(), DECK_KEY, null),
+                new DeckTimeouts(
+                        TIMEOUT,
+                        TIMEOUT,
+                        TIMEOUT,
+                        Duration.ofSeconds(1),
+                        Duration.ofSeconds(10)
+                ),
+                JSON
+        );
+        return deckClient.openChatStream(LEASE_ID, new ModelName("stub/small-a"), SLOW_CHAT);
+    }
+
+    /** DECK answers a chat with four events, in {@code chunks} pieces spread over {@code totalMillis}. */
+    private static void deckAnswersSlowly(
+            final int chunks,
+            final int totalMillis
+    ) {
+        DECK.stubFor(post("/v1/chat/completions").willReturn(aResponse()
+                .withStatus(200)
+                .withHeader("Content-Type", "text/event-stream")
+                .withBody(
+                        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"a\"}}]}\n\n".repeat(3)
+                                + "data: [DONE]\n\n"
+                )
+                .withChunkedDribbleDelay(chunks, totalMillis)));
+    }
+
+    /** Reads the stream to its end, and says how many events it had. */
+    private static int eventsReadToTheEnd(final DeckChatStream events) throws IOException {
+        int count = 0;
+        while (events.nextEvent() != null) {
+            count++;
+        }
+        return count;
     }
 
     /** An empty body is a stream that ended at once: the caller sees no events, and so no completion. */

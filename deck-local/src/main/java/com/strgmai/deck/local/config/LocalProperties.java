@@ -1,6 +1,14 @@
 package com.strgmai.deck.local.config;
 
+import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.toCollection;
+
+import com.strgmai.deck.model.Engine;
+import com.strgmai.types.InferenceServerAddress;
+import java.net.URI;
 import java.time.Duration;
+import java.util.EnumSet;
+import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -11,8 +19,16 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param readinessInterval how often a starting instance, or a stopping one, is asked about
  * @param loadTimeout how long an instance may take to load before its start fails
  * @param stopTimeout how long a stopping instance may take to free its memory
+ * @param chatIdleTimeout how long a chat's answer from a board's inference server may send nothing, once it has started,
+ *        before it's cut off (#426)
+ * @param chatMaxDuration the most a chat with a board's inference server may take, from its request to its answer's end;
+ *        it also bounds the wait for the answer to start
  * @param reconcileInterval how long after one reconciliation with the boards the next one starts; scheduling reads it
  *        from its key, {@code deck.local.reconcile-interval}, so it's bound here to be checked when the server starts
+ * @param inferenceServerEndpoints for each engine, where its inference servers' chats are: a template with
+ *        {@value #ADDRESS_PLACEHOLDER}, which becomes the address a worker reports for an instance, e.g.
+ *        {@code http://{address}/v1}. Its scheme and path are the deployment's: nothing in the code assumes HTTP, or
+ *        the engine's paths. Every engine needs one, checked when the server starts.
  */
 @ConfigurationProperties("deck.local")
 public record LocalProperties(
@@ -21,5 +37,45 @@ public record LocalProperties(
         Duration readinessInterval,
         Duration loadTimeout,
         Duration stopTimeout,
-        Duration reconcileInterval
-) {}
+        Duration chatIdleTimeout,
+        Duration chatMaxDuration,
+        Duration reconcileInterval,
+        Map<Engine, String> inferenceServerEndpoints
+) {
+    /** The part of an endpoint's template that becomes an instance's address. */
+    public static final String ADDRESS_PLACEHOLDER = "{address}";
+
+    public LocalProperties {
+        final var endpoints = Map.copyOf(inferenceServerEndpoints);
+        final var enginesWithoutEndpoint = EnumSet.allOf(Engine.class).stream()
+                .filter(engine -> !endpoints.containsKey(engine))
+                .collect(toCollection(() -> EnumSet.noneOf(Engine.class)));
+        if (!enginesWithoutEndpoint.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "deck.local.inference-server-endpoints has none for " + enginesWithoutEndpoint
+            );
+        }
+        endpoints.forEach((engine, template) -> {
+            if (!template.contains(ADDRESS_PLACEHOLDER)) {
+                throw new IllegalArgumentException(
+                        "deck.local.inference-server-endpoints." + engine + " has no " + ADDRESS_PLACEHOLDER
+                );
+            }
+            // a template that can't become a URI fails now, rather than at the first chat
+            URI.create(template.replace(ADDRESS_PLACEHOLDER, "192.0.2.1:1"));
+        });
+        inferenceServerEndpoints = endpoints;
+    }
+
+    /** Where the chats of {@code engine}'s inference server at {@code address} are. */
+    public URI inferenceServerEndpoint(
+            final Engine engine,
+            final InferenceServerAddress address
+    ) {
+        final var template = requireNonNull(
+                inferenceServerEndpoints.get(engine),
+                "every engine has an endpoint, checked when the server starts"
+        );
+        return URI.create(template.replace(ADDRESS_PLACEHOLDER, address.toString()));
+    }
+}

@@ -6,9 +6,12 @@ spring:
   threads:
     virtual:
       enabled: true
+  # A chat's streamed answer includes the wait for its lease to be ready (dealer.timers.readiness-timeout-seconds, 11
+  # minutes) and the chat itself (dealer.timeouts.chat-max-minutes, 62), so that DEALER's own limits, not this one,
+  # end it with an error event (#426).
   mvc:
     async:
-      request-timeout: 10m
+      request-timeout: 75m
   # DEALER's database: PostgreSQL, migrated by Flyway at startup (db/migration) and read through jOOQ.
   # The password has no default: set DEALER_DB_PASSWORD, which compose.yaml's database uses too.
   datasource:
@@ -30,7 +33,8 @@ dealer:
   timers:
     min-lease-seconds: 15
     idle-seconds: 10
-    readiness-timeout-seconds: 90
+    # at least the LOCAL DECK server's load timeout (10 minutes): DECK, not DEALER's waiting, limits a load
+    readiness-timeout-seconds: 660
     readiness-poll-millis: 150
     tick-millis: 500
     deck-refresh-millis: 1000
@@ -39,7 +43,10 @@ dealer:
     deck-connect-seconds: 2
     deck-read-seconds: 10
     chat-connect-seconds: 5
-    chat-request-minutes: 5
+    # a forwarded chat (#426): how long its answer may send nothing, and the most it may take. Longer than DECK's own
+    # (5 minutes and 60), so DECK reports a failure behind it first
+    chat-idle-seconds: 360
+    chat-max-minutes: 62
   eviction-history: 50
   clients:
     - name: agent-a

@@ -4,11 +4,11 @@ import static com.strgmai.deck.api.model.Implementation.STUB;
 import static com.strgmai.deck.api.model.LeaseState.EVICTED;
 import static com.strgmai.deck.api.model.LeaseState.READY;
 import static com.strgmai.deck.api.model.Readiness.LOADED;
-import static com.strgmai.deck.exception.ProviderErrorException.Reason.CREDENTIAL_REJECTED;
-import static com.strgmai.deck.exception.ProviderErrorException.Reason.RATE_LIMITED;
-import static com.strgmai.deck.exception.ProviderErrorException.Reason.REQUEST_REJECTED;
-import static com.strgmai.deck.exception.ProviderErrorException.Reason.UNAVAILABLE;
-import static com.strgmai.deck.exception.ProviderErrorException.Reason.UNREADABLE;
+import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.CREDENTIAL_REJECTED;
+import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.RATE_LIMITED;
+import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.REQUEST_REJECTED;
+import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.UNAVAILABLE;
+import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.UNREADABLE;
 import static java.net.http.HttpClient.Version.HTTP_1_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,10 +23,11 @@ import com.strgmai.api.contract.ApiContract;
 import com.strgmai.deck.DeckWebTestApplication;
 import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.exception.LeaseInactiveException;
+import com.strgmai.deck.exception.LeaseNotReadyException;
 import com.strgmai.deck.exception.ProviderCredentialMissingException;
-import com.strgmai.deck.exception.ProviderErrorException;
-import com.strgmai.deck.exception.ProviderStreamFailedException;
-import com.strgmai.deck.exception.ProviderUnreachableException;
+import com.strgmai.deck.exception.UpstreamRefusedException;
+import com.strgmai.deck.exception.UpstreamStreamFailedException;
+import com.strgmai.deck.exception.UpstreamUnreachableException;
 import com.strgmai.deck.exception.UnknownLeaseException;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.model.LeaseAcquisition;
@@ -51,6 +52,7 @@ import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -424,14 +426,33 @@ class DeckWebIntegrationTest {
     }
 
     @Test
-    void anUnreachableProviderIsA504() throws Exception {
+    void anUpstreamServerThatTimesOutIsA504AndOneThatRefusesTheConnectionA502() throws Exception {
         when(server.openChatStream(any(), any(), any()))
-                .thenThrow(
-                        new ProviderUnreachableException("Provider nebius unreachable: timed out")
-                );
+                .thenThrow(new UpstreamUnreachableException("Provider nebius unreachable: timed out", true))
+                .thenThrow(new UpstreamUnreachableException("Provider nebius unreachable: refused", false));
+        final var timedOut = chat("X-Lease-Id", "lease-1");
+        assertThat(timedOut.status()).isEqualTo(504);
+        assertThat(timedOut.errorType()).isEqualTo("upstream_error");
+        final var refused = chat("X-Lease-Id", "lease-1");
+        assertThat(refused.status()).isEqualTo(502);
+        assertThat(refused.errorType()).isEqualTo("upstream_error");
+    }
+
+    /** DECK's own wait for a lease's instance ran out: a 503, with when to ask again. */
+    @Test
+    void aLeaseWhoseInstanceDidntRunInTimeIsA503WithRetryAfter() throws Exception {
+        when(server.openChatStream(any(), any(), any()))
+                .thenThrow(new LeaseNotReadyException(
+                        LEASE_ID,
+                        Duration.ofMinutes(10),
+                        Duration.ofSeconds(2)
+                ));
         final var response = chat("X-Lease-Id", "lease-1");
-        assertThat(response.status()).isEqualTo(504);
-        assertThat(response.errorType()).isEqualTo("upstream_error");
+        assertThat(response.status()).isEqualTo(503);
+        assertThat(response.errorType()).isEqualTo("lease_not_ready");
+        assertThat(response.headers().firstValue("Retry-After")).hasValue("2");
+        assertThat(response.json().path("error").path("message").asString())
+                .isEqualTo("Lease " + LEASE_ID + "'s instance didn't run within 600 s");
     }
 
     /** The provider's refusal keeps its own body and Retry-After, under the status its reason maps to. */
@@ -440,7 +461,7 @@ class DeckWebIntegrationTest {
         final var providerBody = "{\"error\": {\"message\": \"Rate limit reached\", \"type\": \"rate_limit\"}}";
         when(server.openChatStream(eq(new LeaseId("limited")), any(), any()))
                 .thenThrow(
-                        new ProviderErrorException(
+                        new UpstreamRefusedException(
                                 RATE_LIMITED,
                                 "Provider nebius error 429",
                                 providerBody,
@@ -449,7 +470,7 @@ class DeckWebIntegrationTest {
                 );
         when(server.openChatStream(eq(new LeaseId("denied")), any(), any()))
                 .thenThrow(
-                        new ProviderErrorException(
+                        new UpstreamRefusedException(
                                 CREDENTIAL_REJECTED,
                                 "Provider nebius error 403",
                                 "",
@@ -458,7 +479,7 @@ class DeckWebIntegrationTest {
                 );
         when(server.openChatStream(eq(new LeaseId("rejected")), any(), any()))
                 .thenThrow(
-                        new ProviderErrorException(
+                        new UpstreamRefusedException(
                                 REQUEST_REJECTED,
                                 "Provider nebius error 422",
                                 "",
@@ -467,7 +488,7 @@ class DeckWebIntegrationTest {
                 );
         when(server.openChatStream(eq(new LeaseId("unavailable")), any(), any()))
                 .thenThrow(
-                        new ProviderErrorException(
+                        new UpstreamRefusedException(
                                 UNAVAILABLE,
                                 "Provider nebius error 500",
                                 "",
@@ -476,7 +497,7 @@ class DeckWebIntegrationTest {
                 );
         when(server.openChatStream(eq(new LeaseId("garbled")), any(), any()))
                 .thenThrow(
-                        new ProviderErrorException(
+                        new UpstreamRefusedException(
                                 UNREADABLE,
                                 "Provider nebius error 500",
                                 "",
@@ -502,7 +523,7 @@ class DeckWebIntegrationTest {
     @Test
     void aStreamThatFailsBeforeSendingAnythingIsA502() throws Exception {
         when(server.openChatStream(any(), any(), any())).thenReturn(out -> {
-            throw new ProviderStreamFailedException("Provider nebius's stream broke off");
+            throw new UpstreamStreamFailedException("Provider nebius's stream broke off");
         });
         final var response = chat("X-Lease-Id", "lease-1");
         assertThat(response.status()).isEqualTo(502);

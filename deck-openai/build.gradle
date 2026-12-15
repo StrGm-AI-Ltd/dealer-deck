@@ -6,8 +6,10 @@ plugins {
 
 dependencies {
     implementation project(':deck')
+    implementation project(':openai-client')
     testImplementation testFixtures(project(':api'))
     testImplementation testFixtures(project(':deck'))
+    testImplementation testFixtures(project(':openai-client'))
 }
 
 // the database tests' PostgreSQL image (deck's test fixtures), for Gradle's test JVM and for the JVMs PIT runs the tests in

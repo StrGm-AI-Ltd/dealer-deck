@@ -44,7 +44,7 @@ class ChatServiceTest {
             new DealerProperties(
                     "metrics-key",
                     new Timers(10, 10, 5, 5, 500, 1000, 5),
-                    new Timeouts(5, 10, 5, 5),
+                    new Timeouts(5, 10, 5, 300, 5),
                     10,
                     List.of(),
                     List.of()

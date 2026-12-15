@@ -63,7 +63,8 @@ public class DeckRegistry {
                 Duration.ofSeconds(properties.timeouts().deckConnectSeconds()),
                 Duration.ofSeconds(properties.timeouts().deckReadSeconds()),
                 Duration.ofSeconds(properties.timeouts().chatConnectSeconds()),
-                Duration.ofMinutes(properties.timeouts().chatRequestMinutes())
+                Duration.ofSeconds(properties.timeouts().chatIdleSeconds()),
+                Duration.ofMinutes(properties.timeouts().chatMaxMinutes())
         );
         properties.servers().forEach(serverConfig -> {
             final var credential = mapNullable(

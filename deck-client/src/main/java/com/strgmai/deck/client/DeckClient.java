@@ -33,6 +33,7 @@ import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.TokenPrices;
 import com.strgmai.util.AuthorizationHeaders;
+import com.strgmai.util.IdleTimeoutInputStream;
 import com.strgmai.util.JsonFields;
 import java.io.InputStream;
 import java.net.http.HttpClient;
@@ -75,6 +76,7 @@ public final class DeckClient {
     private final MetricsApi metricsApi;
     private final ChatStreamApi chatStreamApi;
     private final @Nullable String providerAuthorization;
+    private final Duration chatIdleTimeout;
     private final ObjectMapper mapper;
 
     public DeckClient(
@@ -94,7 +96,9 @@ public final class DeckClient {
         final var chatRequests = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(timeouts.chatConnect()).build()
         );
-        chatRequests.setReadTimeout(timeouts.chatResponse());
+        // Spring's read timeout is a deadline on the whole response: the chat's cap. Its idle timeout wraps the answer
+        chatRequests.setReadTimeout(timeouts.chatMaxDuration());
+        this.chatIdleTimeout = timeouts.chatIdle();
         this.chatStreamApi = proxyFactory(endpoint, chatRequests).createClient(ChatStreamApi.class);
         this.providerAuthorization = mapNullable(
                 endpoint.providerCredential(),
@@ -245,7 +249,8 @@ public final class DeckClient {
             throw exception;
         }
         // an empty body is a stream that ended at once, before the completion did
-        return new DeckChatStream(events == null ? InputStream.nullInputStream() : events, mapper);
+        final var answer = events == null ? InputStream.nullInputStream() : events;
+        return new DeckChatStream(new IdleTimeoutInputStream(answer, chatIdleTimeout), mapper);
     }
 
     /** Whether DECK refused a chat because its lease is gone: {@code 404} (unknown), or {@code 409} of type {@code lease_inactive}. */

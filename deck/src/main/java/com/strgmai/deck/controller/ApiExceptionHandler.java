@@ -1,6 +1,7 @@
 package com.strgmai.deck.controller;
 
 import static com.strgmai.util.Nulls.mapNullable;
+import static java.lang.Math.max;
 import static java.util.Comparator.comparing;
 import static java.util.stream.Collectors.joining;
 import static org.springframework.http.HttpStatus.BAD_GATEWAY;
@@ -16,12 +17,14 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.exception.LeaseInactiveException;
+import com.strgmai.deck.exception.LeaseNotReadyException;
 import com.strgmai.deck.exception.ProviderCredentialMissingException;
-import com.strgmai.deck.exception.ProviderErrorException;
-import com.strgmai.deck.exception.ProviderStreamFailedException;
-import com.strgmai.deck.exception.ProviderUnreachableException;
+import com.strgmai.deck.exception.UpstreamRefusedException;
+import com.strgmai.deck.exception.UpstreamStreamFailedException;
+import com.strgmai.deck.exception.UpstreamUnreachableException;
 import com.strgmai.deck.exception.UnknownLeaseException;
 import com.strgmai.deck.exception.UnknownProfileException;
+import com.strgmai.deck.exception.UpstreamConfigurationException;
 import com.strgmai.deck.mapper.DeckApiMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ConstraintViolationException;
@@ -107,23 +110,52 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 "Missing X-Provider-Authorization: this DECK server forwards the provider credential it receives (D104)", null);
     }
 
-    @ExceptionHandler(ProviderUnreachableException.class)
-    public ResponseEntity<Object> handle(final ProviderUnreachableException exception) {
-        return errorResponse(GATEWAY_TIMEOUT, "upstream_error", message(exception), null);
+    /**
+     * The upstream server couldn't be reached: a 504 when it timed out, and a 502 when it refused or dropped the
+     * connection, as an inference server whose process has gone does.
+     */
+    @ExceptionHandler(UpstreamUnreachableException.class)
+    public ResponseEntity<Object> handle(final UpstreamUnreachableException exception) {
+        log.warn("Chat failed: {}", message(exception), exception);
+        return errorResponse(
+                exception.timedOut() ? GATEWAY_TIMEOUT : BAD_GATEWAY,
+                "upstream_error",
+                message(exception),
+                null
+        );
+    }
+
+    /** DECK's own wait for a lease's instance to run ran out: a 503, and when to ask again. */
+    @ExceptionHandler(LeaseNotReadyException.class)
+    public ResponseEntity<Object> handle(final LeaseNotReadyException exception) {
+        log.warn("Chat refused: {}", message(exception));
+        return ResponseEntity.status(SERVICE_UNAVAILABLE)
+                .contentType(APPLICATION_JSON)
+                .header("Retry-After", String.valueOf(max(1, exception.retryAfter().toSeconds())))
+                .body(DeckApiMapper.errorResponse(message(exception), "lease_not_ready", null));
     }
 
     /**
-     * The provider's stream broke off, or ended before the completion did, before DECK sent any event (#116). Spring
+     * The upstream server's stream broke off, or ended before the completion did, before DECK sent any event (#116). Spring
      * clears the stream's unsent content type and buffer itself, so the 502 is plain JSON.
      */
-    @ExceptionHandler(ProviderStreamFailedException.class)
-    public ResponseEntity<Object> handle(final ProviderStreamFailedException exception) {
+    @ExceptionHandler(UpstreamStreamFailedException.class)
+    public ResponseEntity<Object> handle(final UpstreamStreamFailedException exception) {
+        log.warn("Chat failed: {}", message(exception), exception);
         return errorResponse(BAD_GATEWAY, "upstream_error", message(exception), null);
     }
 
-    /** The provider's own error, passed on with its body and any Retry-After, under the status its reason maps to. */
-    @ExceptionHandler(ProviderErrorException.class)
-    public ResponseEntity<Object> handle(final ProviderErrorException exception) {
+    /** DECK's own configuration for the server behind it is wrong: nothing the caller sent was, so a 502. */
+    @ExceptionHandler(UpstreamConfigurationException.class)
+    public ResponseEntity<Object> handle(final UpstreamConfigurationException exception) {
+        return errorResponse(BAD_GATEWAY, "upstream_error", message(exception), null);
+    }
+
+    /** The upstream server's own error, passed on with its body and any Retry-After, under the status its reason maps to. */
+    @ExceptionHandler(UpstreamRefusedException.class)
+    public ResponseEntity<Object> handle(final UpstreamRefusedException exception) {
+        // the message only: the upstream server's error body can repeat the request's content
+        log.warn("Chat refused ({}): {}", exception.reason(), message(exception), exception);
         final var responseStatus = switch (exception.reason()) {
             case RATE_LIMITED -> TOO_MANY_REQUESTS;
             case CREDENTIAL_REJECTED -> UNAUTHORIZED;
@@ -131,7 +163,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case UNAVAILABLE -> SERVICE_UNAVAILABLE;
             case UNREADABLE -> BAD_GATEWAY;
         };
-        if (exception.reason() == ProviderErrorException.Reason.UNREADABLE) {
+        if (exception.reason() == UpstreamRefusedException.Reason.UNREADABLE) {
             return errorResponse(responseStatus, "upstream_error", message(exception), null);
         }
         final var responseBuilder = ResponseEntity.status(responseStatus)
@@ -140,8 +172,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         if (retryAfter != null) {
             responseBuilder.header("Retry-After", retryAfter);
         }
-        return responseBuilder.body(exception.providerErrorBody().isBlank()
-                ? "{\"error\":{\"message\":\"" + message(exception) + "\",\"type\":\"upstream_error\"}}" : exception.providerErrorBody());
+        return responseBuilder.body(exception.upstreamErrorBody().isBlank()
+                ? "{\"error\":{\"message\":\"" + message(exception) + "\",\"type\":\"upstream_error\"}}" : exception.upstreamErrorBody());
     }
 
     /** A parameter outside its documented constraints, from method validation. */

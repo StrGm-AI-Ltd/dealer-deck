@@ -240,14 +240,17 @@ paths:
       summary: OpenAI-compatible streaming chat completion on a leased profile
       description: >-
         Streaming only. The response is a server-sent event stream of `ChatCompletionChunk`
-        objects, ending with `data: [DONE]` when the completion succeeds. If an external server's provider
-        stream breaks off, or ends before the completion does, after DECK has sent events, DECK sends an event
-        carrying an `ErrorResponse` (`data: {"error": {...}}`, type `upstream_error`) and ends the stream
-        without `[DONE]`; before any event, the failure is a `502`. An error event from the provider is passed
-        on the same way. The leased profile decides the model: the stub ignores the
-        request's `model`, and an external server replaces it with the profile's model. An external server
-        forwards `X-Provider-Authorization` to its provider as `Authorization`; in v0.5 DECK stores no
-        provider credentials (D104).
+        objects, ending with `data: [DONE]` when the completion succeeds. If the stream of an external
+        server's provider, or of a LOCAL server's inference server, breaks off, or ends before the completion
+        does, after DECK has sent events, DECK sends an event carrying an `ErrorResponse`
+        (`data: {"error": {...}}`, type `upstream_error`) and ends the stream without `[DONE]`; before any
+        event, the failure is a `502`. An error event from the provider is passed on the same way. The leased
+        profile decides the model: the stub ignores the request's `model`, and an external or LOCAL server
+        replaces it with the profile's model. An external server forwards `X-Provider-Authorization` to its
+        provider as `Authorization`; in v0.5 DECK stores no provider credentials (D104). A LOCAL server
+        relays the chat to the inference server of its lease's model instance on a board, with the key its
+        deployment configures for that board, and ignores `X-Provider-Authorization`; a chat on a lease still
+        loading waits for its instance to run, up to the server's load timeout.
       parameters:
         - name: X-Lease-Id
           in: header
@@ -296,7 +299,9 @@ paths:
 
                 data: [DONE]
         '400':
-          description: An invalid request, or one the provider rejected
+          description: >-
+            An invalid request, or one the upstream server rejected: the provider (external servers) or a board's
+            inference server (LOCAL servers), whose own error body is passed through
           content:
             application/json:
               schema:
@@ -348,31 +353,50 @@ paths:
                 error: {message: Provider nebius error 429, type: upstream_error}
         '502':
           description: >-
-            The provider's error response couldn't be read, or its stream broke off or ended early before DECK
-            sent any event (external servers)
+            The upstream server, the provider (external servers) or a board's inference server (LOCAL servers),
+            refused or dropped the connection; or its error response couldn't be read; or its stream broke off,
+            went silent for the server's idle timeout, or ended early, before DECK sent any event. On a LOCAL
+            server, also the inference server rejected the key DECK sent, or the key can't be read: the
+            deployment's configuration, not the request, is wrong. A board's inference server is named by its
+            worker, never by its address.
           content:
             application/json:
               schema:
                 $ref: 'common.yaml#/components/schemas/ErrorResponse'
-              example:
-                error: {message: Provider nebius error 500, type: upstream_error, code: null, param: null}
+              examples:
+                unreadable:
+                  $ref: '#/components/examples/UpstreamErrorUnreadable'
+                refused:
+                  $ref: '#/components/examples/InferenceServerRefusedConnection'
+                silent:
+                  $ref: '#/components/examples/InferenceServerWentSilent'
         '503':
           description: >-
-            Any other provider error (external servers). The provider's own error body is passed through; this
-            is the body DECK sends when the provider sent none.
+            Any other error of the upstream server, the provider (external servers) or a board's inference server
+            (LOCAL servers). Its own error body is passed through; `upstream_error` is the body DECK sends when it
+            sent none. On a LOCAL server, also a lease whose instance didn't run within the server's load
+            timeout (`lease_not_ready`): ask again after Retry-After, by when the instance may run, or its start
+            may have failed, which ends the lease.
           headers:
             Retry-After:
-              description: Passed through from the provider when it sends one
+              description: >-
+                Passed through from the upstream server when it sends one; for `lease_not_ready`, the seconds to
+                wait before asking again
               schema:
                 type: string
           content:
             application/json:
               schema:
                 $ref: 'common.yaml#/components/schemas/ErrorResponse'
-              example:
-                error: {message: Provider nebius error 500, type: upstream_error}
+              examples:
+                upstreamError:
+                  $ref: '#/components/examples/UpstreamUnavailable'
+                leaseNotReady:
+                  $ref: '#/components/examples/LeaseNotReady'
         '504':
-          description: The provider couldn't be reached (external servers)
+          description: >-
+            The upstream server, the provider (external servers) or a board's inference server (LOCAL servers),
+            timed out: connecting, or before its answer started, within the server's cap on a chat
           content:
             application/json:
               schema:
@@ -452,6 +476,26 @@ components:
           example:
             error: {message: 'Unknown lease: lease-00000000', type: not_found, code: null, param: null}
   examples:
+    UpstreamErrorUnreadable:
+      summary: The provider's error response couldn't be read
+      value:
+        error: {message: Provider nebius error 500, type: upstream_error, code: null, param: null}
+    InferenceServerRefusedConnection:
+      summary: A board's inference server refused the connection (LOCAL servers)
+      value:
+        error: {message: 'Inference server on worker board-1 unreachable: ConnectException', type: upstream_error, code: null, param: null}
+    InferenceServerWentSilent:
+      summary: A board's inference server sent nothing for the idle timeout before DECK sent any event (LOCAL servers)
+      value:
+        error: {message: Inference server on worker board-1 sent nothing for 300 s, type: upstream_error, code: null, param: null}
+    UpstreamUnavailable:
+      summary: The provider's error, when it sent no body
+      value:
+        error: {message: Provider nebius error 500, type: upstream_error, code: null, param: null}
+    LeaseNotReady:
+      summary: The lease's instance didn't run within the load timeout (LOCAL servers)
+      value:
+        error: {message: Lease lease-24af55a1's instance didn't run within 600 s, type: lease_not_ready, code: null, param: null}
     LeaseBlocked:
       summary: Stub, the hardware is in use
       value:

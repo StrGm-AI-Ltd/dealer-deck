@@ -12,9 +12,12 @@ dependencyManagement {
 }
 
 // What every DECK server shares: the DECK API's web layer, the DeckServer interface and the lease store. The
-// servers themselves are the deck-openai and deck-stub applications.
+// servers themselves are the deck-openai, deck-local and deck-stub applications.
 dependencies {
     api project(':api')
+    // the adapter for servers that speak OpenAI's chat API (D405), whose public signature takes the client's stream;
+    // VendorApiRule keeps the client inside the client packages of every module that gets it from here
+    api project(':openai-client')
     api 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     // validates requests against the constraints the generated server interfaces carry (e.g. POST /leases)
@@ -42,6 +45,7 @@ dependencies {
     testFixturesImplementation 'org.postgresql:postgresql'
     testFixturesImplementation 'org.jspecify:jspecify'
     testImplementation testFixtures(project(':api'))
+    testImplementation testFixtures(project(':openai-client'))
     testImplementation 'org.springframework.boot:spring-boot-starter-jooq-test'
 }
 
