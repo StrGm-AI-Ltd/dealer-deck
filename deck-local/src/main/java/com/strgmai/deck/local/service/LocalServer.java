@@ -697,7 +697,8 @@ public class LocalServer extends AbstractDeckServer {
                 answeredWorkers.incrementAndGet();
             }
         });
-        // noted before the records are read: what changes after this, the records may not show yet
+        // under the lock, since other threads number their changes as this runs; noted before the records are read, so
+        // refreshFrom leaves alone what changes after it, which the records may not show yet
         final long readAfter;
         synchronized (lock) {
             readAfter = capacity.lastChange();
