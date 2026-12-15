@@ -3,6 +3,7 @@ package com.strgmai.util;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -98,10 +99,53 @@ class IdleTimeoutInputStreamTest {
         final var stream = new IdleTimeoutInputStream(server, IDLE_TIMEOUT);
         assertThat(new String(stream.readAllBytes(), UTF_8)).isEqualTo("all of it");
         stream.close();
+        assertThat(server.closed).isTrue();
         server.closed = false;
         pause(IDLE_TIMEOUT.toMillis() * 2);
 
         assertThat(server.closed).isFalse();
+    }
+
+    /** A stream cut off fails at once, without waiting on the stream underneath, whatever that would do. */
+    @Test
+    void aStreamCutOffFailsAtOnceWithoutWaitingOnTheStreamUnderneath() throws IOException {
+        final var server = new ChunkedStream();
+        server.endOnClose = true;
+
+        try (var stream = new IdleTimeoutInputStream(server, IDLE_TIMEOUT)) {
+            assertThatThrownBy(stream::read).isInstanceOf(IdleTimeoutException.class);
+            // the stream underneath would now wait for data that never comes
+            server.closed = false;
+
+            assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
+                assertThatThrownBy(stream::read).isInstanceOf(IdleTimeoutException.class);
+                assertThatThrownBy(() -> stream.read(new byte[4], 0, 4)).isInstanceOf(IdleTimeoutException.class);
+            });
+        }
+    }
+
+    @Test
+    void aByteReadThatWaitsWhenTheStreamIsCutOffFails() throws IOException {
+        final var server = new ChunkedStream();
+
+        try (var stream = new IdleTimeoutInputStream(server, IDLE_TIMEOUT)) {
+            assertThatThrownBy(stream::read)
+                    .isInstanceOf(IdleTimeoutException.class)
+                    .hasCauseInstanceOf(IOException.class);
+        }
+    }
+
+    @Test
+    void aStreamReadAByteAtATimeKeepsItsData() throws IOException {
+        final var server = new ChunkedStream();
+        server.send("ab");
+        server.end();
+
+        try (var stream = new IdleTimeoutInputStream(server, IDLE_TIMEOUT)) {
+            assertThat(stream.read()).isEqualTo('a');
+            assertThat(stream.read()).isEqualTo('b');
+            assertThat(stream.read()).isEqualTo(-1);
+        }
     }
 
     private static void pause(final long millis) {
