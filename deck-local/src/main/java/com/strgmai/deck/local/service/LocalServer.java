@@ -59,6 +59,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
@@ -131,45 +132,49 @@ public class LocalServer extends AbstractDeckServer {
     /** A profile on offer here can be placed: see {@link #canBePlaced}. */
     @Override
     protected ModelProfile profileOnOffer(final ModelProfileId profileId) {
-        return modelProfileRepository.profileOnOffer(profileId, now())
-                .filter(this::canBePlaced)
+        final var profile = modelProfileRepository.profileOnOffer(profileId, now());
+        profile.ifPresent(this::warnIfItCantBePlaced);
+        return profile.filter(this::canBePlaced)
                 .orElseThrow(() -> new UnknownProfileException(profileId));
     }
 
     /**
      * Whether {@code profile} can be placed here: it says which engine it needs and how much memory, and one worker could
-     * hold it. One that can't is hidden, with a warning the first time, so an operator learns why it isn't offered. Until
-     * reconciliation has found the workers, none is hidden for its size.
+     * hold it. One that can't is hidden. Until reconciliation has found the workers, none is hidden for its size.
      */
+    // TODO(#171): offer a profile that needs several workers, marked as such
     private boolean canBePlaced(final ModelProfile profile) {
+        final var needs = profile.localNeeds();
+        if (needs == null) {
+            return false;
+        }
+        synchronized (lock) {
+            return capacity.workers().isEmpty() || capacity.fitsOneWorker(needs);
+        }
+    }
+
+    /** Warns about a profile that can't be placed, the first time, so an operator learns why it isn't offered. */
+    private void warnIfItCantBePlaced(final ModelProfile profile) {
         final var needs = profile.localNeeds();
         if (needs == null) {
             if (warnedWithoutNeeds.add(profile.id())) {
                 log.warn("Profile {} isn't offered: it doesn't say which engine it needs and how much memory, so no worker can be chosen for it",
                         profile.id());
             }
-            return false;
-        }
-        final boolean workersKnown;
-        final boolean fits;
-        synchronized (lock) {
-            workersKnown = !capacity.workers().isEmpty();
-            fits = capacity.fitsOneWorker(needs);
-        }
-        // TODO(#171): offer a profile that needs several workers, marked as such
-        if (workersKnown && !fits && warnedTooLarge.add(profile.id())) {
+        } else if (!canBePlaced(profile) && warnedTooLarge.add(profile.id())) {
             log.warn("Profile {} isn't offered: it needs {} bytes of memory with {}, more than any active worker running it has; "
                     + "splitting a model across workers comes with #171", profile.id(), needs.memoryBytes(), needs.engine());
         }
-        return fits || !workersKnown;
     }
 
     private List<OfferedProfile> offeredProfiles() {
-        final var profiles = modelProfileRepository.profilesOnOffer(now()).stream()
+        final var profilesOnOffer = modelProfileRepository.profilesOnOffer(now());
+        profilesOnOffer.forEach(this::warnIfItCantBePlaced);
+        final var placeableProfiles = profilesOnOffer.stream()
                 .filter(this::canBePlaced)
                 .toList();
         synchronized (lock) {
-            return profiles.stream()
+            return placeableProfiles.stream()
                     .map(this::offeredProfile)
                     .toList();
         }
@@ -631,9 +636,12 @@ public class LocalServer extends AbstractDeckServer {
     public void reconcile() {
         final var workers = workerRepository.workers();
         final var records = modelInstanceRepository.liveModelInstances();
-        final var answered = workers.stream()
-                .filter(worker -> reconcileWith(worker, records))
-                .count();
+        final var answeredWorkers = new AtomicInteger();
+        workers.forEach(worker -> {
+            if (reconcileWith(worker, records)) {
+                answeredWorkers.incrementAndGet();
+            }
+        });
         // noted before the records are read: what changes after this, the records may not show yet
         final long readAfter;
         synchronized (lock) {
@@ -652,7 +660,7 @@ public class LocalServer extends AbstractDeckServer {
         goneLeases.forEach(lease -> log.warn("Lease {} failed: its instance has gone", lease.id()));
         endedLeases.forEach(lease -> log.warn("Lease {} ended: its instance's worker is disabled", lease.id()));
         leaving.forEach(this::stopOnDisabledWorker);
-        log.debug("Reconciled with {} of {} workers: {} live instances", answered, workers.size(), refreshed.size());
+        log.debug("Reconciled with {} of {} workers: {} live instances", answeredWorkers, workers.size(), refreshed.size());
     }
 
     /**
