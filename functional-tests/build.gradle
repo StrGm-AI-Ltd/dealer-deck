@@ -7,7 +7,8 @@ plugins {
 def postgresImage = rootProject.postgresImage
 
 // End-to-end tests of DEALER and the DECK servers together: the boot jars run in containers
-// (Testcontainers) on one network, WireMock stands in for the provider, and Toxiproxy breaks connections. They need
+// (Testcontainers) on one network, WireMock stands in for the provider and for the LOCAL server's board, and Toxiproxy
+// breaks connections. They need
 // Docker, so `check` doesn't run them: run `./gradlew functionalTest`.
 testing {
     suites {
@@ -28,9 +29,10 @@ testing {
             targets {
                 all {
                     testTask.configure {
-                        dependsOn ':dealer:bootJar', ':deck-stub:bootJar', ':deck-openai:bootJar'
+                        dependsOn ':dealer:bootJar', ':deck-stub:bootJar', ':deck-openai:bootJar',
+                                ':deck-local:bootJar'
                         systemProperty 'functional.postgres-image', postgresImage
-                        ['dealer', 'deck-stub', 'deck-openai'].each { application ->
+                        ['dealer', 'deck-stub', 'deck-openai', 'deck-local'].each { application ->
                             def bootJar = rootProject.file("$application/build/libs/${application}.jar")
                             inputs.file(bootJar).withPropertyName("${application}BootJar")
                             systemProperty "functional.jar.$application", bootJar.absolutePath
