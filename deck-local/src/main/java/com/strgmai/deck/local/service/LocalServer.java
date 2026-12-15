@@ -769,7 +769,8 @@ public class LocalServer extends AbstractDeckServer {
             log.warn("Worker {} couldn't be reconciled: {}", worker.name(), exception.getMessage(), exception);
             return false;
         }
-        // read after the worker answered: an instance it lists that a start has just recorded is busy by now
+        // under the lock, since other threads add, remove and finish instances as this runs; read after the worker answered:
+        // an instance it lists that a start has just recorded is busy by now
         final Set<ModelInstanceId> busyIds;
         synchronized (lock) {
             busyIds = capacity.busyIds();
