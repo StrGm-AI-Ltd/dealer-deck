@@ -23,7 +23,7 @@ import org.jspecify.annotations.Nullable;
  * leases. Its id, profile and parts are final, set when it's made, so they're read without the lock.
  */
 final class LiveModelInstance {
-    private final ChangeCounter changes;
+    private final ChangeCounter changeCounter;
     private final ModelProfileId profileId;
     private final List<ModelInstancePart> parts;
     private final ModelInstanceId id;
@@ -36,7 +36,7 @@ final class LiveModelInstance {
     private long lastChange;
 
     private LiveModelInstance(
-            final ChangeCounter changes,
+            final ChangeCounter changeCounter,
             final ModelInstanceId id,
             final ModelProfileId profileId,
             final List<ModelInstancePart> parts,
@@ -44,14 +44,14 @@ final class LiveModelInstance {
             final Instant lastUsedAt,
             final boolean busy
     ) {
-        this.changes = changes;
+        this.changeCounter = changeCounter;
         this.id = id;
         this.profileId = profileId;
         this.parts = List.copyOf(parts);
         this.state = state;
         this.lastUsedAt = lastUsedAt;
         this.busy = busy;
-        this.lastChange = changes.next();
+        this.lastChange = changeCounter.next();
     }
 
     /**
@@ -59,7 +59,7 @@ final class LiveModelInstance {
      * chooses its id, so reconciliation knows it from the start.
      */
     static LiveModelInstance planned(
-            final ChangeCounter changes,
+            final ChangeCounter changeCounter,
             final ModelInstanceId instanceId,
             final ModelProfileId profileId,
             final ModelInstancePart part,
@@ -67,7 +67,7 @@ final class LiveModelInstance {
             final Instant now
     ) {
         final var instance = new LiveModelInstance(
-                changes,
+                changeCounter,
                 instanceId,
                 profileId,
                 List.of(part),
@@ -84,12 +84,19 @@ final class LiveModelInstance {
      * used when it was created.
      */
     static LiveModelInstance fromRecord(
-            final ChangeCounter changes,
+            final ChangeCounter changeCounter,
             final ModelInstance modelInstance
     ) {
         final var lastUsedAt = requireNonNullElse(modelInstance.lastUsedAt(), modelInstance.createdAt());
-        return new LiveModelInstance(changes, modelInstance.id(), modelInstance.profileId(), modelInstance.parts(), modelInstance.state(), lastUsedAt,
-                false);
+        return new LiveModelInstance(
+                changeCounter,
+                modelInstance.id(),
+                modelInstance.profileId(),
+                modelInstance.parts(),
+                modelInstance.state(),
+                lastUsedAt,
+                false
+        );
     }
 
     ModelInstanceId id() {
@@ -180,6 +187,6 @@ final class LiveModelInstance {
     }
 
     private void changed() {
-        lastChange = changes.next();
+        lastChange = changeCounter.next();
     }
 }

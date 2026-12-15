@@ -159,7 +159,7 @@ class LocalCapacityTest {
         capacity.freeInstanceOf(SMALL).orElseThrow().attach(keptLease);
         capacity.freeInstanceOf(LARGE).orElseThrow().attach(goneLease);
         final var underWay = capacity.reserve(
-                new Placement(worker(BOARD_1, "board-1", ACTIVE, true), List.of()),
+                new ModelInstancePlacement(worker(BOARD_1, "board-1", ACTIVE, true), List.of()),
                 SMALL,
                 gib(6),
                 lease(SMALL),
@@ -201,7 +201,7 @@ class LocalCapacityTest {
         final var instance = capacity.modelInstances().getFirst();
         instance.setState(RUNNING);
 
-        capacity.replace(List.of(board1()), List.of(starting), readAfter);
+        capacity.refreshFrom(List.of(board1()), List.of(starting), readAfter);
         assertThat(instance.state()).isEqualTo(RUNNING);
 
         // records read after every change are taken as they are
@@ -220,7 +220,7 @@ class LocalCapacityTest {
         final var readAfter = capacity.lastChange();
         instance.finishWork();
 
-        capacity.replace(List.of(board1()), List.of(starting), readAfter);
+        capacity.refreshFrom(List.of(board1()), List.of(starting), readAfter);
 
         assertThat(instance.state()).isEqualTo(RUNNING);
     }
@@ -233,7 +233,7 @@ class LocalCapacityTest {
         final var readAfter = capacity.lastChange();
         capacity.remove(capacity.modelInstances().getFirst());
 
-        capacity.replace(List.of(board1()), List.of(failed), readAfter);
+        capacity.refreshFrom(List.of(board1()), List.of(failed), readAfter);
 
         assertThat(capacity.modelInstances()).isEmpty();
     }
@@ -288,7 +288,13 @@ class LocalCapacityTest {
     @Test
     void aLeaseWhoseInstanceIsStillLoadingIsntInTheWay() {
         refresh(List.of(board1()), List.of());
-        capacity.reserve(new Placement(board1(), List.of()), LARGE, gib(10), lease(LARGE), NOW);
+        capacity.reserve(
+                new ModelInstancePlacement(board1(), List.of()),
+                LARGE,
+                gib(10),
+                lease(LARGE),
+                NOW
+        );
 
         assertThat(capacity.placementFor(TEN_GIB)).isEmpty();
         assertThat(capacity.leasesInTheWay(TEN_GIB)).isEmpty();
@@ -340,7 +346,7 @@ class LocalCapacityTest {
             final List<Worker> workers,
             final List<ModelInstance> records
     ) {
-        return capacity.replace(workers, records, capacity.lastChange());
+        return capacity.refreshFrom(workers, records, capacity.lastChange());
     }
 
     private static Worker board1() {

@@ -100,7 +100,7 @@ public class LocalServer extends AbstractDeckServer {
      * evicted lease's session again, which is what the domain model asks for a failed one.
      */
     // TODO(#175): FAILED, once DECK's API has it
-    private static final LeaseState FAILED_LEASE = EVICTED;
+    private static final LeaseState FAILED_LEASE_STATE = EVICTED;
 
     private final LocalProperties localProperties;
     private final ModelProfileRepository modelProfileRepository;
@@ -110,9 +110,9 @@ public class LocalServer extends AbstractDeckServer {
     /** The workers and their instances. Guarded by {@link #lock}, as the leases are. */
     private final LocalCapacity capacity = new LocalCapacity();
     /** The profiles already warned about for lacking their engine and memory: DEALER reads the offer every few seconds. */
-    private final Set<ModelProfileId> warnedWithoutNeeds = ConcurrentHashMap.newKeySet();
+    private final Set<ModelProfileId> profilesWarnedWithoutNeeds = ConcurrentHashMap.newKeySet();
     /** The profiles already warned about for needing more memory than any one worker has. */
-    private final Set<ModelProfileId> warnedTooLarge = ConcurrentHashMap.newKeySet();
+    private final Set<ModelProfileId> profilesWarnedTooLarge = ConcurrentHashMap.newKeySet();
 
     public LocalServer(
             final DeckProperties properties,
@@ -159,11 +159,11 @@ public class LocalServer extends AbstractDeckServer {
     private void warnIfItCantBePlaced(final ModelProfile profile) {
         final var needs = profile.localNeeds();
         if (needs == null) {
-            if (warnedWithoutNeeds.add(profile.id())) {
+            if (profilesWarnedWithoutNeeds.add(profile.id())) {
                 log.warn("Profile {} isn't offered: it doesn't say which engine it needs and how much memory, so no worker can be chosen for it",
                         profile.id());
             }
-        } else if (!canBePlaced(profile) && warnedTooLarge.add(profile.id())) {
+        } else if (!canBePlaced(profile) && profilesWarnedTooLarge.add(profile.id())) {
             log.warn("Profile {} isn't offered: it needs {} bytes of memory with {}, more than any active worker running it has; "
                     + "splitting a model across workers comes with #171", profile.id(), needs.memoryBytes(), needs.engine());
         }
@@ -215,7 +215,9 @@ public class LocalServer extends AbstractDeckServer {
         final var instance = capacity.reserve(placement, profile.id(), needs.memoryBytes(), lease, now());
         log.info("Lease {} on {} gets a new instance on worker {}, which first stops {} idle ones", lease.id(), profile.id(),
                 placement.worker().name(), placement.victims().size());
-        Thread.ofVirtual().name("start-" + lease.id()).start(() -> start(instance, placement, profile));
+        Thread.ofVirtual()
+                .name("start-" + lease.id())
+                .start(() -> startModelInstance(instance, placement, profile));
         return lease;
     }
 
@@ -261,9 +263,9 @@ public class LocalServer extends AbstractDeckServer {
     }
 
     /** Makes room, records the new instance, and starts it on its worker: in the background, outside the lock. */
-    private void start(
+    private void startModelInstance(
             final LiveModelInstance instance,
-            final Placement placement,
+            final ModelInstancePlacement placement,
             final ModelProfile profile
     ) {
         final var worker = placement.worker();
@@ -338,9 +340,9 @@ public class LocalServer extends AbstractDeckServer {
             final Instant waitingSince
     ) {
         final var deadline = waitingSince.plus(localProperties.loadTimeout());
-        final Optional<InferenceServer> inferenceServer;
+        final Optional<InferenceServer> foundInferenceServer;
         try {
-            inferenceServer = workerPrograms.inferenceServerInstance(worker, instance.id());
+            foundInferenceServer = workerPrograms.inferenceServerInstance(worker, instance.id());
         } catch (WorkerUnavailableException exception) {
             log.debug(
                     "Worker {} didn't say how instance {} is doing; asking again",
@@ -357,12 +359,14 @@ public class LocalServer extends AbstractDeckServer {
             }
             return false;
         }
-        final var server = inferenceServer.orElseThrow(() -> new ModelInstanceStartFailedException(
-                instance.id(),
-                "worker " + worker.name() + " runs no inference server for it"
-        ));
+        final var inferenceServer = foundInferenceServer.orElseThrow(
+                () -> new ModelInstanceStartFailedException(
+                        instance.id(),
+                        "worker " + worker.name() + " runs no inference server for it"
+                )
+        );
         // an expression, so a state the worker's API adds can't go unhandled
-        return switch (server.state()) {
+        return switch (inferenceServer.state()) {
             case RUNNING -> {
                 markRunning(
                         instance,
@@ -370,7 +374,7 @@ public class LocalServer extends AbstractDeckServer {
                         profile,
                         waitingSince,
                         requireNonNull(
-                                server.address(),
+                                inferenceServer.address(),
                                 "a running inference server has an address"
                         )
                 );
@@ -378,7 +382,7 @@ public class LocalServer extends AbstractDeckServer {
             }
             case FAILED -> throw new ModelInstanceStartFailedException(
                     instance.id(),
-                    String.valueOf(server.failure())
+                    String.valueOf(inferenceServer.failure())
             );
             case STOPPING -> throw new ModelInstanceStartFailedException(
                     instance.id(),
@@ -506,7 +510,7 @@ public class LocalServer extends AbstractDeckServer {
 
     /**
      * Runs a start, or a wait for one, in the background; if it fails, its lease fails and the instance is stopped
-     * ({@link #fail}). A broad catch: each instance's start is work of its own.
+     * ({@link #failModelInstanceStart}). A broad catch: each instance's start is work of its own.
      */
     private void runOrFail(
             final LiveModelInstance instance,
@@ -518,7 +522,7 @@ public class LocalServer extends AbstractDeckServer {
         try {
             work.run();
         } catch (RuntimeException exception) {
-            fail(instance, worker, profile, victims, exception);
+            failModelInstanceStart(instance, worker, profile, victims, exception);
         }
     }
 
@@ -527,7 +531,7 @@ public class LocalServer extends AbstractDeckServer {
      * never has its instance recorded as starting (#399). Its memory stays taken until its worker has let it go: one that
      * doesn't say so in time leaves it stopping, for reconciliation. Its victims are left to reconciliation too.
      */
-    private void fail(
+    private void failModelInstanceStart(
             final LiveModelInstance instance,
             final Worker worker,
             final ModelProfile profile,
@@ -541,7 +545,7 @@ public class LocalServer extends AbstractDeckServer {
         synchronized (lock) {
             lease = instance.lease();
             if (lease != null) {
-                lease.end(FAILED_LEASE);
+                lease.end(FAILED_LEASE_STATE);
                 instance.detach(now());
             }
             if (mayRun) {
@@ -607,7 +611,7 @@ public class LocalServer extends AbstractDeckServer {
         final Optional<ModelInstanceId> usedInstance;
         synchronized (lock) {
             super.releaseLease(leaseId);
-            usedInstance = detach(leaseId, at);
+            usedInstance = detachInstanceLeasedBy(leaseId, at);
         }
         usedInstance.ifPresent(instanceId -> modelInstanceRepository.markModelInstanceUsed(instanceId, at));
     }
@@ -619,14 +623,17 @@ public class LocalServer extends AbstractDeckServer {
         final Optional<ModelInstanceId> usedInstance;
         synchronized (lock) {
             evicted = super.evictLease(leaseId);
-            usedInstance = detach(leaseId, at);
+            usedInstance = detachInstanceLeasedBy(leaseId, at);
         }
         usedInstance.ifPresent(instanceId -> modelInstanceRepository.markModelInstanceUsed(instanceId, at));
         return evicted;
     }
 
     /** Frees the instance {@code leaseId} used, if any, and returns its id, to record its last use. Under the lock. */
-    private Optional<ModelInstanceId> detach(final LeaseId leaseId, final Instant at) {
+    private Optional<ModelInstanceId> detachInstanceLeasedBy(
+            final LeaseId leaseId,
+            final Instant at
+    ) {
         final var usedInstance = capacity.instanceLeasedBy(leaseId);
         usedInstance.ifPresent(instance -> instance.detach(at));
         return usedInstance.map(LiveModelInstance::id);
@@ -661,30 +668,35 @@ public class LocalServer extends AbstractDeckServer {
         synchronized (lock) {
             readAfter = capacity.lastChange();
         }
-        final var refreshed = modelInstanceRepository.liveModelInstances();
+        final var refreshedRecords = modelInstanceRepository.liveModelInstances();
         final List<LeaseRecord> goneLeases;
-        final List<LiveModelInstance> leaving;
+        final List<LiveModelInstance> leavingInstances;
         final List<LeaseRecord> endedLeases;
         synchronized (lock) {
-            goneLeases = capacity.replace(workers, refreshed, readAfter);
-            goneLeases.forEach(lease -> lease.end(FAILED_LEASE));
-            leaving = capacity.onDisabledWorkers();
-            endedLeases = leaveDisabledWorkers(leaving);
+            goneLeases = capacity.refreshFrom(workers, refreshedRecords, readAfter);
+            goneLeases.forEach(lease -> lease.end(FAILED_LEASE_STATE));
+            leavingInstances = capacity.onDisabledWorkers();
+            endedLeases = leaveDisabledWorkers(leavingInstances);
         }
         goneLeases.forEach(lease -> log.warn("Lease {} failed: its instance has gone", lease.id()));
         endedLeases.forEach(lease -> log.warn("Lease {} ended: its instance's worker is disabled", lease.id()));
-        leaving.forEach(this::stopOnDisabledWorker);
-        log.debug("Reconciled with {} of {} workers: {} live instances", answeredWorkers, workers.size(), refreshed.size());
+        leavingInstances.forEach(this::stopOnDisabledWorker);
+        log.debug(
+                "Reconciled with {} of {} workers: {} live instances",
+                answeredWorkers,
+                workers.size(),
+                refreshedRecords.size()
+        );
     }
 
     /**
-     * Ends the leases of {@code leaving}, the instances on disabled workers, and marks the instances stopping, as the
+     * Ends the leases of {@code leavingInstances}, the instances on disabled workers, and marks the instances stopping, as the
      * domain model asks of a disabled worker (D277). Under the lock.
      */
-    private List<LeaseRecord> leaveDisabledWorkers(final List<LiveModelInstance> leaving) {
+    private List<LeaseRecord> leaveDisabledWorkers(final List<LiveModelInstance> leavingInstances) {
         final var at = now();
         final List<LeaseRecord> endedLeases = new ArrayList<>();
-        leaving.forEach(instance -> {
+        leavingInstances.forEach(instance -> {
             final var lease = instance.lease();
             if (lease != null) {
                 // TODO(#160): once chats go through DECK, a lease on a disabled worker ends when its current answers finish
@@ -732,7 +744,11 @@ public class LocalServer extends AbstractDeckServer {
                 .collect(Collectors.toMap(ModelInstance::id, Function.identity()));
         inferenceServers.stream()
                 .filter(inferenceServer -> !busyIds.contains(inferenceServer.instanceId()))
-                .forEach(inferenceServer -> settle(worker, inferenceServer, recordsOnWorker.get(inferenceServer.instanceId())));
+                .forEach(inferenceServer -> settleInferenceServer(
+                        worker,
+                        inferenceServer,
+                        recordsOnWorker.get(inferenceServer.instanceId())
+                ));
         final var listedIds = inferenceServers.stream()
                 .map(InferenceServer::instanceId)
                 .collect(Collectors.toSet());
@@ -746,7 +762,7 @@ public class LocalServer extends AbstractDeckServer {
     }
 
     /** Brings a record in line with the inference server {@code worker} runs for it, or stops one DECK doesn't know. */
-    private void settle(
+    private void settleInferenceServer(
             final Worker worker,
             final InferenceServer inferenceServer,
             final @Nullable ModelInstance record
@@ -754,7 +770,9 @@ public class LocalServer extends AbstractDeckServer {
         final var instanceId = inferenceServer.instanceId();
         if (record == null) {
             // recorded since this reconciliation read the records, then started and finished: not unknown
-            if (modelInstanceRepository.modelInstance(instanceId).filter(fresh -> fresh.state() != STOPPED).isPresent()) {
+            final var recordedSince = modelInstanceRepository.modelInstance(instanceId)
+                    .filter(freshRecord -> freshRecord.state() != STOPPED);
+            if (recordedSince.isPresent()) {
                 return;
             }
             log.info("Stopping inference server {} on worker {}: DECK has no record of it", instanceId, worker.name());
