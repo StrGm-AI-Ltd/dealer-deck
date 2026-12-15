@@ -192,6 +192,22 @@ class LocalServerTest {
         assertThat(offered(SMALL).activeLeases()).isEqualTo(1);
     }
 
+    /**
+     * Until its first reconciliation a server knows no workers, and refuses every lease; that reconciliation runs once
+     * Spring has made every singleton, before the web server starts, so the first lease finds the workers (#408).
+     */
+    @Test
+    void theFirstReconciliationRunsBeforeTheServerServes(final CapturedOutput output) {
+        server = newServer();
+        assertThatThrownBy(() -> server.acquireLease(SMALL, SESSION_A))
+                .isInstanceOf(LeaseConflictException.class);
+
+        server.afterSingletonsInstantiated();
+
+        assertThat(output.getOut()).contains("Reconciled with 2 of 2 workers before serving: 0 live instances");
+        awaitReady(server.acquireLease(SMALL, SESSION_A).lease().id());
+    }
+
     @Test
     void anInstanceWhoseLeaseEndedServesTheNextLeaseAtOnce() {
         final var first = server.acquireLease(SMALL, SESSION_A).lease();

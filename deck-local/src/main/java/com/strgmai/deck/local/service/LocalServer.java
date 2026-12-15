@@ -79,6 +79,7 @@ import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
@@ -97,14 +98,14 @@ import tools.jackson.databind.ObjectMapper;
  *   first and DECK finds it again after a restart.</li>
  *   <li>An instance goes on running after its lease ends, for the next lease on its profile.</li>
  *   <li>An instance being stopped keeps its memory until its worker has let it go, as one whose start failed does.</li>
- *   <li>Reconciliation, at startup and on a timer, compares DECK's records with what each worker runs: it stops what
- *   DECK doesn't know, records what has started, failed or gone, fails the leases whose instances have gone, and takes
- *   instances off disabled workers.</li>
+ *   <li>Reconciliation, at startup before the server serves and then on a timer, compares DECK's records with what each
+ *   worker runs: it stops what DECK doesn't know, records what has started, failed or gone, fails the leases whose
+ *   instances have gone, and takes instances off disabled workers.</li>
  * </ul>
  * The decisions are made under {@link #lock}, from memory; recording and calling workers happen outside it.
  */
 @Component
-public class LocalServer extends AbstractDeckServer {
+public class LocalServer extends AbstractDeckServer implements SmartInitializingSingleton {
     private static final Logger log = LoggerFactory.getLogger(LocalServer.class);
 
     /**
@@ -890,11 +891,44 @@ public class LocalServer extends AbstractDeckServer {
     ) {}
 
     /**
-     * Compares DECK's records with what each worker runs, then takes the result as the server's view: at startup, and
-     * every {@code deck.local.reconcile-interval}. A worker that can't answer keeps its records as they are.
+     * The first reconciliation, before the server serves: until it has run, the server knows no workers, so it would
+     * refuse every lease and offer every profile as unloaded (#408). Spring calls this once every singleton exists, before
+     * it starts the web server, so a worker that doesn't answer delays the start by the worker's timeouts.
      */
-    @Scheduled(fixedDelayString = "${deck.local.reconcile-interval}")
+    @Override
+    public void afterSingletonsInstantiated() {
+        final var reconciliation = reconcileWithWorkers();
+        log.info(
+                "Reconciled with {} of {} workers before serving: {} live instances",
+                reconciliation.answeredWorkers(),
+                reconciliation.workers(),
+                reconciliation.liveInstances()
+        );
+    }
+
+    /**
+     * Compares DECK's records with what each worker runs, then takes the result as the server's view: every
+     * {@code deck.local.reconcile-interval}, after the first reconciliation at startup. A worker that can't answer keeps
+     * its records as they are.
+     */
+    @Scheduled(
+            initialDelayString = "${deck.local.reconcile-interval}",
+            fixedDelayString = "${deck.local.reconcile-interval}"
+    )
     public void reconcile() {
+        final var reconciliation = reconcileWithWorkers();
+        log.debug(
+                "Reconciled with {} of {} workers: {} live instances",
+                reconciliation.answeredWorkers(),
+                reconciliation.workers(),
+                reconciliation.liveInstances()
+        );
+    }
+
+    /** What a reconciliation found: how many workers answered, of how many, and how many live instances there are. */
+    private record Reconciliation(int answeredWorkers, int workers, int liveInstances) {}
+
+    private Reconciliation reconcileWithWorkers() {
         final var workers = workerRepository.workers();
         final var records = modelInstanceRepository.liveModelInstances();
         final var answeredWorkers = new AtomicInteger();
@@ -924,12 +958,7 @@ public class LocalServer extends AbstractDeckServer {
                 lease -> log.warn("Lease {} ended: its instance's worker is disabled", lease.id())
         );
         leavingInstances.forEach(this::stopOnDisabledWorker);
-        log.debug(
-                "Reconciled with {} of {} workers: {} live instances",
-                answeredWorkers,
-                workers.size(),
-                refreshedRecords.size()
-        );
+        return new Reconciliation(answeredWorkers.get(), workers.size(), refreshedRecords.size());
     }
 
     /**
