@@ -1,5 +1,7 @@
 package com.strgmai.deck.local.service;
 
+import static com.strgmai.deck.local.service.LiveModelInstance.fromRecord;
+import static com.strgmai.deck.local.service.LiveModelInstance.planned;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
@@ -95,7 +97,7 @@ final class LocalCapacity {
         knownIds.addAll(removedAt.keySet());
         records.stream()
                 .filter(record -> !knownIds.contains(record.id()))
-                .map(record -> LiveModelInstance.fromRecord(changes, record))
+                .map(record -> fromRecord(changes, record))
                 .forEach(instances::add);
         return gone.stream()
                 .flatMap(instance -> Optional.ofNullable(instance.lease()).stream())
@@ -277,8 +279,13 @@ final class LocalCapacity {
             victim.setState(STOPPING);
             victim.startWork();
         });
-        final var instance = LiveModelInstance.planned(changes, profileId, new ModelInstancePart(placement.worker().id(), MAIN, neededMemoryBytes, Share.WHOLE),
-                lease, now);
+        final var instance = planned(
+                changes,
+                profileId,
+                new ModelInstancePart(placement.worker().id(), MAIN, neededMemoryBytes, Share.WHOLE),
+                lease,
+                now
+        );
         instances.add(instance);
         return instance;
     }
