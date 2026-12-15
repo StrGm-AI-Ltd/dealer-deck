@@ -10,6 +10,11 @@ import static com.strgmai.deck.jooq.Tables.MODEL_PROFILE;
 import static com.strgmai.deck.jooq.Tables.PROFILE_PRICE;
 import static com.strgmai.deck.jooq.Tables.WORKER;
 import static com.strgmai.deck.jooq.Tables.WORKER_ENGINE;
+import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
+import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
+import static com.strgmai.deck.model.ModelInstanceState.STARTING;
+import static com.strgmai.deck.model.ModelInstanceState.STOPPED;
+import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -127,7 +132,7 @@ class LocalServerTest {
                 });
         assertThat(modelInstanceRepository.liveModelInstances()).singleElement()
                 .satisfies(instance -> {
-                    assertThat(instance.state()).isEqualTo(ModelInstanceState.RUNNING);
+                    assertThat(instance.state()).isEqualTo(RUNNING);
                     assertThat(instance.address()).isNotNull();
                     assertThat(instance.parts()).containsExactly(new ModelInstancePart(BOARD_1, MAIN, 6 * GIB, Share.WHOLE));
                 });
@@ -207,7 +212,7 @@ class LocalServerTest {
 
         awaitReady(second.id());
         assertThat(workers.startRequests()).hasSize(2);
-        assertThat(modelInstanceRepository.modelInstance(idleId).orElseThrow().state()).isEqualTo(ModelInstanceState.STOPPED);
+        assertThat(modelInstanceRepository.modelInstance(idleId).orElseThrow().state()).isEqualTo(STOPPED);
     }
 
     @Test
@@ -222,7 +227,7 @@ class LocalServerTest {
 
         awaitReady(second.id());
         assertThat(workers.stopped()).containsExactly(idleId);
-        assertThat(modelInstanceRepository.modelInstance(idleId).orElseThrow().state()).isEqualTo(ModelInstanceState.STOPPED);
+        assertThat(modelInstanceRepository.modelInstance(idleId).orElseThrow().state()).isEqualTo(STOPPED);
         assertThat(modelInstanceRepository.liveModelInstances())
                 .extracting(ModelInstance::profileId)
                 .containsExactly(OTHER_LARGE);
@@ -272,7 +277,7 @@ class LocalServerTest {
         assertThatThrownBy(() -> server.acquireLease(OTHER_LARGE, SESSION_B)).isInstanceOf(LeaseConflictException.class);
         assertThat(modelInstanceRepository.liveModelInstances())
                 .extracting(ModelInstance::state)
-                .containsExactly(ModelInstanceState.STOPPING);
+                .containsExactly(STOPPING);
 
         awaitNoLiveInstances();
         awaitReady(server.acquireLease(OTHER_LARGE, SESSION_B).lease().id());
@@ -293,7 +298,7 @@ class LocalServerTest {
     /** No worker was asked to start an instance whose start couldn't be recorded: it's forgotten (#403). */
     @Test
     void aStartThatCantBeRecordedFailsItsLeaseAndForgetsItsPlan() {
-        server = newServer(new FailingFirstMove(ModelInstanceState.PLANNED, ModelInstanceState.STARTING));
+        server = newServer(new FailingFirstMove(PLANNED, STARTING));
         server.reconcile();
 
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
@@ -306,7 +311,7 @@ class LocalServerTest {
     /** A failed start whose stop can't be recorded is settled by reconciliation once the board has let it go (#403). */
     @Test
     void aFailedStartWhoseStopCantBeRecordedIsSettledByReconciliation(final CapturedOutput output) {
-        server = newServer(new FailingFirstMove(ModelInstanceState.STARTING, ModelInstanceState.STOPPING));
+        server = newServer(new FailingFirstMove(STARTING, STOPPING));
         server.reconcile();
         workers.failNextLoad(BOARD_1);
 
@@ -395,7 +400,7 @@ class LocalServerTest {
         awaitState(lease.id(), EVICTED);
         assertThat(modelInstanceRepository.liveModelInstances())
                 .extracting(ModelInstance::state)
-                .containsExactly(ModelInstanceState.STOPPING);
+                .containsExactly(STOPPING);
         assertThat(workers.runningOn(BOARD_1)).hasSize(1);
 
         workers.makeReachable(BOARD_1);
@@ -420,7 +425,7 @@ class LocalServerTest {
         awaitState(second.id(), EVICTED);
         assertThat(modelInstanceRepository.liveModelInstances())
                 .extracting(ModelInstance::state)
-                .containsExactly(ModelInstanceState.STOPPING);
+                .containsExactly(STOPPING);
         assertThatThrownBy(() -> server.acquireLease(OTHER_LARGE, SESSION_B)).isInstanceOf(LeaseConflictException.class);
         assertThat(workers.startRequests()).hasSize(1);
     }
@@ -455,7 +460,7 @@ class LocalServerTest {
 
         awaitReady(server.acquireLease(OTHER_LARGE, SESSION_B).lease().id());
 
-        assertThat(modelInstanceRepository.modelInstance(idleId).orElseThrow().state()).isEqualTo(ModelInstanceState.STOPPED);
+        assertThat(modelInstanceRepository.modelInstance(idleId).orElseThrow().state()).isEqualTo(STOPPED);
     }
 
     /** Disabling a board ends its leases and stops its instances; the next lease goes elsewhere (#407). */
@@ -470,10 +475,10 @@ class LocalServerTest {
         assertThat(server.lease(lease.id()).state()).isEqualTo(EVICTED);
         assertThat(offered(SMALL).readiness()).isEqualTo(UNLOADED);
         assertThat(workers.stopped()).containsExactly(instanceId);
-        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STOPPING);
+        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(STOPPING);
         await().atMost(WAIT).until(() -> {
             server.reconcile();
-            return modelInstanceRepository.modelInstance(instanceId).orElseThrow().state() == ModelInstanceState.STOPPED;
+            return modelInstanceRepository.modelInstance(instanceId).orElseThrow().state() == STOPPED;
         });
         awaitReady(server.acquireLease(SMALL, SESSION_B).lease().id());
         assertThat(modelInstanceRepository.liveModelInstances())
@@ -495,9 +500,9 @@ class LocalServerTest {
     @Test
     void anIdleInstanceFoundStartingIsStoppedToMakeRoomToo() {
         disable(BOARD_2);
-        final var starting = recordInstance(ModelInstanceState.STARTING);
+        final var starting = recordInstance(STARTING);
         workers.runs(BOARD_1, starting, InstanceState.STARTING);
-        final var otherStarting = recordInstance(ModelInstanceState.STARTING);
+        final var otherStarting = recordInstance(STARTING);
         workers.runs(BOARD_1, otherStarting, InstanceState.STARTING);
         server.reconcile();
 
@@ -508,8 +513,8 @@ class LocalServerTest {
 
     @Test
     void reconciliationStopsAgainAnInstanceRecordedStoppingThatStillRuns() {
-        final var instanceId = recordInstance(ModelInstanceState.STARTING);
-        modelInstanceRepository.changeModelInstanceState(instanceId, ModelInstanceState.STARTING, ModelInstanceState.STOPPING, Instant.now());
+        final var instanceId = recordInstance(STARTING);
+        modelInstanceRepository.changeModelInstanceState(instanceId, STARTING, STOPPING, Instant.now());
         workers.runs(BOARD_1, instanceId, InstanceState.RUNNING);
 
         server.reconcile();
@@ -526,18 +531,18 @@ class LocalServerTest {
 
         server.reconcile();
 
-        assertThat(modelInstanceRepository.modelInstance(startingOne).orElseThrow().state()).isEqualTo(ModelInstanceState.STARTING);
-        assertThat(modelInstanceRepository.modelInstance(runningOne).orElseThrow().state()).isEqualTo(ModelInstanceState.RUNNING);
+        assertThat(modelInstanceRepository.modelInstance(startingOne).orElseThrow().state()).isEqualTo(STARTING);
+        assertThat(modelInstanceRepository.modelInstance(runningOne).orElseThrow().state()).isEqualTo(RUNNING);
     }
 
     @Test
     void reconciliationLeavesAStoppingInferenceServerAlone() {
-        final var instanceId = recordInstance(ModelInstanceState.STARTING);
+        final var instanceId = recordInstance(STARTING);
         workers.runs(BOARD_1, instanceId, InstanceState.STOPPING);
 
         server.reconcile();
 
-        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STARTING);
+        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(STARTING);
         assertThat(workers.stopped()).isEmpty();
     }
 
@@ -546,7 +551,7 @@ class LocalServerTest {
     void reconciliationKeepsAnInferenceServerRecordedSinceItReadTheRecords() {
         final List<ModelInstanceId> recordedMeanwhile = new CopyOnWriteArrayList<>();
         workers.onNextList(BOARD_1, () -> {
-            final var instanceId = recordInstance(ModelInstanceState.STARTING);
+            final var instanceId = recordInstance(STARTING);
             workers.runs(BOARD_1, instanceId, InstanceState.RUNNING);
             recordedMeanwhile.add(instanceId);
         });
@@ -562,14 +567,14 @@ class LocalServerTest {
     void aStopTheWorkerCantTakeIsAskedForAgainAtTheNextReconciliation(final CapturedOutput output) {
         final var unknown = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d98"));
         workers.runs(BOARD_1, unknown, InstanceState.FAILED);
-        final var instanceId = recordInstance(ModelInstanceState.STARTING);
+        final var instanceId = recordInstance(STARTING);
         workers.runs(BOARD_1, instanceId, InstanceState.FAILED);
         workers.refuseStops(BOARD_1);
 
         server.reconcile();
 
         assertThat(workers.runningOn(BOARD_1)).contains(unknown, instanceId);
-        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STOPPED);
+        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(STOPPED);
         assertThat(output.getOut()).contains("couldn't stop inference server " + unknown + "; the next reconciliation will ask again");
 
         workers.allowStops(BOARD_1);
@@ -590,25 +595,25 @@ class LocalServerTest {
 
     @Test
     void reconciliationFindsAStartingInstanceRunning() {
-        final var instanceId = recordInstance(ModelInstanceState.STARTING);
+        final var instanceId = recordInstance(STARTING);
         workers.runs(BOARD_1, instanceId, InstanceState.RUNNING);
 
         server.reconcile();
 
         assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow())
                 .extracting(ModelInstance::state, instance -> instance.address() != null)
-                .containsExactly(ModelInstanceState.RUNNING, true);
+                .containsExactly(RUNNING, true);
         assertThat(offered(SMALL).readiness()).isEqualTo(LOADED);
     }
 
     @Test
     void reconciliationRecordsAnInstanceWhoseServerHasGoneAsStopped() {
-        final var instanceId = recordInstance(ModelInstanceState.STARTING);
+        final var instanceId = recordInstance(STARTING);
         modelInstanceRepository.markModelInstanceRunning(instanceId, new InferenceServerAddress("192.0.2.11:20000"));
 
         server.reconcile();
 
-        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STOPPED);
+        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(STOPPED);
     }
 
     @Test
@@ -622,23 +627,23 @@ class LocalServerTest {
 
     @Test
     void reconciliationRecordsAFailedInferenceServerAsStoppedAndClearsIt() {
-        final var instanceId = recordInstance(ModelInstanceState.STARTING);
+        final var instanceId = recordInstance(STARTING);
         workers.runs(BOARD_1, instanceId, InstanceState.FAILED);
 
         server.reconcile();
 
-        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STOPPED);
+        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(STOPPED);
         assertThat(workers.stopped()).containsExactly(instanceId);
     }
 
     @Test
     void reconciliationLeavesAnUnreachableWorkersRecordsAsTheyAre() {
-        final var instanceId = recordInstance(ModelInstanceState.STARTING);
+        final var instanceId = recordInstance(STARTING);
         workers.makeUnreachable(BOARD_1);
 
         server.reconcile();
 
-        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(ModelInstanceState.STARTING);
+        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(STARTING);
     }
 
     @Test
@@ -668,7 +673,7 @@ class LocalServerTest {
 
     @Test
     void aLeaseOnAnInstanceFoundStartingIsReadyOnceItRuns() {
-        final var instanceId = recordInstance(ModelInstanceState.STARTING);
+        final var instanceId = recordInstance(STARTING);
         workers.runs(BOARD_1, instanceId, InstanceState.STARTING);
         server.reconcile();
 
@@ -731,7 +736,7 @@ class LocalServerTest {
 
     /** A 6 GiB instance of the small profile on board 1, recorded and running, last used at {@code lastUsedAt}. */
     private ModelInstanceId recordRunning(final Instant lastUsedAt) {
-        final var instanceId = recordInstance(ModelInstanceState.STARTING);
+        final var instanceId = recordInstance(STARTING);
         modelInstanceRepository.markModelInstanceRunning(instanceId, new InferenceServerAddress("192.0.2.11:20000"));
         modelInstanceRepository.markModelInstanceUsed(instanceId, lastUsedAt);
         workers.runs(BOARD_1, instanceId, InstanceState.RUNNING);
@@ -794,7 +799,7 @@ class LocalServerTest {
     /** An instance of the small profile on board 1, recorded as in {@code state}, starting or later. */
     private ModelInstanceId recordInstance(final ModelInstanceState state) {
         final var instanceId = modelInstanceRepository.plan(SMALL, List.of(onBoard1()), Instant.now()).id();
-        modelInstanceRepository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, state, Instant.now());
+        modelInstanceRepository.changeModelInstanceState(instanceId, PLANNED, state, Instant.now());
         return instanceId;
     }
 
