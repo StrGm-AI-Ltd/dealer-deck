@@ -104,7 +104,10 @@ class LocalCapacityTest {
     /** An instance's MAIN part is on a worker the view knows; one on a worker it doesn't is a broken invariant. */
     @Test
     void anInstancesMainWorkerIsTheOneItsMainPartIsOn() {
-        refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(record(1, SMALL, EARLIER, null)));
+        refresh(
+                List.of(worker(BOARD_1, "board-1", ACTIVE, true)),
+                List.of(record(1, SMALL, EARLIER, null))
+        );
         final var instance = capacity.modelInstances().getFirst();
 
         assertThat(capacity.mainWorkerOf(instance).id()).isEqualTo(BOARD_1);
@@ -119,9 +122,14 @@ class LocalCapacityTest {
     void aLeaseReusesARunningInstanceBeforeOneStillLoading() {
         final var loadingUnusedLongest = record(1, SMALL, EARLIER, null);
         final var runningUsedRecently = running(record(2, SMALL, EARLIER, LATER));
-        refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(loadingUnusedLongest, runningUsedRecently));
+        refresh(
+                List.of(worker(BOARD_1, "board-1", ACTIVE, true)),
+                List.of(loadingUnusedLongest, runningUsedRecently)
+        );
 
-        assertThat(capacity.freeInstanceOf(SMALL)).map(LiveModelInstance::id).contains(runningUsedRecently.id());
+        assertThat(capacity.freeInstanceOf(SMALL))
+                .map(LiveModelInstance::id)
+                .contains(runningUsedRecently.id());
     }
 
     @Test

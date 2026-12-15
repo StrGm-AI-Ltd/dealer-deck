@@ -35,6 +35,7 @@ import com.strgmai.deck.model.LeaseSnapshot;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstancePart;
+import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.OfferedProfile;
 import com.strgmai.deck.model.OfferedProfile.Prices;
@@ -161,12 +162,21 @@ public class LocalServer extends AbstractDeckServer {
         final var needs = profile.localNeeds();
         if (needs == null) {
             if (profilesWarnedWithoutNeeds.add(profile.id())) {
-                log.warn("Profile {} isn't offered: it doesn't say which engine it needs and how much memory, so no worker can be chosen for it",
-                        profile.id());
+                log.warn(
+                        "Profile {} isn't offered: it doesn't say which engine it needs "
+                                + "and how much memory, so no worker can be chosen for it",
+                        profile.id()
+                );
             }
         } else if (!canBePlaced(profile) && profilesWarnedTooLarge.add(profile.id())) {
-            log.warn("Profile {} isn't offered: it needs {} bytes of memory with {}, more than any active worker running it has; "
-                    + "splitting a model across workers comes with #171", profile.id(), needs.memoryBytes(), needs.engine());
+            log.warn(
+                    "Profile {} isn't offered: it needs {} bytes of memory with {}, "
+                            + "more than any active worker running it has; "
+                            + "splitting a model across workers comes with #171",
+                    profile.id(),
+                    needs.memoryBytes(),
+                    needs.engine()
+            );
         }
     }
 
@@ -214,8 +224,13 @@ public class LocalServer extends AbstractDeckServer {
         // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
         final var lease = registerLease(profile, sessionRef, LOADING);
         final var instance = capacity.reserve(placement, profile.id(), needs.memoryBytes(), lease, now());
-        log.info("Lease {} on {} gets a new instance on worker {}, which first stops {} idle ones", lease.id(), profile.id(),
-                placement.worker().name(), placement.victims().size());
+        log.info(
+                "Lease {} on {} gets a new instance on worker {}, which first stops {} idle ones",
+                lease.id(),
+                profile.id(),
+                placement.worker().name(),
+                placement.victims().size()
+        );
         Thread.ofVirtual()
                 .name("start-" + lease.id())
                 .start(() -> startModelInstance(instance, placement, profile));
@@ -232,8 +247,15 @@ public class LocalServer extends AbstractDeckServer {
             final LocalProfileNeeds needs
     ) {
         final var blockers = capacity.leasesInTheWay(needs);
-        log.info("Lease on {} for {} refused: no worker has room for {} bytes with {}; the leases whose end would make room: {}",
-                profile.id(), sessionRef, needs.memoryBytes(), needs.engine(), blockers);
+        log.info(
+                "Lease on {} for {} refused: no worker has room for {} bytes with {}; "
+                        + "the leases whose end would make room: {}",
+                profile.id(),
+                sessionRef,
+                needs.memoryBytes(),
+                needs.engine(),
+                blockers
+        );
         return new LeaseConflictException("No worker has room for " + profile.id(), blockers);
     }
 
@@ -273,8 +295,11 @@ public class LocalServer extends AbstractDeckServer {
         runOrFail(instance, worker, profile, placement.victims(), () -> {
             placement.victims().forEach(victim -> stopToMakeRoom(victim, worker));
             modelInstanceRepository.plan(instance.id(), profile.id(), instance.parts(), now());
-            if (!modelInstanceRepository.changeModelInstanceState(instance.id(), PLANNED, STARTING, now())) {
-                throw new ModelInstanceStartFailedException(instance.id(), "its record isn't PLANNED any more");
+            if (!moveRecord(instance.id(), PLANNED, STARTING)) {
+                throw new ModelInstanceStartFailedException(
+                        instance.id(),
+                        "its record isn't PLANNED any more"
+                );
             }
             synchronized (lock) {
                 instance.setState(STARTING);
@@ -409,7 +434,10 @@ public class LocalServer extends AbstractDeckServer {
             final InferenceServerAddress address
     ) {
         if (!modelInstanceRepository.markModelInstanceRunning(instance.id(), address)) {
-            throw new ModelInstanceStartFailedException(instance.id(), "its record isn't STARTING any more");
+            throw new ModelInstanceStartFailedException(
+                    instance.id(),
+                    "its record isn't STARTING any more"
+            );
         }
         synchronized (lock) {
             instance.setState(RUNNING);
@@ -437,7 +465,8 @@ public class LocalServer extends AbstractDeckServer {
         if (!awaitGone(worker, victim.id())) {
             throw new ModelInstanceStopFailedException(
                     victim.id(),
-                    "worker " + worker.name() + " didn't let it go within " + localProperties.stopTimeout()
+                    "worker " + worker.name() + " didn't let it go within "
+                            + localProperties.stopTimeout()
             );
         }
         recordGone(victim);
@@ -451,8 +480,8 @@ public class LocalServer extends AbstractDeckServer {
      */
     private boolean recordStopping(final ModelInstanceId instanceId) {
         try {
-            if (modelInstanceRepository.changeModelInstanceState(instanceId, STARTING, STOPPING, now())
-                    || modelInstanceRepository.changeModelInstanceState(instanceId, RUNNING, STOPPING, now())) {
+            if (moveRecord(instanceId, STARTING, STOPPING)
+                    || moveRecord(instanceId, RUNNING, STOPPING)) {
                 return true;
             }
             return !modelInstanceRepository.forgetPlannedModelInstance(instanceId)
@@ -484,8 +513,12 @@ public class LocalServer extends AbstractDeckServer {
      */
     private void recordGone(final LiveModelInstance instance) {
         try {
-            if (!modelInstanceRepository.changeModelInstanceState(instance.id(), STOPPING, STOPPED, now())) {
-                log.warn("Instance {}'s end wasn't recorded: its record isn't STOPPING; reconciliation will settle it", instance.id());
+            if (!moveRecord(instance.id(), STOPPING, STOPPED)) {
+                log.warn(
+                        "Instance {}'s end wasn't recorded: its record isn't STOPPING; "
+                                + "reconciliation will settle it",
+                        instance.id()
+                );
             }
         } catch (RuntimeException recordFailure) {
             log.error(
@@ -789,7 +822,9 @@ public class LocalServer extends AbstractDeckServer {
         }
         // case null makes the compiler check that every state is handled: one the worker's API adds can't go unhandled
         switch (inferenceServer.state()) {
-            case null -> throw new IllegalStateException("Worker " + worker.name() + " gave no state for inference server " + instanceId);
+            case null -> throw new IllegalStateException(
+                    "Worker " + worker.name() + " gave no state for inference server " + instanceId
+            );
             case FAILED -> {
                 log.warn("Instance {} failed on worker {}: {}", instanceId, worker.name(), inferenceServer.failure());
                 recordEnd(record);
@@ -809,19 +844,37 @@ public class LocalServer extends AbstractDeckServer {
 
     /** Records that a worker has started a PLANNED instance; one already STARTING needs nothing. */
     private void recordStarted(final ModelInstance record) {
-        if (record.state() == PLANNED && !modelInstanceRepository.changeModelInstanceState(record.id(), PLANNED, STARTING, now())) {
-            log.warn("Instance {}'s start wasn't recorded: its record changed since reconciliation read it", record.id());
+        if (record.state() == PLANNED && !moveRecord(record.id(), PLANNED, STARTING)) {
+            log.warn(
+                    "Instance {}'s start wasn't recorded: "
+                            + "its record changed since reconciliation read it",
+                    record.id()
+            );
         }
     }
 
     /** Records that {@code worker} runs {@code inferenceServer}, once it has been recorded as STARTING. */
     private void recordRunning(final Worker worker, final InferenceServer inferenceServer) {
-        final var address = requireNonNull(inferenceServer.address(), "a running inference server has an address");
-        if (modelInstanceRepository.markModelInstanceRunning(inferenceServer.instanceId(), address)) {
-            log.info("Instance {} is running on worker {} at {}", inferenceServer.instanceId(), worker.name(), address);
+        final var instanceId = inferenceServer.instanceId();
+        final var address = requireNonNull(
+                inferenceServer.address(),
+                "a running inference server has an address"
+        );
+        if (modelInstanceRepository.markModelInstanceRunning(instanceId, address)) {
+            log.info(
+                    "Instance {} is running on worker {} at {}",
+                    instanceId,
+                    worker.name(),
+                    address
+            );
         } else {
-            log.warn("Instance {} runs on worker {}, but its record changed since reconciliation read it; the next reconciliation will settle it",
-                    inferenceServer.instanceId(), worker.name());
+            log.warn(
+                    "Instance {} runs on worker {}, but its record changed "
+                            + "since reconciliation read it; "
+                            + "the next reconciliation will settle it",
+                    instanceId,
+                    worker.name()
+            );
         }
     }
 
@@ -829,10 +882,23 @@ public class LocalServer extends AbstractDeckServer {
     private void recordEnd(final ModelInstance record) {
         final var recorded = record.state() == PLANNED
                 ? modelInstanceRepository.forgetPlannedModelInstance(record.id())
-                : modelInstanceRepository.changeModelInstanceState(record.id(), record.state(), STOPPED, now());
+                : moveRecord(record.id(), record.state(), STOPPED);
         if (!recorded) {
-            log.warn("Instance {}'s end wasn't recorded: its record changed since reconciliation read it", record.id());
+            log.warn(
+                    "Instance {}'s end wasn't recorded: "
+                            + "its record changed since reconciliation read it",
+                    record.id()
+            );
         }
+    }
+
+    /** Moves instance {@code instanceId}'s record from {@code from} to {@code to}, now; false if it wasn't in {@code from}. */
+    private boolean moveRecord(
+            final ModelInstanceId instanceId,
+            final ModelInstanceState from,
+            final ModelInstanceState to
+    ) {
+        return modelInstanceRepository.changeModelInstanceState(instanceId, from, to, now());
     }
 
     /** Asks {@code worker} to stop an inference server; if it can't, the next reconciliation asks again. */

@@ -148,12 +148,16 @@ class LocalServerTest {
     }
 
     @Test
-    void aLeaseStartsAnInstanceOnTheFirstBoardWithRoomAndIsReadyOnceItRuns(final CapturedOutput output) {
+    void aLeaseStartsAnInstanceOnTheFirstBoardWithRoomAndIsReadyOnceItRuns(
+            final CapturedOutput output
+    ) {
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
         assertThat(lease.state()).isEqualTo(LOADING);
         awaitReady(lease.id());
-        assertThat(output.getOut()).contains("is running on worker board-1 at 192.0.2.11:20000, after 0 s of waiting");
+        assertThat(output.getOut()).contains(
+                "is running on worker board-1 at 192.0.2.11:20000, after 0 s of waiting"
+        );
         assertThat(workers.startRequests()).singleElement()
                 .satisfies(startRequest -> {
                     assertThat(startRequest.role()).isEqualTo(MAIN);
@@ -199,7 +203,9 @@ class LocalServerTest {
 
     /** Each board holds one 10 GiB lease: ending one of them makes room, so only one is named (#405). */
     @Test
-    void withNoRoomLeftALeaseIsRefusedNamingTheFewestLeasesInTheWayOnOneBoard(final CapturedOutput output) {
+    void withNoRoomLeftALeaseIsRefusedNamingTheFewestLeasesInTheWayOnOneBoard(
+            final CapturedOutput output
+    ) {
         final var first = server.acquireLease(LARGE, SESSION_A).lease();
         final var second = server.acquireLease(LARGE, SESSION_B).lease();
         awaitReady(first.id());
@@ -211,8 +217,11 @@ class LocalServerTest {
                 .extracting(exception -> ((LeaseConflictException) exception).blockers())
                 .asInstanceOf(InstanceOfAssertFactories.LIST)
                 .containsExactly(first.id());
-        assertThat(output.getOut()).contains("Lease on " + OTHER_LARGE + " for " + SESSION_C + " refused: no worker has room for "
-                + 10 * GIB + " bytes with LLAMA_CPP; the leases whose end would make room: [" + first.id() + "]");
+        assertThat(output.getOut()).contains(
+                "Lease on " + OTHER_LARGE + " for " + SESSION_C + " refused: "
+                        + "no worker has room for " + 10 * GIB + " bytes with LLAMA_CPP; "
+                        + "the leases whose end would make room: [" + first.id() + "]"
+        );
     }
 
     /** A profile no single board can hold is hidden until #171 splits models, and the log says why, once (#405). */
@@ -247,7 +256,7 @@ class LocalServerTest {
 
         awaitReady(second.id());
         assertThat(workers.startRequests()).hasSize(2);
-        assertThat(modelInstanceRepository.modelInstance(idleId).orElseThrow().state()).isEqualTo(STOPPED);
+        assertThat(stateOf(idleId)).isEqualTo(STOPPED);
     }
 
     @Test
@@ -262,7 +271,7 @@ class LocalServerTest {
 
         awaitReady(second.id());
         assertThat(workers.stopped()).containsExactly(idleId);
-        assertThat(modelInstanceRepository.modelInstance(idleId).orElseThrow().state()).isEqualTo(STOPPED);
+        assertThat(stateOf(idleId)).isEqualTo(STOPPED);
         assertThat(modelInstanceRepository.liveModelInstances())
                 .extracting(ModelInstance::profileId)
                 .containsExactly(OTHER_LARGE);
@@ -540,7 +549,7 @@ class LocalServerTest {
         server.reconcile();
 
         assertThat(output.getOut()).contains("Instance " + instanceId + "'s start wasn't recorded");
-        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(PLANNED);
+        assertThat(stateOf(instanceId)).isEqualTo(PLANNED);
     }
 
     /** Reconciliation that can't record that an instance runs leaves it to the next one, and says so (#411). */
@@ -555,8 +564,10 @@ class LocalServerTest {
 
         server.reconcile();
 
-        assertThat(output.getOut()).contains("Instance " + instanceId + " runs on worker board-1, but its record changed");
-        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(STARTING);
+        assertThat(output.getOut()).contains(
+                "Instance " + instanceId + " runs on worker board-1, but its record changed"
+        );
+        assertThat(stateOf(instanceId)).isEqualTo(STARTING);
     }
 
     /** Reconciliation that can't record an instance's end leaves it to the next one, and says so (#411). */
@@ -571,7 +582,7 @@ class LocalServerTest {
         server.reconcile();
 
         assertThat(output.getOut()).contains("Instance " + instanceId + "'s end wasn't recorded");
-        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(STARTING);
+        assertThat(stateOf(instanceId)).isEqualTo(STARTING);
     }
 
     @Test
@@ -641,7 +652,9 @@ class LocalServerTest {
 
     /** The next attempt, as DEALER makes one, waits: the idle instance that won't stop keeps its memory (#401). */
     @Test
-    void anIdleInstanceThatWontStopFailsTheLeaseThatNeededItsRoomAndKeepsItsMemory(final CapturedOutput output) {
+    void anIdleInstanceThatWontStopFailsTheLeaseThatNeededItsRoomAndKeepsItsMemory(
+            final CapturedOutput output
+    ) {
         disable(BOARD_2);
         final var first = server.acquireLease(LARGE, SESSION_A).lease();
         awaitReady(first.id());
@@ -657,7 +670,8 @@ class LocalServerTest {
                 .containsExactly(STOPPING);
         assertThatThrownBy(() -> server.acquireLease(OTHER_LARGE, SESSION_B)).isInstanceOf(LeaseConflictException.class);
         assertThat(workers.startRequests()).hasSize(1);
-        assertThat(output.getOut()).contains("Instance " + idleId + " didn't stop: worker board-1 didn't let it go within");
+        assertThat(output.getOut())
+                .contains("Instance " + idleId + " didn't stop: worker board-1 didn't let it go");
     }
 
     /** A make-room that fails never reaches its second victim; reconciliation puts it back in line, and it serves again (#404). */
@@ -690,7 +704,7 @@ class LocalServerTest {
 
         awaitReady(server.acquireLease(OTHER_LARGE, SESSION_B).lease().id());
 
-        assertThat(modelInstanceRepository.modelInstance(idleId).orElseThrow().state()).isEqualTo(STOPPED);
+        assertThat(stateOf(idleId)).isEqualTo(STOPPED);
     }
 
     /** Disabling a board ends its leases and stops its instances; the next lease goes elsewhere (#407). */
@@ -705,10 +719,10 @@ class LocalServerTest {
         assertThat(server.lease(lease.id()).state()).isEqualTo(EVICTED);
         assertThat(offered(SMALL).readiness()).isEqualTo(UNLOADED);
         assertThat(workers.stopped()).containsExactly(instanceId);
-        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(STOPPING);
+        assertThat(stateOf(instanceId)).isEqualTo(STOPPING);
         await().atMost(WAIT).until(() -> {
             server.reconcile();
-            return modelInstanceRepository.modelInstance(instanceId).orElseThrow().state() == STOPPED;
+            return stateOf(instanceId) == STOPPED;
         });
         awaitReady(server.acquireLease(SMALL, SESSION_B).lease().id());
         assertThat(modelInstanceRepository.liveModelInstances())
@@ -761,8 +775,8 @@ class LocalServerTest {
 
         server.reconcile();
 
-        assertThat(modelInstanceRepository.modelInstance(startingOne).orElseThrow().state()).isEqualTo(STARTING);
-        assertThat(modelInstanceRepository.modelInstance(runningOne).orElseThrow().state()).isEqualTo(RUNNING);
+        assertThat(stateOf(startingOne)).isEqualTo(STARTING);
+        assertThat(stateOf(runningOne)).isEqualTo(RUNNING);
     }
 
     @Test
@@ -772,7 +786,7 @@ class LocalServerTest {
 
         server.reconcile();
 
-        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(STARTING);
+        assertThat(stateOf(instanceId)).isEqualTo(STARTING);
         assertThat(workers.stopped()).isEmpty();
     }
 
@@ -804,7 +818,7 @@ class LocalServerTest {
         server.reconcile();
 
         assertThat(workers.runningOn(BOARD_1)).contains(unknown, instanceId);
-        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(STOPPED);
+        assertThat(stateOf(instanceId)).isEqualTo(STOPPED);
         assertThat(output.getOut()).contains("couldn't stop inference server " + unknown + "; the next reconciliation will ask again");
 
         workers.allowStops(BOARD_1);
@@ -843,7 +857,7 @@ class LocalServerTest {
 
         server.reconcile();
 
-        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(STOPPED);
+        assertThat(stateOf(instanceId)).isEqualTo(STOPPED);
     }
 
     @Test
@@ -862,7 +876,7 @@ class LocalServerTest {
 
         server.reconcile();
 
-        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(STOPPED);
+        assertThat(stateOf(instanceId)).isEqualTo(STOPPED);
         assertThat(workers.stopped()).containsExactly(instanceId);
     }
 
@@ -873,7 +887,7 @@ class LocalServerTest {
 
         server.reconcile();
 
-        assertThat(modelInstanceRepository.modelInstance(instanceId).orElseThrow().state()).isEqualTo(STARTING);
+        assertThat(stateOf(instanceId)).isEqualTo(STARTING);
     }
 
     @Test
@@ -949,6 +963,10 @@ class LocalServerTest {
                 .filter(profile -> profile.id().equals(profileId))
                 .findFirst()
                 .orElseThrow();
+    }
+
+    private ModelInstanceState stateOf(final ModelInstanceId instanceId) {
+        return modelInstanceRepository.modelInstance(instanceId).orElseThrow().state();
     }
 
     private void awaitReady(final LeaseId leaseId) {
@@ -1061,7 +1079,8 @@ class LocalServerTest {
                 final ModelInstanceState to,
                 final Instant at
         ) {
-            return !refusedMoveTargets.contains(to) && super.changeModelInstanceState(instanceId, from, to, at);
+            return !refusedMoveTargets.contains(to)
+                    && super.changeModelInstanceState(instanceId, from, to, at);
         }
 
         @Override

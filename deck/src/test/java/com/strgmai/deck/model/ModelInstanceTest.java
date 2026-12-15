@@ -42,7 +42,15 @@ class ModelInstanceTest {
     }
 
     private static ModelInstance instanceWith(final List<ModelInstancePart> parts) {
-        return new ModelInstance(new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10")), new ModelProfileId("boards/qwen4-35b-a3b"),
-                ModelInstanceState.PLANNED, null, Instant.parse("2026-12-11T12:00:00Z"), null, null, parts);
+        return new ModelInstance(
+                new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10")),
+                new ModelProfileId("boards/qwen4-35b-a3b"),
+                ModelInstanceState.PLANNED,
+                null,
+                Instant.parse("2026-12-11T12:00:00Z"),
+                null,
+                null,
+                parts
+        );
     }
 }

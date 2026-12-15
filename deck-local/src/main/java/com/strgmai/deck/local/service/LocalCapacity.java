@@ -52,7 +52,8 @@ final class LocalCapacity {
     private static final Logger log = LoggerFactory.getLogger(LocalCapacity.class);
 
     /** A running instance before one still loading: false sorts before true. */
-    private static final Comparator<LiveModelInstance> LOADED_FIRST = comparing(instance -> instance.state() != RUNNING);
+    private static final Comparator<LiveModelInstance> LOADED_FIRST =
+            comparing(instance -> instance.state() != RUNNING);
 
     private final ChangeCounter changeCounter = new ChangeCounter();
     private List<Worker> workers = List.of();
@@ -157,7 +158,8 @@ final class LocalCapacity {
     Worker mainWorkerOf(final LiveModelInstance instance) {
         return worker(instance.mainWorkerId())
                 .orElseThrow(() -> new IllegalStateException(
-                        "Instance " + instance.id() + " is on worker " + instance.mainWorkerId() + ", which DECK doesn't know"
+                        "Instance " + instance.id() + " is on worker " + instance.mainWorkerId()
+                                + ", which DECK doesn't know"
                 ));
     }
 
