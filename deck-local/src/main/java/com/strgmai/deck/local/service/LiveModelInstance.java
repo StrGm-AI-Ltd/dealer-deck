@@ -19,13 +19,14 @@ import org.jspecify.annotations.Nullable;
 /**
  * A model instance as the LOCAL server knows it while it runs: its record's state, the lease using it, and whether a
  * start or a stop is under way. Every change to it is numbered, so reconciliation can tell whether it changed after the
- * records were read. Not thread-safe: the server's lock guards it, as it guards the leases.
+ * records were read. Not thread-safe: the server's lock guards its state, its lease and its flag, as it guards the
+ * leases. Its id, profile and parts are final, set when it's made, so they're read without the lock.
  */
 final class LiveModelInstance {
     private final ChangeCounter changes;
     private final ModelProfileId profileId;
     private final List<ModelInstancePart> parts;
-    private @Nullable ModelInstanceId id;
+    private final ModelInstanceId id;
     private ModelInstanceState state;
     private @Nullable LeaseRecord lease;
     private Instant lastUsedAt;
@@ -36,7 +37,7 @@ final class LiveModelInstance {
 
     private LiveModelInstance(
             final ChangeCounter changes,
-            final @Nullable ModelInstanceId id,
+            final ModelInstanceId id,
             final ModelProfileId profileId,
             final List<ModelInstancePart> parts,
             final ModelInstanceState state,
@@ -53,15 +54,27 @@ final class LiveModelInstance {
         this.lastChange = changes.next();
     }
 
-    /** A new instance for {@code lease}, before its record exists: busy, since its start is under way. */
+    /**
+     * New instance {@code instanceId} for {@code lease}, before its record exists: busy, since its start is under way. DECK
+     * chooses its id, so reconciliation knows it from the start.
+     */
     static LiveModelInstance planned(
             final ChangeCounter changes,
+            final ModelInstanceId instanceId,
             final ModelProfileId profileId,
             final ModelInstancePart part,
             final LeaseRecord lease,
             final Instant now
     ) {
-        final var instance = new LiveModelInstance(changes, null, profileId, List.of(part), PLANNED, now, true);
+        final var instance = new LiveModelInstance(
+                changes,
+                instanceId,
+                profileId,
+                List.of(part),
+                PLANNED,
+                now,
+                true
+        );
         instance.lease = lease;
         return instance;
     }
@@ -79,7 +92,7 @@ final class LiveModelInstance {
                 false);
     }
 
-    @Nullable ModelInstanceId id() {
+    ModelInstanceId id() {
         return id;
     }
 
@@ -148,11 +161,6 @@ final class LiveModelInstance {
     void detach(final Instant now) {
         lease = null;
         lastUsedAt = now;
-        changed();
-    }
-
-    void markPlanned(final ModelInstanceId newId) {
-        id = newId;
         changed();
     }
 

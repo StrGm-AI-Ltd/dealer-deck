@@ -221,13 +221,13 @@ public class LocalServer extends AbstractDeckServer {
         final var running = instance.state() == RUNNING;
         final var lease = registerLease(profile, sessionRef, running ? READY : LOADING);
         instance.attach(lease);
-        if (instance.id() == null) {
-            // a new instance gets its id once its start has stopped its victims and recorded its plan
-            log.info("Lease {} on {} uses the new instance on worker {}, whose record doesn't exist yet", lease.id(), profile.id(),
-                    workerOf(instance).name());
-        } else {
-            log.info("Lease {} on {} uses instance {}, {}", lease.id(), profile.id(), instance.id(), instance.state());
-        }
+        log.info(
+                "Lease {} on {} uses instance {}, {}",
+                lease.id(),
+                profile.id(),
+                instance.id(),
+                instance.state()
+        );
         if (!running && !instance.isBusy()) {
             // found starting by reconciliation, with nothing waiting for it: wait for it now
             instance.startWork();
@@ -255,20 +255,23 @@ public class LocalServer extends AbstractDeckServer {
         final var worker = placement.worker();
         runOrFail(instance, worker, profile, placement.victims(), () -> {
             placement.victims().forEach(victim -> stopToMakeRoom(victim, worker));
-            final List<ModelInstancePart> parts;
-            synchronized (lock) {
-                parts = instance.parts();
-            }
-            final var instanceId = modelInstanceRepository.plan(profile.id(), parts, now()).id();
-            synchronized (lock) {
-                instance.markPlanned(instanceId);
-            }
-            modelInstanceRepository.changeModelInstanceState(instanceId, PLANNED, STARTING, now());
+            modelInstanceRepository.plan(instance.id(), profile.id(), instance.parts(), now());
+            modelInstanceRepository.changeModelInstanceState(
+                    instance.id(),
+                    PLANNED,
+                    STARTING,
+                    now()
+            );
             synchronized (lock) {
                 instance.setState(STARTING);
             }
-            log.info("Instance {} of {} is starting on worker {}", instanceId, profile.id(), worker.name());
-            startOnWorker(worker, instanceId, startRequest(profile));
+            log.info(
+                    "Instance {} of {} is starting on worker {}",
+                    instance.id(),
+                    profile.id(),
+                    worker.name()
+            );
+            startOnWorker(worker, instance.id(), startRequest(profile));
             awaitRunning(instance, worker, profile);
         });
     }
@@ -306,12 +309,8 @@ public class LocalServer extends AbstractDeckServer {
             final Worker worker,
             final ModelProfile profile
     ) {
-        final ModelInstanceId instanceId;
-        synchronized (lock) {
-            instanceId = requireNonNull(instance.id(), "a starting instance has a record");
-        }
         final var deadline = now().plus(localProperties.loadTimeout());
-        while (!markRunningIfItRuns(instance, instanceId, worker, profile, deadline)) {
+        while (!markRunningIfItRuns(instance, worker, profile, deadline)) {
             pause(localProperties.readinessInterval());
         }
     }
@@ -322,31 +321,31 @@ public class LocalServer extends AbstractDeckServer {
      */
     private boolean markRunningIfItRuns(
             final LiveModelInstance instance,
-            final ModelInstanceId instanceId,
             final Worker worker,
             final ModelProfile profile,
             final Instant deadline
     ) {
         final Optional<InferenceServer> inferenceServer;
         try {
-            inferenceServer = workerPrograms.inferenceServerInstance(worker, instanceId);
+            inferenceServer = workerPrograms.inferenceServerInstance(worker, instance.id());
         } catch (WorkerUnavailableException exception) {
             log.debug(
                     "Worker {} didn't say how instance {} is doing; asking again",
                     worker.name(),
-                    instanceId,
+                    instance.id(),
                     exception
             );
             if (now().isAfter(deadline)) {
                 throw new ModelInstanceStartFailedException(
-                        instanceId,
-                        "worker " + worker.name() + " didn't answer within " + localProperties.loadTimeout()
+                        instance.id(),
+                        "worker " + worker.name() + " didn't answer within "
+                                + localProperties.loadTimeout()
                 );
             }
             return false;
         }
         final var server = inferenceServer.orElseThrow(() -> new ModelInstanceStartFailedException(
-                instanceId,
+                instance.id(),
                 "worker " + worker.name() + " runs no inference server for it"
         ));
         // an expression, so a state the worker's API adds can't go unhandled
@@ -354,7 +353,6 @@ public class LocalServer extends AbstractDeckServer {
             case RUNNING -> {
                 markRunning(
                         instance,
-                        instanceId,
                         worker,
                         profile,
                         requireNonNull(
@@ -365,17 +363,17 @@ public class LocalServer extends AbstractDeckServer {
                 yield true;
             }
             case FAILED -> throw new ModelInstanceStartFailedException(
-                    instanceId,
+                    instance.id(),
                     String.valueOf(server.failure())
             );
             case STOPPING -> throw new ModelInstanceStartFailedException(
-                    instanceId,
+                    instance.id(),
                     "its inference server is stopping"
             );
             case STARTING -> {
                 if (now().isAfter(deadline)) {
                     throw new ModelInstanceStartFailedException(
-                            instanceId,
+                            instance.id(),
                             "it didn't load within " + localProperties.loadTimeout()
                     );
                 }
@@ -386,12 +384,11 @@ public class LocalServer extends AbstractDeckServer {
 
     private void markRunning(
             final LiveModelInstance instance,
-            final ModelInstanceId instanceId,
             final Worker worker,
             final ModelProfile profile,
             final InferenceServerAddress address
     ) {
-        modelInstanceRepository.markModelInstanceRunning(instanceId, address);
+        modelInstanceRepository.markModelInstanceRunning(instance.id(), address);
         synchronized (lock) {
             instance.setState(RUNNING);
             final var lease = instance.lease();
@@ -400,26 +397,34 @@ public class LocalServer extends AbstractDeckServer {
             }
             instance.finishWork();
         }
-        log.info("Instance {} of {} is running on worker {} at {}", instanceId, profile.id(), worker.name(), address);
+        log.info(
+                "Instance {} of {} is running on worker {} at {}",
+                instance.id(),
+                profile.id(),
+                worker.name(),
+                address
+        );
     }
 
     /** Stops an idle instance on {@code worker} and waits for its memory to be free. */
     private void stopToMakeRoom(final LiveModelInstance victim, final Worker worker) {
-        final var victimId = requireNonNull(victim.id(), "an idle instance has a record");
-        recordStopping(victimId);
-        log.info("Stopping idle instance {} on worker {} to make room", victimId, worker.name());
-        workerPrograms.stopInferenceServerInstance(worker, victimId);
-        if (!awaitGone(worker, victimId)) {
-            throw new IllegalStateException("Instance " + victimId + " on worker " + worker.name() + " didn't stop within " + localProperties.stopTimeout());
+        recordStopping(victim.id());
+        log.info("Stopping idle instance {} on worker {} to make room", victim.id(), worker.name());
+        workerPrograms.stopInferenceServerInstance(worker, victim.id());
+        if (!awaitGone(worker, victim.id())) {
+            throw new IllegalStateException(
+                    "Instance " + victim.id() + " on worker " + worker.name()
+                            + " didn't stop within " + localProperties.stopTimeout()
+            );
         }
-        recordGone(victim, victimId);
-        log.info("Instance {} on worker {} has stopped", victimId, worker.name());
+        recordGone(victim);
+        log.info("Instance {} on worker {} has stopped", victim.id(), worker.name());
     }
 
     /**
-     * Records that an instance's inference server is being stopped, and returns true; or, for one only planned, which no
-     * worker was asked to start, forgets it and returns false. A record that can't be written counts as stopping:
-     * reconciliation settles it.
+     * Records that an instance's inference server is being stopped, and returns true; or, for one no worker was asked to
+     * start, returns false: one only planned is forgotten, and one whose plan was never recorded has nothing to forget. A
+     * record that can't be written counts as stopping: reconciliation settles it.
      */
     private boolean recordStopping(final ModelInstanceId instanceId) {
         try {
@@ -427,7 +432,8 @@ public class LocalServer extends AbstractDeckServer {
                     || modelInstanceRepository.changeModelInstanceState(instanceId, RUNNING, STOPPING, now())) {
                 return true;
             }
-            return !modelInstanceRepository.forgetPlannedModelInstance(instanceId);
+            return !modelInstanceRepository.forgetPlannedModelInstance(instanceId)
+                    && modelInstanceRepository.modelInstance(instanceId).isPresent();
         } catch (RuntimeException recordFailure) {
             log.error("Instance {}'s stop couldn't be recorded; reconciliation will settle it", instanceId, recordFailure);
             return true;
@@ -450,11 +456,20 @@ public class LocalServer extends AbstractDeckServer {
     }
 
     /** Records that an instance's inference server has gone, and gives back its memory; a failed record is reconciliation's. */
-    private void recordGone(final LiveModelInstance instance, final ModelInstanceId instanceId) {
+    private void recordGone(final LiveModelInstance instance) {
         try {
-            modelInstanceRepository.changeModelInstanceState(instanceId, STOPPING, STOPPED, now());
+            modelInstanceRepository.changeModelInstanceState(
+                    instance.id(),
+                    STOPPING,
+                    STOPPED,
+                    now()
+            );
         } catch (RuntimeException recordFailure) {
-            log.error("Instance {}'s end couldn't be recorded; reconciliation will", instanceId, recordFailure);
+            log.error(
+                    "Instance {}'s end couldn't be recorded; reconciliation will",
+                    instance.id(),
+                    recordFailure
+            );
         }
         synchronized (lock) {
             capacity.remove(instance);
@@ -501,13 +516,9 @@ public class LocalServer extends AbstractDeckServer {
             final List<LiveModelInstance> victims,
             final RuntimeException exception
     ) {
-        final @Nullable ModelInstanceId instanceId;
-        synchronized (lock) {
-            instanceId = instance.id();
-        }
         log.warn("An instance of {} on worker {} failed to start: {}", profile.id(), worker.name(), exception.getMessage(), exception);
-        // a worker may run it unless it was only planned, and its record forgotten
-        final var mayRun = instanceId != null && recordStopping(instanceId);
+        // a worker may run it unless none was asked to start it: its plan is forgotten now, or was never recorded
+        final var mayRun = recordStopping(instance.id());
         final @Nullable LeaseRecord lease;
         synchronized (lock) {
             lease = instance.lease();
@@ -525,8 +536,8 @@ public class LocalServer extends AbstractDeckServer {
         if (lease != null) {
             log.warn("Lease {} on {} failed with its instance", lease.id(), profile.id());
         }
-        if (mayRun && instanceId != null) {
-            stopFailedInstance(instance, worker, instanceId);
+        if (mayRun) {
+            stopFailedInstance(instance, worker);
         }
     }
 
@@ -535,21 +546,27 @@ public class LocalServer extends AbstractDeckServer {
      * memory. If the worker can't be asked, or doesn't let it go in time, the instance is left stopping, with its memory
      * still taken: reconciliation asks again, and records its end once it has gone.
      */
-    private void stopFailedInstance(
-            final LiveModelInstance instance,
-            final Worker worker,
-            final ModelInstanceId instanceId
-    ) {
+    private void stopFailedInstance(final LiveModelInstance instance, final Worker worker) {
         try {
-            workerPrograms.stopInferenceServerInstance(worker, instanceId);
-            if (awaitGone(worker, instanceId)) {
-                recordGone(instance, instanceId);
-                log.info("Instance {} on worker {} has stopped", instanceId, worker.name());
+            workerPrograms.stopInferenceServerInstance(worker, instance.id());
+            if (awaitGone(worker, instance.id())) {
+                recordGone(instance);
+                log.info("Instance {} on worker {} has stopped", instance.id(), worker.name());
                 return;
             }
-            log.warn("Instance {} on worker {} didn't stop within {}; reconciliation will ask again", instanceId, worker.name(), localProperties.stopTimeout());
+            log.warn(
+                    "Instance {} on worker {} didn't stop within {}; reconciliation will ask again",
+                    instance.id(),
+                    worker.name(),
+                    localProperties.stopTimeout()
+            );
         } catch (WorkerUnavailableException stopFailure) {
-            log.warn("Worker {} couldn't stop instance {}; reconciliation will ask again", worker.name(), instanceId, stopFailure);
+            log.warn(
+                    "Worker {} couldn't stop instance {}; reconciliation will ask again",
+                    worker.name(),
+                    instance.id(),
+                    stopFailure
+            );
         }
         synchronized (lock) {
             instance.finishWork();
@@ -592,11 +609,9 @@ public class LocalServer extends AbstractDeckServer {
 
     /** Frees the instance {@code leaseId} used, if any, and returns its id, to record its last use. Under the lock. */
     private Optional<ModelInstanceId> detach(final LeaseId leaseId, final Instant at) {
-        return capacity.instanceLeasedBy(leaseId)
-                .flatMap(instance -> {
-                    instance.detach(at);
-                    return Optional.ofNullable(instance.id());
-                });
+        final var usedInstance = capacity.instanceLeasedBy(leaseId);
+        usedInstance.ifPresent(instance -> instance.detach(at));
+        return usedInstance.map(LiveModelInstance::id);
     }
 
     // TODO(#160): relay a chat to its lease's instance, in #160's next pull request
@@ -663,15 +678,13 @@ public class LocalServer extends AbstractDeckServer {
 
     /** Stops an instance on a disabled worker: reconciliation records its end once the worker has let it go. */
     private void stopOnDisabledWorker(final LiveModelInstance instance) {
-        final ModelInstanceId instanceId;
         final Worker worker;
         synchronized (lock) {
-            instanceId = requireNonNull(instance.id(), "an instance with nothing under way has a record");
             worker = workerOf(instance);
         }
-        log.info("Stopping instance {}: its worker {} is disabled", instanceId, worker.name());
-        if (recordStopping(instanceId)) {
-            stopAtNextChance(worker, instanceId);
+        log.info("Stopping instance {}: its worker {} is disabled", instance.id(), worker.name());
+        if (recordStopping(instance.id())) {
+            stopAtNextChance(worker, instance.id());
         } else {
             synchronized (lock) {
                 capacity.remove(instance);

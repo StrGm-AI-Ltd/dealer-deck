@@ -46,39 +46,38 @@ public class ModelInstanceRepository {
     }
 
     /**
-     * Records a new instance of profile {@code profileId} as PLANNED, with its part on each of its workers, and returns
-     * it with the id the database made for it. Its parts need exactly one MAIN part, and shares that add up to 1: the
-     * database checks both when the transaction commits, once all the parts are in. Inside a caller's transaction, that's
-     * the caller's commit, which then fails as a whole, so commit the instance before acting on it, e.g. before asking a
-     * worker to start it.
+     * Records new instance {@code instanceId} of profile {@code profileId} as PLANNED, with its part on each of its
+     * workers, and returns it. The caller chooses the id, so it can work with the instance before its record exists. Its
+     * parts need exactly one MAIN part, and shares that add up to 1: the database checks both when the transaction
+     * commits, once all the parts are in. Inside a caller's transaction, that's the caller's commit, which then fails as a
+     * whole, so commit the instance before acting on it, e.g. before asking a worker to start it.
      */
     public ModelInstance plan(
+            final ModelInstanceId instanceId,
             final ModelProfileId profileId,
             final List<ModelInstancePart> parts,
             final Instant at
     ) {
-        final var instanceId = dslContext.transactionResult(configuration -> {
+        dslContext.transaction(configuration -> {
             final var transactionDsl = configuration.dsl();
             final var modelProfileId = transactionDsl.select(MODEL_PROFILE.ID)
                     .from(MODEL_PROFILE)
                     .where(MODEL_PROFILE.NAME.eq(profileId.value()))
                     .fetchOptional(MODEL_PROFILE.ID)
                     .orElseThrow(() -> new IllegalArgumentException("No model profile " + profileId));
-            final var newId = transactionDsl.insertInto(MODEL_INSTANCE)
+            transactionDsl.insertInto(MODEL_INSTANCE)
+                    .set(MODEL_INSTANCE.ID, instanceId.value())
                     .set(MODEL_INSTANCE.MODEL_PROFILE_ID, modelProfileId)
                     .set(MODEL_INSTANCE.STATE, ModelInstanceState.PLANNED.name())
                     .set(MODEL_INSTANCE.CREATED_AT, at.atOffset(UTC))
-                    .returning(MODEL_INSTANCE.ID)
-                    .fetchSingle()
-                    .getId();
+                    .execute();
             parts.forEach(part -> transactionDsl.insertInto(MODEL_INSTANCE_WORKER)
-                    .set(MODEL_INSTANCE_WORKER.MODEL_INSTANCE_ID, newId)
+                    .set(MODEL_INSTANCE_WORKER.MODEL_INSTANCE_ID, instanceId.value())
                     .set(MODEL_INSTANCE_WORKER.WORKER_ID, part.workerId().value())
                     .set(MODEL_INSTANCE_WORKER.ROLE, part.role().name())
                     .set(MODEL_INSTANCE_WORKER.MEMORY_BYTES, part.memoryBytes())
                     .set(MODEL_INSTANCE_WORKER.SHARE, BigDecimal.valueOf(part.share().value()))
                     .execute());
-            return new ModelInstanceId(newId);
         });
         log.debug("Planned instance {} of {} on {} workers", instanceId, profileId, parts.size());
         return modelInstance(instanceId).orElseThrow();

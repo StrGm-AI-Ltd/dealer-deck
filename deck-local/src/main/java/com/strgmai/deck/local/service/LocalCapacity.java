@@ -5,6 +5,7 @@ import static com.strgmai.deck.local.service.LiveModelInstance.planned;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
+import static com.strgmai.util.Uuids.uuidV7;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.util.Comparator.comparing;
 import static java.util.Comparator.comparingInt;
@@ -92,7 +93,7 @@ final class LocalCapacity {
         gone.forEach(this::remove);
         removedAt.values().removeIf(change -> change <= readAfter);
         final Set<ModelInstanceId> knownIds = modelInstances.stream()
-                .flatMap(instance -> Optional.ofNullable(instance.id()).stream())
+                .map(LiveModelInstance::id)
                 .collect(Collectors.toCollection(HashSet::new));
         knownIds.addAll(removedAt.keySet());
         records.stream()
@@ -104,13 +105,12 @@ final class LocalCapacity {
                 .toList();
     }
 
-    /** {@code instance}'s record among {@code recordsById}: none for a new instance not yet planned, or one that's gone. */
+    /** {@code instance}'s record among {@code recordsById}: none for a new one whose plan isn't recorded yet, or one that's gone. */
     private static Optional<ModelInstance> recordOf(
             final LiveModelInstance instance,
             final Map<ModelInstanceId, ModelInstance> recordsById
     ) {
-        return Optional.ofNullable(instance.id())
-                .map(recordsById::get);
+        return Optional.ofNullable(recordsById.get(instance.id()));
     }
 
     /** {@code instance}, unchanged since its record was read, takes the record's state: what reconciliation settled. */
@@ -266,7 +266,8 @@ final class LocalCapacity {
 
     /**
      * Reserves {@code placement} for a new instance of {@code profileId} for {@code lease}, which needs
-     * {@code neededMemoryBytes}: its victims are marked stopping, and every one is busy until its work is done.
+     * {@code neededMemoryBytes}, with an id chosen now: its victims are marked stopping, and every one is busy until its
+     * work is done.
      */
     LiveModelInstance reserve(
             final Placement placement,
@@ -281,6 +282,7 @@ final class LocalCapacity {
         });
         final var instance = planned(
                 changes,
+                new ModelInstanceId(uuidV7(now)),
                 profileId,
                 new ModelInstancePart(placement.worker().id(), MAIN, neededMemoryBytes, Share.WHOLE),
                 lease,
@@ -293,10 +295,7 @@ final class LocalCapacity {
     /** Takes {@code instance} out of the view, once nothing of it is left on its workers. */
     void remove(final LiveModelInstance instance) {
         modelInstances.remove(instance);
-        final var instanceId = instance.id();
-        if (instanceId != null) {
-            removedAt.put(instanceId, changes.next());
-        }
+        removedAt.put(instance.id(), changes.next());
     }
 
     /** The instance {@code leaseId} uses, if any. */
@@ -310,7 +309,7 @@ final class LocalCapacity {
     Set<ModelInstanceId> busyIds() {
         return modelInstances.stream()
                 .filter(LiveModelInstance::isBusy)
-                .flatMap(instance -> Optional.ofNullable(instance.id()).stream())
+                .map(LiveModelInstance::id)
                 .collect(Collectors.toSet());
     }
 

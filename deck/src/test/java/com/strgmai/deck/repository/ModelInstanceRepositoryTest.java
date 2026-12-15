@@ -5,6 +5,7 @@ import static com.strgmai.deck.jooq.Tables.MODEL_INSTANCE;
 import static com.strgmai.deck.jooq.Tables.MODEL_INSTANCE_WORKER;
 import static com.strgmai.deck.jooq.Tables.MODEL_PROFILE;
 import static com.strgmai.deck.jooq.Tables.WORKER;
+import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -42,6 +43,10 @@ class ModelInstanceRepositoryTest {
 
     private final ModelInstanceRepository repository = new ModelInstanceRepository(TestDatabase.dslContext());
 
+    private static ModelInstanceId newInstanceId() {
+        return new ModelInstanceId(randomUUID());
+    }
+
     @BeforeEach
     void startWithAProfileAndTwoWorkers() {
         TestDatabase.reset();
@@ -69,19 +74,38 @@ class ModelInstanceRepositoryTest {
     }
 
     @Test
-    void aPlannedInstanceGetsItsIdFromTheDatabaseAndReadsBackWithItsParts() {
-        final var planned = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW);
+    void aPlannedInstanceKeepsTheIdItsCallerChoseAndReadsBackWithItsParts() {
+        final var instanceId = newInstanceId();
 
-        // a UUID v7, which the database made
-        assertThat(planned.id().value().version()).isEqualTo(7);
-        final var expected = new ModelInstance(planned.id(), BOARDS_QWEN, ModelInstanceState.PLANNED, null, NOW, null, null, ON_BOARD_1);
+        final var planned = repository.plan(instanceId, BOARDS_QWEN, ON_BOARD_1, NOW);
+
+        final var expected = new ModelInstance(
+                instanceId,
+                BOARDS_QWEN,
+                ModelInstanceState.PLANNED,
+                null,
+                NOW,
+                null,
+                null,
+                ON_BOARD_1
+        );
         assertThat(planned).isEqualTo(expected);
-        assertThat(repository.modelInstance(planned.id())).contains(expected);
+        assertThat(repository.modelInstance(instanceId)).contains(expected);
+    }
+
+    @Test
+    void aSecondPlanWithTheSameIdIsRefused() {
+        final var instanceId = newInstanceId();
+        repository.plan(instanceId, BOARDS_QWEN, ON_BOARD_1, NOW);
+
+        assertThatThrownBy(() -> repository.plan(instanceId, BOARDS_QWEN, ON_BOARD_1, LATER))
+                .isInstanceOf(DataAccessException.class);
+        assertThat(repository.liveModelInstances()).hasSize(1);
     }
 
     @Test
     void aSplitInstanceListsItsMainPartFirst() {
-        final var planned = repository.plan(BOARDS_QWEN, SPLIT, NOW);
+        final var planned = repository.plan(newInstanceId(), BOARDS_QWEN, SPLIT, NOW);
 
         assertThat(planned.parts()).containsExactly(SPLIT.get(1), SPLIT.get(0));
     }
@@ -91,7 +115,7 @@ class ModelInstanceRepositoryTest {
         final var tooLittle = List.of(new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, new Share(0.45)),
                 new ModelInstancePart(BOARD_2, InstanceRole.HELPER, 12 * GIB, new Share(0.5)));
 
-        assertThatThrownBy(() -> repository.plan(BOARDS_QWEN, tooLittle, NOW))
+        assertThatThrownBy(() -> repository.plan(newInstanceId(), BOARDS_QWEN, tooLittle, NOW))
                 .isInstanceOf(DataAccessException.class)
                 .rootCause()
                 .hasMessageContaining("shares add up to 0.95, not 1");
@@ -101,7 +125,7 @@ class ModelInstanceRepositoryTest {
 
     @Test
     void anInstanceOnNoWorkerIsntRecorded() {
-        assertThatThrownBy(() -> repository.plan(BOARDS_QWEN, List.of(), NOW))
+        assertThatThrownBy(() -> repository.plan(newInstanceId(), BOARDS_QWEN, List.of(), NOW))
                 .isInstanceOf(DataAccessException.class)
                 .rootCause()
                 .hasMessageContaining("shares add up to 0, not 1");
@@ -115,8 +139,12 @@ class ModelInstanceRepositoryTest {
         final var twoMains = List.of(new ModelInstancePart(BOARD_1, InstanceRole.MAIN, 10 * GIB, new Share(0.45)),
                 new ModelInstancePart(BOARD_2, InstanceRole.MAIN, 12 * GIB, new Share(0.55)));
 
-        assertThatThrownBy(() -> repository.plan(BOARDS_QWEN, noMain, NOW)).rootCause().hasMessageContaining("has 0 main parts, not 1");
-        assertThatThrownBy(() -> repository.plan(BOARDS_QWEN, twoMains, NOW)).rootCause().hasMessageContaining("has 2 main parts, not 1");
+        assertThatThrownBy(() -> repository.plan(newInstanceId(), BOARDS_QWEN, noMain, NOW))
+                .rootCause()
+                .hasMessageContaining("has 0 main parts, not 1");
+        assertThatThrownBy(() -> repository.plan(newInstanceId(), BOARDS_QWEN, twoMains, NOW))
+                .rootCause()
+                .hasMessageContaining("has 2 main parts, not 1");
         assertThat(repository.liveModelInstances()).isEmpty();
     }
 
@@ -128,9 +156,10 @@ class ModelInstanceRepositoryTest {
 
         assertThatThrownBy(() -> TestDatabase.dslContext().transaction(callersConfiguration -> {
             final var callersRepository = new ModelInstanceRepository(callersConfiguration.dsl());
-            callersRepository.plan(BOARDS_QWEN, ON_BOARD_1, NOW);
+            callersRepository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW);
             // not checked yet: the caller's commit checks both
-            assertThat(callersRepository.plan(BOARDS_QWEN, tooMuch, NOW).state()).isEqualTo(ModelInstanceState.PLANNED);
+            assertThat(callersRepository.plan(newInstanceId(), BOARDS_QWEN, tooMuch, NOW).state())
+                    .isEqualTo(ModelInstanceState.PLANNED);
         }))
                 .isInstanceOf(DataAccessException.class)
                 .rootCause()
@@ -144,8 +173,8 @@ class ModelInstanceRepositoryTest {
     void twoPlansInOneCallersTransactionAreBothRecorded() {
         TestDatabase.dslContext().transaction(callersConfiguration -> {
             final var callersRepository = new ModelInstanceRepository(callersConfiguration.dsl());
-            callersRepository.plan(BOARDS_QWEN, ON_BOARD_1, NOW);
-            callersRepository.plan(BOARDS_QWEN, SPLIT, LATER);
+            callersRepository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW);
+            callersRepository.plan(newInstanceId(), BOARDS_QWEN, SPLIT, LATER);
         });
 
         assertThat(repository.liveModelInstances())
@@ -155,7 +184,10 @@ class ModelInstanceRepositoryTest {
 
     @Test
     void anInstanceOfAnUnknownProfileIsntRecorded() {
-        assertThatThrownBy(() -> repository.plan(new ModelProfileId("boards/unknown"), ON_BOARD_1, NOW))
+        final var instanceId = newInstanceId();
+        final var unknownProfileId = new ModelProfileId("boards/unknown");
+
+        assertThatThrownBy(() -> repository.plan(instanceId, unknownProfileId, ON_BOARD_1, NOW))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("No model profile boards/unknown");
         assertThat(repository.liveModelInstances()).isEmpty();
@@ -168,7 +200,7 @@ class ModelInstanceRepositoryTest {
 
     @Test
     void anInstanceMovesThroughItsStatesAndRecordsWhenItStopped() {
-        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
 
         assertThat(repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW)).isTrue();
         assertThat(repository.markModelInstanceRunning(instanceId, ADDRESS)).isTrue();
@@ -184,7 +216,7 @@ class ModelInstanceRepositoryTest {
 
     @Test
     void anInstanceThatIsntInTheExpectedStateIsntMoved() {
-        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
         repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
 
         assertThat(repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, LATER)).isFalse();
@@ -194,7 +226,7 @@ class ModelInstanceRepositoryTest {
 
     @Test
     void aMoveTheStateMachineDoesntAllowIsRefused() {
-        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
 
         assertThatThrownBy(() -> repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STOPPED, NOW))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -204,7 +236,7 @@ class ModelInstanceRepositoryTest {
 
     @Test
     void runningIsRecordedOnlyWithItsAddress() {
-        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
         repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
 
         assertThatThrownBy(() -> repository.changeModelInstanceState(instanceId, ModelInstanceState.STARTING, ModelInstanceState.RUNNING, NOW))
@@ -218,7 +250,7 @@ class ModelInstanceRepositoryTest {
 
     @Test
     void anInstanceThatIsntStartingIsntMarkedRunning() {
-        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
 
         assertThat(repository.markModelInstanceRunning(instanceId, ADDRESS)).isFalse();
         repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
@@ -229,7 +261,7 @@ class ModelInstanceRepositoryTest {
 
     @Test
     void anInstanceHasNoAddressBeforeItRuns() {
-        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
 
         assertThatThrownBy(() -> TestDatabase.dslContext()
                 .update(MODEL_INSTANCE)
@@ -241,7 +273,7 @@ class ModelInstanceRepositoryTest {
     /** The database holds the address in worker.yaml's form, as the microtype does: a host and a port, never a URL. */
     @Test
     void anAddressIsAHostAndAPort() {
-        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
         repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
 
         assertThatThrownBy(() -> TestDatabase.dslContext()
@@ -253,9 +285,9 @@ class ModelInstanceRepositoryTest {
 
     @Test
     void onlyInstancesThatHaventStoppedAreLiveTheOldestFirst() {
-        final var second = repository.plan(BOARDS_QWEN, ON_BOARD_1, LATER).id();
-        final var first = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
-        final var stopped = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        final var second = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, LATER).id();
+        final var first = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        final var stopped = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
         repository.changeModelInstanceState(stopped, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
         repository.changeModelInstanceState(stopped, ModelInstanceState.STARTING, ModelInstanceState.STOPPED, NOW);
 
@@ -266,7 +298,7 @@ class ModelInstanceRepositoryTest {
 
     @Test
     void aPlannedInstanceIsForgottenWithItsPartsWhenItsLeaseEnds() {
-        final var instanceId = repository.plan(BOARDS_QWEN, SPLIT, NOW).id();
+        final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, SPLIT, NOW).id();
 
         assertThat(repository.forgetPlannedModelInstance(instanceId)).isTrue();
         assertThat(repository.modelInstance(instanceId)).isEmpty();
@@ -276,7 +308,7 @@ class ModelInstanceRepositoryTest {
 
     @Test
     void anInstanceThatHasStartedIsntForgotten() {
-        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
         repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
 
         assertThat(repository.forgetPlannedModelInstance(instanceId)).isFalse();
@@ -285,7 +317,7 @@ class ModelInstanceRepositoryTest {
 
     @Test
     void aLeaseUsingALiveInstanceIsRecorded() {
-        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
 
         assertThat(repository.markModelInstanceUsed(instanceId, LATER)).isTrue();
         assertThat(repository.markModelInstanceUsed(UNKNOWN, LATER)).isFalse();
@@ -294,7 +326,7 @@ class ModelInstanceRepositoryTest {
 
     @Test
     void aStoppedInstanceIsntUsedAnyMore() {
-        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
         repository.changeModelInstanceState(instanceId, ModelInstanceState.PLANNED, ModelInstanceState.STARTING, NOW);
         repository.changeModelInstanceState(instanceId, ModelInstanceState.STARTING, ModelInstanceState.STOPPED, NOW);
 
@@ -304,7 +336,7 @@ class ModelInstanceRepositoryTest {
 
     @Test
     void anInstancesProfileNeverChanges() {
-        repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW);
+        repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW);
         final var dslContext = TestDatabase.dslContext();
         final var otherProfileId = dslContext.insertInto(MODEL_PROFILE)
                 .set(MODEL_PROFILE.NAME, "boards/other")
@@ -324,7 +356,7 @@ class ModelInstanceRepositoryTest {
     /** An instance's parts are never changed, taken away or added to once it exists. */
     @Test
     void anInstancesPartsNeverChange() {
-        final var instanceId = repository.plan(BOARDS_QWEN, ON_BOARD_1, NOW).id();
+        final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();
         final var dslContext = TestDatabase.dslContext();
 
         assertThatThrownBy(() -> dslContext.update(MODEL_INSTANCE_WORKER)

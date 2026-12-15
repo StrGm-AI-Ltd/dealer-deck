@@ -31,6 +31,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -115,7 +116,13 @@ class LocalCapacityTest {
             assertThat(victim.state()).isEqualTo(STOPPING);
             assertThat(victim.isBusy()).isTrue();
         });
-        assertThat(capacity.busyIds()).containsExactlyInAnyOrderElementsOf(placement.victims().stream().map(LiveModelInstance::id).toList());
+        final var underWay = Stream.concat(placement.victims().stream(), Stream.of(reserved))
+                .map(LiveModelInstance::id)
+                .toList();
+        // the new instance is among them from its reservation, before its plan is recorded (#420)
+        assertThat(capacity.busyIds()).containsExactlyInAnyOrderElementsOf(underWay);
+        // DECK chose its id, as PostgreSQL's uuidv7() would have
+        assertThat(reserved.id().value().version()).isEqualTo(7);
     }
 
     @Test

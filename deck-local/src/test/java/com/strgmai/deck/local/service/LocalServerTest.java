@@ -16,7 +16,9 @@ import static com.strgmai.deck.model.ModelInstanceState.STARTING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPED;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static java.time.Instant.now;
 import static java.time.ZoneOffset.UTC;
+import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -386,9 +388,9 @@ class LocalServerTest {
         assertThat(server.lease(first.id()).state()).isEqualTo(EVICTED);
     }
 
-    /** A lease that takes a new instance before its record exists is logged with the instance's worker: it has no id yet. */
+    /** A lease that takes a new instance before its record exists is logged with the instance's id, which DECK chose. */
     @Test
-    void aLeaseOnANewInstanceWhoseRecordDoesntExistYetIsLoggedWithItsWorker(final CapturedOutput output) {
+    void aLeaseOnANewInstanceNotYetRecordedIsLoggedWithItsId(final CapturedOutput output) {
         final var heldPlan = new HeldPlan();
         server = newServer(heldPlan);
         server.reconcile();
@@ -399,10 +401,42 @@ class LocalServerTest {
         heldPlan.letPlanBeRecorded();
 
         awaitReady(second.id());
-        assertThat(output.getOut())
-                .contains("Lease " + second.id() + " on " + SMALL + " uses the new instance on worker board-1, whose record doesn't exist yet")
-                .doesNotContain("uses instance null");
+        final var instanceId = modelInstanceRepository.liveModelInstances().getFirst().id();
+        assertThat(output.getOut()).contains(
+                "Lease " + second.id() + " on " + SMALL
+                        + " uses instance " + instanceId + ", PLANNED"
+        );
         assertThat(workers.startRequests()).hasSize(1);
+    }
+
+    /** Reconciliation while a new instance's plan is recorded, but before its worker is asked, leaves the plan alone. */
+    @Test
+    void reconciliationLeavesTheRecordedPlanOfAStartUnderWayAlone() {
+        final var heldAfterPlan = new HeldAfterPlan();
+        server = newServer(heldAfterPlan);
+        server.reconcile();
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+        await().atMost(WAIT).until(() -> !modelInstanceRepository.liveModelInstances().isEmpty());
+
+        server.reconcile();
+        heldAfterPlan.letStartGoOn();
+
+        awaitReady(lease.id());
+        assertThat(modelInstanceRepository.liveModelInstances()).singleElement()
+                .satisfies(instance -> assertThat(instance.state()).isEqualTo(RUNNING));
+    }
+
+    /** A start whose plan can't be recorded fails its lease, and asks no worker to stop what none was asked to start. */
+    @Test
+    void aStartWhosePlanCantBeRecordedFailsItsLeaseAndStopsNothing(final CapturedOutput output) {
+        server = newServer(new FailingPlan());
+        server.reconcile();
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitState(lease.id(), EVICTED);
+        assertThat(workers.startRequests()).isEmpty();
+        assertThat(output.getOut()).contains("failed to start").doesNotContain("has stopped");
     }
 
     @Test
@@ -562,7 +596,7 @@ class LocalServerTest {
     @Test
     void reconciliationStopsAgainAnInstanceRecordedStoppingThatStillRuns() {
         final var instanceId = recordInstance(STARTING);
-        modelInstanceRepository.changeModelInstanceState(instanceId, STARTING, STOPPING, Instant.now());
+        modelInstanceRepository.changeModelInstanceState(instanceId, STARTING, STOPPING, now());
         workers.runs(BOARD_1, instanceId, InstanceState.RUNNING);
 
         server.reconcile();
@@ -572,8 +606,8 @@ class LocalServerTest {
 
     @Test
     void reconciliationRecordsAPlannedInstanceThatAWorkerRunsAsStartedOrRunning() {
-        final var startingOne = modelInstanceRepository.plan(SMALL, List.of(onBoard1()), Instant.now()).id();
-        final var runningOne = modelInstanceRepository.plan(SMALL, List.of(onBoard1()), Instant.now()).id();
+        final var startingOne = planInstance();
+        final var runningOne = planInstance();
         workers.runs(BOARD_1, startingOne, InstanceState.STARTING);
         workers.runs(BOARD_1, runningOne, InstanceState.RUNNING);
 
@@ -666,7 +700,7 @@ class LocalServerTest {
 
     @Test
     void reconciliationForgetsAnInstanceThatWasPlannedButNeverStarted() {
-        final var instanceId = modelInstanceRepository.plan(SMALL, List.of(onBoard1()), Instant.now()).id();
+        final var instanceId = planInstance();
 
         server.reconcile();
 
@@ -831,23 +865,80 @@ class LocalServerTest {
 
         @Override
         public ModelInstance plan(
+                final ModelInstanceId instanceId,
                 final ModelProfileId profileId,
                 final List<ModelInstancePart> parts,
                 final Instant at
         ) {
             await().atMost(WAIT).untilTrue(planMayBeRecorded);
-            return super.plan(profileId, parts, at);
+            return super.plan(instanceId, profileId, parts, at);
         }
+    }
+
+    /** A repository that holds a new instance's start once its plan is recorded, until the test lets it go on. */
+    private static final class HeldAfterPlan extends ModelInstanceRepository {
+        private final AtomicBoolean startMayGoOn = new AtomicBoolean();
+
+        private HeldAfterPlan() {
+            super(TestDatabase.dslContext());
+        }
+
+        void letStartGoOn() {
+            startMayGoOn.set(true);
+        }
+
+        @Override
+        public ModelInstance plan(
+                final ModelInstanceId instanceId,
+                final ModelProfileId profileId,
+                final List<ModelInstancePart> parts,
+                final Instant at
+        ) {
+            final var planned = super.plan(instanceId, profileId, parts, at);
+            await().atMost(WAIT).untilTrue(startMayGoOn);
+            return planned;
+        }
+    }
+
+    /** A repository that can't record a plan, as with the database gone. */
+    private static final class FailingPlan extends ModelInstanceRepository {
+        private FailingPlan() {
+            super(TestDatabase.dslContext());
+        }
+
+        @Override
+        public ModelInstance plan(
+                final ModelInstanceId instanceId,
+                final ModelProfileId profileId,
+                final List<ModelInstancePart> parts,
+                final Instant at
+        ) {
+            throw new IllegalStateException("simulated database failure");
+        }
+    }
+
+    private static ModelInstanceId newInstanceId() {
+        return new ModelInstanceId(randomUUID());
     }
 
     private static ModelInstancePart onBoard1() {
         return new ModelInstancePart(BOARD_1, MAIN, 6 * GIB, Share.WHOLE);
     }
 
+    /** A new instance of the small profile on board 1, recorded as PLANNED. */
+    private ModelInstanceId planInstance() {
+        return modelInstanceRepository.plan(
+                newInstanceId(),
+                SMALL,
+                List.of(onBoard1()),
+                now()
+        ).id();
+    }
+
     /** An instance of the small profile on board 1, recorded as in {@code state}, starting or later. */
     private ModelInstanceId recordInstance(final ModelInstanceState state) {
-        final var instanceId = modelInstanceRepository.plan(SMALL, List.of(onBoard1()), Instant.now()).id();
-        modelInstanceRepository.changeModelInstanceState(instanceId, PLANNED, state, Instant.now());
+        final var instanceId = planInstance();
+        modelInstanceRepository.changeModelInstanceState(instanceId, PLANNED, state, now());
         return instanceId;
     }
 
