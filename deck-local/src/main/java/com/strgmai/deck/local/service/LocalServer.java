@@ -87,9 +87,11 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * DECK's LOCAL server: it runs its profiles' models on its workers' boards, through each board's worker program.
  * <ul>
- *   <li>A lease uses a free instance of its profile if there is one. Otherwise a new instance goes on the first worker
- *   with enough free memory, or, if none has, on the first where stopping idle instances makes room
- *   ({@link LocalCapacity}).</li>
+ *   <li>A lease uses a free instance of its profile if there is one: the one its session used last, or else a running one
+ *   before one still loading, then the one unused longest. Otherwise a new instance goes on the worker with enough free
+ *   memory and the fewest instances, or, if none has, on the one with the fewest instances where stopping idle ones makes
+ *   room ({@link LocalCapacity}). A worker's free memory is no more than its program last reported really free, which
+ *   DECK reads at each reconciliation, once an instance runs, and again just before a start (D408).</li>
  *   <li>If no worker can make room that way, the lease is refused. Its blockers are the fewest leases on one worker whose
  *   end would make room, for DEALER to evict; none if ending leases wouldn't make room either.</li>
  *   <li>A lease is LOADING until its instance runs, then READY. If its instance fails to start, or goes, the lease fails
@@ -268,7 +270,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                 profile.localNeeds(),
                 "a profile on offer here has its needs"
         );
-        final var freeInstance = capacity.freeInstanceOf(profile.id());
+        final var freeInstance = capacity.freeInstanceOf(profile.id(), sessionRef);
         if (freeInstance.isPresent()) {
             return leaseOnFreeInstance(profile, sessionRef, freeInstance.get());
         }
@@ -356,6 +358,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         final var worker = placement.worker();
         runOrFail(instance, worker, profile, placement.victims(), () -> {
             placement.victims().forEach(victim -> stopToMakeRoom(victim, worker));
+            requireRealRoom(worker, instance);
             modelInstanceRepository.plan(instance.id(), profile.id(), instance.parts(), now());
             if (!moveRecord(instance.id(), PLANNED, STARTING)) {
                 throw new ModelInstanceStartFailedException(
@@ -375,6 +378,38 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
             startOnWorker(worker, instance.id(), startRequest(profile));
             awaitRunning(instance, worker, profile);
         });
+    }
+
+    /**
+     * Reads {@code worker}'s real free memory, and throws unless it covers everything loading there, {@code instance}
+     * included: llama.cpp's fit, not DECK's plan, decides what a model really takes (D408). The report stays in the
+     * server's view, so the next placement counts it too.
+     */
+    private void requireRealRoom(final Worker worker, final LiveModelInstance instance) {
+        readFreeMemory(worker);
+        synchronized (lock) {
+            if (!capacity.hasRealRoomOn(worker.id())) {
+                throw new ModelInstanceStartFailedException(
+                        instance.id(),
+                        "worker " + worker.name() + " has less memory really free than the instances loading there need"
+                );
+            }
+        }
+    }
+
+    /**
+     * Reads {@code worker}'s real free memory into the server's view (D408). A worker that doesn't say leaves its last
+     * report: a start there fails anyway, and reconciliation reads it again.
+     */
+    private void readFreeMemory(final Worker worker) {
+        try {
+            final var freeMemory = workerPrograms.freeMemory(worker);
+            synchronized (lock) {
+                capacity.reportFreeMemory(worker.id(), freeMemory);
+            }
+        } catch (WorkerUnavailableException exception) {
+            log.debug("Worker {} didn't say how much memory is free: {}", worker.name(), exception.getMessage());
+        }
     }
 
     /**
@@ -530,6 +565,8 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                 address,
                 Duration.between(waitingSince, now()).toSeconds()
         );
+        // what it really takes is in use now
+        readFreeMemory(worker);
     }
 
     /** Stops an idle instance on {@code worker} and waits for its memory to be free. */
@@ -1037,6 +1074,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         if (unansweringWorkers.remove(worker.id())) {
             log.info("Worker {} answers again", worker.name());
         }
+        readFreeMemory(worker);
         // under the lock, since other threads add, remove and finish instances as this runs; read after the worker answered:
         // an instance it lists that a start has just recorded is busy by now
         final Set<ModelInstanceId> busyIds;

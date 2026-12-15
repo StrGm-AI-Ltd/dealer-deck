@@ -222,6 +222,72 @@ class LocalServerTest {
                 .satisfies(instance -> assertThat(instance.lastUsedAt()).isNotNull());
     }
 
+    /**
+     * A session's next lease takes the free instance it used last, whose cache may still hold its prompt, rather than the
+     * one unused longest (#171).
+     */
+    @Test
+    void aLeaseTakesTheFreeInstanceItsSessionUsedLast() throws IOException {
+        final var first = server.acquireLease(SMALL, SESSION_A).lease();
+        final var second = server.acquireLease(SMALL, SESSION_B).lease();
+        awaitReady(first.id());
+        awaitReady(second.id());
+        server.releaseLease(first.id());
+        server.releaseLease(second.id());
+
+        final var next = server.acquireLease(SMALL, SESSION_B).lease();
+        chat(next.id());
+
+        assertThat(next.state()).isEqualTo(READY);
+        assertThat(inferenceServerChats.chatTargets()).singleElement()
+                .satisfies(chatTarget -> assertThat(chatTarget.workerName()).isEqualTo(new WorkerName("board-2")));
+    }
+
+    /** A new instance goes on the board with the fewest instances, though the first board still has room for it (#171). */
+    @Test
+    void aNewInstanceGoesOnTheBoardWithTheFewestInstances() {
+        final var first = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitReady(first.id());
+
+        final var second = server.acquireLease(SMALL, SESSION_B).lease();
+
+        awaitReady(second.id());
+        assertThat(boardsRunning(SMALL)).containsExactlyInAnyOrder(BOARD_1, BOARD_2);
+    }
+
+    /** A board that reports less memory really free than DECK's plan has gets no instance it can't hold (D408). */
+    @Test
+    void aBoardThatReportsLessFreeMemoryThanPlannedGetsNoInstanceItCantHold() {
+        workers.reportFreeMemory(BOARD_1, gib(4));
+        server.reconcile();
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(boardsRunning(SMALL)).containsExactly(BOARD_2);
+    }
+
+    /**
+     * A start on a board that turns out fuller than its last report fails before the worker is asked, and the board's new
+     * report keeps the next lease off it (D408).
+     */
+    @Test
+    void aStartOnABoardFullerThanItsLastReportFailsAndTheNextLeaseGoesElsewhere(final CapturedOutput output) {
+        workers.reportFreeMemory(BOARD_1, gib(2));
+
+        final var failed = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitState(failed.id(), EVICTED);
+        awaitNoLiveInstances();
+        final var next = server.acquireLease(SMALL, SESSION_B).lease();
+
+        awaitReady(next.id());
+        assertThat(output.getOut()).contains(
+                "worker board-1 has less memory really free than the instances loading there need"
+        );
+        assertThat(workers.startRequests()).hasSize(1);
+        assertThat(boardsRunning(SMALL)).containsExactly(BOARD_2);
+    }
+
     @Test
     void aSecondLeaseGoesOnTheNextBoardWhenTheFirstHasNoRoom() {
         awaitReady(server.acquireLease(LARGE, SESSION_A).lease().id());

@@ -17,6 +17,7 @@ import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.IpAddress;
+import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
@@ -45,6 +46,8 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private static final int FIRST_PORT = 20000;
     /** The client's failure behind a simulated one. */
     private static final Exception SIMULATED_FAULT = new IllegalStateException("simulated");
+    /** What a worker reports free unless a test says otherwise: more than any board has, so the plan decides. */
+    private static final MemoryBytes PLENTY_OF_MEMORY = new MemoryBytes(1L << 40);
 
     /** A simulated inference server: its start request, its state, and how many questions it has had while loading. */
     private static final class FakeServer {
@@ -90,6 +93,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Set<WorkerId> unreachableAtNextStart = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingKeyAtStarts = ConcurrentHashMap.newKeySet();
     private final AtomicInteger refusedStarts = new AtomicInteger();
+    private final Map<WorkerId, MemoryBytes> reportedFreeMemory = new ConcurrentHashMap<>();
     private final Set<WorkerId> losingNextStartAnswer = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> ignoringStops = ConcurrentHashMap.newKeySet();
     private final Set<ModelInstanceId> ignoredStops = ConcurrentHashMap.newKeySet();
@@ -209,6 +213,18 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             server.questionsUntilGone = pollsToStop;
             stopped.add(instanceId);
         }
+    }
+
+    /** The free memory {@code worker} reports, set by the test: plenty, unless it says otherwise. */
+    @Override
+    public synchronized MemoryBytes freeMemory(final Worker worker) {
+        answerOrThrow(worker);
+        return reportedFreeMemory.getOrDefault(worker.id(), PLENTY_OF_MEMORY);
+    }
+
+    /** {@code worker} reports {@code freeMemory} free from now on. */
+    void reportFreeMemory(final WorkerId workerId, final MemoryBytes freeMemory) {
+        reportedFreeMemory.put(workerId, freeMemory);
     }
 
     /** An inference server already on {@code worker}, as if started before: running, or in {@code state}. */

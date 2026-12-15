@@ -27,6 +27,7 @@ import com.strgmai.deck.local.exception.WorkerUnreachableException;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
+import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
@@ -289,6 +290,34 @@ class WorkerRegistryTest {
                         + "Model qwen3-8b takes at most 16384 tokens of context, not 32768")
                 .extracting(exception -> ((InferenceServerStartRefusedException) exception).reason())
                 .isEqualTo("Model qwen3-8b takes at most 16384 tokens of context, not 32768");
+    }
+
+    /** A worker's free memory is the GPU memory its status reports no instance using (D408). */
+    @Test
+    void aWorkersFreeMemoryIsWhatItsStatusReports() {
+        WORKER.stubFor(get("/status").willReturn(okJson("""
+                {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
+                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000},
+                 "storage": {"readBytesPerSecond": 1500000000}}""")));
+
+        assertThat(registry.freeMemory(worker)).isEqualTo(new MemoryBytes(15728640000L));
+    }
+
+    @Test
+    void aWorkerWithoutAStatusIsUnavailable() {
+        WORKER.stubFor(
+                get("/status")
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(404)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(UNKNOWN)
+                        )
+        );
+
+        assertThatThrownBy(() -> registry.freeMemory(worker))
+                .isInstanceOf(WorkerUnavailableException.class)
+                .hasMessage("Worker board-1 is unavailable: its program has no status");
     }
 
     @Test
