@@ -13,6 +13,7 @@ import static com.strgmai.deck.TestMemory.gib;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static com.strgmai.worker.api.model.InstanceState.STARTING;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -127,7 +128,7 @@ class WorkerRegistryTest {
         assertThat(registry.inferenceServerInstance(worker, INSTANCE_ID)).hasValueSatisfying(inferenceServer ->
                 assertThat(inferenceServer.address()).hasToString("192.0.2.11:20000"));
         assertThat(registry.startInferenceServerInstance(worker, INSTANCE_ID, new InferenceServerStartRequest(MAIN,
-                new WorkerModelName("qwen3-8b"), 32768, Share.WHOLE, List.of())).state()).isEqualTo(InstanceState.STARTING);
+                new WorkerModelName("qwen3-8b"), 32768, Share.WHOLE, List.of())).state()).isEqualTo(STARTING);
         registry.stopInferenceServerInstance(worker, INSTANCE_ID);
     }
 

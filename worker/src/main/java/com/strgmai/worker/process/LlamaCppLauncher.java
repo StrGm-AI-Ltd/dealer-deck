@@ -1,5 +1,7 @@
 package com.strgmai.worker.process;
 
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.config.WorkerProperties;
@@ -80,7 +82,7 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
 
     /** The server a role's instance runs: llama-server for a main instance, rpc-server for a helper. */
     private Path serverOf(final InstanceRole role) {
-        return role == InstanceRole.MAIN ? properties.llamaCpp().llamaServer() : properties.llamaCpp().rpcServer();
+        return role == MAIN ? properties.llamaCpp().llamaServer() : properties.llamaCpp().rpcServer();
     }
 
     /** Whether the process's command line names {@code server} and {@code port}. */

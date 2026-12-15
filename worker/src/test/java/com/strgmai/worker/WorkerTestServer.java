@@ -1,5 +1,6 @@
 package com.strgmai.worker;
 
+import static java.lang.Thread.currentThread;
 import static java.net.http.HttpClient.Version.HTTP_1_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -132,7 +133,7 @@ public final class WorkerTestServer {
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
+            currentThread().interrupt();
             throw new IllegalStateException(exception);
         }
     }

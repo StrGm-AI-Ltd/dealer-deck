@@ -1,10 +1,12 @@
 package com.strgmai.deck.service;
 
+import static com.strgmai.deck.api.model.LeaseState.EVICTED;
+import static com.strgmai.deck.api.model.LeaseState.LOADING;
+import static com.strgmai.deck.api.model.LeaseState.RELEASED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
-import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseInactiveException;
 import com.strgmai.deck.exception.UnknownLeaseException;
@@ -91,9 +93,9 @@ class AbstractDeckServerTest {
         final var released = server.acquireLease(SMALL, SESSION).lease();
         final var evicted = server.acquireLease(LARGE, SESSION).lease();
         server.releaseLease(released.id());
-        assertThat(server.evictLease(evicted.id()).state()).isEqualTo(LeaseState.EVICTED);
-        assertThat(server.evictLease(released.id()).state()).isEqualTo(LeaseState.RELEASED);
-        assertThat(server.lease(released.id()).state()).isEqualTo(LeaseState.RELEASED);
+        assertThat(server.evictLease(evicted.id()).state()).isEqualTo(EVICTED);
+        assertThat(server.evictLease(released.id()).state()).isEqualTo(RELEASED);
+        assertThat(server.lease(released.id()).state()).isEqualTo(RELEASED);
     }
 
     @Test
@@ -182,7 +184,7 @@ class AbstractDeckServerTest {
 
         @Override
         protected LeaseRecord grantLease(final ModelProfile profile, final SessionRef sessionRef) {
-            final var leaseRecord = registerLease(profile, sessionRef, LeaseState.LOADING);
+            final var leaseRecord = registerLease(profile, sessionRef, LOADING);
             grantedLeaseRecords.add(leaseRecord);
             return leaseRecord;
         }

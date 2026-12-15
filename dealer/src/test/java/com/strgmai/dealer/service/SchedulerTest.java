@@ -9,6 +9,14 @@ import static com.strgmai.dealer.DealerFixtures.SMALL_A;
 import static com.strgmai.dealer.DealerFixtures.SMALL_B;
 import static com.strgmai.dealer.DealerFixtures.STUB;
 import static com.strgmai.dealer.DealerFixtures.VIP;
+import static com.strgmai.dealer.api.model.ServerType.LOCAL;
+import static com.strgmai.dealer.api.model.SessionLeaseState.EVICTED;
+import static com.strgmai.dealer.api.model.SessionLeaseState.EVICTING;
+import static com.strgmai.dealer.api.model.SessionLeaseState.LOADING;
+import static com.strgmai.dealer.api.model.SessionLeaseState.LOST;
+import static com.strgmai.dealer.api.model.SessionLeaseState.READY;
+import static com.strgmai.dealer.api.model.SessionLeaseState.RELEASED_IDLE;
+import static com.strgmai.deck.api.model.LeaseState.RELEASED;
 import static java.lang.Thread.currentThread;
 import static java.time.Instant.now;
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -25,8 +33,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.strgmai.dealer.api.model.ServerType;
-import com.strgmai.dealer.api.model.SessionLeaseState;
 import com.strgmai.dealer.client.DeckRegistry;
 import com.strgmai.dealer.config.DealerProperties;
 import com.strgmai.dealer.config.DealerProperties.ClientConfig;
@@ -173,7 +179,7 @@ class SchedulerTest {
         final var snapshot = session(AGENT_A, "s-1");
         assertThat(snapshot.inFlight()).isEqualTo(2);
         assertThat(snapshot.requests()).isEqualTo(2);
-        assertThat(snapshot.leaseState()).isEqualTo(SessionLeaseState.READY);
+        assertThat(snapshot.leaseState()).isEqualTo(READY);
     }
 
     /** A blocked or failing profile gives way to the next candidate. */
@@ -253,14 +259,14 @@ class SchedulerTest {
                 .thenReturn(ready("lease-9"));
         try (var executor = new InterruptingExecutor()) {
             final var vip = executor.submit(() -> placeRequest(VIP, "v-1", LARGE_MODEL));
-            awaitAsserted(() -> assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(SessionLeaseState.EVICTING));
+            awaitAsserted(() -> assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(EVICTING));
             assertThat(scheduler.queuedLeaseRequests().getFirst().reservedProfile()).isEqualTo("stub/large");
             verify(decks, never()).evictLease(any(), any());
             scheduler.endRequest(victimRequestPlacement, 10, 0, 5);
             verify(decks).evictLease(STUB, new LeaseId("lease-1"));
             assertThat(vip.get(WAIT.toSeconds(), SECONDS).leaseId()).isEqualTo(new LeaseId("lease-9"));
         }
-        assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(SessionLeaseState.EVICTED);
+        assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(EVICTED);
         final Eviction eviction = scheduler.evictions().getFirst();
         assertThat(eviction.victimClient()).isEqualTo(AGENT_A.name());
         assertThat(eviction.byClient()).isEqualTo(VIP.name());
@@ -304,7 +310,7 @@ class SchedulerTest {
             awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(2));
             scheduler.dispatch();
             assertThat(scheduler.evictions()).isEmpty();
-            assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(SessionLeaseState.READY);
+            assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(READY);
             verify(decks, never()).evictLease(any(), any());
         }
     }
@@ -329,7 +335,7 @@ class SchedulerTest {
             awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(1));
             scheduler.dispatch();
             assertThat(scheduler.evictions()).isEmpty();
-            assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(SessionLeaseState.READY);
+            assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(READY);
             assertThat(scheduler.queuedLeaseRequests().getFirst().reservedProfile()).isNull();
             verify(decks, never()).evictLease(any(), any());
         }
@@ -342,7 +348,7 @@ class SchedulerTest {
      */
     @Test
     void aReservationHoldsBackOnlyItsProfileAndEndsWithItsRequest() throws Exception {
-        final var otherStub = new DeckServerRef(new DeckServerConfig(new ServerName("stub-2"), "http://stub-2", ServerType.LOCAL, "deck-key", null));
+        final var otherStub = new DeckServerRef(new DeckServerConfig(new ServerName("stub-2"), "http://stub-2", LOCAL, "deck-key", null));
         final var smallBElsewhere = new ModelProfileRef(otherStub, new DeckProfile(new ModelProfileId("small-b"), new ModelName("stub-2/small-b"), 32_768,
                 TokenPrices.NONE, List.of(new ModelProfileId("large"))));
         when(decks.profiles()).thenReturn(List.of(SMALL_A, SMALL_B, LARGE, QWEN, smallBElsewhere));
@@ -470,7 +476,7 @@ class SchedulerTest {
         final var lostAndReplaced = session(AGENT_A, "s-1");
         assertThat(lostAndReplaced.inFlight()).isEqualTo(1);
         assertThat(lostAndReplaced.leaseId()).isEqualTo(new LeaseId("lease-2"));
-        assertThat(lostAndReplaced.leaseState()).isEqualTo(SessionLeaseState.READY);
+        assertThat(lostAndReplaced.leaseState()).isEqualTo(READY);
         verify(decks, never()).releaseLease(any(), any());
     }
 
@@ -510,7 +516,7 @@ class SchedulerTest {
                     Priority.DEFAULT_REQUEST));
             awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(1));
             final var waiting = session(AGENT_A, "s-1");
-            assertThat(waiting.leaseState()).isEqualTo(SessionLeaseState.LOST);
+            assertThat(waiting.leaseState()).isEqualTo(LOST);
             assertThat(waiting.leaseId()).isNull();
             assertThat(output.getOut()).contains("DECK server stub no longer has lease lease-1 (DECK reports it as ended)");
         }
@@ -536,7 +542,7 @@ class SchedulerTest {
         assertThatThrownBy(() -> scheduler.awaitReady(requestPlacement))
                 .isInstanceOf(LeaseLostException.class)
                 .hasMessage("DECK server stub no longer has lease lease-1");
-        when(decks.lease(STUB, new LeaseId("lease-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), LeaseState.RELEASED, null));
+        when(decks.lease(STUB, new LeaseId("lease-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), RELEASED, null));
         assertThatThrownBy(() -> scheduler.awaitReady(requestPlacement)).isInstanceOf(LeaseLostException.class);
     }
 
@@ -545,9 +551,9 @@ class SchedulerTest {
         when(decks.acquireLease(LARGE, ref(AGENT_A, "s-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), LeaseState.LOADING, null));
         when(decks.lease(STUB, new LeaseId("lease-1"))).thenReturn(new DeckLease(new LeaseId("lease-1"), LeaseState.LOADING, null), ready("lease-1"));
         final var requestPlacement = placeRequest(AGENT_A, "s-1", LARGE_MODEL);
-        assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(SessionLeaseState.LOADING);
+        assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(LOADING);
         scheduler.awaitReady(requestPlacement);
-        assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(SessionLeaseState.READY);
+        assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(READY);
         verify(decks, times(2)).lease(STUB, new LeaseId("lease-1"));
         scheduler.awaitReady(requestPlacement);
         verify(decks, times(2)).lease(STUB, new LeaseId("lease-1"));
@@ -736,7 +742,7 @@ class SchedulerTest {
             idleScheduler.tick();
             verify(decks).releaseLease(QWEN.serverRef(), new LeaseId("lease-1"));
         });
-        assertThat(idleScheduler.sessions().getFirst().leaseState()).isEqualTo(SessionLeaseState.RELEASED_IDLE);
+        assertThat(idleScheduler.sessions().getFirst().leaseState()).isEqualTo(RELEASED_IDLE);
     }
 
     /**

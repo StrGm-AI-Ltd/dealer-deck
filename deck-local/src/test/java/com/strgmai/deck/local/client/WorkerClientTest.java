@@ -13,6 +13,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static com.strgmai.worker.api.model.InstanceState.FAILED;
+import static com.strgmai.worker.api.model.InstanceState.STOPPING;
 import static java.lang.System.nanoTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -121,7 +123,7 @@ class WorkerClientTest {
 
         assertThat(workerClient.inferenceServerInstance(INSTANCE_ID))
                 .extracting(InferenceServer::state, InferenceServer::address, InferenceServer::failure)
-                .containsExactly(InstanceState.FAILED, null, "The inference server stopped with exit code 137");
+                .containsExactly(FAILED, null, "The inference server stopped with exit code 137");
     }
 
     @Test
@@ -186,7 +188,7 @@ class WorkerClientTest {
         WORKER.stubFor(delete(INSTANCE_PATH).willReturn(aResponse().withStatus(202).withHeader("Content-Type", "application/json")
                 .withBody(STARTING.replace("starting", "stopping"))));
 
-        assertThat(workerClient.stopInferenceServerInstance(INSTANCE_ID).state()).isEqualTo(InstanceState.STOPPING);
+        assertThat(workerClient.stopInferenceServerInstance(INSTANCE_ID).state()).isEqualTo(STOPPING);
     }
 
     @Test

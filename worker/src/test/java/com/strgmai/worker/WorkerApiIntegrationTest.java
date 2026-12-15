@@ -3,6 +3,7 @@ package com.strgmai.worker;
 import static com.strgmai.worker.WorkerTestServer.WORKER_KEY;
 import static com.strgmai.worker.WorkerTestServer.call;
 import static com.strgmai.worker.WorkerTestServer.send;
+import static java.lang.Integer.parseInt;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -54,7 +55,7 @@ class WorkerApiIntegrationTest {
     }
 
     private static int healthOf(final String address) {
-        return send(Integer.parseInt(address.substring(address.indexOf(':') + 1)), "GET", "/health", Map.of(), null).status();
+        return send(parseInt(address.substring(address.indexOf(':') + 1)), "GET", "/health", Map.of(), null).status();
     }
 
     @Test
@@ -118,7 +119,7 @@ class WorkerApiIntegrationTest {
         final var mainAddress = awaitState(mainPath, "running").json().path("address").asString();
 
         assertThat(healthOf(mainAddress)).isEqualTo(200);
-        final var mainPort = Integer.parseInt(mainAddress.substring(mainAddress.indexOf(':') + 1));
+        final var mainPort = parseInt(mainAddress.substring(mainAddress.indexOf(':') + 1));
         assertThat(FakeLlamaCpp.arguments(WORKER.directory(), "llama-server", mainPort))
                 .contains("--rpc " + helperAddress)
                 .doesNotContain("--tensor-split")

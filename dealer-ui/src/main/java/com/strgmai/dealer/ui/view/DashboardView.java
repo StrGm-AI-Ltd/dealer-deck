@@ -1,5 +1,6 @@
 package com.strgmai.dealer.ui.view;
 
+import static com.strgmai.deck.api.model.Readiness.UNLOADED;
 import static java.time.Instant.now;
 import static java.util.Objects.requireNonNull;
 import static java.util.Objects.requireNonNullElse;
@@ -13,7 +14,6 @@ import com.strgmai.dealer.ui.model.DealerSnapshot;
 import com.strgmai.dealer.ui.model.Eviction;
 import com.strgmai.dealer.ui.model.LeaseRequestSnapshot;
 import com.strgmai.dealer.ui.model.SessionSnapshot;
-import com.strgmai.deck.api.model.Readiness;
 import com.strgmai.deck.client.model.DeckProfileState;
 import com.strgmai.deck.client.model.DeckServerState;
 import com.strgmai.deck.client.model.DeckWorker;
@@ -112,7 +112,7 @@ public class DashboardView extends VerticalLayout {
         deckClients.clientsByName().keySet().forEach(deckName -> {
             final var profiles = new Grid<DeckProfileState>();
             profiles.addColumn(DeckProfileState::id).setHeader("Profile").setAutoWidth(true);
-            profiles.addColumn(profile -> profile.readiness().getValue() + (profile.readiness() != Readiness.UNLOADED || profile.loadingTime() == null
+            profiles.addColumn(profile -> profile.readiness().getValue() + (profile.readiness() != UNLOADED || profile.loadingTime() == null
                     ? "" : " (" + seconds(profile.loadingTime()) + " to load)")).setHeader("Readiness").setAutoWidth(true);
             profiles.addColumn(profile -> profile.activeLeases() + " / " + (profile.maxLeases() == null ? "∞" : profile.maxLeases())).setHeader("Leases / budget").setAutoWidth(true);
             profiles.addColumn(DeckProfileState::contextWindow).setHeader("Window").setAutoWidth(true);

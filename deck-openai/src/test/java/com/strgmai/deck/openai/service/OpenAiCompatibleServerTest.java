@@ -1,5 +1,8 @@
 package com.strgmai.deck.openai.service;
 
+import static com.strgmai.deck.api.model.Readiness.LOADED;
+import static com.strgmai.deck.model.ServerType.EXTERNAL;
+import static com.strgmai.deck.model.ServerType.LOCAL;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -10,7 +13,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.strgmai.deck.api.model.Implementation;
-import com.strgmai.deck.api.model.Readiness;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.exception.LeaseInactiveException;
@@ -21,7 +23,6 @@ import com.strgmai.deck.mapper.DeckApiMapper;
 import com.strgmai.deck.model.LeaseSnapshot.TokenUsage;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.OfferedProfile;
-import com.strgmai.deck.model.ServerType;
 import com.strgmai.deck.openai.client.ProviderChatStream;
 import com.strgmai.deck.openai.client.ProviderChatStreams;
 import com.strgmai.deck.openai.client.ProviderClient;
@@ -52,7 +53,7 @@ class OpenAiCompatibleServerTest {
     private static final ModelProfileId QWEN_PROFILE = new ModelProfileId("nebius/Qwen3-30B");
     private static final ModelProfileId LLAMA_PROFILE = new ModelProfileId("nebius/Llama-70B");
     private static final TokenPrices QWEN_PRICES = new TokenPrices(0.1, 0.05, 0.3);
-    private static final UpstreamSettings NEBIUS = new UpstreamSettings(ServerType.EXTERNAL, "nebius", URI.create("http://unused/v1/"));
+    private static final UpstreamSettings NEBIUS = new UpstreamSettings(EXTERNAL, "nebius", URI.create("http://unused/v1/"));
     /** At most one lease at once. */
     private static final ModelProfile CAPPED = new ModelProfile(QWEN_PROFILE, new ModelName("Qwen3-30B"), 262144, null, 1, QWEN, QWEN_PRICES, null);
     /** No limit, and a load step. */
@@ -110,7 +111,7 @@ class OpenAiCompatibleServerTest {
         assertThat(qwen.contextWindow()).isEqualTo(262144);
         assertThat(qwen.provider()).isEqualTo("nebius");
         assertThat(qwen.quantization()).isNull();
-        assertThat(qwen.readiness()).isEqualTo(Readiness.LOADED);
+        assertThat(qwen.readiness()).isEqualTo(LOADED);
         assertThat(qwen.loadingTimeMs()).isNull();
         assertThat(qwen.prices().cachedInputPerMTok()).isEqualTo(0.05);
         assertThat(qwen.maxLeases()).isEqualTo(1);
@@ -158,7 +159,7 @@ class OpenAiCompatibleServerTest {
     /** D396: until the local DECK server (#160), a LOCAL server fronts a model server on the operator's machines. */
     @Test
     void aLocalServerInFrontOfAModelServerSaysItsLocal() {
-        final var omlx = server(new UpstreamSettings(ServerType.LOCAL, "omlx", URI.create("http://127.0.0.1:9191/v1/")));
+        final var omlx = server(new UpstreamSettings(LOCAL, "omlx", URI.create("http://127.0.0.1:9191/v1/")));
 
         assertThat(omlx.modelProfiles().implementation()).isEqualTo(Implementation.LOCAL);
         assertThat(omlx.state().implementation()).isEqualTo(Implementation.LOCAL);

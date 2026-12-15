@@ -1,5 +1,7 @@
 package com.strgmai.deck.model;
 
+import static com.strgmai.deck.model.LifecycleState.ACTIVE;
+
 import com.strgmai.types.MemoryBytes;
 import java.net.URI;
 import java.nio.file.Path;
@@ -37,6 +39,6 @@ public record Worker(
 
     /** Whether it may take new instances of a profile that needs {@code engine}. */
     public boolean runs(final Engine engine) {
-        return state == LifecycleState.ACTIVE && inferenceKeyFiles.containsKey(engine);
+        return state == ACTIVE && inferenceKeyFiles.containsKey(engine);
     }
 }

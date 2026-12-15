@@ -1,20 +1,24 @@
 package com.strgmai.dealer.ui.view;
 
+import static com.strgmai.dealer.api.model.ServerType.LOCAL;
+import static com.strgmai.dealer.api.model.SessionLeaseState.LOADING;
+import static com.strgmai.dealer.api.model.SessionLeaseState.NONE;
+import static com.strgmai.dealer.api.model.SessionLeaseState.READY;
+import static com.strgmai.deck.api.model.Implementation.EXTERNAL;
+import static com.strgmai.deck.api.model.Implementation.STUB;
+import static com.strgmai.deck.api.model.Readiness.LOADED;
+import static com.strgmai.deck.api.model.Readiness.UNLOADED;
+import static com.strgmai.deck.api.model.WorkerState.LEASED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.strgmai.deck.api.model.Implementation;
-import com.strgmai.deck.api.model.Readiness;
-import com.strgmai.deck.api.model.WorkerState;
 import com.strgmai.deck.client.DeckClient;
 import com.strgmai.deck.client.exception.DeckConnectionException;
 import com.strgmai.deck.client.model.DeckProfileState;
 import com.strgmai.deck.client.model.DeckProfileState.Reduction;
 import com.strgmai.deck.client.model.DeckServerState;
 import com.strgmai.deck.client.model.DeckWorker;
-import com.strgmai.dealer.api.model.ServerType;
-import com.strgmai.dealer.api.model.SessionLeaseState;
 import com.strgmai.dealer.ui.client.DealerClient;
 import com.strgmai.dealer.ui.client.DeckClients;
 import com.strgmai.dealer.ui.config.UiProperties;
@@ -64,12 +68,12 @@ class DashboardViewTest {
     private static final Instant LATER_EVICTED_AT = EVICTED_AT.plusSeconds(90);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
     private static final SessionSnapshot LEASED_SESSION = new SessionSnapshot(new ClientName("agent-a"), new SessionId("s-1"), new ModelName("small-a"),
-            new ServerName("stub"), ServerType.LOCAL, new ModelProfileId("small-a"), SessionLeaseState.READY, Duration.ofMillis(4200), Duration.ofMillis(300), 3,
+            new ServerName("stub"), LOCAL, new ModelProfileId("small-a"), READY, Duration.ofMillis(4200), Duration.ofMillis(300), 3,
             120, 40, 60, 0.00042);
     private static final SessionSnapshot NEW_SESSION = new SessionSnapshot(new ClientName("agent-b"), new SessionId("s-2"), null, null, null, null,
-            SessionLeaseState.NONE, null, Duration.ofMillis(1500), 1, 0, 0, 0, 0);
+            NONE, null, Duration.ofMillis(1500), 1, 0, 0, 0, 0);
     private static final SessionSnapshot SESSION_WITHOUT_TYPE = new SessionSnapshot(new ClientName("agent-c"), new SessionId("s-3"), new ModelName("large"),
-            new ServerName("stub"), null, new ModelProfileId("large"), SessionLeaseState.LOADING, null, Duration.ZERO, 1, 0, 0, 0, 0);
+            new ServerName("stub"), null, new ModelProfileId("large"), LOADING, null, Duration.ZERO, 1, 0, 0, 0, 0);
     private static final DealerSnapshot DEALER_STATE = new DealerSnapshot(List.of(LEASED_SESSION, NEW_SESSION, SESSION_WITHOUT_TYPE),
             List.of(new LeaseRequestSnapshot(new ClientName("agent-b"), new SessionId("s-2"), new ModelName("large"), new Priority(50), new Priority(70),
                             Duration.ofMillis(1500), "stub/large"),
@@ -80,14 +84,14 @@ class DashboardViewTest {
                     new Eviction(LATER_EVICTED_AT, new ClientName("agent-b"), new SessionId("s-9"), new ServerName("stub"), new ModelProfileId("small-a"),
                             new ClientName("vip"), "priority 80 > 50 needs large")),
             List.of(new ConfiguredClient(new ClientName("agent-a"), new Priority(50), true), new ConfiguredClient(new ClientName("agent-b"), new Priority(50), false)));
-    private static final DeckServerState STUB_STATE = new DeckServerState(Implementation.STUB, null, 0.0012,
-            List.of(new DeckProfileState(new ModelProfileId("small-a"), 32768, Readiness.LOADED, Duration.ofSeconds(3), 1, 2, List.of(new Reduction(new ModelProfileId("large"), 1))),
-                    new DeckProfileState(new ModelProfileId("large"), 131072, Readiness.UNLOADED, Duration.ofSeconds(12), 0, null,
+    private static final DeckServerState STUB_STATE = new DeckServerState(STUB, null, 0.0012,
+            List.of(new DeckProfileState(new ModelProfileId("small-a"), 32768, LOADED, Duration.ofSeconds(3), 1, 2, List.of(new Reduction(new ModelProfileId("large"), 1))),
+                    new DeckProfileState(new ModelProfileId("large"), 131072, UNLOADED, Duration.ofSeconds(12), 0, null,
                             List.of(new Reduction(new ModelProfileId("small-a"), 1), new Reduction(new ModelProfileId("small-b"), 2))),
-                    new DeckProfileState(new ModelProfileId("small-b"), 32768, Readiness.UNLOADED, null, 0, 1, List.of())),
-            List.of(new DeckWorker("w1", "small-a", WorkerState.LEASED)));
-    private static final DeckServerState EXTERNAL_STATE = new DeckServerState(Implementation.EXTERNAL, "nebius", 0.25,
-            List.of(new DeckProfileState(new ModelProfileId("nebius/Qwen3"), 262144, Readiness.LOADED, null, 0, null, List.of())), List.of());
+                    new DeckProfileState(new ModelProfileId("small-b"), 32768, UNLOADED, null, 0, 1, List.of())),
+            List.of(new DeckWorker("w1", "small-a", LEASED)));
+    private static final DeckServerState EXTERNAL_STATE = new DeckServerState(EXTERNAL, "nebius", 0.25,
+            List.of(new DeckProfileState(new ModelProfileId("nebius/Qwen3"), 262144, LOADED, null, 0, null, List.of())), List.of());
 
     private final DealerClient dealerClient = mock(DealerClient.class);
     private final DeckClient stubClient = mock(DeckClient.class);

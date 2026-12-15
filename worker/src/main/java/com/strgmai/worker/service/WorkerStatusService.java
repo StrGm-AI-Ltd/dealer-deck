@@ -1,5 +1,6 @@
 package com.strgmai.worker.service;
 
+import static java.lang.Long.parseLong;
 import static java.lang.Math.max;
 import static java.lang.Math.min;
 
@@ -46,7 +47,7 @@ public class WorkerStatusService {
     /** A count of bytes, as a file such as amdgpu's {@code mem_info_gtt_used} holds it. */
     private static long bytesIn(final Path file) {
         try {
-            return Long.parseLong(Files.readString(file).strip());
+            return parseLong(Files.readString(file).strip());
         } catch (IOException exception) {
             throw new UncheckedIOException("The GPU's memory in use can't be read from " + file, exception);
         }
@@ -57,7 +58,7 @@ public class WorkerStatusService {
         try (var lines = Files.lines(memInfoFile)) {
             return lines.filter(line -> line.startsWith(MEMORY_AVAILABLE))
                     .map(line -> line.substring(MEMORY_AVAILABLE.length()).strip().split("\\s+")[0])
-                    .mapToLong(kibibytes -> Long.parseLong(kibibytes) * BYTES_PER_KIB)
+                    .mapToLong(kibibytes -> parseLong(kibibytes) * BYTES_PER_KIB)
                     .findFirst()
                     .orElseThrow(() -> new IllegalStateException(memInfoFile + " has no " + MEMORY_AVAILABLE + " line"));
         } catch (IOException exception) {

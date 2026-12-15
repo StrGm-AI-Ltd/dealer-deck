@@ -1,5 +1,10 @@
 package com.strgmai.deck.openai.service;
 
+import static com.strgmai.deck.api.model.Implementation.EXTERNAL;
+import static com.strgmai.deck.api.model.Implementation.LOCAL;
+import static com.strgmai.deck.api.model.LeaseState.READY;
+import static com.strgmai.deck.api.model.Readiness.LOADED;
+import static com.strgmai.deck.openai.model.ProviderChatEvent.Kind.CHUNK;
 import static com.strgmai.util.Nulls.mapNullable;
 import static java.lang.Math.toIntExact;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -24,10 +29,7 @@ import com.strgmai.deck.repository.ModelProfileRepository;
 import com.strgmai.deck.model.ServerState;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.api.model.Implementation;
-import com.strgmai.deck.api.model.LeaseState;
-import com.strgmai.deck.api.model.Readiness;
 import com.strgmai.deck.openai.model.ProviderChatEvent;
-import com.strgmai.deck.openai.model.ProviderChatEvent.Kind;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelProfileId;
@@ -78,15 +80,15 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
 
     private OfferedProfile offeredProfile(final ModelProfile profile) {
         return new OfferedProfile(profile.id(), profile.modelName(), upstreamSettings.provider(), profile.contextWindow(), null,
-                Readiness.LOADED, mapNullable(profile.loadingTime(), loadingTime -> toIntExact(loadingTime.toMillis())), List.of(),
+                LOADED, mapNullable(profile.loadingTime(), loadingTime -> toIntExact(loadingTime.toMillis())), List.of(),
                 Prices.of(profile.prices()), profile.maxConcurrency(), activeLeaseIds(profile.id()).size(), List.of());
     }
 
     /** What DEALER is told this server is: its type in its settings. */
     private Implementation implementation() {
         return switch (upstreamSettings.serverType()) {
-            case LOCAL -> Implementation.LOCAL;
-            case EXTERNAL -> Implementation.EXTERNAL;
+            case LOCAL -> LOCAL;
+            case EXTERNAL -> EXTERNAL;
         };
     }
 
@@ -102,7 +104,7 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
             throw new LeaseConflictException("The instance budget of " + profile.id() + " (" + profile.maxConcurrency() + ") is in use",
                     activeLeaseIds);
         }
-        return registerLease(profile, sessionRef, LeaseState.READY);
+        return registerLease(profile, sessionRef, READY);
     }
 
     /** Whether {@code profile}'s maximum concurrency, if it has one, is used up by {@code activeLeases}. */
@@ -149,7 +151,7 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
                     out.write(event.text().getBytes(UTF_8));
                     out.flush();
                     sentEvent = true;
-                    if (event.kind() != Kind.CHUNK) {
+                    if (event.kind() != CHUNK) {
                         completionEnded = true;
                     }
                 }

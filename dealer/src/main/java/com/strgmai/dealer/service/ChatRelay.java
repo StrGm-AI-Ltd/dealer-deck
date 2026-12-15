@@ -1,5 +1,8 @@
 package com.strgmai.dealer.service;
 
+import static com.strgmai.deck.client.model.DeckChatEvent.Kind.DONE;
+import static com.strgmai.deck.client.model.DeckChatEvent.Kind.ERROR;
+import static com.strgmai.deck.client.model.DeckChatEvent.Kind.USAGE_ONLY;
 import static java.lang.Thread.currentThread;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
@@ -11,7 +14,6 @@ import com.strgmai.dealer.exception.LeaseUnavailableException;
 import com.strgmai.dealer.model.RequestPlacement;
 import com.strgmai.deck.client.DeckChatStream;
 import com.strgmai.deck.client.model.DeckChatEvent;
-import com.strgmai.deck.client.model.DeckChatEvent.Kind;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
@@ -124,7 +126,7 @@ public final class ChatRelay {
                             cachedTokens = event.usage().cachedTokens();
                             completionTokens = event.usage().completionTokens();
                         }
-                        if (event.kind() == Kind.USAGE_ONLY && !chatRequest.includeUsage()) {
+                        if (event.kind() == USAGE_ONLY && !chatRequest.includeUsage()) {
                             continue;
                         }
                         if (!started) {
@@ -132,7 +134,7 @@ public final class ChatRelay {
                         }
                         write(out, event.text().getBytes(UTF_8));
                         started = true;
-                        if (event.kind() == Kind.DONE || event.kind() == Kind.ERROR) {
+                        if (event.kind() == DONE || event.kind() == ERROR) {
                             completionEnded = true;
                         }
                     }

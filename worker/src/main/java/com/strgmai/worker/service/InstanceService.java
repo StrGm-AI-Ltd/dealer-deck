@@ -1,13 +1,16 @@
 package com.strgmai.worker.service;
 
 import static com.strgmai.util.Nulls.mapNullable;
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static com.strgmai.worker.api.model.InstanceState.FAILED;
+import static com.strgmai.worker.api.model.InstanceState.STARTING;
+import static com.strgmai.worker.api.model.InstanceState.STOPPING;
 import static java.lang.Thread.currentThread;
 import static java.time.Instant.now;
 
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.IpAddress;
 import com.strgmai.worker.api.model.InstanceRole;
-import com.strgmai.worker.api.model.InstanceState;
 import com.strgmai.worker.client.ReadinessProbe;
 import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
@@ -78,7 +81,7 @@ public class InstanceService {
             save();
             log.info("The worker found {} instances from its last run: {} still running or starting, {} failed", instances.size(),
                     instances.values().stream().filter(instanceRecord -> instanceRecord.process() != null).count(),
-                    instances.values().stream().filter(instanceRecord -> instanceRecord.state() == InstanceState.FAILED).count());
+                    instances.values().stream().filter(instanceRecord -> instanceRecord.state() == FAILED).count());
         } finally {
             lock.unlock();
         }
@@ -90,14 +93,14 @@ public class InstanceService {
                 stored.pid(),
                 pid -> launcher.find(pid, stored.request().role(), stored.port()).orElse(null)
         );
-        if (stored.state() == InstanceState.STOPPING && process == null) {
+        if (stored.state() == STOPPING && process == null) {
             return;
         }
         final var instanceRecord = new InstanceRecord(stored.id(), stored.request(), stored.port(), stored.createdAt(), stored.state(),
                 stored.failure(), process);
         instances.put(stored.id(), instanceRecord);
         if (process == null) {
-            if (stored.state() != InstanceState.FAILED) {
+            if (stored.state() != FAILED) {
                 log.warn("Instance {}'s inference server stopped while the worker wasn't running", stored.id());
                 instanceRecord.markFailed(STOPPED_WHILE_AWAY);
             }
@@ -120,7 +123,7 @@ public class InstanceService {
         if (!properties.models().containsKey(request.model())) {
             throw new InvalidInstanceStartException("This worker isn't configured to run " + request.model(), "model");
         }
-        if (request.role() == InstanceRole.MAIN && request.contextWindow() == null) {
+        if (request.role() == MAIN && request.contextWindow() == null) {
             throw new InvalidInstanceStartException("A main instance needs a contextWindow", "contextWindow");
         }
         lock.lock();
@@ -152,7 +155,7 @@ public class InstanceService {
     ) {
         try {
             final var process = launcher.start(instanceId, request, port);
-            final var instanceRecord = new InstanceRecord(instanceId, request, port, now(), InstanceState.STARTING, null, process);
+            final var instanceRecord = new InstanceRecord(instanceId, request, port, now(), STARTING, null, process);
             instances.put(instanceId, instanceRecord);
             log.info("Instance {} is starting: {} of {}, share {}, port {}, helpers: {}", instanceId, request.role().getValue(), request.model(),
                     request.share(), port, request.helpers().size());
@@ -161,7 +164,7 @@ public class InstanceService {
             return instanceRecord;
         } catch (IOException exception) {
             log.warn("The inference server for instance {} couldn't be started", instanceId, exception);
-            final var instanceRecord = new InstanceRecord(instanceId, request, port, now(), InstanceState.FAILED,
+            final var instanceRecord = new InstanceRecord(instanceId, request, port, now(), FAILED,
                     "The inference server couldn't be started: " + exception.getMessage(), null);
             instances.put(instanceId, instanceRecord);
             return instanceRecord;
@@ -170,7 +173,7 @@ public class InstanceService {
 
     /** The lowest port of the role's range that no instance uses. */
     private int freePort(final InstanceRole role) {
-        final PortRange ports = role == InstanceRole.MAIN ? properties.mainPorts() : properties.helperPorts();
+        final PortRange ports = role == MAIN ? properties.mainPorts() : properties.helperPorts();
         final var usedPorts = instances.values().stream()
                 .filter(instanceRecord -> instanceRecord.request().role() == role)
                 .map(InstanceRecord::port)
@@ -205,10 +208,10 @@ public class InstanceService {
             if (instances.get(instanceRecord.id()) != instanceRecord || instanceRecord.process() != process) {
                 return;
             }
-            if (instanceRecord.state() == InstanceState.STOPPING) {
+            if (instanceRecord.state() == STOPPING) {
                 instances.remove(instanceRecord.id());
                 log.info("Instance {} is gone: its server has ended ({})", instanceRecord.id(), exit.failure());
-            } else if (instanceRecord.state() != InstanceState.FAILED) {
+            } else if (instanceRecord.state() != FAILED) {
                 log.warn("Instance {}'s inference server ended by itself: {}", instanceRecord.id(), exit.failure());
                 instanceRecord.markFailed(exit.failure());
             }
@@ -243,7 +246,7 @@ public class InstanceService {
     private boolean isStarting(final InstanceRecord instanceRecord) {
         lock.lock();
         try {
-            return instanceRecord.state() == InstanceState.STARTING;
+            return instanceRecord.state() == STARTING;
         } finally {
             lock.unlock();
         }
@@ -255,7 +258,7 @@ public class InstanceService {
     ) {
         lock.lock();
         try {
-            if (instanceRecord.process() == process && instanceRecord.state() == InstanceState.STARTING) {
+            if (instanceRecord.process() == process && instanceRecord.state() == STARTING) {
                 instanceRecord.markRunning();
                 save();
                 log.info("Instance {} is running at {}, {} s after it was started", instanceRecord.id(),
@@ -271,7 +274,7 @@ public class InstanceService {
         lock.lock();
         try {
             final var instanceRecord = instanceRecord(instanceId);
-            if (instanceRecord.state() == InstanceState.STOPPING) {
+            if (instanceRecord.state() == STOPPING) {
                 return snapshot(instanceRecord);
             }
             instanceRecord.markStopping();
@@ -339,7 +342,7 @@ public class InstanceService {
 
     /** Where an instance of the role listens: a main one on the worker's address, a helper on its link. */
     private IpAddress hostOf(final InstanceRole role) {
-        return role == InstanceRole.MAIN ? properties.host() : properties.link().address();
+        return role == MAIN ? properties.host() : properties.link().address();
     }
 
     private InstanceSnapshot snapshot(final InstanceRecord instanceRecord) {

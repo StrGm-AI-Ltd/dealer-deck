@@ -1,5 +1,6 @@
 package com.strgmai.deck.client;
 
+import static com.strgmai.deck.client.model.DeckChatEvent.Kind.CHUNK;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -32,7 +33,7 @@ class DeckChatStreamTest {
             final var content = stream.nextEvent();
             assertThat(content).isNotNull();
             assertThat(content.text()).isEqualTo(CONTENT);
-            assertThat(content.kind()).isEqualTo(Kind.CHUNK);
+            assertThat(content.kind()).isEqualTo(CHUNK);
             assertThat(content.usage()).isNull();
             final var usage = stream.nextEvent();
             assertThat(usage).isNotNull();
@@ -52,7 +53,7 @@ class DeckChatStreamTest {
         try (var stream = streamOf(CONTENT_WITH_USAGE)) {
             final var event = stream.nextEvent();
             assertThat(event).isNotNull();
-            assertThat(event.kind()).isEqualTo(Kind.CHUNK);
+            assertThat(event.kind()).isEqualTo(CHUNK);
             assertThat(event.usage()).isEqualTo(new ChatUsage(12, 0, 1));
         }
     }
@@ -83,7 +84,7 @@ class DeckChatStreamTest {
         try (var stream = streamOf(": keep-alive\n\n")) {
             final var event = stream.nextEvent();
             assertThat(event).isNotNull();
-            assertThat(event.kind()).isEqualTo(Kind.CHUNK);
+            assertThat(event.kind()).isEqualTo(CHUNK);
             assertThat(event.usage()).isNull();
         }
     }
@@ -94,7 +95,7 @@ class DeckChatStreamTest {
         try (var stream = streamOf("data: hello\n\n")) {
             final var event = stream.nextEvent();
             assertThat(event).isNotNull();
-            assertThat(event.kind()).isEqualTo(Kind.CHUNK);
+            assertThat(event.kind()).isEqualTo(CHUNK);
             assertThat(event.usage()).isNull();
         }
     }

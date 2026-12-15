@@ -4,11 +4,11 @@ import static com.strgmai.deck.TestMemory.gib;
 import static com.strgmai.deck.jooq.Tables.MODEL_DEFINITION;
 import static com.strgmai.deck.jooq.Tables.MODEL_PROFILE;
 import static com.strgmai.deck.jooq.Tables.PROFILE_PRICE;
+import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.types.ModelName;
@@ -107,7 +107,7 @@ class JooqModelProfileRepositoryTest {
 
         assertThat(repository.profilesOnOffer(NOW))
                 .extracting(ModelProfile::localNeeds)
-                .containsExactly(new LocalProfileNeeds(Engine.LLAMA_CPP, gib(6)), null);
+                .containsExactly(new LocalProfileNeeds(LLAMA_CPP, gib(6)), null);
     }
 
     @Test

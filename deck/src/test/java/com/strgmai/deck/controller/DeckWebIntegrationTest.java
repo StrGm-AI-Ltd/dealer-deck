@@ -1,5 +1,14 @@
 package com.strgmai.deck.controller;
 
+import static com.strgmai.deck.api.model.Implementation.STUB;
+import static com.strgmai.deck.api.model.LeaseState.EVICTED;
+import static com.strgmai.deck.api.model.LeaseState.READY;
+import static com.strgmai.deck.api.model.Readiness.LOADED;
+import static com.strgmai.deck.exception.ProviderErrorException.Reason.CREDENTIAL_REJECTED;
+import static com.strgmai.deck.exception.ProviderErrorException.Reason.RATE_LIMITED;
+import static com.strgmai.deck.exception.ProviderErrorException.Reason.REQUEST_REJECTED;
+import static com.strgmai.deck.exception.ProviderErrorException.Reason.UNAVAILABLE;
+import static com.strgmai.deck.exception.ProviderErrorException.Reason.UNREADABLE;
 import static java.net.http.HttpClient.Version.HTTP_1_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -12,14 +21,10 @@ import static org.mockito.Mockito.when;
 
 import com.strgmai.api.contract.ApiContract;
 import com.strgmai.deck.DeckWebTestApplication;
-import com.strgmai.deck.api.model.Implementation;
-import com.strgmai.deck.api.model.LeaseState;
-import com.strgmai.deck.api.model.Readiness;
 import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.exception.LeaseInactiveException;
 import com.strgmai.deck.exception.ProviderCredentialMissingException;
 import com.strgmai.deck.exception.ProviderErrorException;
-import com.strgmai.deck.exception.ProviderErrorException.Reason;
 import com.strgmai.deck.exception.ProviderStreamFailedException;
 import com.strgmai.deck.exception.ProviderUnreachableException;
 import com.strgmai.deck.exception.UnknownLeaseException;
@@ -73,9 +78,9 @@ class DeckWebIntegrationTest {
     private static final LeaseId LEASE_ID = new LeaseId("lease-1");
     private static final ModelProfileId PROFILE_ID = new ModelProfileId("small-a");
     private static final SessionRef SESSION_REF = new SessionRef("agent-a/s-1");
-    private static final LeaseSnapshot LEASE = new LeaseSnapshot(LEASE_ID, PROFILE_ID, LeaseState.READY, SESSION_REF, Instant.ofEpochMilli(1000),
+    private static final LeaseSnapshot LEASE = new LeaseSnapshot(LEASE_ID, PROFILE_ID, READY, SESSION_REF, Instant.ofEpochMilli(1000),
             Instant.ofEpochMilli(2000), new TokenUsage(10, 0, 5, false), TokenPrices.NONE);
-    private static final OfferedProfile PROFILE = new OfferedProfile(PROFILE_ID, new ModelName("stub/small-a"), null, 32768, null, Readiness.LOADED,
+    private static final OfferedProfile PROFILE = new OfferedProfile(PROFILE_ID, new ModelName("stub/small-a"), null, 32768, null, LOADED,
             3000, List.of(), new Prices(0.1, 0.05, 0.3), null, 1, List.of());
     private static final String CHAT_REQUEST = "{\"model\": \"small-a\", \"stream\": true, \"messages\": [{\"role\": \"user\", \"content\": \"Hi\"}]}";
     private static final String CHUNK = "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"stub/small-a\","
@@ -166,7 +171,7 @@ class DeckWebIntegrationTest {
 
     @Test
     void theModelProfilesAreTheServersProfiles() throws Exception {
-        when(server.modelProfiles()).thenReturn(new OfferedProfiles(new ServerName("test"), Implementation.STUB, List.of(PROFILE)));
+        when(server.modelProfiles()).thenReturn(new OfferedProfiles(new ServerName("test"), STUB, List.of(PROFILE)));
         final var response = send("GET", "/model-profiles", DECK_KEY, null);
         assertThat(response.status()).isEqualTo(200);
         assertThat(response.json().path("profiles").get(0).path("id").asString()).isEqualTo("small-a");
@@ -239,7 +244,7 @@ class DeckWebIntegrationTest {
 
     @Test
     void theStateIsTheServersState() throws Exception {
-        when(server.state()).thenReturn(new ServerState(new ServerName("test"), Implementation.STUB, null, List.of(PROFILE), List.of(LEASE), List.of(), 0.5));
+        when(server.state()).thenReturn(new ServerState(new ServerName("test"), STUB, null, List.of(PROFILE), List.of(LEASE), List.of(), 0.5));
         final var response = send("GET", "/metrics/state", DECK_KEY, null);
         assertThat(response.status()).isEqualTo(200);
         assertThat(response.json().path("spendUsd").asDouble()).isEqualTo(0.5);
@@ -290,7 +295,7 @@ class DeckWebIntegrationTest {
     @Test
     void aChatOnAnEndedLeaseOrWithoutACredentialIsRefused() throws Exception {
         when(server.openChatStream(eq(LEASE_ID), isNull(), any())).thenThrow(new ProviderCredentialMissingException());
-        when(server.openChatStream(eq(new LeaseId("lease-ended")), any(), any())).thenThrow(new LeaseInactiveException(new LeaseId("lease-ended"), LeaseState.EVICTED));
+        when(server.openChatStream(eq(new LeaseId("lease-ended")), any(), any())).thenThrow(new LeaseInactiveException(new LeaseId("lease-ended"), EVICTED));
         final var withoutCredential = chat("X-Lease-Id", "lease-1");
         assertThat(withoutCredential.status()).isEqualTo(401);
         assertThat(withoutCredential.errorType()).isEqualTo("authentication_error");
@@ -311,11 +316,11 @@ class DeckWebIntegrationTest {
     @Test
     void aProvidersRefusalIsPassedOnUnderTheStatusItsReasonMapsTo() throws Exception {
         final var providerBody = "{\"error\": {\"message\": \"Rate limit reached\", \"type\": \"rate_limit\"}}";
-        when(server.openChatStream(eq(new LeaseId("limited")), any(), any())).thenThrow(new ProviderErrorException(Reason.RATE_LIMITED, "Provider nebius error 429", providerBody, "7"));
-        when(server.openChatStream(eq(new LeaseId("denied")), any(), any())).thenThrow(new ProviderErrorException(Reason.CREDENTIAL_REJECTED, "Provider nebius error 403", "", null));
-        when(server.openChatStream(eq(new LeaseId("rejected")), any(), any())).thenThrow(new ProviderErrorException(Reason.REQUEST_REJECTED, "Provider nebius error 422", "", null));
-        when(server.openChatStream(eq(new LeaseId("unavailable")), any(), any())).thenThrow(new ProviderErrorException(Reason.UNAVAILABLE, "Provider nebius error 500", "", null));
-        when(server.openChatStream(eq(new LeaseId("garbled")), any(), any())).thenThrow(new ProviderErrorException(Reason.UNREADABLE, "Provider nebius error 500", "", null));
+        when(server.openChatStream(eq(new LeaseId("limited")), any(), any())).thenThrow(new ProviderErrorException(RATE_LIMITED, "Provider nebius error 429", providerBody, "7"));
+        when(server.openChatStream(eq(new LeaseId("denied")), any(), any())).thenThrow(new ProviderErrorException(CREDENTIAL_REJECTED, "Provider nebius error 403", "", null));
+        when(server.openChatStream(eq(new LeaseId("rejected")), any(), any())).thenThrow(new ProviderErrorException(REQUEST_REJECTED, "Provider nebius error 422", "", null));
+        when(server.openChatStream(eq(new LeaseId("unavailable")), any(), any())).thenThrow(new ProviderErrorException(UNAVAILABLE, "Provider nebius error 500", "", null));
+        when(server.openChatStream(eq(new LeaseId("garbled")), any(), any())).thenThrow(new ProviderErrorException(UNREADABLE, "Provider nebius error 500", "", null));
         final var limited = chat("X-Lease-Id", "limited");
         assertThat(limited.status()).isEqualTo(429);
         assertThat(limited.headers().firstValue("Retry-After")).hasValue("7");

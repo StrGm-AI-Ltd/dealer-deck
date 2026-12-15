@@ -1,11 +1,13 @@
 package com.strgmai.deck.mapper;
 
+import static com.strgmai.deck.api.model.Implementation.EXTERNAL;
+import static com.strgmai.deck.api.model.Implementation.STUB;
+import static com.strgmai.deck.api.model.LeaseState.LOADING;
+import static com.strgmai.deck.api.model.LeaseState.READY;
+import static com.strgmai.deck.api.model.Readiness.LOADED;
+import static com.strgmai.deck.api.model.WorkerState.LEASED;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.strgmai.deck.api.model.Implementation;
-import com.strgmai.deck.api.model.LeaseState;
-import com.strgmai.deck.api.model.Readiness;
-import com.strgmai.deck.api.model.WorkerState;
 import com.strgmai.deck.model.LeaseSnapshot;
 import com.strgmai.deck.model.LeaseSnapshot.TokenUsage;
 import com.strgmai.deck.model.OfferedProfile;
@@ -31,19 +33,19 @@ import tools.jackson.databind.json.JsonMapper;
 class DeckApiMapperTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final OfferedProfile LOCAL_PROFILE = new OfferedProfile(new ModelProfileId("small-a"), new ModelName("stub/small-a"), null, 32768,
-            new Quantization("q4_k_m", 4.0), Readiness.LOADED, 3000, List.of(new LeaseReduction(new ModelProfileId("large"), 1)),
+            new Quantization("q4_k_m", 4.0), LOADED, 3000, List.of(new LeaseReduction(new ModelProfileId("large"), 1)),
             new Prices(0.1, 0.05, 0.3), 2, 1, List.of(new SpeedPoint(4096, 800, 40)));
     private static final OfferedProfile EXTERNAL_PROFILE = new OfferedProfile(new ModelProfileId("nebius/large"), new ModelName("Qwen3-235B"), "nebius",
-            131072, null, Readiness.LOADED, null, List.of(), new Prices(0.2, 0.05, 0.6), null, 0, List.of());
-    private static final LeaseSnapshot READY_LEASE = new LeaseSnapshot(new LeaseId("lease-1"), new ModelProfileId("small-a"), LeaseState.READY,
+            131072, null, LOADED, null, List.of(), new Prices(0.2, 0.05, 0.6), null, 0, List.of());
+    private static final LeaseSnapshot READY_LEASE = new LeaseSnapshot(new LeaseId("lease-1"), new ModelProfileId("small-a"), READY,
             new SessionRef("agent-a/s-1"), Instant.ofEpochMilli(1000), Instant.ofEpochMilli(4000), new TokenUsage(10, 2, 3, true),
             TokenPrices.NONE);
 
     @Test
     void aProfileKeepsItsQuantizationLimitationsPricesBudgetAndSpeeds() {
-        final var modelProfiles = DeckApiMapper.modelProfiles(new OfferedProfiles(new ServerName("stub"), Implementation.STUB, List.of(LOCAL_PROFILE)));
+        final var modelProfiles = DeckApiMapper.modelProfiles(new OfferedProfiles(new ServerName("stub"), STUB, List.of(LOCAL_PROFILE)));
         assertThat(modelProfiles.getServer()).isEqualTo(new ServerName("stub"));
-        assertThat(modelProfiles.getImplementation()).isEqualTo(Implementation.STUB);
+        assertThat(modelProfiles.getImplementation()).isEqualTo(STUB);
         final var profile = modelProfiles.getProfiles().getFirst();
         assertThat(profile.getId()).isEqualTo(new ModelProfileId("small-a"));
         assertThat(profile.getQuantization()).isNotNull();
@@ -62,7 +64,7 @@ class DeckApiMapperTest {
 
     @Test
     void anExternalProfileNamesItsProviderAndHasNoQuantization() {
-        final var profile = DeckApiMapper.modelProfiles(new OfferedProfiles(new ServerName("nebius"), Implementation.EXTERNAL, List.of(EXTERNAL_PROFILE)))
+        final var profile = DeckApiMapper.modelProfiles(new OfferedProfiles(new ServerName("nebius"), EXTERNAL, List.of(EXTERNAL_PROFILE)))
                 .getProfiles().getFirst();
         assertThat(profile.getProvider()).isEqualTo("nebius");
         assertThat(profile.getQuantization()).isNull();
@@ -77,21 +79,21 @@ class DeckApiMapperTest {
         assertThat(lease.getUsage()).isNotNull();
         assertThat(lease.getUsage().getPromptTokens()).isEqualTo(10);
         assertThat(lease.getUsage().getEstimated()).isTrue();
-        final var loading = new LeaseSnapshot(new LeaseId("lease-2"), new ModelProfileId("small-a"), LeaseState.LOADING, new SessionRef("agent-a/s-2"),
+        final var loading = new LeaseSnapshot(new LeaseId("lease-2"), new ModelProfileId("small-a"), LOADING, new SessionRef("agent-a/s-2"),
                 Instant.ofEpochMilli(1000), null, new TokenUsage(0, 0, 0, false), TokenPrices.NONE);
         assertThat(DeckApiMapper.lease(loading).getReadyAtMs()).isNull();
     }
 
     @Test
     void theStateCarriesItsProfilesLeasesWorkersAndSpend() {
-        final var deckState = DeckApiMapper.deckState(new ServerState(new ServerName("stub"), Implementation.STUB, null, List.of(LOCAL_PROFILE),
-                List.of(READY_LEASE), List.of(new Worker("w1", "small-a", WorkerState.LEASED)), 0.25));
+        final var deckState = DeckApiMapper.deckState(new ServerState(new ServerName("stub"), STUB, null, List.of(LOCAL_PROFILE),
+                List.of(READY_LEASE), List.of(new Worker("w1", "small-a", LEASED)), 0.25));
         assertThat(deckState.getProfiles()).hasSize(1);
         assertThat(deckState.getLeases()).singleElement().satisfies(lease -> assertThat(lease.getId()).isEqualTo(new LeaseId("lease-1")));
         assertThat(deckState.getWorkers()).singleElement().satisfies(worker -> {
             assertThat(worker.getId()).isEqualTo("w1");
             assertThat(worker.getLoadedProfile()).isEqualTo("small-a");
-            assertThat(worker.getState()).isEqualTo(WorkerState.LEASED);
+            assertThat(worker.getState()).isEqualTo(LEASED);
         });
         assertThat(deckState.getSpendUsd()).isEqualTo(0.25);
         assertThat(deckState.getProvider()).isNull();

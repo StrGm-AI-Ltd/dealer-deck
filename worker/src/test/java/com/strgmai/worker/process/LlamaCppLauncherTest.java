@@ -1,13 +1,14 @@
 package com.strgmai.worker.process;
 
 import static com.strgmai.worker.WorkerFixtures.QWEN_8B;
+import static com.strgmai.worker.api.model.InstanceRole.HELPER;
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.IpAddress;
 import com.strgmai.worker.FakeLlamaCpp;
-import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.config.WorkerProperties.Gpu;
 import com.strgmai.worker.config.WorkerProperties.Link;
@@ -59,7 +60,7 @@ class LlamaCppLauncherTest {
         final var port = FakeLlamaCpp.freePorts(1);
         final var launcher = new LlamaCppLauncher(properties(directory.resolve("lib")));
 
-        final var process = launcher.start(INSTANCE, new InstanceRequest(InstanceRole.MAIN, QWEN_8B, 32768, 1.0, List.of()), port);
+        final var process = launcher.start(INSTANCE, new InstanceRequest(MAIN, QWEN_8B, 32768, 1.0, List.of()), port);
         started = process;
 
         assertThat(process.isAlive()).isTrue();
@@ -74,21 +75,21 @@ class LlamaCppLauncherTest {
     void aProcessIsFoundAgainOnlyWhileItRunsTheRolesServerOnItsPort() throws IOException {
         final var port = FakeLlamaCpp.freePorts(1);
         final var launcher = new LlamaCppLauncher(properties(null));
-        final var process = launcher.start(INSTANCE, new InstanceRequest(InstanceRole.HELPER, QWEN_8B, null, 1.0, List.of()), port);
+        final var process = launcher.start(INSTANCE, new InstanceRequest(HELPER, QWEN_8B, null, 1.0, List.of()), port);
         started = process;
         await().atMost(WAIT).ignoreExceptions().until(() -> FakeLlamaCpp.arguments(directory, "rpc-server", port) != null);
 
-        final var foundAgain = launcher.find(process.pid(), InstanceRole.HELPER, port);
+        final var foundAgain = launcher.find(process.pid(), HELPER, port);
         assertThat(foundAgain).hasValueSatisfying(found -> assertThat(found.pid()).isEqualTo(process.pid()));
-        assertThat(launcher.find(process.pid(), InstanceRole.HELPER, port + 1)).isEmpty();
-        assertThat(launcher.find(process.pid(), InstanceRole.MAIN, port)).isEmpty();
-        assertThat(launcher.find(ProcessHandle.current().pid(), InstanceRole.HELPER, port)).isEmpty();
+        assertThat(launcher.find(process.pid(), HELPER, port + 1)).isEmpty();
+        assertThat(launcher.find(process.pid(), MAIN, port)).isEmpty();
+        assertThat(launcher.find(ProcessHandle.current().pid(), HELPER, port)).isEmpty();
 
         foundAgain.orElseThrow().stop();
 
         assertThat(process.onExit().join().exitCode()).isNotNull();
         assertThat(foundAgain.orElseThrow().onExit().join()).isEqualTo(new ProcessExit(null));
-        assertThat(launcher.find(process.pid(), InstanceRole.HELPER, port)).isEmpty();
+        assertThat(launcher.find(process.pid(), HELPER, port)).isEmpty();
         assertThat(new ProcessExit(null).failure()).isEqualTo("The inference server stopped");
     }
 

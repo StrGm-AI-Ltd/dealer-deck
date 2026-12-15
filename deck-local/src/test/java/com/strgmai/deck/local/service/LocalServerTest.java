@@ -15,6 +15,7 @@ import static com.strgmai.deck.model.ModelInstanceState.STOPPED;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static com.strgmai.util.Nulls.mapNullable;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static com.strgmai.worker.api.model.InstanceState.FAILED;
 import static java.time.Instant.now;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -810,9 +811,9 @@ class LocalServerTest {
     @Test
     void aStopTheWorkerCantTakeIsAskedForAgainAtTheNextReconciliation(final CapturedOutput output) {
         final var unknown = new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d98"));
-        workers.runs(BOARD_1, unknown, InstanceState.FAILED);
+        workers.runs(BOARD_1, unknown, FAILED);
         final var instanceId = recordInstance(STARTING);
-        workers.runs(BOARD_1, instanceId, InstanceState.FAILED);
+        workers.runs(BOARD_1, instanceId, FAILED);
         workers.refuseStops(BOARD_1);
 
         server.reconcile();
@@ -872,7 +873,7 @@ class LocalServerTest {
     @Test
     void reconciliationRecordsAFailedInferenceServerAsStoppedAndClearsIt() {
         final var instanceId = recordInstance(STARTING);
-        workers.runs(BOARD_1, instanceId, InstanceState.FAILED);
+        workers.runs(BOARD_1, instanceId, FAILED);
 
         server.reconcile();
 

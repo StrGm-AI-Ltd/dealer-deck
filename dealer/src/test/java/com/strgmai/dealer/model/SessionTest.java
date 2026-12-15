@@ -6,11 +6,18 @@ import static com.strgmai.dealer.DealerFixtures.PRICES;
 import static com.strgmai.dealer.DealerFixtures.QWEN;
 import static com.strgmai.dealer.DealerFixtures.SMALL_A;
 import static com.strgmai.dealer.DealerFixtures.STUB;
+import static com.strgmai.dealer.api.model.ServerType.LOCAL;
+import static com.strgmai.dealer.api.model.SessionLeaseState.EVICTED;
+import static com.strgmai.dealer.api.model.SessionLeaseState.EVICTING;
+import static com.strgmai.dealer.api.model.SessionLeaseState.LOADING;
+import static com.strgmai.dealer.api.model.SessionLeaseState.LOST;
+import static com.strgmai.dealer.api.model.SessionLeaseState.NONE;
+import static com.strgmai.dealer.api.model.SessionLeaseState.READY;
+import static com.strgmai.dealer.api.model.SessionLeaseState.RELEASED;
+import static com.strgmai.dealer.api.model.SessionLeaseState.RELEASED_IDLE;
 import static java.time.Instant.now;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.strgmai.dealer.api.model.ServerType;
-import com.strgmai.dealer.api.model.SessionLeaseState;
 import com.strgmai.dealer.model.Session.HeldLease;
 import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.client.model.DeckLease;
@@ -46,7 +53,7 @@ class SessionTest {
         assertThat(session.holdsLease()).isFalse();
         assertThat(session.heldLease()).isNull();
         final var snapshot = session.snapshot(now());
-        assertThat(snapshot.leaseState()).isEqualTo(SessionLeaseState.NONE);
+        assertThat(snapshot.leaseState()).isEqualTo(NONE);
         assertThat(snapshot.deckServer()).isNull();
         assertThat(snapshot.leaseId()).isNull();
         assertThat(snapshot.leaseAge()).isNull();
@@ -79,10 +86,10 @@ class SessionTest {
         final var snapshot = session.snapshot(readyAt.plusSeconds(7));
         assertThat(snapshot.modelName()).isEqualTo(SMALL_MODEL);
         assertThat(snapshot.deckServer()).isEqualTo(STUB.name());
-        assertThat(snapshot.serverType()).isEqualTo(ServerType.LOCAL);
+        assertThat(snapshot.serverType()).isEqualTo(LOCAL);
         assertThat(snapshot.profileId()).isEqualTo(SMALL_A.profile().id());
         assertThat(snapshot.leaseId()).isEqualTo(LEASE_ID);
-        assertThat(snapshot.leaseState()).isEqualTo(SessionLeaseState.READY);
+        assertThat(snapshot.leaseState()).isEqualTo(READY);
         assertThat(snapshot.leaseAge()).isEqualTo(Duration.ofSeconds(7));
         assertThat(snapshot.idle()).isEqualTo(Duration.ZERO);
         assertThat(snapshot.requests()).isEqualTo(1);
@@ -92,7 +99,7 @@ class SessionTest {
     void aLeaseThatIsLoadingBecomesReadyWhenDeckSays() {
         session.placeOnLease(leaseRequest(SMALL_MODEL), SMALL_A, new DeckLease(LEASE_ID, LeaseState.LOADING, null));
         assertThat(session.isReady()).isFalse();
-        assertThat(session.snapshot(now()).leaseState()).isEqualTo(SessionLeaseState.LOADING);
+        assertThat(session.snapshot(now()).leaseState()).isEqualTo(LOADING);
         assertThat(session.snapshot(now()).leaseAge()).isNull();
         final var before = now();
         session.markReady(new DeckLease(LEASE_ID, LeaseState.READY, null));
@@ -136,7 +143,7 @@ class SessionTest {
         final var released = session.clearLeaseIfIdle(later, IDLE);
         assertThat(released).isEqualTo(new Session.HeldLease(SMALL_A, LEASE_ID));
         assertThat(session.holdsLease()).isFalse();
-        assertThat(session.snapshot(later).leaseState()).isEqualTo(SessionLeaseState.RELEASED_IDLE);
+        assertThat(session.snapshot(later).leaseState()).isEqualTo(RELEASED_IDLE);
         assertThat(session.clearLeaseIfIdle(later, IDLE)).as("nothing left to release").isNull();
     }
 
@@ -147,14 +154,14 @@ class SessionTest {
         assertThat(session.markEvicting(readyAt.plus(MIN_LEASE).minusSeconds(1), MIN_LEASE)).as("within the minimum lease").isFalse();
         assertThat(session.markEvicting(readyAt.plus(MIN_LEASE).plusSeconds(1), MIN_LEASE)).isTrue();
         assertThat(session.markEvicting(readyAt.plus(MIN_LEASE).plusSeconds(2), MIN_LEASE)).as("marked already").isFalse();
-        assertThat(session.snapshot(now()).leaseState()).isEqualTo(SessionLeaseState.EVICTING);
+        assertThat(session.snapshot(now()).leaseState()).isEqualTo(EVICTING);
         assertThat(session.evictionDue()).as("a request in flight").isFalse();
         assertThat(session.clearLeaseIfIdle(now().plus(IDLE).plusSeconds(1), IDLE)).as("an eviction pending").isNull();
         session.endRequest(0, 0, 0, PRICES);
         assertThat(session.evictionDue()).isTrue();
         assertThat(session.clearLeaseForEviction()).isEqualTo(new Session.HeldLease(SMALL_A, LEASE_ID));
         final var snapshot = session.snapshot(now());
-        assertThat(snapshot.leaseState()).isEqualTo(SessionLeaseState.EVICTED);
+        assertThat(snapshot.leaseState()).isEqualTo(EVICTED);
         assertThat(snapshot.evictPending()).isFalse();
         assertThat(session.evictionDue()).isFalse();
     }
@@ -180,7 +187,7 @@ class SessionTest {
         assertThat(session.holdsLease()).isFalse();
         assertThat(session.canReuseLease(SMALL_MODEL)).isFalse();
         final var snapshot = session.snapshot(now());
-        assertThat(snapshot.leaseState()).isEqualTo(SessionLeaseState.LOST);
+        assertThat(snapshot.leaseState()).isEqualTo(LOST);
         assertThat(snapshot.leaseId()).isNull();
         assertThat(session.clearLostLease(LEASE_ID)).isNull();
     }
@@ -191,9 +198,9 @@ class SessionTest {
         assertThat(session.clearLeaseForSwitch()).as("a request in flight").isNull();
         session.endRequest(0, 0, 0, PRICES);
         assertThat(session.clearLeaseForSwitch()).isEqualTo(new Session.HeldLease(SMALL_A, LEASE_ID));
-        assertThat(session.snapshot(now()).leaseState()).isEqualTo(SessionLeaseState.RELEASED);
+        assertThat(session.snapshot(now()).leaseState()).isEqualTo(RELEASED);
         assertThat(session.clearLeaseForSwitch()).as("nothing left to release").isNull();
         assertThat(session.clearLeaseForEviction()).isNull();
-        assertThat(session.snapshot(now()).leaseState()).isEqualTo(SessionLeaseState.RELEASED);
+        assertThat(session.snapshot(now()).leaseState()).isEqualTo(RELEASED);
     }
 }

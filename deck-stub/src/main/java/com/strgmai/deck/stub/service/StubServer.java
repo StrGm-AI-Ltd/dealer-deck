@@ -1,5 +1,11 @@
 package com.strgmai.deck.stub.service;
 
+import static com.strgmai.deck.api.model.Implementation.STUB;
+import static com.strgmai.deck.api.model.LeaseState.READY;
+import static com.strgmai.deck.api.model.Readiness.LOADED;
+import static com.strgmai.deck.api.model.Readiness.UNLOADED;
+import static com.strgmai.deck.api.model.WorkerState.IDLE;
+import static com.strgmai.deck.api.model.WorkerState.LEASED;
 import static com.strgmai.util.Nulls.mapNullable;
 import static java.lang.Math.max;
 import static java.lang.Math.min;
@@ -26,9 +32,7 @@ import com.strgmai.deck.model.ServerState;
 import com.strgmai.deck.model.ServerState.Worker;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.repository.ModelProfileRepository;
-import com.strgmai.deck.api.model.Implementation;
 import com.strgmai.deck.api.model.LeaseState;
-import com.strgmai.deck.api.model.Readiness;
 import com.strgmai.deck.api.model.WorkerState;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
@@ -232,7 +236,7 @@ public class StubServer extends AbstractDeckServer {
         final var profile = profileDef.profile();
         final var simulation = profileDef.simulation();
         return new OfferedProfile(profile.id(), profile.modelName(), null, profile.contextWindow(),
-                new Quantization(simulation.quantization(), simulation.bitsPerWeight()), isLoaded ? Readiness.LOADED : Readiness.UNLOADED,
+                new Quantization(simulation.quantization(), simulation.bitsPerWeight()), isLoaded ? LOADED : UNLOADED,
                 mapNullable(profile.loadingTime(), loadingTime -> (int) scaled(loadingTime.toMillis())), reductions, Prices.of(profile.prices()),
                 LEASES_PER_PROFILE, activeLeaseIds(profile.id()).size(), speeds);
     }
@@ -245,7 +249,7 @@ public class StubServer extends AbstractDeckServer {
 
     @Override
     public OfferedProfiles modelProfiles() {
-        return new OfferedProfiles(properties.serverName(), Implementation.STUB, offeredProfiles(profileDefs()));
+        return new OfferedProfiles(properties.serverName(), STUB, offeredProfiles(profileDefs()));
     }
 
     @Override
@@ -267,7 +271,7 @@ public class StubServer extends AbstractDeckServer {
         }
         final var isLoaded = profileDef.workers().stream()
                 .allMatch(worker -> profileDef.id().value().equals(loaded.get(worker)));
-        final var leaseRecord = registerLease(profile, sessionRef, isLoaded ? LeaseState.READY : LeaseState.LOADING);
+        final var leaseRecord = registerLease(profile, sessionRef, isLoaded ? READY : LeaseState.LOADING);
         if (!isLoaded) {
             profileDef.workers().forEach(worker -> loaded.put(worker, LOADING_PREFIX + profileDef.id()));
             Thread.ofVirtual().start(() -> {
@@ -292,11 +296,11 @@ public class StubServer extends AbstractDeckServer {
                         final var isLeased = activeLeaseRecords.stream()
                                 .anyMatch(leaseRecord -> profileDefOf(leaseRecord.profile()).workers().contains(worker.getKey()));
                         return new Worker(worker.getKey(), worker.getValue(), worker.getValue().startsWith(LOADING_PREFIX) ? WorkerState.LOADING
-                                : isLeased ? WorkerState.LEASED : WorkerState.IDLE);
+                                : isLeased ? LEASED : IDLE);
                     })
                     .toList();
         }
-        return new ServerState(properties.serverName(), Implementation.STUB, null, offeredProfiles(profileDefs), recentLeases(), workers, spendUsd());
+        return new ServerState(properties.serverName(), STUB, null, offeredProfiles(profileDefs), recentLeases(), workers, spendUsd());
     }
 
     @Override

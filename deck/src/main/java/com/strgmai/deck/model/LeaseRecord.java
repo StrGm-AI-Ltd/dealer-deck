@@ -1,5 +1,7 @@
 package com.strgmai.deck.model;
 
+import static com.strgmai.deck.api.model.LeaseState.LOADING;
+import static com.strgmai.deck.api.model.LeaseState.READY;
 import static java.time.Instant.now;
 import static java.util.UUID.randomUUID;
 
@@ -40,7 +42,7 @@ public final class LeaseRecord {
         this.profile = profile;
         this.sessionRef = sessionRef;
         this.state = state;
-        if (state == LeaseState.READY) {
+        if (state == READY) {
             readyAt = createdAt;
         }
     }
@@ -67,14 +69,14 @@ public final class LeaseRecord {
     }
 
     public boolean active() {
-        return state == LeaseState.LOADING || state == LeaseState.READY;
+        return state == LOADING || state == READY;
     }
 
     /** A loading lease becomes ready; a lease released or evicted while it loaded stays so. */
     public void markReady() {
-        if (state == LeaseState.LOADING) {
+        if (state == LOADING) {
             readyAt = now();
-            state = LeaseState.READY;
+            state = READY;
         }
     }
 

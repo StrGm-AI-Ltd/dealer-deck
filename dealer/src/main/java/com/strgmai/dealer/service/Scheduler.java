@@ -1,5 +1,8 @@
 package com.strgmai.dealer.service;
 
+import static com.strgmai.deck.api.model.LeaseState.EVICTED;
+import static com.strgmai.deck.api.model.LeaseState.READY;
+import static com.strgmai.deck.api.model.LeaseState.RELEASED;
 import static com.strgmai.util.Nulls.mapNullable;
 import static java.lang.Integer.parseInt;
 import static java.lang.Thread.currentThread;
@@ -24,7 +27,6 @@ import com.strgmai.dealer.model.ModelProfileRef;
 import com.strgmai.dealer.model.RequestPlacement;
 import com.strgmai.dealer.model.Session;
 import com.strgmai.dealer.model.SessionSnapshot;
-import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.Priority;
@@ -305,10 +307,10 @@ public class Scheduler {
                 }
             }
             final var lease = decks.lease(requestPlacement.profileRef().serverRef(), requestPlacement.leaseId());
-            if (lease.state() == LeaseState.RELEASED || lease.state() == LeaseState.EVICTED) {
+            if (lease.state() == RELEASED || lease.state() == EVICTED) {
                 throw new LeaseLostException(requestPlacement.profileRef().serverRef().name(), requestPlacement.leaseId());
             }
-            if (lease.state() == LeaseState.READY) {
+            if (lease.state() == READY) {
                 synchronized (lock) {
                     requestPlacement.session().markReady(lease);
                 }

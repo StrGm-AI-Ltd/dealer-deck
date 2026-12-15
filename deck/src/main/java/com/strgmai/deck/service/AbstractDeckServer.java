@@ -1,5 +1,8 @@
 package com.strgmai.deck.service;
 
+import static com.strgmai.deck.api.model.LeaseState.EVICTED;
+import static com.strgmai.deck.api.model.LeaseState.LOADING;
+import static com.strgmai.deck.api.model.LeaseState.RELEASED;
 import static java.lang.Math.max;
 
 import com.strgmai.deck.api.model.LeaseState;
@@ -105,7 +108,7 @@ public abstract class AbstractDeckServer implements DeckServer {
 
     protected boolean isLoading(final LeaseRecord leaseRecord) {
         synchronized (lock) {
-            return leaseRecord.state() == LeaseState.LOADING;
+            return leaseRecord.state() == LOADING;
         }
     }
 
@@ -205,7 +208,7 @@ public abstract class AbstractDeckServer implements DeckServer {
     @Override
     public void releaseLease(final LeaseId leaseId) {
         synchronized (lock) {
-            leaseRecord(leaseId).end(LeaseState.RELEASED);
+            leaseRecord(leaseId).end(RELEASED);
         }
     }
 
@@ -213,7 +216,7 @@ public abstract class AbstractDeckServer implements DeckServer {
     public LeaseSnapshot evictLease(final LeaseId leaseId) {
         synchronized (lock) {
             final var leaseRecord = leaseRecord(leaseId);
-            leaseRecord.end(LeaseState.EVICTED);
+            leaseRecord.end(EVICTED);
             return leaseRecord.snapshot();
         }
     }

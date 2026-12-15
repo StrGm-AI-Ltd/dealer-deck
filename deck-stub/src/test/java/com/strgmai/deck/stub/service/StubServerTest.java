@@ -1,5 +1,11 @@
 package com.strgmai.deck.stub.service;
 
+import static com.strgmai.deck.api.model.Implementation.STUB;
+import static com.strgmai.deck.api.model.LeaseState.READY;
+import static com.strgmai.deck.api.model.Readiness.LOADED;
+import static com.strgmai.deck.api.model.Readiness.UNLOADED;
+import static com.strgmai.deck.api.model.WorkerState.IDLE;
+import static com.strgmai.deck.api.model.WorkerState.LEASED;
 import static java.lang.Math.round;
 import static java.lang.Thread.currentThread;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -11,9 +17,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.strgmai.deck.api.model.Implementation;
 import com.strgmai.deck.api.model.LeaseState;
-import com.strgmai.deck.api.model.Readiness;
 import com.strgmai.deck.api.model.WorkerState;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseConflictException;
@@ -146,19 +150,19 @@ class StubServerTest {
     void theProfilesShareWorkersSoALeaseOnOneReducesTheOthers() {
         final var profiles = server.modelProfiles();
         assertThat(profiles.serverName()).isEqualTo(new ServerName("stub"));
-        assertThat(profiles.implementation()).isEqualTo(Implementation.STUB);
+        assertThat(profiles.implementation()).isEqualTo(STUB);
         // by name, as the database lists them
         assertThat(profiles.profiles()).extracting(OfferedProfile::id).containsExactly(LARGE, SMALL_A, SMALL_B);
         final var smallA = offeredProfile(server, SMALL_A);
         assertThat(smallA.leaseReductions()).containsExactly(new LeaseReduction(LARGE, 1));
-        assertThat(smallA.readiness()).isEqualTo(Readiness.LOADED);
+        assertThat(smallA.readiness()).isEqualTo(LOADED);
         assertThat(smallA.quantization()).isEqualTo(new Quantization("q4_k_m", 4.0));
         assertThat(smallA.prices().inputPerMTok()).isZero();
         assertThat(smallA.maxLeases()).isEqualTo(1);
         assertThat(smallA.loadingTimeMs()).isEqualTo(3000);
         final var large = offeredProfile(server, LARGE);
         assertThat(large.leaseReductions()).containsExactly(new LeaseReduction(SMALL_A, 1), new LeaseReduction(SMALL_B, 1));
-        assertThat(large.readiness()).isEqualTo(Readiness.UNLOADED);
+        assertThat(large.readiness()).isEqualTo(UNLOADED);
         assertThat(large.contextWindow()).isEqualTo(131072);
     }
 
@@ -185,7 +189,7 @@ class StubServerTest {
         final var stub = stubOffering(List.of(largeWithoutLoad));
         assertThat(offeredProfile(stub, LARGE).loadingTimeMs()).isNull();
         final var leaseId = stub.acquireLease(LARGE, new SessionRef("agent-a/s-1")).lease().id();
-        await().until(() -> stub.lease(leaseId).state() == LeaseState.READY);
+        await().until(() -> stub.lease(leaseId).state() == READY);
         assertThat(pauses).containsExactly(0L);
     }
 
@@ -214,9 +218,9 @@ class StubServerTest {
     @Test
     void aLeaseOnALoadedProfileIsReadyAndTakesItsWorker() {
         final var leaseId = lease(SMALL_A, "agent-a/s-1");
-        assertThat(server.lease(leaseId).state()).isEqualTo(LeaseState.READY);
+        assertThat(server.lease(leaseId).state()).isEqualTo(READY);
         assertThat(offeredProfile(server, SMALL_A).activeLeases()).isEqualTo(1);
-        assertThat(server.state().workers()).containsExactly(new Worker("w1", "small-a", WorkerState.LEASED), new Worker("w2", "small-b", WorkerState.IDLE));
+        assertThat(server.state().workers()).containsExactly(new Worker("w1", "small-a", LEASED), new Worker("w2", "small-b", IDLE));
         assertThat(server.state().spendUsd()).isZero();
     }
 
@@ -242,7 +246,7 @@ class StubServerTest {
         assertThat(server.state().workers())
                 .filteredOn(worker -> worker.id().equals("w1"))
                 .extracting(Worker::state)
-                .containsExactly(WorkerState.LEASED);
+                .containsExactly(LEASED);
     }
 
     @Test
@@ -266,10 +270,10 @@ class StubServerTest {
         assertThat(gatedStub.state().workers()).extracting(Worker::state).containsOnly(WorkerState.LOADING);
         assertThat(gatedStub.state().workers()).extracting(Worker::loadedProfile).containsOnly("loading large");
         loadGate.countDown();
-        await().atMost(Duration.ofSeconds(2)).untilAsserted(() -> assertThat(gatedStub.lease(leaseId).state()).isEqualTo(LeaseState.READY));
-        assertThat(gatedStub.state().workers()).containsExactly(new Worker("w1", "large", WorkerState.LEASED), new Worker("w2", "large", WorkerState.LEASED));
+        await().atMost(Duration.ofSeconds(2)).untilAsserted(() -> assertThat(gatedStub.lease(leaseId).state()).isEqualTo(READY));
+        assertThat(gatedStub.state().workers()).containsExactly(new Worker("w1", "large", LEASED), new Worker("w2", "large", LEASED));
         assertThat(gatedStub.modelProfiles().profiles()).extracting(OfferedProfile::id, OfferedProfile::readiness)
-                .containsExactly(tuple(LARGE, Readiness.LOADED), tuple(SMALL_A, Readiness.UNLOADED), tuple(SMALL_B, Readiness.UNLOADED));
+                .containsExactly(tuple(LARGE, LOADED), tuple(SMALL_A, UNLOADED), tuple(SMALL_B, UNLOADED));
         assertThat(pauses).contains(LARGE_LOAD_MILLIS);
     }
 

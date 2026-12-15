@@ -1,6 +1,8 @@
 package com.strgmai.dealer;
 
-import com.strgmai.dealer.api.model.ServerType;
+import static com.strgmai.dealer.api.model.ServerType.EXTERNAL;
+import static com.strgmai.dealer.api.model.ServerType.LOCAL;
+
 import com.strgmai.dealer.config.DealerProperties.ClientConfig;
 import com.strgmai.dealer.config.DealerProperties.DeckServerConfig;
 import com.strgmai.dealer.model.DeckServerRef;
@@ -19,8 +21,8 @@ public final class DealerFixtures {
     public static final ClientConfig AGENT_A = new ClientConfig(new ClientName("agent-a"), "key-agent-a", new Priority(50), true);
     public static final ClientConfig AGENT_B = new ClientConfig(new ClientName("agent-b"), "key-agent-b", new Priority(50), false);
     public static final ClientConfig VIP = new ClientConfig(new ClientName("vip"), "key-vip", new Priority(80), false);
-    public static final DeckServerRef STUB = new DeckServerRef(new DeckServerConfig(new ServerName("stub"), "http://stub", ServerType.LOCAL, "deck-key", null));
-    public static final DeckServerRef NEBIUS = new DeckServerRef(new DeckServerConfig(new ServerName("nebius"), "http://nebius", ServerType.EXTERNAL,
+    public static final DeckServerRef STUB = new DeckServerRef(new DeckServerConfig(new ServerName("stub"), "http://stub", LOCAL, "deck-key", null));
+    public static final DeckServerRef NEBIUS = new DeckServerRef(new DeckServerConfig(new ServerName("nebius"), "http://nebius", EXTERNAL,
             "deck-key", "NEBIUS_API_KEY"));
     public static final TokenPrices PRICES = new TokenPrices(1.0, 0.5, 2.0);
     public static final ModelProfileRef SMALL_A = new ModelProfileRef(STUB, new DeckProfile(new ModelProfileId("small-a"), new ModelName("stub/small-a"),

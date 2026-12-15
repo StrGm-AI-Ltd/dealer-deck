@@ -2,11 +2,12 @@ package com.strgmai.worker.process;
 
 import static com.strgmai.worker.WorkerFixtures.QWEN_35B;
 import static com.strgmai.worker.WorkerFixtures.QWEN_8B;
+import static com.strgmai.worker.api.model.InstanceRole.HELPER;
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.worker.WorkerFixtures;
-import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.model.HelperRef;
 import com.strgmai.worker.model.InstanceRequest;
 import java.nio.file.Path;
@@ -20,7 +21,7 @@ class LlamaCppCommandsTest {
 
     @Test
     void aModelOnOneWorkerIsALlamaServerWithItsContextAndTheInferenceKey() {
-        final var request = new InstanceRequest(InstanceRole.MAIN, QWEN_8B, 32768, 1.0, List.of());
+        final var request = new InstanceRequest(MAIN, QWEN_8B, 32768, 1.0, List.of());
 
         assertThat(LlamaCppCommands.command(WorkerFixtures.properties(DIRECTORY), request, 8100)).containsExactly(
                 "setsid", "/opt/llama/llama-server", "-m", "/models/qwen3-8b.gguf", "-c", "32768", "--host", "192.0.2.11", "--port", "8100",
@@ -29,7 +30,7 @@ class LlamaCppCommandsTest {
 
     @Test
     void aSplitModelsMainPartNamesItsHelpersButNeverTheShares() {
-        final var request = new InstanceRequest(InstanceRole.MAIN, QWEN_35B, 65536, 0.55,
+        final var request = new InstanceRequest(MAIN, QWEN_35B, 65536, 0.55,
                 List.of(new HelperRef(new InferenceServerAddress("10.0.0.2:50052"), 0.25), new HelperRef(new InferenceServerAddress("10.0.0.3:50052"), 0.2)));
 
         final var command = LlamaCppCommands.command(WorkerFixtures.properties(DIRECTORY), request, 8101);
@@ -41,7 +42,7 @@ class LlamaCppCommandsTest {
 
     @Test
     void aHelperIsAnRpcServerOnTheLink() {
-        final var request = new InstanceRequest(InstanceRole.HELPER, QWEN_35B, null, 0.45, List.of());
+        final var request = new InstanceRequest(HELPER, QWEN_35B, null, 0.45, List.of());
 
         assertThat(LlamaCppCommands.command(WorkerFixtures.properties(DIRECTORY), request, 50052))
                 .containsExactly("setsid", "/opt/llama/rpc-server", "--host", "10.0.0.1", "--port", "50052", "--cache");

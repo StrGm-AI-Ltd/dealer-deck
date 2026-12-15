@@ -13,22 +13,24 @@ import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static com.strgmai.deck.api.model.Implementation.STUB;
+import static com.strgmai.deck.api.model.LeaseState.LOADING;
+import static com.strgmai.deck.api.model.LeaseState.READY;
+import static com.strgmai.deck.api.model.Readiness.LOADED;
+import static com.strgmai.deck.api.model.WorkerState.LEASED;
+import static com.strgmai.deck.client.model.DeckChatEvent.Kind.CHUNK;
+import static com.strgmai.deck.client.model.DeckChatEvent.Kind.DONE;
 import static java.lang.System.nanoTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.strgmai.api.contract.ApiContract;
-import com.strgmai.deck.api.model.Implementation;
-import com.strgmai.deck.api.model.LeaseState;
-import com.strgmai.deck.api.model.Readiness;
-import com.strgmai.deck.api.model.WorkerState;
 import com.strgmai.deck.client.config.DeckEndpoint;
 import com.strgmai.deck.client.config.DeckTimeouts;
 import com.strgmai.deck.client.exception.DeckConnectionException;
 import com.strgmai.deck.client.exception.DeckLeaseConflictException;
 import com.strgmai.deck.client.exception.DeckLeaseGoneException;
 import com.strgmai.deck.client.exception.DeckResponseException;
-import com.strgmai.deck.client.model.DeckChatEvent.Kind;
 import com.strgmai.deck.client.model.DeckLease;
 import com.strgmai.deck.client.model.DeckProfile;
 import com.strgmai.deck.client.model.DeckProfileState;
@@ -121,7 +123,7 @@ class DeckClientTest {
         DECK.stubFor(post("/leases").willReturn(aResponse().withStatus(201).withHeader("Content-Type", "application/json")
                 .withHeader("Location", "/leases/lease-1").withBody(LEASE)));
         assertThat(deckClient.acquireLease(new ModelProfileId("nebius/large"), new SessionRef("agent-a/s-1")))
-                .isEqualTo(new DeckLease(LEASE_ID, LeaseState.READY, Instant.ofEpochMilli(1795545074000L)));
+                .isEqualTo(new DeckLease(LEASE_ID, READY, Instant.ofEpochMilli(1795545074000L)));
         DECK.verify(postRequestedFor(urlEqualTo("/leases"))
                 .withRequestBody(equalToJson("{\"profileId\": \"nebius/large\", \"sessionRef\": \"agent-a/s-1\"}")));
     }
@@ -248,7 +250,7 @@ class DeckClientTest {
         DECK.stubFor(get("/leases/lease-1").willReturn(okJson(LEASE.replace("\"ready\"", "\"loading\"").replace("\"readyAtMs\": 1795545074000", "\"readyAtMs\": null"))));
         DECK.stubFor(delete("/leases/lease-1").willReturn(aResponse().withStatus(204)));
         DECK.stubFor(post("/leases/lease-1/evict").willReturn(okJson(LEASE.replace("\"ready\"", "\"evicted\""))));
-        assertThat(deckClient.lease(LEASE_ID)).isEqualTo(new DeckLease(LEASE_ID, LeaseState.LOADING, null));
+        assertThat(deckClient.lease(LEASE_ID)).isEqualTo(new DeckLease(LEASE_ID, LOADING, null));
         deckClient.releaseLease(LEASE_ID);
         deckClient.evictLease(LEASE_ID);
         DECK.verify(deleteRequestedFor(urlEqualTo("/leases/lease-1")));
@@ -266,10 +268,10 @@ class DeckClientTest {
                                "prices": {"inputPerMTok": 0, "cachedInputPerMTok": 0, "outputPerMTok": 0},
                                "limitations": {"leaseReductions": [{"profileId": "large", "leases": 1}]}}]}""")));
         final var state = deckClient.state();
-        assertThat(state.implementation()).isEqualTo(Implementation.STUB);
+        assertThat(state.implementation()).isEqualTo(STUB);
         assertThat(state.spendUsd()).isEqualTo(0.25);
-        assertThat(state.workers()).containsExactly(new DeckWorker("w1", "small-a", WorkerState.LEASED));
-        assertThat(state.profiles()).containsExactly(new DeckProfileState(new ModelProfileId("small-a"), 32768, Readiness.LOADED, Duration.ofSeconds(3), 1, 2,
+        assertThat(state.workers()).containsExactly(new DeckWorker("w1", "small-a", LEASED));
+        assertThat(state.profiles()).containsExactly(new DeckProfileState(new ModelProfileId("small-a"), 32768, LOADED, Duration.ofSeconds(3), 1, 2,
                 List.of(new Reduction(new ModelProfileId("large"), 1))));
     }
 
@@ -284,7 +286,7 @@ class DeckClientTest {
         assertThat(state.provider()).isEqualTo("nebius");
         assertThat(state.spendUsd()).isZero();
         assertThat(state.workers()).isEmpty();
-        assertThat(state.profiles()).containsExactly(new DeckProfileState(new ModelProfileId("nebius/large"), 32768, Readiness.LOADED, null, 0, null, List.of()));
+        assertThat(state.profiles()).containsExactly(new DeckProfileState(new ModelProfileId("nebius/large"), 32768, LOADED, null, 0, null, List.of()));
     }
 
     @Test
@@ -295,10 +297,10 @@ class DeckClientTest {
         try (var events = deckClient.openChatStream(LEASE_ID, new ModelName("Qwen3-235B"), chatRequest)) {
             final var first = events.nextEvent();
             assertThat(first).isNotNull();
-            assertThat(first.kind()).isEqualTo(Kind.CHUNK);
+            assertThat(first.kind()).isEqualTo(CHUNK);
             final var done = events.nextEvent();
             assertThat(done).isNotNull();
-            assertThat(done.kind()).isEqualTo(Kind.DONE);
+            assertThat(done.kind()).isEqualTo(DONE);
             assertThat(events.nextEvent()).isNull();
         }
         DECK.verify(postRequestedFor(urlEqualTo("/v1/chat/completions"))

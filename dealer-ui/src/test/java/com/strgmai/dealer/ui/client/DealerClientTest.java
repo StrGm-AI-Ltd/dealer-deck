@@ -7,13 +7,14 @@ import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static com.strgmai.dealer.api.model.ServerType.LOCAL;
+import static com.strgmai.dealer.api.model.SessionLeaseState.NONE;
+import static com.strgmai.dealer.api.model.SessionLeaseState.READY;
 import static java.lang.System.nanoTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.strgmai.api.contract.ApiContract;
-import com.strgmai.dealer.api.model.ServerType;
-import com.strgmai.dealer.api.model.SessionLeaseState;
 import com.strgmai.dealer.ui.config.UiProperties;
 import com.strgmai.dealer.ui.config.UiProperties.Endpoint;
 import com.strgmai.dealer.ui.model.ConfiguredClient;
@@ -111,9 +112,9 @@ class DealerClientTest {
         DEALER.stubFor(get("/metrics/state").willReturn(okJson(STATE)));
         final var dealerSnapshot = new DealerClient(properties(DEALER.baseUrl(), List.of())).state();
         assertThat(dealerSnapshot.sessions()).containsExactly(
-                new SessionSnapshot(new ClientName("agent-a"), new SessionId("s-1"), new ModelName("small-a"), new ServerName("stub"), ServerType.LOCAL,
-                        new ModelProfileId("small-a"), SessionLeaseState.READY, Duration.ofMillis(4200), Duration.ofMillis(300), 3, 120, 40, 60, 0.00042),
-                new SessionSnapshot(new ClientName("agent-b"), new SessionId("s-2"), null, null, null, null, SessionLeaseState.NONE, null,
+                new SessionSnapshot(new ClientName("agent-a"), new SessionId("s-1"), new ModelName("small-a"), new ServerName("stub"), LOCAL,
+                        new ModelProfileId("small-a"), READY, Duration.ofMillis(4200), Duration.ofMillis(300), 3, 120, 40, 60, 0.00042),
+                new SessionSnapshot(new ClientName("agent-b"), new SessionId("s-2"), null, null, null, null, NONE, null,
                         Duration.ofMillis(1500), 1, 0, 0, 0, 0));
         assertThat(dealerSnapshot.queue()).containsExactly(new LeaseRequestSnapshot(new ClientName("agent-b"), new SessionId("s-2"), new ModelName("large"),
                 new Priority(50), new Priority(70), Duration.ofMillis(1500), "stub/large"));

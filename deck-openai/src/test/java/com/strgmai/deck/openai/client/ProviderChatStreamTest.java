@@ -1,10 +1,12 @@
 package com.strgmai.deck.openai.client;
 
+import static com.strgmai.deck.openai.model.ProviderChatEvent.Kind.CHUNK;
+import static com.strgmai.deck.openai.model.ProviderChatEvent.Kind.DONE;
+import static com.strgmai.deck.openai.model.ProviderChatEvent.Kind.ERROR;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.strgmai.deck.exception.ProviderStreamFailedException;
-import com.strgmai.deck.openai.model.ProviderChatEvent.Kind;
 import com.strgmai.deck.openai.model.ProviderUsage;
 import java.io.IOException;
 import org.junit.jupiter.api.Test;
@@ -21,7 +23,7 @@ class ProviderChatStreamTest {
                 + "data: [DONE]\n\n")) {
             final var content = stream.nextEvent();
             assertThat(content).isNotNull();
-            assertThat(content.kind()).isEqualTo(Kind.CHUNK);
+            assertThat(content.kind()).isEqualTo(CHUNK);
             assertThat(content.contentChars()).isEqualTo(6);
             assertThat(content.usage()).isNull();
             assertThat(content.text()).isEqualTo("data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}},{\"delta\":{\"content\":\"!\"}}]}\n\n");
@@ -30,7 +32,7 @@ class ProviderChatStreamTest {
             assertThat(usage.usage()).isEqualTo(new ProviderUsage(12, 4, 3));
             final var done = stream.nextEvent();
             assertThat(done).isNotNull();
-            assertThat(done.kind()).isEqualTo(Kind.DONE);
+            assertThat(done.kind()).isEqualTo(DONE);
             assertThat(done.text()).isEqualTo("data: [DONE]\n\n");
             assertThat(stream.nextEvent()).isNull();
         }
@@ -67,7 +69,7 @@ class ProviderChatStreamTest {
         try (var stream = ProviderChatStreams.of("data: {\"error\":{\"message\":\"overloaded\",\"type\":\"server_error\"}}\n\n")) {
             final var event = stream.nextEvent();
             assertThat(event).isNotNull();
-            assertThat(event.kind()).isEqualTo(Kind.ERROR);
+            assertThat(event.kind()).isEqualTo(ERROR);
         }
     }
 
@@ -76,10 +78,10 @@ class ProviderChatStreamTest {
         try (var stream = ProviderChatStreams.of(": keep-alive\n\ndata: hello\n\n")) {
             final var comment = stream.nextEvent();
             assertThat(comment).isNotNull();
-            assertThat(comment.kind()).isEqualTo(Kind.CHUNK);
+            assertThat(comment.kind()).isEqualTo(CHUNK);
             final var notJson = stream.nextEvent();
             assertThat(notJson).isNotNull();
-            assertThat(notJson.kind()).isEqualTo(Kind.CHUNK);
+            assertThat(notJson.kind()).isEqualTo(CHUNK);
             assertThat(notJson.contentChars()).isZero();
         }
     }

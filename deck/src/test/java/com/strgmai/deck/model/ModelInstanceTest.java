@@ -1,6 +1,7 @@
 package com.strgmai.deck.model;
 
 import static com.strgmai.deck.TestMemory.gib;
+import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -45,7 +46,7 @@ class ModelInstanceTest {
         return new ModelInstance(
                 new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10")),
                 new ModelProfileId("boards/qwen4-35b-a3b"),
-                ModelInstanceState.PLANNED,
+                PLANNED,
                 null,
                 Instant.parse("2026-12-11T12:00:00Z"),
                 null,

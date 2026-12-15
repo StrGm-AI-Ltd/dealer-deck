@@ -12,10 +12,13 @@ import static com.github.tomakehurst.wiremock.client.WireMock.serverError;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
+import static com.strgmai.dealer.api.model.ServerType.EXTERNAL;
+import static com.strgmai.dealer.api.model.ServerType.LOCAL;
+import static com.strgmai.deck.api.model.LeaseState.READY;
+import static java.lang.System.getenv;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.strgmai.dealer.api.model.ServerType;
 import com.strgmai.dealer.config.DealerProperties;
 import com.strgmai.dealer.config.DealerProperties.DeckServerConfig;
 import com.strgmai.dealer.config.DealerProperties.Timeouts;
@@ -25,7 +28,6 @@ import com.strgmai.dealer.exception.DeckUnreachableException;
 import com.strgmai.dealer.exception.LeaseBlockedException;
 import com.strgmai.dealer.exception.LeaseLostException;
 import com.strgmai.dealer.model.ModelProfileRef;
-import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.client.exception.DeckConnectionException;
 import com.strgmai.deck.client.exception.DeckLeaseGoneException;
 import com.strgmai.deck.client.exception.DeckResponseException;
@@ -67,8 +69,8 @@ class DeckRegistryTest {
 
     private DeckRegistry registry(final @Nullable String providerCredentialEnv) {
         final var servers = List.of(
-                new DeckServerConfig(new ServerName("stub"), DECK.baseUrl(), ServerType.LOCAL, "deck-key", providerCredentialEnv),
-                new DeckServerConfig(new ServerName("gone"), "http://127.0.0.1:1", ServerType.EXTERNAL, "deck-key", null));
+                new DeckServerConfig(new ServerName("stub"), DECK.baseUrl(), LOCAL, "deck-key", providerCredentialEnv),
+                new DeckServerConfig(new ServerName("gone"), "http://127.0.0.1:1", EXTERNAL, "deck-key", null));
         return new DeckRegistry(new DealerProperties("metrics-key", new Timers(10, 10, 5, 5, 500, 1000, 5), new Timeouts(1, 2, 1, 1), 10, List.of(), servers), JSON);
     }
 
@@ -135,7 +137,7 @@ class DeckRegistryTest {
         DECK.stubFor(post("/leases/lease-1/evict").willReturn(okJson(LEASE.replace("\"ready\"", "\"evicted\""))));
         final var registry = registry(null);
         final var profileRef = smallA(registry);
-        assertThat(registry.acquireLease(profileRef, SESSION_REF).state()).isEqualTo(LeaseState.READY);
+        assertThat(registry.acquireLease(profileRef, SESSION_REF).state()).isEqualTo(READY);
         assertThat(registry.lease(profileRef.serverRef(), new LeaseId("lease-1")).id()).isEqualTo(new LeaseId("lease-1"));
         registry.releaseLease(profileRef.serverRef(), new LeaseId("lease-1"));
         registry.evictLease(profileRef.serverRef(), new LeaseId("lease-1"));
@@ -236,7 +238,7 @@ class DeckRegistryTest {
             assertThat(events.nextEvent()).isNotNull();
         }
         DECK.verify(postRequestedFor(urlEqualTo("/v1/chat/completions"))
-                .withHeader("X-Provider-Authorization", equalTo("Bearer " + System.getenv("HOME"))));
+                .withHeader("X-Provider-Authorization", equalTo("Bearer " + getenv("HOME"))));
     }
 
     /** DECK refusing a chat because its lease is gone is a lost lease (#118), with the client's exception as its cause. */
