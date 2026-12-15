@@ -6,6 +6,8 @@ import static com.strgmai.worker.api.model.InstanceState.RUNNING;
 import static com.strgmai.worker.api.model.InstanceState.STARTING;
 import static com.strgmai.worker.api.model.InstanceState.STOPPING;
 import static java.lang.Math.max;
+import static java.lang.Thread.currentThread;
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.Objects.requireNonNull;
 
 import com.strgmai.deck.local.client.model.InferenceServer;
@@ -24,6 +26,7 @@ import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceState;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -33,6 +36,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.Nullable;
@@ -46,6 +50,8 @@ import org.jspecify.annotations.Nullable;
 final class FakeWorkerPrograms implements WorkerPrograms {
     static final Instant CREATED_AT = Instant.parse("2026-12-12T12:00:00Z");
     private static final int FIRST_PORT = 20000;
+    /** The most a held status reply waits for the test, so a test that forgets to release it fails rather than hangs. */
+    private static final Duration STATUS_HOLD_LIMIT = Duration.ofSeconds(10);
     /** The client's failure behind a simulated one. */
     private static final Exception SIMULATED_FAULT = new IllegalStateException("simulated");
     /** What a worker reports free unless a test says otherwise: more than any board has, so the plan decides. */
@@ -99,6 +105,8 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Map<WorkerId, SimulatedMemory> simulatedMemory = new ConcurrentHashMap<>();
     private final Set<WorkerId> withoutStatus = ConcurrentHashMap.newKeySet();
     private final Map<WorkerId, AtomicInteger> statusReadsLeft = new ConcurrentHashMap<>();
+    /** Open unless a test holds the workers' status replies back. */
+    private volatile CountDownLatch statusHold = new CountDownLatch(0);
 
     /** A worker's memory, simulated: every server takes {@code perServer} once running or stopping, half while starting. */
     private record SimulatedMemory(long totalBytes, long perServerBytes) {
@@ -232,7 +240,24 @@ final class FakeWorkerPrograms implements WorkerPrograms {
      * it isn't a question about a server, so it doesn't move a stopping server along.
      */
     @Override
-    public synchronized FreeMemoryBytes freeMemory(final Worker worker) {
+    public FreeMemoryBytes freeMemory(final Worker worker) {
+        awaitStatusRelease();
+        return currentFreeMemory(worker);
+    }
+
+    /** Waits, outside the fake's lock, until a test that held the workers' status replies releases them. */
+    private void awaitStatusRelease() {
+        try {
+            if (!statusHold.await(STATUS_HOLD_LIMIT.toMillis(), MILLISECONDS)) {
+                throw new IllegalStateException("The test never released the workers' status replies");
+            }
+        } catch (InterruptedException exception) {
+            currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while the workers' status replies were held", exception);
+        }
+    }
+
+    private synchronized FreeMemoryBytes currentFreeMemory(final Worker worker) {
         if (unreachable.contains(worker.id())) {
             throw new WorkerUnreachableException(
                     worker.name(),
@@ -285,6 +310,15 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     void restoreStatus(final WorkerId workerId) {
         withoutStatus.remove(workerId);
+    }
+
+    /** Every worker holds back its status replies until {@link #releaseStatusReplies()}: the readings stay as they were. */
+    void holdStatusReplies() {
+        statusHold = new CountDownLatch(1);
+    }
+
+    void releaseStatusReplies() {
+        statusHold.countDown();
     }
 
     /** {@code worker} gives its status {@code reads} more times, then its status fails. */

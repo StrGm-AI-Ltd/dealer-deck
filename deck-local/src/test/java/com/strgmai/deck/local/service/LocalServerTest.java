@@ -364,11 +364,13 @@ class LocalServerTest {
         workers.simulateMemory(BOARD_1, gib(20), gib(6));
         server.reconcile();
         workers.simulateMemory(BOARD_1, gib(10), gib(6));
-        workers.pollsToLoad = 20;
+        // both leases are placed by the reading of 20 GiB before either start reads the board afresh
+        workers.holdStatusReplies();
         final var first = server.acquireLease(SMALL, SESSION_A).lease();
         final var waiting = server.acquireLease(SMALL, SESSION_B).lease();
 
         server.releaseLease(waiting.id());
+        workers.releaseStatusReplies();
 
         awaitReady(first.id());
         await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut())
@@ -453,9 +455,12 @@ class LocalServerTest {
         server.reconcile();
         workers.simulateMemory(BOARD_1, gib(10), gib(6));
         workers.pollsToLoad = 5;
+        // both leases are placed by the reading of 20 GiB before either start reads the board afresh
+        workers.holdStatusReplies();
 
         final var first = server.acquireLease(SMALL, SESSION_A).lease();
         final var second = server.acquireLease(SMALL, SESSION_B).lease();
+        workers.releaseStatusReplies();
 
         awaitReady(first.id());
         awaitState(second.id(), EVICTED);
