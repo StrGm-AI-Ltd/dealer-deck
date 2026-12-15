@@ -225,6 +225,20 @@ class AbstractDeckServerTest {
         assertThat(upstream.closed).isTrue();
     }
 
+    /**
+     * #428: a usage report is the completion's total so far, so a server that reports it on every chunk, as Nebius does,
+     * counts once: its last report.
+     */
+    @Test
+    void aCompletionWhoseEveryChunkReportsUsageCountsItsLastReportOnce() throws IOException {
+        final var helloSoFar = new UpstreamChatEvent("data: hello\n\n", CHUNK, new Usage(100, 20, 1), 5);
+        final var moreSoFar = new UpstreamChatEvent("data: more\n\n", CHUNK, new Usage(100, 20, 2), 4);
+
+        relay(FakeUpstream.sending(helloSoFar, moreSoFar, USAGE, FINISHED));
+
+        assertThat(usage()).isEqualTo(new TokenUsage(100, 20, 50, false));
+    }
+
     /** A server that reports no usage gets an estimate: the prompt's characters, and the completion's. */
     @Test
     void aCompletionWithoutUsageIsEstimatedFromItsCharacters() throws IOException {

@@ -141,9 +141,10 @@ public abstract class AbstractDeckServer implements DeckServer {
 
     /**
      * Relays the completion streaming from the server behind DECK as lease {@code leaseRecord}'s chat, whatever API the
-     * server speaks (D405): each event as its adapter hands it over, with the tokens it reports added to the lease's
-     * usage, or an estimate from the characters when it reports none. {@code serverLabel} names the server in errors,
-     * e.g. "Provider nebius".
+     * server speaks (D405): each event as its adapter hands it over. When the stream ends, the completion's usage is
+     * added to the lease once: the last the server reported, since a usage report is the completion's total so far and
+     * a server may report it on every chunk (#428), or an estimate from the characters when it reported none.
+     * {@code serverLabel} names the server in errors, e.g. "Provider nebius".
      * <ul>
      * <li>The adapter has already turned a server that refuses the chat into a {@link UpstreamRefusedException}, and one
      * that can't be reached into a {@link UpstreamUnreachableException}, when it opened {@code upstreamChatStream}.</li>
@@ -160,17 +161,15 @@ public abstract class AbstractDeckServer implements DeckServer {
     ) {
         final var promptTokens = TokenEstimates.fromChars(chatRequest.promptChars());
         return out -> {
-            boolean sawUsage = false;
+            UpstreamChatEvent.@Nullable Usage reportedUsage = null;
             long completionChars = 0;
             boolean sentEvent = false;
             boolean completionEnded = false;
             try (upstreamChatStream) {
                 UpstreamChatEvent event;
                 while ((event = upstreamChatStream.nextEvent()) != null) {
-                    final var usage = event.usage();
-                    if (usage != null) {
-                        sawUsage = true;
-                        addUsage(leaseRecord, usage.promptTokens(), usage.cachedTokens(), usage.completionTokens(), false);
+                    if (event.usage() != null) {
+                        reportedUsage = event.usage();
                     }
                     completionChars += event.contentChars();
                     out.write(event.text().getBytes(UTF_8));
@@ -199,7 +198,15 @@ public abstract class AbstractDeckServer implements DeckServer {
             } finally {
                 // no flush here: each event is flushed as it's written, and a flush with nothing sent would commit an
                 // empty 200 before a failure's 502 could replace it
-                if (!sawUsage) {
+                if (reportedUsage != null) {
+                    addUsage(
+                            leaseRecord,
+                            reportedUsage.promptTokens(),
+                            reportedUsage.cachedTokens(),
+                            reportedUsage.completionTokens(),
+                            false
+                    );
+                } else {
                     addUsage(leaseRecord, promptTokens, 0, TokenEstimates.fromChars(completionChars), true);
                 }
             }
