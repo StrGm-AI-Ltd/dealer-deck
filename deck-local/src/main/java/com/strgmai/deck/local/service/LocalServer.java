@@ -399,8 +399,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
             final ModelProfile profile
     ) {
         final var worker = placement.worker();
-        final var turn = startTurns.awaitTurn(worker.id());
-        try {
+        try (var turn = startTurns.awaitTurn(worker.id())) {
             final var shortfall = realMemoryShortfall(worker, instance, placement.victims());
             if (shortfall.isPresent()) {
                 return shortfall;
@@ -414,8 +413,6 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
             }
             recordAndStart(instance, worker, profile);
             return Optional.empty();
-        } finally {
-            turn.close();
         }
     }
 
