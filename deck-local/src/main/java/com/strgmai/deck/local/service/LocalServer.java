@@ -389,9 +389,10 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     }
 
     /**
-     * In its worker's turn (D411): checks the worker's real free memory, crediting what stopping the placement's victims
-     * will free, makes room, checks again, then records the instance and starts it. Returns why the worker can't take
-     * it, before anything is recorded or started there, if it can't.
+     * In its worker's turn (D411), held until the instance runs or the start fails: checks the worker's real free memory,
+     * crediting what stopping the placement's victims will free, makes room, checks again, then records the instance,
+     * starts it, and waits for it to run. Returns why the worker can't take it, before anything is recorded or started
+     * there, if it can't.
      */
     private Optional<String> startInTurn(
             final LiveModelInstance instance,
@@ -399,7 +400,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
             final ModelProfile profile
     ) {
         final var worker = placement.worker();
-        try (var turn = startTurns.awaitTurn(worker.id())) {
+        return startTurns.runInTurn(worker.id(), () -> {
             final var shortfall = realMemoryShortfall(worker, instance, placement.victims());
             if (shortfall.isPresent()) {
                 return shortfall;
@@ -413,7 +414,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
             }
             recordAndStart(instance, worker, profile);
             return Optional.empty();
-        }
+        });
     }
 
     /** Records the new instance, and starts it on {@code worker}, then waits for it to run. */
