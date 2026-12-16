@@ -1,4 +1,8 @@
-/** The LOCAL server: placing instances on its workers, starting and stopping them, and reconciling with the boards. */
+/**
+ * The LOCAL server: placing instances on its workers, starting and stopping them, and reconciling with the boards. It
+ * reaches the boards through its ports, {@link com.strgmai.deck.local.service.WorkerPrograms} and
+ * {@link com.strgmai.deck.local.service.InferenceServerChats}, whose adapters are in the client package.
+ */
 @NullMarked
 package com.strgmai.deck.local.service;
 

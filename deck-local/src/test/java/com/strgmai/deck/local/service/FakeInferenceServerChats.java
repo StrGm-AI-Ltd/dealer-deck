@@ -2,7 +2,6 @@ package com.strgmai.deck.local.service;
 
 import com.strgmai.deck.upstream.client.OpenAiCompatibleChatStream;
 import com.strgmai.deck.service.UpstreamChatStream;
-import com.strgmai.deck.local.client.InferenceServerChats;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.WorkerName;
 import com.strgmai.openai.client.OpenAiChatStreams;

@@ -1,6 +1,6 @@
 package com.strgmai.deck.local.client;
 
-import static com.strgmai.deck.local.client.InferenceServerChats.inferenceServerLabel;
+import static com.strgmai.deck.local.service.InferenceServerChats.inferenceServerLabel;
 import static com.strgmai.util.AuthorizationHeaders.forApiKey;
 
 import com.strgmai.deck.local.config.LocalProperties;
