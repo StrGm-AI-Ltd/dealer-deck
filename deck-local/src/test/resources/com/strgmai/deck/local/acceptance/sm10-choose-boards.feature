@@ -1,0 +1,30 @@
+# SM10 (#151), its acceptance test (#329): what #171's first part delivers of it. A model split across boards comes
+# with its second part.
+@two-boards
+Feature: SM10. Have DECK choose which boards run a model
+  As a server manager, I want to have DECK choose which boards run a model, several on one board or one across several,
+  so that I only need to say how much memory it needs.
+
+  DECK spreads a model's instances over its boards, so that two models rarely share a board's GPU, and puts several on
+  one board when only that board has room. Before it starts anything on a board, it checks the board's real free memory
+  as well as its own records.
+
+  Background:
+    Given the LOCAL DECK server has workers "board-1" and "board-2", each with 14 GiB, which run llama.cpp
+    And it offers profile "boards/qwen3-8b", which needs 6 GiB on llama.cpp
+
+  Scenario: Instances are spread over the boards
+    When two sessions take leases on "boards/qwen3-8b"
+    Then both leases are ready, with an instance on "board-1" and one on "board-2"
+
+  Scenario: Several instances share a board when only it has room
+    Given "board-2" reads no memory free
+    When two sessions take leases on "boards/qwen3-8b"
+    Then both leases are ready, with both instances on "board-1"
+
+  Scenario: A board fuller than DECK's records gets no instance it can't hold
+    Given "board-1" reads only 4 GiB free, although DECK's records give it room
+    When a session takes a lease on "boards/qwen3-8b"
+    Then DECK starts an instance of the model on "board-2"
+    And the lease is ready once the instance runs
+    And DECK starts nothing on "board-1"

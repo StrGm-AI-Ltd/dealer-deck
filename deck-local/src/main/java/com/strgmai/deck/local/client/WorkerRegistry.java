@@ -18,6 +18,7 @@ import com.strgmai.deck.local.exception.WorkerUnreachableException;
 import com.strgmai.deck.local.service.WorkerPrograms;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
+import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import java.io.IOException;
 import java.net.URI;
@@ -117,6 +118,20 @@ public class WorkerRegistry implements WorkerPrograms {
                     "Worker {} runs no inference server for instance {} any more",
                     worker.name(),
                     instanceId
+            );
+        }
+    }
+
+    @Override
+    public FreeMemoryBytes freeMemory(final Worker worker) {
+        try {
+            return call(worker, WorkerClient::workerResources).freeMemory();
+        } catch (UnknownInferenceServerException exception) {
+            // a 404 means an unknown instance only for a call that names one: here, the worker has no status
+            throw new WorkerUnavailableException(
+                    worker.name(),
+                    "its program has no status",
+                    exception
             );
         }
     }

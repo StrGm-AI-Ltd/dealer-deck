@@ -72,6 +72,10 @@ class DeckLocalIntegrationTest {
             """;
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().version(HTTP_1_1).build();
+    /** The board's status, as worker.yaml's example has it: about 14.6 GiB free, so the plan decides. */
+    private static final String STATUS = """
+            {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
+             "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}""";
     private static final String RUNNING = """
             {"id": "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10", "role": "main", "model": "qwen3-8b", "share": 1.0, "state": "running",
              "address": "192.0.2.11:20000", "failure": null, "createdAtMs": 1796774400000}""";
@@ -173,6 +177,7 @@ class DeckLocalIntegrationTest {
     @Test
     void aLeaseRunsItsModelOnTheBoardAndIsReadyOnceItHasLoaded() throws Exception {
         BOARD.stubFor(get("/instances").willReturn(okJson("{\"instances\": []}")));
+        BOARD.stubFor(get("/status").willReturn(okJson(STATUS)));
         localServer.reconcile();
         BOARD.stubFor(
                 put(urlPathMatching("/instances/[0-9a-f-]+"))
@@ -230,6 +235,7 @@ class DeckLocalIntegrationTest {
     void aChatGoesToTheLeasesInferenceServerAndItsFailuresMapToTheDocumentsStatuses()
             throws Exception {
         BOARD.stubFor(get("/instances").willReturn(okJson("{\"instances\": []}")));
+        BOARD.stubFor(get("/status").willReturn(okJson(STATUS)));
         localServer.reconcile();
         final var inferenceServerAddress = "localhost:" + INFERENCE_SERVER.getPort();
         final var running = RUNNING.replace("192.0.2.11:20000", inferenceServerAddress);

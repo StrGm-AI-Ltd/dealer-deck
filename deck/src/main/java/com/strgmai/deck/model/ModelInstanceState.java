@@ -25,6 +25,17 @@ public enum ModelInstanceState {
         };
     }
 
+    /**
+     * Whether an instance in this state is on its way to running, planned or starting: a worker's reading of its free
+     * memory may not count all the memory it will take yet.
+     */
+    public boolean isBeforeRunning() {
+        return switch (this) {
+            case PLANNED, STARTING -> true;
+            case RUNNING, STOPPING, STOPPED -> false;
+        };
+    }
+
     /** The states the domain model's state machine lets an instance in this state move to: a new state must say. */
     private Set<ModelInstanceState> nextStates() {
         return switch (this) {

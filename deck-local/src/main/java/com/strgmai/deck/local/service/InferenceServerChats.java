@@ -1,4 +1,4 @@
-package com.strgmai.deck.local.client;
+package com.strgmai.deck.local.service;
 
 import com.strgmai.deck.service.UpstreamChatStream;
 import com.strgmai.deck.model.ModelProfile;
@@ -8,7 +8,10 @@ import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
 import java.nio.file.Path;
 
-/** Chats with the inference servers on the LOCAL server's boards. */
+/**
+ * The LOCAL server's port to the inference servers on its boards: chats with them. Its adapter, for the chat API an
+ * engine's servers speak, is in the client package (D405).
+ */
 public interface InferenceServerChats {
     /**
      * How errors name the inference server on worker {@code workerName}, e.g. "Inference server on worker board-1". Never

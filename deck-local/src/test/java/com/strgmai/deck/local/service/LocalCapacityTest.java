@@ -22,6 +22,7 @@ import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
+import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
@@ -33,6 +34,8 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
@@ -53,11 +56,16 @@ class LocalCapacityTest {
     private static final ModelProfileId LARGE = new ModelProfileId("boards/qwen3.8-27b");
     private static final LocalProfileNeeds SIX_GIB = new LocalProfileNeeds(LLAMA_CPP, gib(6));
     private static final LocalProfileNeeds TEN_GIB = new LocalProfileNeeds(LLAMA_CPP, gib(10));
+    /** The session every lease here has, unless a test says otherwise. */
+    private static final SessionRef SESSION = new SessionRef("agent-a/s-1");
+    private static final SessionRef OTHER_SESSION = new SessionRef("agent-b/s-1");
+    /** What each worker reads free unless a test says otherwise: more than any board has, so the plan decides. */
+    private static final FreeMemoryBytes PLENTY_OF_MEMORY = new FreeMemoryBytes(1L << 40);
 
     private final LocalCapacity capacity = new LocalCapacity();
 
     @Test
-    void aNewInstanceGoesOnTheFirstActiveBoardRunningItsEngineWithRoom() {
+    void aNewInstanceGoesOnAnActiveBoardRunningItsEngineWithRoom() {
         refresh(
                 List.of(
                         worker(BOARD_1, "board-1", DISABLED, true),
@@ -97,8 +105,8 @@ class LocalCapacityTest {
                 .extracting(LiveModelInstance::id)
                 .containsExactly(unusedLongest.id(), recentlyUsed.id());
 
-        capacity.freeInstanceOf(SMALL).orElseThrow().attach(lease(SMALL));
-        capacity.freeInstanceOf(SMALL).orElseThrow().attach(lease(SMALL));
+        capacity.freeInstanceOf(SMALL, SESSION).orElseThrow().attach(lease(SMALL));
+        capacity.freeInstanceOf(SMALL, SESSION).orElseThrow().attach(lease(SMALL));
         assertThat(capacity.placementFor(SMALL, SIX_GIB)).isEmpty();
         // ending one of the two leases is enough
         assertThat(capacity.leasesInTheWay(SMALL, SIX_GIB)).hasSize(1);
@@ -113,10 +121,10 @@ class LocalCapacityTest {
                 List.of(recentlyUsed, unusedLongest, record(3, LARGE, EARLIER, null))
         );
 
-        assertThat(capacity.freeInstanceOf(SMALL))
+        assertThat(capacity.freeInstanceOf(SMALL, SESSION))
                 .map(LiveModelInstance::id)
                 .contains(unusedLongest.id());
-        assertThat(capacity.freeInstanceOf(new ModelProfileId("boards/other"))).isEmpty();
+        assertThat(capacity.freeInstanceOf(new ModelProfileId("boards/other"), SESSION)).isEmpty();
     }
 
     /** An instance's MAIN part is on a worker the view knows; one on a worker it doesn't is a broken invariant. */
@@ -143,7 +151,7 @@ class LocalCapacityTest {
                 List.of(planned(record(1, SMALL, EARLIER, null)))
         );
 
-        assertThat(capacity.freeInstanceOf(SMALL)).isEmpty();
+        assertThat(capacity.freeInstanceOf(SMALL, SESSION)).isEmpty();
 
         final var lease = lease(SMALL);
         final var startUnderWay = capacity.reserve(
@@ -154,7 +162,136 @@ class LocalCapacityTest {
                 NOW
         );
         startUnderWay.detach(NOW);
-        assertThat(capacity.freeInstanceOf(SMALL)).containsSame(startUnderWay);
+        assertThat(capacity.freeInstanceOf(SMALL, SESSION)).containsSame(startUnderWay);
+    }
+
+    /**
+     * A lease takes the free instance its session used last, whose cache may still hold its prompt; another session's
+     * lease takes the one unused longest (#171).
+     */
+    @Test
+    void aLeaseTakesTheFreeInstanceItsSessionUsedLast() {
+        final var unusedLongest = running(record(1, SMALL, EARLIER, null));
+        final var usedBySession = running(record(2, SMALL, EARLIER, null));
+        refresh(List.of(board1()), List.of(unusedLongest, usedBySession));
+        final var instance = capacity.modelInstances().stream()
+                .filter(liveInstance -> liveInstance.id().equals(usedBySession.id()))
+                .findFirst()
+                .orElseThrow();
+        instance.attach(lease(SMALL));
+        instance.detach(LATER);
+
+        assertThat(capacity.freeInstanceOf(SMALL, SESSION))
+                .map(LiveModelInstance::id)
+                .contains(usedBySession.id());
+        assertThat(capacity.freeInstanceOf(SMALL, OTHER_SESSION))
+                .map(LiveModelInstance::id)
+                .contains(unusedLongest.id());
+    }
+
+    /** Of the instances a session used, its next lease takes the one it used last (#171). */
+    @Test
+    void aLeaseTakesTheInstanceItsSessionUsedMostRecently() {
+        final var usedEarlier = running(record(1, SMALL, EARLIER, null));
+        final var usedLater = running(record(2, SMALL, EARLIER, null));
+        refresh(List.of(board1()), List.of(usedEarlier, usedLater));
+        servedSession(usedEarlier.id(), EARLIER);
+        servedSession(usedLater.id(), LATER);
+
+        assertThat(capacity.freeInstanceOf(SMALL, SESSION))
+                .map(LiveModelInstance::id)
+                .contains(usedLater.id());
+    }
+
+    /** A lease that ended before its instance ran leaves no preference: the instance's cache holds nothing of its prompt. */
+    @Test
+    void aLeaseThatEndedBeforeItsInstanceRanLeavesNoPreference() {
+        final var stillStarting = record(1, SMALL, EARLIER, null);
+        final var running = running(record(2, SMALL, LATER, null));
+        refresh(List.of(board1()), List.of(stillStarting, running));
+        servedSession(stillStarting.id(), NOW);
+
+        assertThat(capacity.freeInstanceOf(SMALL, SESSION))
+                .map(LiveModelInstance::id)
+                .contains(running.id());
+    }
+
+    /** A new instance goes on the board with the fewest instances, not the first with room (#171, D412). */
+    @Test
+    void aNewInstanceGoesOnTheBoardWithTheFewestInstances() {
+        refresh(
+                List.of(board1(), board2()),
+                List.of(record(1, SMALL, EARLIER, null))
+        );
+
+        assertThat(placedOn(capacity.placementFor(SMALL, SIX_GIB))).contains(BOARD_2);
+    }
+
+    /** Between boards with as many instances, a new one goes on the one with the most free memory. */
+    @Test
+    void betweenBoardsWithAsManyInstancesTheOneWithTheMostFreeMemoryWins() {
+        refresh(List.of(board1(), board2()), List.of());
+        capacity.reportFreeMemory(BOARD_1, free(10));
+        capacity.reportFreeMemory(BOARD_2, free(13));
+
+        assertThat(placedOn(capacity.placementFor(SMALL, SIX_GIB))).contains(BOARD_2);
+    }
+
+    /** Where room must be made, it's made on the board with the fewest instances too (D412). */
+    @Test
+    void roomIsMadeOnTheBoardWithTheFewestInstances() {
+        final var largeOnBoard2 = onBoard2(running(record(3, LARGE, EARLIER, null)));
+        refresh(
+                List.of(board1(), board2()),
+                List.of(
+                        running(record(1, SMALL, EARLIER, null)),
+                        running(record(2, SMALL, EARLIER, null)),
+                        largeOnBoard2
+                )
+        );
+
+        assertThat(capacity.placementFor(LARGE, TEN_GIB)).hasValueSatisfying(placement -> {
+            assertThat(placement.worker().id()).isEqualTo(BOARD_2);
+            assertThat(placement.victims())
+                    .extracting(LiveModelInstance::id)
+                    .containsExactly(largeOnBoard2.id());
+        });
+    }
+
+    /**
+     * A board's free memory is the least of DECK's plan and its last reading of its real free memory, less what's
+     * planned or starting there (D408, D411): a board that reads less than planned gets no instance it can't hold.
+     */
+    @Test
+    void aBoardsReadingLimitsWhatGoesOnIt() {
+        refresh(List.of(board1(), board2()), List.of());
+        capacity.reportFreeMemory(BOARD_1, free(5));
+        capacity.reportFreeMemory(BOARD_2, free(13));
+
+        final var placement = capacity.placementFor(SMALL, SIX_GIB).orElseThrow();
+        assertThat(placement.worker().id()).isEqualTo(BOARD_2);
+        capacity.reserve(placement, SMALL, gib(6), lease(SMALL), NOW);
+
+        // 13 GiB read, 6 planned: 7 left for another, though the plan has 8
+        assertThat(capacity.placementFor(LARGE, TEN_GIB)).isEmpty();
+        assertThat(capacity.placementFor(SMALL, SIX_GIB))
+                .hasValueSatisfying(next -> assertThat(next.worker().id()).isEqualTo(BOARD_2));
+    }
+
+    /** A board that gave no reading of its free memory gets nothing, and no lease there is named as in the way (D411). */
+    @Test
+    void aBoardWithoutAReadingGetsNothing() {
+        refresh(List.of(board1(), board2()), List.of(running(record(1, SMALL, EARLIER, null))));
+        capacity.modelInstances().getFirst().attach(lease(SMALL));
+        capacity.forgetFreeMemory(BOARD_2);
+
+        assertThat(capacity.placementFor(LARGE, TEN_GIB)).isEmpty();
+        assertThat(placedOn(capacity.placementFor(SMALL, SIX_GIB))).contains(BOARD_1);
+        assertThat(capacity.placementFor(SMALL, SIX_GIB, Set.of(BOARD_1))).isEmpty();
+        assertThat(capacity.leasesInTheWay(LARGE, TEN_GIB)).hasSize(1);
+        capacity.forgetFreeMemory(BOARD_1);
+        assertThat(capacity.placementFor(SMALL, SIX_GIB)).isEmpty();
+        assertThat(capacity.leasesInTheWay(LARGE, TEN_GIB)).isEmpty();
     }
 
     /** A lease takes a model already loaded before one still loading, however long that one has been unused (D270). */
@@ -167,7 +304,7 @@ class LocalCapacityTest {
                 List.of(loadingUnusedLongest, runningUsedRecently)
         );
 
-        assertThat(capacity.freeInstanceOf(SMALL))
+        assertThat(capacity.freeInstanceOf(SMALL, SESSION))
                 .map(LiveModelInstance::id)
                 .contains(runningUsedRecently.id());
     }
@@ -207,8 +344,8 @@ class LocalCapacityTest {
         refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, true)), List.of(kept, gone));
         final var keptLease = lease(SMALL);
         final var goneLease = lease(LARGE);
-        capacity.freeInstanceOf(SMALL).orElseThrow().attach(keptLease);
-        capacity.freeInstanceOf(LARGE).orElseThrow().attach(goneLease);
+        capacity.freeInstanceOf(SMALL, SESSION).orElseThrow().attach(keptLease);
+        capacity.freeInstanceOf(LARGE, SESSION).orElseThrow().attach(goneLease);
         final var underWay = capacity.reserve(
                 new ModelInstancePlacement(worker(BOARD_1, "board-1", ACTIVE, true), List.of()),
                 SMALL,
@@ -390,12 +527,12 @@ class LocalCapacityTest {
     void anInstanceOnADisabledBoardTakesNoNewLeaseAndIsToLeaveIt() {
         final var instanceRecord = running(record(1, SMALL, EARLIER, null));
         refresh(List.of(board1()), List.of(instanceRecord));
-        assertThat(capacity.freeInstanceOf(SMALL)).isPresent();
+        assertThat(capacity.freeInstanceOf(SMALL, SESSION)).isPresent();
         assertThat(capacity.onDisabledWorkers()).isEmpty();
 
         refresh(List.of(worker(BOARD_1, "board-1", DISABLED, true)), List.of(instanceRecord));
 
-        assertThat(capacity.freeInstanceOf(SMALL)).isEmpty();
+        assertThat(capacity.freeInstanceOf(SMALL, SESSION)).isEmpty();
         assertThat(capacity.onDisabledWorkers())
                 .extracting(LiveModelInstance::id)
                 .containsExactly(instanceRecord.id());
@@ -407,7 +544,7 @@ class LocalCapacityTest {
                 List.of(worker(BOARD_1, "board-1", ACTIVE, true)),
                 List.of(record(1, SMALL, EARLIER, null))
         );
-        final var instance = capacity.freeInstanceOf(SMALL).orElseThrow();
+        final var instance = capacity.freeInstanceOf(SMALL, SESSION).orElseThrow();
         instance.attach(lease(SMALL));
 
         instance.detach(NOW);
@@ -418,11 +555,32 @@ class LocalCapacityTest {
     }
 
     /** Reconciliation's refresh, with records read after every change so far. */
+    /** Refreshes the view from {@code workers} and {@code records}; each worker reads plenty of real free memory. */
     private List<LeaseRecord> refresh(
             final List<Worker> workers,
             final List<ModelInstance> records
     ) {
+        workers.forEach(worker -> capacity.reportFreeMemory(worker.id(), PLENTY_OF_MEMORY));
         return capacity.refreshFrom(workers, records, capacity.lastChange());
+    }
+
+    /** The instance {@code instanceId} served a lease of {@link #SESSION} while running, which ended at {@code endedAt}. */
+    private void servedSession(final ModelInstanceId instanceId, final Instant endedAt) {
+        final var instance = capacity.modelInstances().stream()
+                .filter(liveInstance -> liveInstance.id().equals(instanceId))
+                .findFirst()
+                .orElseThrow();
+        instance.attach(lease(SMALL));
+        instance.detach(endedAt);
+    }
+
+    /** The worker {@code placement} puts the new instance on, if there's a placement. */
+    private static Optional<WorkerId> placedOn(final Optional<ModelInstancePlacement> placement) {
+        return placement.map(found -> found.worker().id());
+    }
+
+    private static FreeMemoryBytes free(final int gibibytes) {
+        return new FreeMemoryBytes((long) gibibytes << 30);
     }
 
     private static Worker board1() {
@@ -542,6 +700,6 @@ class LocalCapacityTest {
                 new TokenPrices(0, 0, 0),
                 new LocalProfileNeeds(LLAMA_CPP, gib(6))
         );
-        return new LeaseRecord(profile, new SessionRef("agent-a/s-1"), LOADING);
+        return new LeaseRecord(profile, SESSION, LOADING);
     }
 }

@@ -6,7 +6,7 @@ import static com.strgmai.deck.api.model.LeaseState.LOADING;
 import static com.strgmai.deck.api.model.LeaseState.READY;
 import static com.strgmai.deck.api.model.Readiness.LOADED;
 import static com.strgmai.deck.api.model.Readiness.UNLOADED;
-import static com.strgmai.deck.local.client.InferenceServerChats.inferenceServerLabel;
+import static com.strgmai.deck.local.service.InferenceServerChats.inferenceServerLabel;
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STARTING;
@@ -27,7 +27,6 @@ import com.strgmai.deck.exception.LeaseConflictException;
 import com.strgmai.deck.exception.LeaseInactiveException;
 import com.strgmai.deck.exception.LeaseNotReadyException;
 import com.strgmai.deck.exception.UnknownProfileException;
-import com.strgmai.deck.local.client.InferenceServerChats;
 import com.strgmai.deck.local.client.model.InferenceServer;
 import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.config.LocalProperties;
@@ -57,6 +56,7 @@ import com.strgmai.deck.repository.WorkerRepository;
 import com.strgmai.deck.service.AbstractDeckServer;
 import com.strgmai.deck.service.ChatStream;
 import com.strgmai.types.ChatRequest;
+import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelInstanceId;
@@ -69,6 +69,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -76,6 +77,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -87,9 +89,14 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * DECK's LOCAL server: it runs its profiles' models on its workers' boards, through each board's worker program.
  * <ul>
- *   <li>A lease uses a free instance of its profile if there is one. Otherwise a new instance goes on the first worker
- *   with enough free memory, or, if none has, on the first where stopping idle instances makes room
- *   ({@link LocalCapacity}).</li>
+ *   <li>A lease uses a free instance of its profile if there is one: the one its session used last while it ran, or else
+ *   a running one before one still loading, then the one unused longest. Otherwise a new instance goes on a worker with
+ *   enough free memory before one where stopping idle instances makes room, each by the fewest instances, then the most
+ *   free memory (D412, {@link LocalCapacity}). A worker's free memory is no more than its last reading of its real free
+ *   memory, taken at each reconciliation and once an instance runs; a worker with no reading gets nothing.</li>
+ *   <li>A worker takes one start at a time ({@link StartTurns}): in its turn, a start checks its part against a fresh
+ *   reading, crediting what stopping its victims frees. A worker that falls short, or gives no reading, isn't used for
+ *   that lease, which goes to another worker, and fails only when none is left (D408, D411).</li>
  *   <li>If no worker can make room that way, the lease is refused. Its blockers are the fewest leases on one worker whose
  *   end would make room, for DEALER to evict; none if ending leases wouldn't make room either.</li>
  *   <li>A lease is LOADING until its instance runs, then READY. If its instance fails to start, or goes, the lease fails
@@ -131,6 +138,10 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     private final Set<WorkerId> unansweringWorkers = ConcurrentHashMap.newKeySet();
     /** The workers already warned about for running no engine: reconciliation reads them every interval. */
     private final Set<WorkerId> workersWarnedWithoutEngine = ConcurrentHashMap.newKeySet();
+    /** The workers whose last reading of their free memory failed, so each move between giving one and not is logged once. */
+    private final Set<WorkerId> workersWithoutReading = ConcurrentHashMap.newKeySet();
+    /** One start at a time on each worker (D411). */
+    private final StartTurns startTurns = new StartTurns();
 
     public LocalServer(
             final DeckProperties properties,
@@ -165,7 +176,8 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
      * hasn't refused to start it could hold it. One that can't is hidden. Until reconciliation has found the workers, none
      * is hidden.
      */
-    // TODO(#171): offer a profile that needs several workers, marked as such
+    // TODO(#171): offer a profile that needs several workers, which part 2 splits
+    // TODO(#433): marked as needing several workers
     private boolean canBePlaced(final ModelProfile profile) {
         final var needs = profile.localNeeds();
         if (needs == null) {
@@ -223,7 +235,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     }
 
     /** {@code profile} as DEALER sees it: loaded while an instance of it runs. Under the lock. */
-    // TODO(#171): the free leases, and the mark of a profile that needs several workers
+    // TODO(#433): the free leases, and the mark of a profile that needs several workers
     private OfferedProfile offeredProfile(final ModelProfile profile) {
         return new OfferedProfile(
                 profile.id(),
@@ -268,7 +280,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                 profile.localNeeds(),
                 "a profile on offer here has its needs"
         );
-        final var freeInstance = capacity.freeInstanceOf(profile.id());
+        final var freeInstance = capacity.freeInstanceOf(profile.id(), sessionRef);
         if (freeInstance.isPresent()) {
             return leaseOnFreeInstance(profile, sessionRef, freeInstance.get());
         }
@@ -292,7 +304,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         );
         Thread.ofVirtual()
                 .name("start-" + lease.id())
-                .start(() -> startModelInstance(instance, placement, profile));
+                .start(() -> startModelInstance(instance, placement, profile, Set.of()));
         return lease;
     }
 
@@ -326,13 +338,15 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     ) {
         final var running = instance.state() == RUNNING;
         final var lease = registerLease(profile, sessionRef, running ? READY : LOADING);
+        final var lastUsedBySession = instance.wasLastUsedBy(sessionRef);
         instance.attach(lease);
         log.info(
-                "Lease {} on {} uses instance {}, {}",
+                "Lease {} on {} uses instance {}, {}{}",
                 lease.id(),
                 profile.id(),
                 instance.id(),
-                instance.state()
+                instance.state(),
+                lastUsedBySession ? ", which its session used last" : ""
         );
         if (!running && !instance.isBusy()) {
             // found starting by reconciliation, with nothing waiting for it: wait for it now
@@ -347,34 +361,222 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         return lease;
     }
 
-    /** Makes room, records the new instance, and starts it on its worker: in the background, outside the lock. */
+    /**
+     * Starts a new instance on its placement's worker, in the background, outside the lock. A worker whose real free
+     * memory falls short, or that gives no reading, isn't used for it: the lease goes to another worker, and fails only
+     * when none is left (D408, D411). Once it runs, the worker's reading counts what it really takes.
+     */
     private void startModelInstance(
+            final LiveModelInstance instance,
+            final ModelInstancePlacement placement,
+            final ModelProfile profile,
+            final Set<WorkerId> triedWorkers
+    ) {
+        final var worker = placement.worker();
+        final var shortfall = attemptOrFail(
+                instance,
+                worker,
+                profile,
+                placement.victims(),
+                () -> startInTurn(instance, placement, profile)
+        );
+        if (shortfall.isPresent()) {
+            placeElsewhere(instance, placement, profile, triedWorkers, shortfall.get());
+            return;
+        }
+        readFreeMemory(worker);
+    }
+
+    /**
+     * In its worker's turn (D411), held until the instance runs or the start fails: checks the worker's real free memory,
+     * crediting what stopping the placement's victims will free, makes room, checks again, then records the instance,
+     * starts it, and waits for it to run. Returns why the worker can't take it, before anything is recorded or started
+     * there, if it can't.
+     */
+    private Optional<String> startInTurn(
             final LiveModelInstance instance,
             final ModelInstancePlacement placement,
             final ModelProfile profile
     ) {
         final var worker = placement.worker();
-        runOrFail(instance, worker, profile, placement.victims(), () -> {
+        return startTurns.runInTurn(worker.id(), () -> {
+            final var shortfall = realMemoryShortfall(worker, instance, placement.victims());
+            if (shortfall.isPresent()) {
+                return shortfall;
+            }
             placement.victims().forEach(victim -> stopToMakeRoom(victim, worker));
-            modelInstanceRepository.plan(instance.id(), profile.id(), instance.parts(), now());
-            if (!moveRecord(instance.id(), PLANNED, STARTING)) {
-                throw new ModelInstanceStartFailedException(
-                        instance.id(),
-                        "its record isn't PLANNED any more"
-                );
+            if (!placement.victims().isEmpty()) {
+                final var shortfallAfterStops = realMemoryShortfall(worker, instance, List.of());
+                if (shortfallAfterStops.isPresent()) {
+                    return shortfallAfterStops;
+                }
             }
-            synchronized (lock) {
-                instance.setState(STARTING);
-            }
-            log.info(
-                    "Instance {} of {} is starting on worker {}",
-                    instance.id(),
-                    profile.id(),
-                    worker.name()
-            );
-            startOnWorker(worker, instance.id(), startRequest(profile));
-            awaitRunning(instance, worker, profile);
+            recordAndStart(instance, worker, profile);
+            return Optional.empty();
         });
+    }
+
+    /** Records the new instance, and starts it on {@code worker}, then waits for it to run. */
+    private void recordAndStart(
+            final LiveModelInstance instance,
+            final Worker worker,
+            final ModelProfile profile
+    ) {
+        modelInstanceRepository.plan(instance.id(), profile.id(), instance.parts(), now());
+        if (!moveRecord(instance.id(), PLANNED, STARTING)) {
+            throw new ModelInstanceStartFailedException(
+                    instance.id(),
+                    "its record isn't PLANNED any more"
+            );
+        }
+        synchronized (lock) {
+            instance.setState(STARTING);
+        }
+        log.info(
+                "Instance {} of {} is starting on worker {}",
+                instance.id(),
+                profile.id(),
+                worker.name()
+        );
+        startOnWorker(worker, instance.id(), startRequest(profile));
+        awaitRunning(instance, worker, profile);
+    }
+
+    /**
+     * Why {@code worker} can't take {@code instance} now, by a fresh reading of its real free memory, crediting what
+     * stopping {@code victims} will free; none if it can. A worker that gives no reading can't take it (D408, D411).
+     */
+    private Optional<String> realMemoryShortfall(
+            final Worker worker,
+            final LiveModelInstance instance,
+            final List<LiveModelInstance> victims
+    ) {
+        final var freeMemory = readFreeMemory(worker);
+        if (freeMemory.isEmpty()) {
+            return Optional.of("worker " + worker.name() + " gave no reading of its free memory");
+        }
+        final long neededMemory = instance.memoryOn(worker.id());
+        final long memoryToFree = victims.stream()
+                .mapToLong(victim -> victim.memoryOn(worker.id()))
+                .sum();
+        if (freeMemory.get().value() + memoryToFree >= neededMemory) {
+            return Optional.empty();
+        }
+        return Optional.of(
+                "worker " + worker.name() + " has " + freeMemory.get() + " bytes really free, and "
+                        + memoryToFree + " to free by stopping idle instances, "
+                        + "less than the " + neededMemory + " needed"
+        );
+    }
+
+    /**
+     * Places {@code instance}'s lease on another worker, since {@code placement}'s couldn't take it ({@code shortfall}):
+     * the reservation goes, the worker is left out of the lease's next placements, and the lease fails when no worker is
+     * left (D408, D411). The victims are left as reconciliation finds them, as after a failed start. A lease that ended
+     * meanwhile has nothing to place.
+     */
+    private void placeElsewhere(
+            final LiveModelInstance instance,
+            final ModelInstancePlacement placement,
+            final ModelProfile profile,
+            final Set<WorkerId> triedWorkers,
+            final String shortfall
+    ) {
+        final var needs = requireNonNull(
+                profile.localNeeds(),
+                "a profile on offer here has its needs"
+        );
+        final Set<WorkerId> workersNowTried = new HashSet<>(triedWorkers);
+        workersNowTried.add(placement.worker().id());
+        final @Nullable LeaseRecord lease;
+        @Nullable PlacedInstance next = null;
+        synchronized (lock) {
+            lease = instance.lease();
+            capacity.remove(instance);
+            placement.victims().forEach(LiveModelInstance::finishWork);
+            if (lease != null) {
+                final var nextPlacement = capacity.placementFor(
+                        profile.id(),
+                        needs,
+                        workersNowTried
+                );
+                if (nextPlacement.isEmpty()) {
+                    lease.end(FAILED_LEASE_STATE);
+                } else {
+                    final var nextInstance = capacity.reserve(
+                            nextPlacement.get(),
+                            profile.id(),
+                            needs.memoryBytes(),
+                            lease,
+                            now()
+                    );
+                    next = new PlacedInstance(nextInstance, nextPlacement.get());
+                }
+            }
+        }
+        if (lease == null) {
+            log.info(
+                    "Instance {} of {} isn't started: its lease ended before its worker could take it",
+                    instance.id(),
+                    profile.id()
+            );
+            return;
+        }
+        if (next == null) {
+            log.warn(
+                    "Lease {} on {} failed: no worker really has room for it; the last one tried: {}",
+                    lease.id(),
+                    profile.id(),
+                    shortfall
+            );
+            return;
+        }
+        log.info(
+                "Lease {} on {} goes to worker {}: {}",
+                lease.id(),
+                profile.id(),
+                next.placement().worker().name(),
+                shortfall
+        );
+        startModelInstance(next.instance(), next.placement(), profile, workersNowTried);
+    }
+
+    /** A new instance reserved for a lease, and where it goes. */
+    private record PlacedInstance(LiveModelInstance instance, ModelInstancePlacement placement) {}
+
+    /**
+     * Reads {@code worker}'s real free memory into the server's view, and returns it (D408). A worker that gives no
+     * reading is forgotten, so it gets nothing placed on it until it gives one (D411); that, and its return, are logged
+     * once each way.
+     */
+    private Optional<FreeMemoryBytes> readFreeMemory(final Worker worker) {
+        try {
+            final var freeMemory = workerPrograms.freeMemory(worker);
+            synchronized (lock) {
+                capacity.reportFreeMemory(worker.id(), freeMemory);
+            }
+            if (workersWithoutReading.remove(worker.id())) {
+                log.info("Worker {} gives a reading of its free memory again", worker.name());
+            }
+            log.debug("Worker {} has {} bytes free", worker.name(), freeMemory);
+            return Optional.of(freeMemory);
+        } catch (WorkerUnavailableException exception) {
+            synchronized (lock) {
+                capacity.forgetFreeMemory(worker.id());
+            }
+            if (workersWithoutReading.add(worker.id())) {
+                log.warn(
+                        "Worker {} gives no reading of its free memory, "
+                                + "so DECK starts nothing there until it does: {}",
+                        worker.name(),
+                        exception.getMessage(),
+                        exception
+                );
+            } else {
+                log.debug("Worker {} still gives no reading of its free memory", worker.name());
+            }
+            return Optional.empty();
+        }
     }
 
     /**
@@ -627,8 +829,8 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     }
 
     /**
-     * Runs a start, or a wait for one, in the background; if it fails, its lease fails and the instance is stopped
-     * ({@link #failModelInstanceStart}). A broad catch: each instance's start is work of its own.
+     * Runs a wait for a start in the background; if it fails, its lease fails and the instance is stopped
+     * ({@link #failModelInstanceStart}).
      */
     private void runOrFail(
             final LiveModelInstance instance,
@@ -637,10 +839,29 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
             final List<LiveModelInstance> victims,
             final Runnable work
     ) {
-        try {
+        attemptOrFail(instance, worker, profile, victims, () -> {
             work.run();
+            return Optional.empty();
+        });
+    }
+
+    /**
+     * Runs a start, or a wait for one, in the background, and returns what it returns; if it fails, its lease fails, the
+     * instance is stopped ({@link #failModelInstanceStart}), and it returns nothing. A broad catch: each instance's start
+     * is work of its own.
+     */
+    private <T> Optional<T> attemptOrFail(
+            final LiveModelInstance instance,
+            final Worker worker,
+            final ModelProfile profile,
+            final List<LiveModelInstance> victims,
+            final Supplier<Optional<T>> attempt
+    ) {
+        try {
+            return attempt.get();
         } catch (RuntimeException exception) {
             failModelInstanceStart(instance, worker, profile, victims, exception);
+            return Optional.empty();
         }
     }
 
@@ -1022,6 +1243,9 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         try {
             inferenceServers = workerPrograms.inferenceServerInstances(worker);
         } catch (WorkerUnavailableException exception) {
+            synchronized (lock) {
+                capacity.forgetFreeMemory(worker.id());
+            }
             if (unansweringWorkers.add(worker.id())) {
                 log.warn(
                         "Worker {} doesn't answer, so its records stay as they are until it does: {}",
@@ -1037,6 +1261,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         if (unansweringWorkers.remove(worker.id())) {
             log.info("Worker {} answers again", worker.name());
         }
+        readFreeMemory(worker);
         // under the lock, since other threads add, remove and finish instances as this runs; read after the worker answered:
         // an instance it lists that a start has just recorded is busy by now
         final Set<ModelInstanceId> busyIds;

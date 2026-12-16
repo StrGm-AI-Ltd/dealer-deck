@@ -65,6 +65,8 @@ public class LocalServerSteps {
     private int port;
 
     private final List<String> leaseIds = new ArrayList<>();
+    /** The leases "two sessions take" in a scenario. */
+    private final List<String> twoLeaseIds = new ArrayList<>();
     /** How many instances each board had been asked to start, and chats it had answered, when the scenario began. */
     private final Map<String, Integer> instancesStartedBefore = new HashMap<>();
     private final Map<String, Integer> chatsAnsweredBefore = new HashMap<>();
@@ -77,8 +79,14 @@ public class LocalServerSteps {
         }
     }
 
+    /**
+     * Each scenario starts with no instances, whatever the scenarios before it left on the boards, and counts the boards'
+     * requests from its start.
+     */
     @Before
-    public void eachScenarioCountsItsOwnRequests() {
+    public void eachScenarioStartsOverAndCountsItsOwnRequests() {
+        StandInBoards.startOver();
+        localServer.reconcile();
         List.of("board-1", "board-2").forEach(workerName -> {
             instancesStartedBefore.put(workerName, instancesStarted(workerName));
             chatsAnsweredBefore.put(workerName, chatsAnswered(workerName));
@@ -90,6 +98,90 @@ public class LocalServerSteps {
         for (final var heldLeaseId : leaseIds) {
             send("DELETE", "/leases/" + heldLeaseId, null);
         }
+    }
+
+    /**
+     * Takes board-2 out again after a scenario that needed it, so the deployment has board-1 alone, as SM1's scenarios
+     * expect, whichever feature runs first. After the scenario's leases are released, which runs first.
+     */
+    @After(value = "@two-boards", order = 0)
+    public void boardTwoIsTakenOutAgain() {
+        TestDatabase.dslContext().execute("""
+                DELETE FROM deck.model_instance WHERE id IN
+                    (SELECT model_instance_id FROM deck.model_instance_worker WHERE worker_id = '%1$s');
+                DELETE FROM deck.worker_engine WHERE worker_id = '%1$s';
+                DELETE FROM deck.worker WHERE id = '%1$s';
+                """.formatted(BOARD_2_WORKER_ID));
+        localServer.reconcile();
+    }
+
+    @Given("the LOCAL DECK server has workers {string} and {string}, each with {int} GiB, which run llama.cpp")
+    public void theServerHasTwoWorkers(
+            final String firstWorkerName,
+            final String secondWorkerName,
+            final int memoryGib
+    ) {
+        final var hasSecondWorker = workerRepository.workers().stream()
+                .anyMatch(worker -> worker.name().value().equals(secondWorkerName));
+        if (!hasSecondWorker) {
+            final var migration = LocalDeckContext.workerMigration(
+                    secondWorkerName,
+                    BOARD_2_WORKER_ID,
+                    memoryGib
+            );
+            TestDatabase.dslContext()
+                    .execute(migration);
+        }
+        localServer.reconcile();
+        theServerHasWorker(firstWorkerName, memoryGib);
+        theServerHasWorker(secondWorkerName, memoryGib);
+    }
+
+    @Given("{string} reads no memory free")
+    public void readsNoMemoryFree(final String workerName) {
+        StandInBoards.board(workerName).readsFreeMemory(0);
+        localServer.reconcile();
+    }
+
+    @Given("{string} reads only {int} GiB free, although DECK's records give it room")
+    public void readsOnlySomeMemoryFree(
+            final String workerName,
+            final int freeGib
+    ) {
+        StandInBoards.board(workerName).readsFreeMemory(freeGib * GIB);
+        localServer.reconcile();
+    }
+
+    @When("two sessions take leases on {string}")
+    public void twoSessionsTakeLeases(
+            final String profileName
+    ) throws IOException, InterruptedException {
+        twoLeaseIds.add(takeLease(profileName, newSessionRef()));
+        twoLeaseIds.add(takeLease(profileName, newSessionRef()));
+    }
+
+    @Then("both leases are ready, with an instance on {string} and one on {string}")
+    public void bothLeasesAreReadyOnTwoWorkers(
+            final String firstWorkerName,
+            final String secondWorkerName
+    ) {
+        twoLeaseIds.forEach(this::awaitReady);
+        assertThat(instancesStartedInTheScenario(firstWorkerName)).isEqualTo(1);
+        assertThat(instancesStartedInTheScenario(secondWorkerName)).isEqualTo(1);
+    }
+
+    @Then("both leases are ready, with both instances on {string}")
+    public void bothLeasesAreReadyOnOneWorker(final String workerName) {
+        twoLeaseIds.forEach(this::awaitReady);
+        assertThat(instancesStartedInTheScenario(workerName)).isEqualTo(2);
+        final var instancesStartedOnBothBoards = instancesStartedInTheScenario("board-1")
+                + instancesStartedInTheScenario("board-2");
+        assertThat(instancesStartedOnBothBoards).isEqualTo(2);
+    }
+
+    @And("DECK starts nothing on {string}")
+    public void deckStartsNothingOn(final String workerName) {
+        assertThat(instancesStartedInTheScenario(workerName)).isZero();
     }
 
     @Given("the LOCAL DECK server has worker {string}, with {int} GiB, which runs llama.cpp")

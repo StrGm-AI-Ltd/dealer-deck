@@ -7,6 +7,7 @@ import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static com.strgmai.util.Uuids.uuidV7;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static java.lang.Math.min;
 import static java.util.Comparator.comparing;
 import static java.util.Comparator.comparingInt;
 import static java.util.Comparator.comparingLong;
@@ -21,10 +22,12 @@ import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
+import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelProfileId;
+import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -62,6 +65,8 @@ final class LocalCapacity {
     private final Map<ModelInstanceId, Long> removedAt = new HashMap<>();
     /** For each worker, the profiles it refused to start, which aren't placed on it again while the server runs (#410). */
     private final Map<WorkerId, Set<ModelProfileId>> refusedProfiles = new HashMap<>();
+    /** Each worker's real free memory, as its program last read it (D408); none for a worker that didn't give a reading. */
+    private final Map<WorkerId, FreeMemoryBytes> reportedFreeMemory = new HashMap<>();
 
     List<Worker> workers() {
         return workers;
@@ -146,13 +151,36 @@ final class LocalCapacity {
     }
 
     /**
-     * A free instance of {@code profileId} for a new lease, on active workers only: a running one before one still loading
-     * (D270: a model already loaded first), then the one unused longest.
+     * A free instance of {@code profileId} for a new lease of {@code sessionRef}, on active workers only: the one the
+     * session used last, whose cache may still hold its prompt; otherwise a running one before one still loading (D270: a
+     * model already loaded first), then the one unused longest.
      */
-    // TODO(#171): prefer the instance the lease's session used last
-    Optional<LiveModelInstance> freeInstanceOf(final ModelProfileId profileId) {
-        return modelInstances.stream()
+    Optional<LiveModelInstance> freeInstanceOf(
+            final ModelProfileId profileId,
+            final SessionRef sessionRef
+    ) {
+        final var freeInstances = modelInstances.stream()
                 .filter(instance -> instance.profileId().equals(profileId) && instance.isFree() && isOnActiveWorkers(instance))
+                .toList();
+        return lastUsedBy(sessionRef, freeInstances)
+                .or(() -> loadedOrUnusedLongest(freeInstances));
+    }
+
+    /** The one of {@code freeInstances} that {@code sessionRef} used last, if it used any. */
+    private static Optional<LiveModelInstance> lastUsedBy(
+            final SessionRef sessionRef,
+            final List<LiveModelInstance> freeInstances
+    ) {
+        return freeInstances.stream()
+                .filter(instance -> instance.wasLastUsedBy(sessionRef))
+                .max(comparing(LiveModelInstance::lastUsedAt));
+    }
+
+    /** The first of {@code freeInstances} by D270: a running one before one still loading, then the one unused longest. */
+    private static Optional<LiveModelInstance> loadedOrUnusedLongest(
+            final List<LiveModelInstance> freeInstances
+    ) {
+        return freeInstances.stream()
                 .min(LOADED_FIRST.thenComparing(LiveModelInstance::lastUsedAt));
     }
 
@@ -217,16 +245,30 @@ final class LocalCapacity {
         return refusedProfiles.getOrDefault(worker.id(), Set.of());
     }
 
-    /**
-     * Where a new instance of {@code profileId}, which needs {@code needs}, goes: the first candidate worker with that much
-     * memory free; otherwise the first on which stopping idle instances, the one unused longest first, would free it.
-     */
-    // TODO(#171): as few workers as it can, then the fewest models in use, not the first with room
+    /** Where a new instance of {@code profileId}, which needs {@code needs}, goes: see the overload, with no worker left out. */
     Optional<ModelInstancePlacement> placementFor(
             final ModelProfileId profileId,
             final LocalProfileNeeds needs
     ) {
-        final var candidates = candidatesFor(profileId, needs);
+        return placementFor(profileId, needs, Set.of());
+    }
+
+    /**
+     * Where a new instance of {@code profileId}, which needs {@code needs}, goes, on none of {@code excludedWorkers}: a
+     * candidate worker with that much memory free before one where room must be made, each by the fewest model instances
+     * (D412), then the most free memory. Where room must be made, idle instances are stopped, the one unused longest first.
+     * A worker that hasn't given a reading of its real free memory gets nothing (D411).
+     */
+    // TODO(#171): a model too big for one worker goes on as few workers as can hold it
+    Optional<ModelInstancePlacement> placementFor(
+            final ModelProfileId profileId,
+            final LocalProfileNeeds needs,
+            final Set<WorkerId> excludedWorkers
+    ) {
+        final var candidates = candidatesFor(profileId, needs).stream()
+                .filter(worker -> hasReading(worker) && !excludedWorkers.contains(worker.id()))
+                .sorted(fewestInstancesThenMostFreeMemory())
+                .toList();
         final var workerWithRoom = candidates.stream()
                 .filter(worker -> freeMemoryOn(worker) >= needs.memoryBytes().value())
                 .findFirst();
@@ -236,6 +278,17 @@ final class LocalCapacity {
         return candidates.stream()
                 .flatMap(worker -> placementMakingRoomOn(worker, needs.memoryBytes()).stream())
                 .findFirst();
+    }
+
+    /** Whether {@code worker} gave a reading of its real free memory, without which nothing is placed on it (D411). */
+    private boolean hasReading(final Worker worker) {
+        return reportedFreeMemory.containsKey(worker.id());
+    }
+
+    /** Workers by D412's order: the fewest model instances first, then the most free memory. */
+    private Comparator<Worker> fewestInstancesThenMostFreeMemory() {
+        return comparingLong(this::modelInstanceCountOn)
+                .thenComparing(comparingLong(this::freeMemoryOn).reversed());
     }
 
     private Optional<ModelInstancePlacement> placementMakingRoomOn(
@@ -272,11 +325,50 @@ final class LocalCapacity {
                 : Optional.empty();
     }
 
-    /** {@code worker}'s memory that no instance takes. */
+    /** How many model instances have a part on {@code worker}: its models in use. */
+    private long modelInstanceCountOn(final Worker worker) {
+        return modelInstances.stream()
+                .filter(instance -> instance.memoryOn(worker.id()) > 0)
+                .count();
+    }
+
+    /**
+     * {@code worker}'s memory that no instance takes: the least of DECK's plan and the worker's last reading of its real
+     * free memory, less what's planned or starting there, which the reading may not count yet (D408, D411). That's
+     * conservative: a starting instance's memory that the reading already counts is taken off again. Only a worker with a
+     * reading is ever asked about.
+     */
+    // TODO(#434): each instance's real memory, in place of its plan, once the worker reports it
     private long freeMemoryOn(final Worker worker) {
-        return worker.memoryBytes().value() - modelInstances.stream()
+        final long plannedFreeMemory = worker.memoryBytes().value() - modelInstances.stream()
                 .mapToLong(instance -> instance.memoryOn(worker.id()))
                 .sum();
+        final var lastReportedFreeMemory = requireNonNull(
+                reportedFreeMemory.get(worker.id()),
+                "only a worker with a reading is placed on"
+        );
+        return min(
+                plannedFreeMemory,
+                lastReportedFreeMemory.value() - plannedOrStartingMemoryOn(worker.id())
+        );
+    }
+
+    /** The memory on {@code workerId} of the instances that are planned or starting, not all of it in use yet. */
+    private long plannedOrStartingMemoryOn(final WorkerId workerId) {
+        return modelInstances.stream()
+                .filter(instance -> instance.state().isBeforeRunning())
+                .mapToLong(instance -> instance.memoryOn(workerId))
+                .sum();
+    }
+
+    /** {@code workerId}'s program reads {@code freeMemory} really free now (D408). */
+    void reportFreeMemory(final WorkerId workerId, final FreeMemoryBytes freeMemory) {
+        reportedFreeMemory.put(workerId, freeMemory);
+    }
+
+    /** {@code workerId} didn't give a reading of its real free memory: it gets no placement until it does (D411). */
+    void forgetFreeMemory(final WorkerId workerId) {
+        reportedFreeMemory.remove(workerId);
     }
 
     /** {@code worker}'s memory that idle instances take, which stopping them would free. */
@@ -296,6 +388,7 @@ final class LocalCapacity {
     // TODO(#172): DECK ends the leases DEALER allows itself, as few as it can, instead of naming them
     List<LeaseId> leasesInTheWay(final ModelProfileId profileId, final LocalProfileNeeds needs) {
         return candidatesFor(profileId, needs).stream()
+                .filter(this::hasReading)
                 .flatMap(worker -> leasesToEndOn(worker, needs.memoryBytes()).stream())
                 .min(comparingInt(List::size))
                 .orElse(List.of());

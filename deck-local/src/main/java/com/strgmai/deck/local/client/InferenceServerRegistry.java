@@ -1,12 +1,13 @@
 package com.strgmai.deck.local.client;
 
 import static com.strgmai.deck.exception.UpstreamRefusedException.Reason.CREDENTIAL_REJECTED;
-import static com.strgmai.deck.local.client.InferenceServerChats.inferenceServerLabel;
+import static com.strgmai.deck.local.service.InferenceServerChats.inferenceServerLabel;
 import static java.util.Objects.requireNonNull;
 
 import com.strgmai.deck.exception.UpstreamConfigurationException;
 import com.strgmai.deck.exception.UpstreamRefusedException;
 import com.strgmai.deck.local.config.LocalProperties;
+import com.strgmai.deck.local.service.InferenceServerChats;
 import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.WorkerName;

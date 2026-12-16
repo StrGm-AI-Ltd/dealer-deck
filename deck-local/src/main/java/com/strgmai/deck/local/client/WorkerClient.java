@@ -19,6 +19,7 @@ import com.strgmai.deck.local.client.exception.WorkerResponseException;
 import com.strgmai.deck.local.client.model.InferenceServer;
 import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
+import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
 import com.strgmai.util.AuthorizationHeaders;
@@ -97,7 +98,8 @@ public final class WorkerClient {
         final var gpu = workerStatus.getGpu();
         return new WorkerResources(
                 gpu.getMemoryBytes(),
-                gpu.getFreeMemoryBytes(),
+                // a value below none is outside worker.yaml: the microtype throws, and call() reports a broken contract
+                new FreeMemoryBytes(gpu.getFreeMemoryBytes()),
                 gpu.getMemoryBandwidthBytesPerSecond(),
                 gpu.getFp16Teraflops(),
                 workerStatus.getLink().getAddress(),

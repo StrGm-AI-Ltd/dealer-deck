@@ -35,6 +35,7 @@ import com.strgmai.deck.local.client.model.InferenceServer;
 import com.strgmai.deck.local.client.model.HelperServer;
 import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
+import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.IpAddress;
@@ -127,7 +128,7 @@ class WorkerClientTest {
                 .isEqualTo(
                         new WorkerResources(
                                 16294871040L,
-                                15728640000L,
+                                new FreeMemoryBytes(15728640000L),
                                 448000000000L,
                                 14.0,
                                 new IpAddress("192.0.2.11"),
@@ -363,6 +364,22 @@ class WorkerClientTest {
                 .isExactlyInstanceOf(WorkerRequestRejectedException.class)
                 .extracting(exception -> ((WorkerRequestRejectedException) exception).reason())
                 .isEqualTo("Unknown model: qwen3-8b");
+    }
+
+    /** A full board has no free memory, which is still an answer; less than none is outside worker.yaml (#435's review). */
+    @Test
+    void aFullBoardHasNoFreeMemoryAndLessThanNoneIsOutsideTheContract() {
+        WORKER.stubFor(get("/status").willReturn(okJson("""
+                {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 0, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
+                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}""")));
+        assertThat(workerClient.workerResources().freeMemory()).isEqualTo(new FreeMemoryBytes(0L));
+
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get("/status").willReturn(okJson("""
+                {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": -1, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
+                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}""")));
+        assertThatThrownBy(workerClient::workerResources)
+                .isInstanceOf(WorkerContractException.class);
     }
 
     @Test

@@ -44,6 +44,7 @@ import com.strgmai.deck.repository.FakeModelInstanceRepository;
 import com.strgmai.deck.repository.FakeModelProfileRepository;
 import com.strgmai.deck.repository.FakeWorkerRepository;
 import com.strgmai.types.ChatRequest;
+import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.MemoryBytes;
@@ -163,7 +164,7 @@ class LocalServerTest {
     }
 
     @Test
-    void aLeaseStartsAnInstanceOnTheFirstBoardWithRoomAndIsReadyOnceItRuns(
+    void aLeaseStartsAnInstanceOnABoardWithRoomAndIsReadyOnceItRuns(
             final CapturedOutput output
     ) {
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
@@ -222,14 +223,260 @@ class LocalServerTest {
                 .satisfies(instance -> assertThat(instance.lastUsedAt()).isNotNull());
     }
 
+    /**
+     * A session's next lease takes the free instance it used last, whose cache may still hold its prompt, rather than the
+     * one unused longest (#171).
+     */
     @Test
-    void aSecondLeaseGoesOnTheNextBoardWhenTheFirstHasNoRoom() {
-        awaitReady(server.acquireLease(LARGE, SESSION_A).lease().id());
-        awaitReady(server.acquireLease(LARGE, SESSION_B).lease().id());
+    void aLeaseTakesTheFreeInstanceItsSessionUsedLast() throws IOException {
+        final var first = server.acquireLease(SMALL, SESSION_A).lease();
+        final var second = server.acquireLease(SMALL, SESSION_B).lease();
+        awaitReady(first.id());
+        awaitReady(second.id());
+        server.releaseLease(first.id());
+        server.releaseLease(second.id());
 
-        assertThat(modelInstanceRepository.liveModelInstances())
-                .extracting(instance -> instance.parts().getFirst().workerId())
-                .containsExactlyInAnyOrder(BOARD_1, BOARD_2);
+        final var next = server.acquireLease(SMALL, SESSION_B).lease();
+        chat(next.id());
+
+        assertThat(next.state()).isEqualTo(READY);
+        assertThat(inferenceServerChats.chatTargets()).singleElement()
+                .extracting(FakeInferenceServerChats.ChatTarget::workerName)
+                .isEqualTo(new WorkerName("board-2"));
+    }
+
+    /** A new instance goes on the board with the fewest instances, though the first board still has room for it (#171). */
+    @Test
+    void aNewInstanceGoesOnTheBoardWithTheFewestInstances() {
+        final var first = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitReady(first.id());
+
+        final var second = server.acquireLease(SMALL, SESSION_B).lease();
+
+        awaitReady(second.id());
+        assertThat(boardsRunning(SMALL)).containsExactlyInAnyOrder(BOARD_1, BOARD_2);
+    }
+
+    /** A board that reads less memory really free than DECK's plan has gets no instance it can't hold (D408). */
+    @Test
+    void aBoardThatReadsLessFreeMemoryThanPlannedGetsNoInstanceItCantHold() {
+        workers.reportFreeMemory(BOARD_1, free(4));
+        server.reconcile();
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(boardsRunning(SMALL)).containsExactly(BOARD_2);
+    }
+
+    /**
+     * A board found fuller than its last reading when the start reads it afresh isn't used for that lease, which goes to
+     * the other board rather than failing (D408, D411).
+     */
+    @Test
+    void aBoardFullerThanItsLastReadingIsSkippedAndTheLeaseGoesToAnother(
+            final CapturedOutput output
+    ) {
+        workers.reportFreeMemory(BOARD_1, free(2));
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(output.getOut()).contains(
+                "Lease " + lease.id() + " on boards/qwen3-8b goes to worker board-2: "
+                        + "worker board-1 has 2147483648 bytes really free, "
+                        + "and 0 to free by stopping idle instances, "
+                        + "less than the 6442450944 needed"
+        );
+        assertThat(workers.startRequests()).hasSize(1);
+        assertThat(boardsRunning(SMALL)).containsExactly(BOARD_2);
+    }
+
+    /** A lease fails only when no board really has room for it, and nothing is started (D411). */
+    @Test
+    void aLeaseFailsWhenNoBoardReallyHasRoom(final CapturedOutput output) {
+        workers.reportFreeMemory(BOARD_1, free(2));
+        workers.reportFreeMemory(BOARD_2, free(3));
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitState(lease.id(), EVICTED);
+        assertThat(output.getOut()).contains(
+                "Lease " + lease.id() + " on boards/qwen3-8b failed: no worker really has room for it"
+        );
+        assertThat(workers.startRequests()).isEmpty();
+        awaitNoLiveInstances();
+    }
+
+    /**
+     * Idle instances aren't stopped to make room on a board whose fresh reading, crediting what they'd free, falls short:
+     * they'd be lost for nothing (#435's review).
+     */
+    @Test
+    void idleInstancesArentStoppedForABoardThatCantTakeTheLeaseAnyway() {
+        disable(BOARD_2);
+        final var idleLater = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitReady(idleLater.id());
+        server.releaseLease(idleLater.id());
+        workers.reportFreeMemory(BOARD_1, free(3));
+
+        final var lease = server.acquireLease(LARGE, SESSION_B).lease();
+
+        awaitState(lease.id(), EVICTED);
+        assertThat(workers.stopped()).isEmpty();
+    }
+
+    /** A board still short once its idle instances have stopped is skipped too, and the lease fails with no board left. */
+    @Test
+    void aBoardStillShortOnceItsIdleInstancesStopIsSkipped() {
+        disable(BOARD_2);
+        final var idleLater = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitReady(idleLater.id());
+        server.releaseLease(idleLater.id());
+        workers.reportFreeMemory(BOARD_1, free(5));
+
+        final var lease = server.acquireLease(LARGE, SESSION_B).lease();
+
+        awaitState(lease.id(), EVICTED);
+        assertThat(workers.stopped()).hasSize(1);
+        assertThat(workers.startRequests()).hasSize(1);
+    }
+
+    /** A board whose fresh reading fails at the start isn't used for that lease, which goes to another board (D411). */
+    @Test
+    void aBoardWhoseFreshReadingFailsIsSkipped(final CapturedOutput output) {
+        workers.failStatus(BOARD_1);
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(boardsRunning(SMALL)).containsExactly(BOARD_2);
+        assertThat(output.getOut()).contains(
+                "Lease " + lease.id() + " on boards/qwen3-8b goes to worker board-2: "
+                        + "worker board-1 gave no reading of its free memory"
+        );
+    }
+
+    /** A lease that ends while its start waits for its board's turn leaves nothing to place when the board falls short. */
+    @Test
+    void aLeaseThatEndsBeforeItsBoardsTurnStartsNothing(final CapturedOutput output) {
+        disable(BOARD_2);
+        workers.simulateMemory(BOARD_1, gib(20), gib(6));
+        server.reconcile();
+        workers.simulateMemory(BOARD_1, gib(10), gib(6));
+        // both leases are placed by the reading of 20 GiB before either start reads the board afresh
+        workers.holdStatusReplies();
+        final var first = server.acquireLease(SMALL, SESSION_A).lease();
+        final var waiting = server.acquireLease(SMALL, SESSION_B).lease();
+
+        server.releaseLease(waiting.id());
+        workers.releaseStatusReplies();
+
+        awaitReady(first.id());
+        await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut())
+                .contains("isn't started: its lease ended before its worker could take it"));
+        assertThat(workers.startRequests()).hasSize(1);
+    }
+
+    /** A board that gives no reading of its free memory gets no start, logged once each way (D411). */
+    @Test
+    void aBoardThatGivesNoReadingGetsNoStart(final CapturedOutput output) {
+        workers.failStatus(BOARD_1);
+        server.reconcile();
+        server.reconcile();
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitReady(lease.id());
+        workers.restoreStatus(BOARD_1);
+        server.reconcile();
+
+        assertThat(boardsRunning(SMALL)).containsExactly(BOARD_2);
+        final var noReading = "Worker board-1 gives no reading of its free memory, "
+                + "so DECK starts nothing there until it does";
+        assertThat(output.getOut().split(Pattern.quote(noReading), -1)).hasSize(2);
+        final var readingAgain = "Worker board-1 gives a reading of its free memory again";
+        assertThat(output.getOut()).contains(readingAgain);
+    }
+
+    /** A full board reads no free memory, which is an answer: reconciliation goes on, and the lease goes elsewhere (#435's review). */
+    @Test
+    void aFullBoardThatReadsNoFreeMemoryLeavesEverythingElseWorking() {
+        workers.reportFreeMemory(BOARD_1, free(0));
+        server.reconcile();
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(boardsRunning(SMALL)).containsExactly(BOARD_2);
+    }
+
+    /** A board that stops giving its reading once an instance runs leaves the instance running and its lease ready. */
+    @Test
+    void aReadingThatFailsOnceAnInstanceRunsLeavesItRunning() {
+        workers.failStatusAfter(BOARD_1, 1);
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(modelInstanceRepository.liveModelInstances()).singleElement()
+                .extracting(ModelInstance::state)
+                .isEqualTo(RUNNING);
+    }
+
+    /**
+     * A board takes one start at a time: a second start waits until the first has run, then checks a fresh reading, which
+     * counts the first instance once, so both run on the one board (D411).
+     */
+    @Test
+    void aSecondStartOnABoardWaitsForTheFirstAndChecksAFreshReading() {
+        disable(BOARD_2);
+        workers.simulateMemory(BOARD_1, gib(14), gib(6));
+        workers.pollsToLoad = 5;
+        server.reconcile();
+
+        final var first = server.acquireLease(SMALL, SESSION_A).lease();
+        final var second = server.acquireLease(SMALL, SESSION_B).lease();
+
+        awaitReady(first.id());
+        awaitReady(second.id());
+        assertThat(boardsRunning(SMALL)).containsExactly(BOARD_1, BOARD_1);
+        assertThat(workers.startRequests()).hasSize(2);
+    }
+
+    /**
+     * Without turns, a second start's fresh reading, taken while the first instance still loads, would count only part of
+     * it, and both would start on a board with room for one. In turn, the second reads the board once the first runs, and
+     * falls short (D411).
+     */
+    @Test
+    void aSecondStartInItsTurnCountsAllOfTheFirstInstance() {
+        disable(BOARD_2);
+        workers.simulateMemory(BOARD_1, gib(20), gib(6));
+        server.reconcile();
+        workers.simulateMemory(BOARD_1, gib(10), gib(6));
+        workers.pollsToLoad = 5;
+        // both leases are placed by the reading of 20 GiB before either start reads the board afresh
+        workers.holdStatusReplies();
+
+        final var first = server.acquireLease(SMALL, SESSION_A).lease();
+        final var second = server.acquireLease(SMALL, SESSION_B).lease();
+        workers.releaseStatusReplies();
+
+        awaitReady(first.id());
+        awaitState(second.id(), EVICTED);
+        assertThat(workers.startRequests()).hasSize(1);
+    }
+
+    /** A board without room for a lease is passed over for one with room, when both have as many instances. */
+    @Test
+    void aBoardWithoutRoomForTheLeaseIsPassedOver() {
+        awaitReady(server.acquireLease(LARGE, SESSION_A).lease().id());
+        awaitReady(server.acquireLease(SMALL, SESSION_B).lease().id());
+
+        awaitReady(server.acquireLease(SMALL, SESSION_C).lease().id());
+
+        assertThat(boardsRunning(LARGE)).containsExactly(BOARD_1);
+        assertThat(boardsRunning(SMALL)).containsExactly(BOARD_2, BOARD_2);
     }
 
     /** Each board holds one 10 GiB lease: ending one of them makes room, so only one is named (#405). */
@@ -1226,6 +1473,10 @@ class LocalServerTest {
                 .filter(profile -> profile.id().equals(profileId))
                 .findFirst()
                 .orElseThrow();
+    }
+
+    private static FreeMemoryBytes free(final int gibibytes) {
+        return new FreeMemoryBytes((long) gibibytes << 30);
     }
 
     /** The boards that the live instances of {@code profileId} run on. */

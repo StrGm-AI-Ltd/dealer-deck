@@ -4,6 +4,7 @@ import com.strgmai.deck.local.client.model.InferenceServer;
 import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.model.Worker;
+import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import java.util.List;
 import java.util.Optional;
@@ -28,4 +29,7 @@ public interface WorkerPrograms {
 
     /** Stops {@code worker}'s inference server for model instance {@code instanceId}, if it runs one, without waiting. */
     void stopInferenceServerInstance(Worker worker, ModelInstanceId instanceId);
+
+    /** The GPU memory no instance on {@code worker} uses now, as its program measures it: none on a full board. */
+    FreeMemoryBytes freeMemory(Worker worker);
 }

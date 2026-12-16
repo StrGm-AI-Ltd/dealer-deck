@@ -3,6 +3,7 @@ package com.strgmai.deck.local.service;
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
+import static java.util.Objects.requireNonNull;
 import static java.util.Objects.requireNonNullElse;
 
 import com.strgmai.deck.model.LeaseRecord;
@@ -14,6 +15,7 @@ import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelProfileId;
+import com.strgmai.types.SessionRef;
 import java.time.Instant;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -34,6 +36,8 @@ final class LiveModelInstance {
     private @Nullable InferenceServerAddress address;
     private @Nullable LeaseRecord lease;
     private Instant lastUsedAt;
+    /** The session of the last lease it served while running, whose prompt its cache may still hold; none before one. */
+    private @Nullable SessionRef lastSessionRef;
     /** A start or a stop is under way, so reconciliation leaves the instance to it. */
     private boolean busy;
     /** The number of its latest change. */
@@ -138,6 +142,11 @@ final class LiveModelInstance {
         return lastUsedAt;
     }
 
+    /** Whether {@code sessionRef}'s lease was the last it served while running. */
+    boolean wasLastUsedBy(final SessionRef sessionRef) {
+        return sessionRef.equals(lastSessionRef);
+    }
+
     boolean isBusy() {
         return busy;
     }
@@ -183,8 +192,15 @@ final class LiveModelInstance {
         changed();
     }
 
-    /** Its lease has ended: it goes on running, for the next lease on its profile. */
+    /**
+     * Its lease has ended: it goes on running, for the next lease on its profile. If it ran, it remembers whose lease it
+     * was: only then can its cache hold that session's prompt.
+     */
     void detach(final Instant now) {
+        final var endedLease = requireNonNull(lease, "only an instance with a lease is detached");
+        if (state == RUNNING) {
+            lastSessionRef = endedLease.sessionRef();
+        }
         lease = null;
         lastUsedAt = now;
         changed();
