@@ -87,7 +87,7 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
                 List.of(),
                 Prices.of(profile.prices()),
                 profile.maxConcurrency(),
-                activeLeaseIds(profile.id()).size(),
+                leaseStore.activeLeaseIds(profile.id()).size(),
                 List.of()
         );
     }
@@ -107,14 +107,16 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
 
     @Override
     protected LeaseRecord grantLease(final ModelProfile profile, final SessionRef sessionRef) {
-        final var activeLeaseIds = activeLeaseIds(profile.id());
+        requireLock();
+        final var activeLeaseIds = leaseStore.activeLeaseIds(profile.id());
         if (concurrencyInUse(profile, activeLeaseIds.size())) {
             throw new LeaseConflictException(
-                    "The instance budget of " + profile.id() + " (" + profile.maxConcurrency() + ") is in use",
+                    "The instance budget of %s (%s) is in use"
+                            .formatted(profile.id(), profile.maxConcurrency()),
                     activeLeaseIds
             );
         }
-        return registerLease(profile, sessionRef, READY);
+        return leaseStore.register(profile, sessionRef, READY);
     }
 
     /** Whether {@code profile}'s maximum concurrency, if it has one, is used up by {@code activeLeases}. */
@@ -147,7 +149,7 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
         if (providerAuthorization == null || providerAuthorization.isBlank()) {
             throw new ProviderCredentialMissingException();
         }
-        final var leaseRecord = activeLeaseRecord(leaseId);
+        final var leaseRecord = leaseStore.activeLease(leaseId);
         return relayCompletion(
                 leaseRecord,
                 chatRequest,

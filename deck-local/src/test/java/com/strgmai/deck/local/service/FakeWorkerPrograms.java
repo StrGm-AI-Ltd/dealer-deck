@@ -7,6 +7,7 @@ import static com.strgmai.worker.api.model.InstanceState.STARTING;
 import static com.strgmai.worker.api.model.InstanceState.STOPPING;
 import static java.lang.Math.max;
 import static java.lang.Thread.currentThread;
+import static java.util.Optional.empty;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.Objects.requireNonNull;
 
@@ -105,6 +106,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Map<WorkerId, SimulatedMemory> simulatedMemory = new ConcurrentHashMap<>();
     private final Set<WorkerId> withoutStatus = ConcurrentHashMap.newKeySet();
     private final Map<WorkerId, AtomicInteger> statusReadsLeft = new ConcurrentHashMap<>();
+    private final Map<WorkerId, AtomicInteger> statusReadsBeforeBreaking = new ConcurrentHashMap<>();
     /** Open unless a test holds the workers' status replies back. */
     private volatile CountDownLatch statusHold = new CountDownLatch(0);
 
@@ -166,7 +168,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         }
         final var server = serversOn(worker.id()).get(instanceId);
         if (server == null) {
-            return Optional.empty();
+            return empty();
         }
         if (server.state == STARTING && ++server.polls >= pollsToLoad) {
             if (failingNextLoad.remove(worker.id())) {
@@ -265,6 +267,10 @@ final class FakeWorkerPrograms implements WorkerPrograms {
                     SIMULATED_FAULT
             );
         }
+        final var readsBeforeBreaking = statusReadsBeforeBreaking.get(worker.id());
+        if (readsBeforeBreaking != null && readsBeforeBreaking.getAndDecrement() <= 0) {
+            throw new IllegalStateException("a bug in reading the status (simulated)");
+        }
         if (givesNoStatus(worker.id())) {
             throw new WorkerUnavailableException(
                     worker.name(),
@@ -319,6 +325,11 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     void releaseStatusReplies() {
         statusHold.countDown();
+    }
+
+    /** {@code worker} gives its status {@code reads} more times, then reading it throws as a bug would, unexpectedly. */
+    void breakStatusAfter(final WorkerId workerId, final int reads) {
+        statusReadsBeforeBreaking.put(workerId, new AtomicInteger(reads));
     }
 
     /** {@code worker} gives its status {@code reads} more times, then its status fails. */
@@ -397,6 +408,10 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     void ignoreStops(final WorkerId workerId) {
         ignoringStops.add(workerId);
+    }
+
+    void obeyStops(final WorkerId workerId) {
+        ignoringStops.remove(workerId);
     }
 
     /** Stops of {@code instanceId}'s inference server are answered, but nothing stops. */

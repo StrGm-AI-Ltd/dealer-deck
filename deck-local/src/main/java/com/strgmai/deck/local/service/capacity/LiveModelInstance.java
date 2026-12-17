@@ -1,5 +1,6 @@
-package com.strgmai.deck.local.service;
+package com.strgmai.deck.local.service.capacity;
 
+import static com.strgmai.deck.local.service.capacity.InstanceOperation.START;
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
@@ -18,15 +19,17 @@ import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A model instance as the LOCAL server knows it while it runs: its record's state, the lease using it, and whether a
- * start or a stop is under way. Every change to it is numbered, so reconciliation can tell whether it changed after the
- * records were read. Not thread-safe: the server's lock guards its state, its lease and its flag, as it guards the
- * leases. Its id, profile and parts are final, set when it's made, so they're read without the lock.
+ * A model instance as the LOCAL server knows it while it runs: its record's state, the lease using it, and the operation
+ * under way on it, if any. Every change to it is numbered, so reconciliation can tell whether it changed after the
+ * records were read. Not thread-safe: the server's lock guards its state, its lease and its operation, as it guards the
+ * leases, and only {@link LocalCapacity} reads or changes them, under that lock, so they're visible in this package only.
+ * Its id, profile and parts are final, set when it's made, so anyone reads them without the lock.
  */
-final class LiveModelInstance {
+public final class LiveModelInstance {
     private final ChangeCounter changeCounter;
     private final ModelProfileId profileId;
     private final List<ModelInstancePart> parts;
@@ -38,8 +41,8 @@ final class LiveModelInstance {
     private Instant lastUsedAt;
     /** The session of the last lease it served while running, whose prompt its cache may still hold; none before one. */
     private @Nullable SessionRef lastSessionRef;
-    /** A start or a stop is under way, so reconciliation leaves the instance to it. */
-    private boolean busy;
+    /** The work under way on it, which reconciliation leaves it to; none when nothing is. */
+    private @Nullable InstanceOperation operation;
     /** The number of its latest change. */
     private long lastChange;
 
@@ -51,7 +54,7 @@ final class LiveModelInstance {
             final ModelInstanceState state,
             final @Nullable InferenceServerAddress address,
             final Instant lastUsedAt,
-            final boolean busy
+            final @Nullable InstanceOperation operation
     ) {
         this.changeCounter = changeCounter;
         this.id = id;
@@ -60,13 +63,13 @@ final class LiveModelInstance {
         this.state = state;
         this.address = address;
         this.lastUsedAt = lastUsedAt;
-        this.busy = busy;
+        this.operation = operation;
         this.lastChange = changeCounter.next();
     }
 
     /**
-     * New instance {@code instanceId} for {@code lease}, before its record exists: busy, since its start is under way. DECK
-     * chooses its id, so reconciliation knows it from the start.
+     * New instance {@code instanceId} for {@code lease}, before its record exists, with its start under way. DECK chooses
+     * its id, so reconciliation knows it from the start.
      */
     static LiveModelInstance planned(
             final ChangeCounter changeCounter,
@@ -84,7 +87,7 @@ final class LiveModelInstance {
                 PLANNED,
                 null,
                 now,
-                true
+                START
         );
         instance.lease = lease;
         return instance;
@@ -110,15 +113,15 @@ final class LiveModelInstance {
                 modelInstance.state(),
                 modelInstance.address(),
                 lastUsedAt,
-                false
+                null
         );
     }
 
-    ModelInstanceId id() {
+    public ModelInstanceId id() {
         return id;
     }
 
-    ModelProfileId profileId() {
+    public ModelProfileId profileId() {
         return profileId;
     }
 
@@ -147,21 +150,22 @@ final class LiveModelInstance {
         return sessionRef.equals(lastSessionRef);
     }
 
-    boolean isBusy() {
-        return busy;
+    /** Whether an operation is under way on it: a start, a wait for one, or a stop to make room. */
+    boolean hasOperationUnderWay() {
+        return operation != null;
     }
 
-    List<ModelInstancePart> parts() {
+    public List<ModelInstancePart> parts() {
         return parts;
     }
 
     /** The worker its MAIN part is on, which answers requests. */
-    WorkerId mainWorkerId() {
+    public WorkerId mainWorkerId() {
         return parts.getFirst().workerId();
     }
 
     /** The memory it takes on {@code workerId}: its part there, if it has one. */
-    long memoryOn(final WorkerId workerId) {
+    public long memoryOn(final WorkerId workerId) {
         return parts.stream()
                 .filter(part -> part.workerId().equals(workerId))
                 .mapToLong(part -> part.memoryBytes().value())
@@ -174,12 +178,28 @@ final class LiveModelInstance {
      * runs (#412).
      */
     boolean isFree() {
-        return lease == null && state.canServe() && (state != PLANNED || busy);
+        return lease == null && state.canServe() && (state != PLANNED || operation == START);
     }
 
     /** Whether it may be stopped to make room: it serves no lease, nothing else is under way, and its state can stop. */
     boolean isIdle() {
-        return lease == null && !busy && state.canMoveTo(STOPPING);
+        return lease == null && operation == null && state.canMoveTo(STOPPING);
+    }
+
+    /** What choosing workers needs to know of it, copied: see {@link InstanceFacts}. */
+    InstanceFacts facts() {
+        return new InstanceFacts(
+                id,
+                profileId,
+                parts,
+                state,
+                isFree(),
+                isIdle(),
+                hasOperationUnderWay(),
+                lease == null ? null : lease.id(),
+                lastUsedAt,
+                lastSessionRef
+        );
     }
 
     /** Whether it has changed since change number {@code change}: after reconciliation read the records, say. */
@@ -187,7 +207,13 @@ final class LiveModelInstance {
         return lastChange > change;
     }
 
+    /** {@code newLease} takes it; it must be free, or a second lease would share it. */
     void attach(final LeaseRecord newLease) {
+        if (!isFree()) {
+            throw new IllegalStateException(
+                    "Instance %s can't take lease %s: it isn't free".formatted(id, newLease.id())
+            );
+        }
         lease = newLease;
         changed();
     }
@@ -225,13 +251,29 @@ final class LiveModelInstance {
         changed();
     }
 
-    void startWork() {
-        busy = true;
+    /** {@code newOperation} begins on it; one at a time, so beginning another while one is under way is a bug. */
+    void begin(final InstanceOperation newOperation) {
+        if (operation != null) {
+            throw new IllegalStateException(
+                    "Instance %s can't begin %s: %s is under way"
+                            .formatted(id, newOperation, operation)
+            );
+        }
+        operation = newOperation;
         changed();
     }
 
-    void finishWork() {
-        busy = false;
+    /**
+     * The operation under way on it, one of {@code expected}, has finished. Finishing another, or none, is a bug: it would
+     * let reconciliation settle an instance whose work is still under way.
+     */
+    void finishOperation(final Set<InstanceOperation> expected) {
+        if (operation == null || !expected.contains(operation)) {
+            throw new IllegalStateException(
+                    "Instance %s can't finish %s: %s is under way".formatted(id, expected, operation)
+            );
+        }
+        operation = null;
         changed();
     }
 

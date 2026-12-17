@@ -1,6 +1,7 @@
 package com.strgmai.deck.service;
 
 import static com.strgmai.deck.model.ServerType.LOCAL;
+import static java.util.Optional.empty;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -31,7 +32,7 @@ class DeckSettingsVerifierTest {
 
     @Test
     void aServerWithoutSettingsStopsAndSaysHowToAddThem() {
-        when(repository.settings()).thenReturn(Optional.empty());
+        when(repository.settings()).thenReturn(empty());
 
         assertThatThrownBy(() -> verifier.run(new DefaultApplicationArguments()))
                 .isInstanceOf(MissingDeckSettingsException.class)

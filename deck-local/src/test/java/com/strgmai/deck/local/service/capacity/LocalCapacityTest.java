@@ -1,7 +1,12 @@
-package com.strgmai.deck.local.service;
+package com.strgmai.deck.local.service.capacity;
 
 import static com.strgmai.deck.TestMemory.gib;
+import static com.strgmai.deck.api.model.LeaseState.EVICTED;
 import static com.strgmai.deck.api.model.LeaseState.LOADING;
+import static com.strgmai.deck.api.model.LeaseState.READY;
+import static com.strgmai.deck.LockAssertions.assertWaitsForTheServersLock;
+import static com.strgmai.deck.local.service.capacity.InstanceOperation.STOP_TO_MAKE_ROOM;
+import static com.strgmai.deck.local.service.capacity.InstanceOperation.WAIT_FOR_START;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.deck.model.LifecycleState.DISABLED;
@@ -10,10 +15,21 @@ import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STARTING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static java.util.Map.entry;
+import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.toSet;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.strgmai.deck.exception.LeaseInactiveException;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.LeaseEnded;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.LeaseFailed;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.LeaseMoved;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.OnFreeInstance;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.OnNewInstance;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.Refused;
 import com.strgmai.deck.model.LeaseRecord;
+import com.strgmai.deck.model.LeaseStore;
 import com.strgmai.deck.model.LifecycleState;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelInstance;
@@ -23,15 +39,19 @@ import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
 import com.strgmai.types.FreeMemoryBytes;
+import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
 import com.strgmai.types.TokenPrices;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -61,8 +81,255 @@ class LocalCapacityTest {
     private static final SessionRef OTHER_SESSION = new SessionRef("agent-b/s-1");
     /** What each worker reads free unless a test says otherwise: more than any board has, so the plan decides. */
     private static final FreeMemoryBytes PLENTY_OF_MEMORY = new FreeMemoryBytes(1L << 40);
+    private static final InferenceServerAddress ADDRESS = new InferenceServerAddress("192.0.2.11:20000");
 
-    private final LocalCapacity capacity = new LocalCapacity();
+    /** The server's lock, which the view takes itself. */
+    private final Object lock = new Object();
+    private final LeaseStore leaseStore = new LeaseStore(lock);
+    private final LocalCapacity capacity = new LocalCapacity(lock, leaseStore);
+    /** How many sessions the leases here have had, so each lease gets a session of its own. */
+    private int sessionCount;
+
+    /**
+     * No caller can skip the server's lock, or take another: each public method takes the lock itself, so a call waits for
+     * it. A public method missing from the list fails the test, so a new one is checked too.
+     */
+    @Test
+    void everyPublicMethodWaitsForTheServersLock() throws InterruptedException {
+        refresh(List.of(board1(), board2()), List.of());
+        final var started = newInstance();
+        final var waitedFor = newInstance();
+        final var failed = newInstance();
+        final var given = newInstance();
+        final var startedLease = requireNonNull(started.lease());
+        final var waitedForLease = requireNonNull(waitedFor.lease());
+        // in an order where each call's arguments are still valid
+        final List<Map.Entry<String, Runnable>> calls = List.of(
+                entry("lastChange", capacity::lastChange),
+                entry("mainWorkerOf", () -> capacity.mainWorkerOf(started)),
+                entry("canPlace", () -> capacity.canPlace(SMALL, SIX_GIB)),
+                entry("fitsSomeWorker", () -> capacity.fitsSomeWorker(SIX_GIB)),
+                entry("refuse", () -> capacity.refuse(BOARD_1, LARGE)),
+                entry("placementFor", () -> capacity.placementFor(SMALL, SIX_GIB)),
+                entry("reportFreeMemory", () -> capacity.reportFreeMemory(BOARD_1, PLENTY_OF_MEMORY)),
+                entry("idsWithOperationUnderWay", capacity::idsWithOperationUnderWay),
+                entry("isLoaded", () -> capacity.isLoaded(SMALL)),
+                entry("grant", () -> capacity.grant(profile(LARGE), OTHER_SESSION, NOW)),
+                entry("runningLease", () -> capacity.runningLease(startedLease.id())),
+                entry("markStarting", () -> capacity.markStarting(started)),
+                entry("markRunning", () -> capacity.markRunning(started, ADDRESS)),
+                entry("finishStart", () -> capacity.finishStart(waitedFor)),
+                entry("failStart", () -> capacity.failStart(failed, List.of(), true, NOW)),
+                entry("relocate", () -> capacity.relocate(given, placementOf(given), SMALL, SIX_GIB, Set.of(), NOW)),
+                entry("releaseLease", () -> capacity.releaseLease(startedLease.id(), NOW)),
+                entry("evictLease", () -> capacity.evictLease(waitedForLease.id(), NOW)),
+                entry("refresh", () -> capacity.refresh(List.of(board1(), board2()), List.of(), capacity.lastChange(), NOW)),
+                entry("remove", () -> capacity.remove(started)),
+                entry("forgetFreeMemory", () -> capacity.forgetFreeMemory(BOARD_2))
+        );
+        final var publicMethods = Arrays.stream(LocalCapacity.class.getDeclaredMethods())
+                .filter(method -> Modifier.isPublic(method.getModifiers()))
+                .map(Method::getName)
+                .collect(toSet());
+
+        assertThat(calls)
+                .extracting(Map.Entry::getKey)
+                .containsExactlyInAnyOrderElementsOf(publicMethods);
+        for (final var call : calls) {
+            assertWaitsForTheServersLock(lock, call.getKey(), call.getValue());
+        }
+    }
+
+    /** A free running instance takes the lease, which is ready at once: no wait begins. */
+    @Test
+    void aGrantOnAFreeRunningInstanceIsReadyAtOnce() {
+        refresh(List.of(board1()), List.of(running(record(1, SMALL, EARLIER, null))));
+
+        final var grant = capacity.grant(profile(SMALL), SESSION, NOW);
+
+        assertThat(grant).isInstanceOfSatisfying(OnFreeInstance.class, onFree -> {
+            assertThat(onFree.stateFound()).isEqualTo(RUNNING);
+            assertThat(onFree.workerToAsk()).isNull();
+            assertThat(onFree.instance().lease()).isSameAs(onFree.lease());
+            assertThat(leaseStore.snapshot(onFree.lease()).state()).isEqualTo(READY);
+        });
+    }
+
+    /** An instance found starting, with nothing waiting for it, has a wait for its start begun with the lease. */
+    @Test
+    void aGrantOnAnInstanceFoundStartingBeginsTheWaitForIt() {
+        refresh(List.of(board1()), List.of(record(1, SMALL, EARLIER, null)));
+
+        final var grant = capacity.grant(profile(SMALL), SESSION, NOW);
+
+        assertThat(grant).isInstanceOfSatisfying(OnFreeInstance.class, onFree -> {
+            assertThat(onFree.stateFound()).isEqualTo(STARTING);
+            assertThat(onFree.workerToAsk()).isEqualTo(board1());
+            assertThat(onFree.instance().hasOperationUnderWay()).isTrue();
+            assertThat(leaseStore.snapshot(onFree.lease()).state()).isEqualTo(LOADING);
+        });
+    }
+
+    /** With no free instance, the lease gets a new one, reserved where there's room, with its start under way. */
+    @Test
+    void aGrantWithNoFreeInstanceReservesANewOne() {
+        refresh(List.of(board1()), List.of());
+
+        final var grant = capacity.grant(profile(SMALL), SESSION, NOW);
+
+        assertThat(grant).isInstanceOfSatisfying(OnNewInstance.class, onNew -> {
+            assertThat(onNew.placement().worker().id()).isEqualTo(BOARD_1);
+            assertThat(onNew.instance().lease()).isSameAs(onNew.lease());
+            assertThat(onNew.instance().state()).isEqualTo(PLANNED);
+            assertThat(onNew.instance().hasOperationUnderWay()).isTrue();
+        });
+    }
+
+    /** With no room anywhere, the lease is refused, naming the leases in the way, and nothing is registered. */
+    @Test
+    void aGrantWithNoRoomIsRefusedAndRegistersNothing() {
+        refresh(List.of(board1()), List.of(running(record(1, LARGE, EARLIER, null))));
+        final var holder = ((OnFreeInstance) capacity.grant(profile(LARGE), SESSION, NOW)).lease();
+
+        final var grant = capacity.grant(profile(LARGE), OTHER_SESSION, NOW);
+
+        assertThat(grant).isEqualTo(new Refused(List.of(holder.id())));
+        assertThat(leaseStore.activeLeases()).containsExactly(holder);
+    }
+
+    /** Releasing or evicting a lease ends it and frees its instance, whose id comes back, to record its last use. */
+    @Test
+    void anEndedLeaseFreesItsInstance() {
+        refresh(
+                List.of(board1()),
+                List.of(running(record(1, SMALL, EARLIER, null)), running(record(2, SMALL, EARLIER, null)))
+        );
+        final var released = ((OnFreeInstance) capacity.grant(profile(SMALL), SESSION, NOW)).lease();
+        final var evicted = ((OnFreeInstance) capacity.grant(profile(SMALL), OTHER_SESSION, NOW)).lease();
+
+        final var releasedInstanceId = capacity.releaseLease(released.id(), LATER);
+        final var eviction = capacity.evictLease(evicted.id(), LATER);
+
+        assertThat(releasedInstanceId).isPresent();
+        assertThat(eviction.lease().state()).isEqualTo(EVICTED);
+        assertThat(eviction.usedInstanceId()).isNotNull();
+        assertThat(leaseStore.activeLeases()).isEmpty();
+        assertThat(capacity.modelInstances()).allSatisfy(instance -> assertThat(instance.lease()).isNull());
+    }
+
+    /** A lease that has no instance any more frees nothing. */
+    @Test
+    void aLeaseWithNoInstanceFreesNothing() {
+        final var lease = lease(SMALL);
+
+        assertThat(capacity.evictLease(lease.id(), NOW).usedInstanceId()).isNull();
+        assertThat(capacity.releaseLease(lease.id(), NOW)).isEmpty();
+    }
+
+    /** A chat finds its lease's instance once it runs, with its worker and address; none while it loads; none once ended. */
+    @Test
+    void aChatFindsItsLeasesInstanceOnceItRuns() {
+        refresh(List.of(board1()), List.of(record(1, SMALL, EARLIER, null)));
+        final var onFree = (OnFreeInstance) capacity.grant(profile(SMALL), SESSION, NOW);
+        final var leaseId = onFree.lease().id();
+        assertThat(capacity.runningLease(leaseId)).isEmpty();
+
+        capacity.markRunning(onFree.instance(), ADDRESS);
+
+        assertThat(capacity.runningLease(leaseId)).hasValueSatisfying(runningLease -> {
+            assertThat(runningLease.lease()).isSameAs(onFree.lease());
+            assertThat(runningLease.instanceId()).isEqualTo(onFree.instance().id());
+            assertThat(runningLease.mainWorker().id()).isEqualTo(BOARD_1);
+            assertThat(runningLease.address()).isEqualTo(ADDRESS);
+        });
+        assertThat(leaseStore.snapshot(onFree.lease()).state()).isEqualTo(READY);
+        assertThat(onFree.instance().hasOperationUnderWay()).isFalse();
+        capacity.releaseLease(leaseId, LATER);
+        assertThatThrownBy(() -> capacity.runningLease(leaseId)).isInstanceOf(LeaseInactiveException.class);
+    }
+
+    /**
+     * A failed start fails its lease. Its instance stays, stopping, if a worker may run it, and leaves the view if no worker
+     * was asked to start it.
+     */
+    @Test
+    void aFailedStartFailsItsLeaseAndLeavesTheInstanceStoppingOrGone() {
+        refresh(List.of(board1()), List.of());
+        final var mayRun = (OnNewInstance) capacity.grant(profile(SMALL), SESSION, NOW);
+        final var neverAsked = (OnNewInstance) capacity.grant(profile(SMALL), OTHER_SESSION, NOW);
+
+        assertThat(capacity.failStart(mayRun.instance(), List.of(), true, LATER)).containsSame(mayRun.lease());
+        assertThat(capacity.failStart(neverAsked.instance(), List.of(), false, LATER)).containsSame(neverAsked.lease());
+
+        assertThat(leaseStore.activeLeases()).isEmpty();
+        assertThat(mayRun.instance().state()).isEqualTo(STOPPING);
+        assertThat(mayRun.instance().lease()).isNull();
+        assertThat(capacity.modelInstances()).containsExactly(mayRun.instance());
+    }
+
+    /** A worker that couldn't take a new instance gives it up: its lease moves to another worker, or fails, or had ended. */
+    @Test
+    void aRelocationMovesTheLeaseOrFailsItOrHasNothingToPlace() {
+        refresh(List.of(board1(), board2()), List.of());
+        final var first = (OnNewInstance) capacity.grant(profile(SMALL), SESSION, NOW);
+        final var firstWorkerId = first.placement().worker().id();
+
+        final var relocation = capacity.relocate(first.instance(), first.placement(), SMALL, SIX_GIB, Set.of(firstWorkerId), LATER);
+
+        assertThat(relocation).isInstanceOfSatisfying(LeaseMoved.class, moved -> {
+            assertThat(moved.lease()).isSameAs(first.lease());
+            assertThat(moved.nextPlacement().worker().id()).isNotEqualTo(firstWorkerId);
+            assertThat(moved.nextInstance().lease()).isSameAs(first.lease());
+        });
+        final var moved = (LeaseMoved) relocation;
+        assertThat(capacity.relocate(moved.nextInstance(), moved.nextPlacement(), SMALL, SIX_GIB, Set.of(BOARD_1, BOARD_2), LATER))
+                .isEqualTo(new LeaseFailed(first.lease()));
+        assertThat(leaseStore.snapshot(first.lease()).state()).isEqualTo(EVICTED);
+        final var ended = (OnNewInstance) capacity.grant(profile(SMALL), OTHER_SESSION, LATER);
+        capacity.releaseLease(ended.lease().id(), LATER);
+        assertThat(capacity.relocate(ended.instance(), ended.placement(), SMALL, SIX_GIB, Set.of(), LATER))
+                .isEqualTo(new LeaseEnded());
+        assertThat(capacity.modelInstances()).isEmpty();
+    }
+
+    /** A refresh fails the leases of instances that have gone, and evicts those on a disabled worker, whose instances stop. */
+    @Test
+    void aRefreshFailsTheLeasesOfGoneInstancesAndEvictsThoseOnADisabledWorker() {
+        final var gone = running(record(1, SMALL, EARLIER, null));
+        final var onDisabledWorker = onBoard2(running(record(2, LARGE, EARLIER, null)));
+        refresh(List.of(board1(), board2()), List.of(gone, onDisabledWorker));
+        final var goneLease = ((OnFreeInstance) capacity.grant(profile(SMALL), SESSION, NOW)).lease();
+        final var evictedLease = ((OnFreeInstance) capacity.grant(profile(LARGE), SESSION, NOW)).lease();
+
+        final var refresh = capacity.refresh(
+                List.of(board1(), worker(BOARD_2, "board-2", DISABLED, true)),
+                List.of(onDisabledWorker),
+                capacity.lastChange(),
+                LATER
+        );
+
+        assertThat(refresh.failedLeases()).containsExactly(goneLease);
+        assertThat(refresh.evictedLeases()).containsExactly(evictedLease);
+        assertThat(refresh.leavingInstances())
+                .extracting(LiveModelInstance::id)
+                .containsExactly(onDisabledWorker.id());
+        assertThat(refresh.leavingInstances().getFirst().state()).isEqualTo(STOPPING);
+        assertThat(leaseStore.activeLeases()).isEmpty();
+    }
+
+    /** Until reconciliation has found the workers, every profile can be placed, whatever its size. */
+    @Test
+    void untilTheWorkersAreFoundEveryProfileCanBePlaced() {
+        final var tooLarge = new LocalProfileNeeds(LLAMA_CPP, gib(100));
+        assertThat(capacity.canPlace(LARGE, tooLarge)).isTrue();
+        assertThat(capacity.fitsSomeWorker(tooLarge)).isTrue();
+
+        refresh(List.of(board1()), List.of());
+
+        assertThat(capacity.canPlace(LARGE, tooLarge)).isFalse();
+        assertThat(capacity.fitsSomeWorker(tooLarge)).isFalse();
+        assertThat(capacity.canPlace(SMALL, SIX_GIB)).isTrue();
+    }
 
     @Test
     void aNewInstanceGoesOnAnActiveBoardRunningItsEngineWithRoom() {
@@ -178,8 +445,10 @@ class LocalCapacityTest {
                 .filter(liveInstance -> liveInstance.id().equals(usedBySession.id()))
                 .findFirst()
                 .orElseThrow();
-        instance.attach(lease(SMALL));
+        final var endedLease = lease(SMALL, SESSION);
+        instance.attach(endedLease);
         instance.detach(LATER);
+        leaseStore.release(endedLease.id());
 
         assertThat(capacity.freeInstanceOf(SMALL, SESSION))
                 .map(LiveModelInstance::id)
@@ -321,18 +590,18 @@ class LocalCapacityTest {
 
         final var reserved = capacity.reserve(placement, LARGE, gib(10), lease, NOW);
 
-        assertThat(reserved.isBusy()).isTrue();
+        assertThat(reserved.hasOperationUnderWay()).isTrue();
         assertThat(reserved.lease()).isSameAs(lease);
         assertThat(capacity.instanceLeasedBy(lease.id())).contains(reserved);
         assertThat(placement.victims()).allSatisfy(victim -> {
             assertThat(victim.state()).isEqualTo(STOPPING);
-            assertThat(victim.isBusy()).isTrue();
+            assertThat(victim.hasOperationUnderWay()).isTrue();
         });
         final var underWay = Stream.concat(placement.victims().stream(), Stream.of(reserved))
                 .map(LiveModelInstance::id)
                 .toList();
         // the new instance is among them from its reservation, before its plan is recorded (#420)
-        assertThat(capacity.busyIds()).containsExactlyInAnyOrderElementsOf(underWay);
+        assertThat(capacity.idsWithOperationUnderWay()).containsExactlyInAnyOrderElementsOf(underWay);
         // DECK chose its id, as PostgreSQL's uuidv7() would have
         assertThat(reserved.id().value().version()).isEqualTo(7);
     }
@@ -413,10 +682,10 @@ class LocalCapacityTest {
         final var starting = record(1, SMALL, EARLIER, null);
         refresh(List.of(board1()), List.of(starting));
         final var instance = capacity.modelInstances().getFirst();
-        instance.startWork();
+        instance.begin(WAIT_FOR_START);
         instance.setState(RUNNING);
         final var readAfter = capacity.lastChange();
-        instance.finishWork();
+        instance.finishOperation(Set.of(WAIT_FOR_START));
 
         capacity.refreshFrom(List.of(board1()), List.of(starting), readAfter);
 
@@ -436,6 +705,24 @@ class LocalCapacityTest {
         assertThat(capacity.modelInstances()).isEmpty();
     }
 
+    /** An instance with a lease takes no second one, and isn't stopped to make room: both would be bugs, so both throw. */
+    @Test
+    void aBusyInstanceTakesNoLeaseAndIsntStoppedToMakeRoom() {
+        refresh(List.of(board1()), List.of(running(record(1, LARGE, EARLIER, null))));
+        final var instance = capacity.modelInstances().getFirst();
+        instance.attach(lease(LARGE));
+        final var placementOverIt = new ModelInstancePlacement(board1(), List.of(instance));
+
+        assertThatThrownBy(() -> instance.attach(lease(LARGE)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageEndingWith("it isn't free");
+        assertThatThrownBy(() -> capacity.reserve(placementOverIt, SMALL, gib(6), lease(SMALL), NOW))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageEndingWith("can't be stopped to make room: it isn't idle");
+        assertThat(instance.state()).isEqualTo(RUNNING);
+        assertThat(capacity.modelInstances()).hasSize(1);
+    }
+
     /** A victim marked stopping whose stop was never asked for, after a failed make-room, is in line with its record again (#404). */
     @Test
     void aRefreshBringsAnInstanceThatDriftedFromItsRecordBackInLine() {
@@ -445,7 +732,7 @@ class LocalCapacityTest {
         final var reserved = capacity.reserve(placement, LARGE, gib(10), lease(LARGE), NOW);
         // the make-room failed before it reached the victim
         capacity.remove(reserved);
-        placement.victims().getFirst().finishWork();
+        placement.victims().getFirst().finishOperation(Set.of(STOP_TO_MAKE_ROOM));
 
         refresh(List.of(board1()), List.of(victimRecord));
 
@@ -570,8 +857,10 @@ class LocalCapacityTest {
                 .filter(liveInstance -> liveInstance.id().equals(instanceId))
                 .findFirst()
                 .orElseThrow();
-        instance.attach(lease(SMALL));
+        final var endedLease = lease(SMALL, SESSION);
+        instance.attach(endedLease);
         instance.detach(endedAt);
+        leaseStore.release(endedLease.id());
     }
 
     /** The worker {@code placement} puts the new instance on, if there's a placement. */
@@ -689,8 +978,31 @@ class LocalCapacityTest {
         );
     }
 
-    private static LeaseRecord lease(final ModelProfileId profileId) {
-        final var profile = new ModelProfile(
+    /** A new loading lease on {@code profileId}, of a session of its own: a session holds one live lease on a profile. */
+    private LeaseRecord lease(final ModelProfileId profileId) {
+        sessionCount++;
+        return lease(profileId, new SessionRef("agent-" + sessionCount + "/s-1"));
+    }
+
+    private LeaseRecord lease(final ModelProfileId profileId, final SessionRef sessionRef) {
+        return leaseStore.register(profile(profileId), sessionRef, LOADING);
+    }
+
+    /** A new instance of the small profile, granted to a lease of a session of its own, with its start under way. */
+    private LiveModelInstance newInstance() {
+        sessionCount++;
+        final var sessionRef = new SessionRef("agent-" + sessionCount + "/s-1");
+        return ((OnNewInstance) capacity.grant(profile(SMALL), sessionRef, NOW)).instance();
+    }
+
+    /** Where {@code instance} is: its worker, with nothing to stop. */
+    private ModelInstancePlacement placementOf(final LiveModelInstance instance) {
+        return new ModelInstancePlacement(capacity.mainWorkerOf(instance), List.of());
+    }
+
+    /** Profile {@code profileId}: 6 GiB for the small one, 10 GiB for any other. */
+    private static ModelProfile profile(final ModelProfileId profileId) {
+        return new ModelProfile(
                 profileId,
                 new ModelName("Qwen3"),
                 32768,
@@ -698,8 +1010,7 @@ class LocalCapacityTest {
                 null,
                 new ModelName("qwen3-8b"),
                 new TokenPrices(0, 0, 0),
-                new LocalProfileNeeds(LLAMA_CPP, gib(6))
+                profileId.equals(SMALL) ? SIX_GIB : TEN_GIB
         );
-        return new LeaseRecord(profile, SESSION, LOADING);
     }
 }
