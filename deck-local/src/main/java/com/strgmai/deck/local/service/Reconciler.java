@@ -1,7 +1,5 @@
 package com.strgmai.deck.local.service;
 
-import static com.strgmai.deck.api.model.LeaseState.EVICTED;
-import static com.strgmai.deck.local.service.ModelInstanceLifecycle.FAILED_LEASE_STATE;
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STARTING;
@@ -14,7 +12,7 @@ import static java.util.stream.Collectors.toSet;
 
 import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
-import com.strgmai.deck.model.LeaseRecord;
+import com.strgmai.deck.local.service.capacity.LocalCapacity;
 import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.Worker;
@@ -23,7 +21,6 @@ import com.strgmai.deck.service.ModelInstanceRepository;
 import com.strgmai.deck.service.WorkerRepository;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.worker.api.model.InstanceState;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -42,8 +39,6 @@ import org.slf4j.LoggerFactory;
 final class Reconciler {
     private static final Logger log = LoggerFactory.getLogger(Reconciler.class);
 
-    /** The server's lock, which guards the leases, {@link #capacity} and every live instance. */
-    private final Object lock;
     private final LocalCapacity capacity;
     private final WorkerRepository workerRepository;
     private final ModelInstanceRepository modelInstanceRepository;
@@ -56,7 +51,6 @@ final class Reconciler {
     private final Set<WorkerId> workersWarnedWithoutEngine = ConcurrentHashMap.newKeySet();
 
     Reconciler(
-            final Object lock,
             final LocalCapacity capacity,
             final WorkerRepository workerRepository,
             final ModelInstanceRepository modelInstanceRepository,
@@ -64,7 +58,6 @@ final class Reconciler {
             final FreeMemoryReadings freeMemoryReadings,
             final ModelInstanceLifecycle lifecycle
     ) {
-        this.lock = lock;
         this.capacity = capacity;
         this.workerRepository = workerRepository;
         this.modelInstanceRepository = modelInstanceRepository;
@@ -92,27 +85,17 @@ final class Reconciler {
                 answeredWorkers.incrementAndGet();
             }
         });
-        // under the lock, since other threads number their changes as this runs; noted before the records are read, so
-        // refreshFrom leaves alone what changes after it, which the records may not show yet
-        final long readAfter;
-        synchronized (lock) {
-            readAfter = capacity.lastChange();
-        }
+        // noted before the records are read, so the refresh leaves alone what changes after it, which the records may not
+        // show yet
+        final long readAfter = capacity.lastChange();
         final var refreshedRecords = modelInstanceRepository.liveModelInstances();
-        final List<LeaseRecord> goneLeases;
-        final List<LiveModelInstance> leavingInstances;
-        final List<LeaseRecord> endedLeases;
-        synchronized (lock) {
-            goneLeases = capacity.refreshFrom(workers, refreshedRecords, readAfter);
-            goneLeases.forEach(lease -> lease.end(FAILED_LEASE_STATE));
-            leavingInstances = capacity.onDisabledWorkers();
-            endedLeases = leaveDisabledWorkers(leavingInstances);
-        }
-        goneLeases.forEach(lease -> log.warn("Lease {} failed: its instance has gone", lease.id()));
-        endedLeases.forEach(
-                lease -> log.warn("Lease {} ended: its instance's worker is disabled", lease.id())
-        );
-        leavingInstances.forEach(lifecycle::stopOnDisabledWorker);
+        final var refresh = capacity.refresh(workers, refreshedRecords, readAfter, now());
+        refresh.goneLeases()
+                .forEach(lease -> log.warn("Lease {} failed: its instance has gone", lease.id()));
+        refresh.endedLeases()
+                .forEach(lease -> log.warn("Lease {} ended: its instance's worker is disabled", lease.id()));
+        refresh.leavingInstances()
+                .forEach(lifecycle::stopOnDisabledWorker);
         return new Reconciliation(answeredWorkers.get(), workers.size(), refreshedRecords.size());
     }
 
@@ -128,26 +111,6 @@ final class Reconciler {
     }
 
     /**
-     * Ends the leases of {@code leavingInstances}, the instances on disabled workers, and marks the instances stopping, as the
-     * domain model asks of a disabled worker (D277). Under the lock.
-     */
-    private List<LeaseRecord> leaveDisabledWorkers(final List<LiveModelInstance> leavingInstances) {
-        final var at = now();
-        final List<LeaseRecord> endedLeases = new ArrayList<>();
-        leavingInstances.forEach(instance -> {
-            final var lease = instance.lease();
-            if (lease != null) {
-                // TODO(#424): a lease on a disabled worker ends once its chats under way have finished
-                lease.end(EVICTED);
-                instance.detach(at);
-                endedLeases.add(lease);
-            }
-            instance.setState(STOPPING);
-        });
-        return endedLeases;
-    }
-
-    /**
      * Reconciles {@code worker}'s inference servers with DECK's records; false if it couldn't answer. A worker that stops
      * answering is logged once, with the reason, and once again when it answers, never at every reconciliation.
      */
@@ -156,9 +119,7 @@ final class Reconciler {
         try {
             inferenceServers = workerPrograms.inferenceServerInstances(worker);
         } catch (WorkerUnavailableException exception) {
-            synchronized (lock) {
-                capacity.forgetFreeMemory(worker.id());
-            }
+            capacity.forgetFreeMemory(worker.id());
             if (unansweringWorkers.add(worker.id())) {
                 log.warn(
                         "Worker {} doesn't answer, so its records stay as they are until it does: {}",
@@ -175,12 +136,9 @@ final class Reconciler {
             log.info("Worker {} answers again", worker.name());
         }
         freeMemoryReadings.read(worker);
-        // under the lock, since other threads add, remove and finish instances as this runs; read after the worker answered:
-        // an instance it lists that a start has just recorded has that start under way by now
-        final Set<ModelInstanceId> idsWithOperationUnderWay;
-        synchronized (lock) {
-            idsWithOperationUnderWay = capacity.idsWithOperationUnderWay();
-        }
+        // read after the worker answered: an instance it lists that a start has just recorded has that start under
+        // way by now
+        final var idsWithOperationUnderWay = capacity.idsWithOperationUnderWay();
         final Map<ModelInstanceId, ModelInstance> recordsOnWorker = records.stream()
                 .filter(record -> record.parts().stream().anyMatch(part -> part.workerId().equals(worker.id())))
                 .collect(toMap(ModelInstance::id, Function.identity()));

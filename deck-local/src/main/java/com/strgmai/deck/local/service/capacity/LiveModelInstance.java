@@ -1,6 +1,6 @@
-package com.strgmai.deck.local.service;
+package com.strgmai.deck.local.service.capacity;
 
-import static com.strgmai.deck.local.service.InstanceOperation.START;
+import static com.strgmai.deck.local.service.capacity.InstanceOperation.START;
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
@@ -25,9 +25,10 @@ import org.jspecify.annotations.Nullable;
  * A model instance as the LOCAL server knows it while it runs: its record's state, the lease using it, and the operation
  * under way on it, if any. Every change to it is numbered, so reconciliation can tell whether it changed after the
  * records were read. Not thread-safe: the server's lock guards its state, its lease and its operation, as it guards the
- * leases. Its id, profile and parts are final, set when it's made, so they're read without the lock.
+ * leases, and only {@link LocalCapacity} reads or changes them, under that lock, so they're visible in this package only.
+ * Its id, profile and parts are final, set when it's made, so anyone reads them without the lock.
  */
-final class LiveModelInstance {
+public final class LiveModelInstance {
     private final ChangeCounter changeCounter;
     private final ModelProfileId profileId;
     private final List<ModelInstancePart> parts;
@@ -115,11 +116,11 @@ final class LiveModelInstance {
         );
     }
 
-    ModelInstanceId id() {
+    public ModelInstanceId id() {
         return id;
     }
 
-    ModelProfileId profileId() {
+    public ModelProfileId profileId() {
         return profileId;
     }
 
@@ -153,17 +154,17 @@ final class LiveModelInstance {
         return operation != null;
     }
 
-    List<ModelInstancePart> parts() {
+    public List<ModelInstancePart> parts() {
         return parts;
     }
 
     /** The worker its MAIN part is on, which answers requests. */
-    WorkerId mainWorkerId() {
+    public WorkerId mainWorkerId() {
         return parts.getFirst().workerId();
     }
 
     /** The memory it takes on {@code workerId}: its part there, if it has one. */
-    long memoryOn(final WorkerId workerId) {
+    public long memoryOn(final WorkerId workerId) {
         return parts.stream()
                 .filter(part -> part.workerId().equals(workerId))
                 .mapToLong(part -> part.memoryBytes().value())

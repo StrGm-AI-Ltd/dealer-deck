@@ -7,7 +7,6 @@ import static com.strgmai.deck.api.model.Readiness.LOADED;
 import static com.strgmai.deck.api.model.Readiness.UNLOADED;
 import static com.strgmai.deck.local.service.InferenceServerChats.inferenceServerLabel;
 import static com.strgmai.deck.local.service.ModelInstanceLifecycle.pause;
-import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.util.Nulls.mapNullable;
 import static java.lang.Math.toIntExact;
 import static java.time.Instant.now;
@@ -19,6 +18,9 @@ import com.strgmai.deck.exception.LeaseInactiveException;
 import com.strgmai.deck.exception.LeaseNotReadyException;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.local.config.LocalProperties;
+import com.strgmai.deck.local.service.capacity.LiveModelInstance;
+import com.strgmai.deck.local.service.capacity.LocalCapacity;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.RunningInstance;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LeaseSnapshot;
 import com.strgmai.deck.model.LocalProfileNeeds;
@@ -69,7 +71,8 @@ import tools.jackson.databind.ObjectMapper;
  *   with it, as EVICTED until DECK's API has a failed state (#175).</li>
  *   <li>An instance goes on running after its lease ends, for the next lease on its profile.</li>
  * </ul>
- * The decisions are made under {@link #lock}, from memory; recording and calling workers happen outside it.
+ * The decisions are made under {@link #lock}, from memory, by {@link LocalCapacity}, which takes the lock itself; the
+ * server holds it around a lease's grant. Recording and calling workers happen outside it.
  */
 @Component
 public class LocalServer extends AbstractDeckServer implements SmartInitializingSingleton {
@@ -79,8 +82,8 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     private final ModelProfileRepository modelProfileRepository;
     private final ModelInstanceRepository modelInstanceRepository;
     private final InferenceServerChats inferenceServerChats;
-    /** The workers and their instances. Guarded by {@link #lock}, as the leases are. */
-    private final LocalCapacity capacity = new LocalCapacity();
+    /** The workers and their instances, guarded by {@link #lock}, as the leases are: it takes the lock itself. */
+    private final LocalCapacity capacity = new LocalCapacity(lock);
     private final ModelInstanceLifecycle lifecycle;
     private final Reconciler reconciler;
     /** The profiles already warned about for lacking their engine and memory: DEALER reads the offer every few seconds. */
@@ -103,9 +106,8 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         this.modelProfileRepository = modelProfileRepository;
         this.modelInstanceRepository = modelInstanceRepository;
         this.inferenceServerChats = inferenceServerChats;
-        final var freeMemoryReadings = new FreeMemoryReadings(lock, capacity, workerPrograms);
+        final var freeMemoryReadings = new FreeMemoryReadings(capacity, workerPrograms);
         this.lifecycle = new ModelInstanceLifecycle(
-                lock,
                 capacity,
                 localProperties,
                 modelInstanceRepository,
@@ -113,7 +115,6 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                 freeMemoryReadings
         );
         this.reconciler = new Reconciler(
-                lock,
                 capacity,
                 workerRepository,
                 modelInstanceRepository,
@@ -295,19 +296,17 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
             final SessionRef sessionRef,
             final LiveModelInstance instance
     ) {
-        final var running = instance.state() == RUNNING;
-        final var lease = registerLease(profile, sessionRef, running ? READY : LOADING);
-        final var lastUsedBySession = instance.wasLastUsedBy(sessionRef);
-        instance.attach(lease);
+        final var lease = registerLease(profile, sessionRef, capacity.isRunning(instance) ? READY : LOADING);
+        final var attachment = capacity.attach(instance, lease);
         log.info(
                 "Lease {} on {} uses instance {}, {}{}",
                 lease.id(),
                 profile.id(),
                 instance.id(),
-                instance.state(),
-                lastUsedBySession ? ", which its session used last" : ""
+                attachment.state(),
+                attachment.lastUsedBySession() ? ", which its session used last" : ""
         );
-        if (!running && !instance.hasOperationUnderWay()) {
+        if (attachment.startUnwatched()) {
             // found starting by reconciliation, with nothing waiting for it: wait for it now
             lifecycle.awaitStartInBackground(lease, instance, profile);
         }
@@ -320,7 +319,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         final Optional<ModelInstanceId> usedInstance;
         synchronized (lock) {
             super.releaseLease(leaseId);
-            usedInstance = detachInstanceLeasedBy(leaseId, at);
+            usedInstance = capacity.detachInstanceLeasedBy(leaseId, at);
         }
         usedInstance.ifPresent(
                 instanceId -> modelInstanceRepository.markModelInstanceUsed(instanceId, at)
@@ -334,22 +333,12 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         final Optional<ModelInstanceId> usedInstance;
         synchronized (lock) {
             evicted = super.evictLease(leaseId);
-            usedInstance = detachInstanceLeasedBy(leaseId, at);
+            usedInstance = capacity.detachInstanceLeasedBy(leaseId, at);
         }
         usedInstance.ifPresent(
                 instanceId -> modelInstanceRepository.markModelInstanceUsed(instanceId, at)
         );
         return evicted;
-    }
-
-    /** Frees the instance {@code leaseId} used, if any, and returns its id, to record its last use. Under the lock. */
-    private Optional<ModelInstanceId> detachInstanceLeasedBy(
-            final LeaseId leaseId,
-            final Instant at
-    ) {
-        final var usedInstance = capacity.instanceLeasedBy(leaseId);
-        usedInstance.ifPresent(instance -> instance.detach(at));
-        return usedInstance.map(LiveModelInstance::id);
     }
 
     /**
@@ -405,20 +394,17 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     private Optional<ChatTarget> chatTargetOf(final LeaseId leaseId) {
         synchronized (lock) {
             final var leaseRecord = activeLeaseRecord(leaseId);
-            return capacity.instanceLeasedBy(leaseId)
-                    .filter(instance -> instance.state() == RUNNING)
-                    .flatMap(instance -> Optional.ofNullable(instance.address())
-                            .map(address -> chatTarget(leaseRecord, instance, address)));
+            return capacity.runningInstanceLeasedBy(leaseId)
+                    .map(runningInstance -> chatTarget(leaseRecord, runningInstance));
         }
     }
 
-    /** Where a chat on {@code leaseRecord}, on {@code instance}, goes: its address, and its engine's key file. Under the lock. */
-    private ChatTarget chatTarget(
+    /** Where a chat on {@code leaseRecord}, on {@code runningInstance}, goes: its address, and its engine's key file. */
+    private static ChatTarget chatTarget(
             final LeaseRecord leaseRecord,
-            final LiveModelInstance instance,
-            final InferenceServerAddress address
+            final RunningInstance runningInstance
     ) {
-        final var worker = capacity.mainWorkerOf(instance);
+        final var worker = runningInstance.mainWorker();
         final var needs = requireNonNull(
                 leaseRecord.profile().localNeeds(),
                 "a lease here is on a LOCAL profile"
@@ -427,7 +413,13 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                 worker.inferenceKeyFiles().get(needs.engine()),
                 "its worker runs its engine"
         );
-        return new ChatTarget(leaseRecord, instance.id(), worker.name(), address, keyFile);
+        return new ChatTarget(
+                leaseRecord,
+                runningInstance.id(),
+                worker.name(),
+                runningInstance.address(),
+                keyFile
+        );
     }
 
     /** Where a lease's chat goes: its instance's inference server, on its worker, and the key file for its engine. */

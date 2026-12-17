@@ -1,7 +1,5 @@
 package com.strgmai.deck.local.service;
 
-import static com.strgmai.deck.api.model.LeaseState.EVICTED;
-import static com.strgmai.deck.local.service.InstanceOperation.WAIT_FOR_START;
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STARTING;
@@ -13,7 +11,6 @@ import static java.time.Instant.now;
 import static java.util.Objects.requireNonNull;
 import static java.util.Optional.empty;
 
-import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.config.LocalProperties;
@@ -23,6 +20,9 @@ import com.strgmai.deck.local.exception.ModelInstanceStopFailedException;
 import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.exception.WorkerUnreachableException;
+import com.strgmai.deck.local.service.capacity.LiveModelInstance;
+import com.strgmai.deck.local.service.capacity.LocalCapacity;
+import com.strgmai.deck.local.service.capacity.ModelInstancePlacement;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.ModelProfile;
@@ -40,7 +40,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
-import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -54,23 +53,15 @@ import org.slf4j.LoggerFactory;
  *   D411).</li>
  *   <li>A new instance is recorded, and committed, before any worker is asked to start it, so its parts are checked first
  *   and DECK finds it again after a restart.</li>
- *   <li>If an instance fails to start, its lease fails with it, as {@link #FAILED_LEASE_STATE}.</li>
+ *   <li>If an instance fails to start, its lease fails with it.</li>
  *   <li>An instance being stopped keeps its memory until its worker has let it go, as one whose start failed does.</li>
  * </ul>
- * The decisions are made under the server's lock, from memory; recording and calling workers happen outside it.
+ * {@link LocalCapacity} makes the decisions, under the server's lock, from memory; recording and calling workers happen
+ * here, outside it.
  */
 final class ModelInstanceLifecycle {
     private static final Logger log = LoggerFactory.getLogger(ModelInstanceLifecycle.class);
 
-    /**
-     * How a lease ends when its instance fails or goes. DECK's v0.5 API has no failed state yet, and DEALER places an
-     * evicted lease's session again, which is what the domain model asks for a failed one.
-     */
-    // TODO(#175): FAILED, once DECK's API has it
-    static final LeaseState FAILED_LEASE_STATE = EVICTED;
-
-    /** The server's lock, which guards the leases, {@link #capacity} and every live instance. */
-    private final Object lock;
     private final LocalCapacity capacity;
     private final LocalProperties localProperties;
     private final ModelInstanceRepository modelInstanceRepository;
@@ -80,14 +71,12 @@ final class ModelInstanceLifecycle {
     private final StartTurns startTurns = new StartTurns();
 
     ModelInstanceLifecycle(
-            final Object lock,
             final LocalCapacity capacity,
             final LocalProperties localProperties,
             final ModelInstanceRepository modelInstanceRepository,
             final WorkerPrograms workerPrograms,
             final FreeMemoryReadings freeMemoryReadings
     ) {
-        this.lock = lock;
         this.capacity = capacity;
         this.localProperties = localProperties;
         this.modelInstanceRepository = modelInstanceRepository;
@@ -116,8 +105,7 @@ final class ModelInstanceLifecycle {
             final LiveModelInstance instance,
             final ModelProfile profile
     ) {
-        instance.begin(WAIT_FOR_START);
-        final var worker = capacity.mainWorkerOf(instance);
+        final var worker = capacity.beginWaitForStart(instance);
         Thread.ofVirtual()
                 .name("await-" + lease.id())
                 .start(() -> runOrFail(
@@ -197,9 +185,7 @@ final class ModelInstanceLifecycle {
                     "its record isn't PLANNED any more"
             );
         }
-        synchronized (lock) {
-            instance.setState(STARTING);
-        }
+        capacity.markStarting(instance);
         log.info(
                 "Instance {} of {} is starting on worker {}",
                 instance.id(),
@@ -256,32 +242,15 @@ final class ModelInstanceLifecycle {
         );
         final Set<WorkerId> workersNowTried = new HashSet<>(triedWorkers);
         workersNowTried.add(placement.worker().id());
-        final @Nullable LeaseRecord lease;
-        @Nullable PlacedInstance next = null;
-        synchronized (lock) {
-            lease = instance.lease();
-            capacity.remove(instance);
-            placement.victims().forEach(LiveModelInstance::finishOperation);
-            if (lease != null) {
-                final var nextPlacement = capacity.placementFor(
-                        profile.id(),
-                        needs,
-                        workersNowTried
-                );
-                if (nextPlacement.isEmpty()) {
-                    lease.end(FAILED_LEASE_STATE);
-                } else {
-                    final var nextInstance = capacity.reserve(
-                            nextPlacement.get(),
-                            profile.id(),
-                            needs.memoryBytes(),
-                            lease,
-                            now()
-                    );
-                    next = new PlacedInstance(nextInstance, nextPlacement.get());
-                }
-            }
-        }
+        final var relocation = capacity.relocate(
+                instance,
+                placement,
+                profile.id(),
+                needs,
+                workersNowTried,
+                now()
+        );
+        final var lease = relocation.lease();
         if (lease == null) {
             log.info(
                     "Instance {} of {} isn't started: its lease ended before its worker could take it",
@@ -290,6 +259,7 @@ final class ModelInstanceLifecycle {
             );
             return;
         }
+        final var next = relocation.next();
         if (next == null) {
             log.warn(
                     "Lease {} on {} failed: no worker really has room for it; the last one tried: {}",
@@ -308,9 +278,6 @@ final class ModelInstanceLifecycle {
         );
         startModelInstance(next.instance(), next.placement(), profile, workersNowTried);
     }
-
-    /** A new instance reserved for a lease, and where it goes. */
-    private record PlacedInstance(LiveModelInstance instance, ModelInstancePlacement placement) {}
 
     /**
      * What a worker is asked to start for {@code profile}: its whole model, by the name its workers' configuration gives
@@ -449,14 +416,7 @@ final class ModelInstanceLifecycle {
                     "its record isn't STARTING any more"
             );
         }
-        synchronized (lock) {
-            instance.markRunning(address);
-            final var lease = instance.lease();
-            if (lease != null) {
-                lease.markReady();
-            }
-            instance.finishOperation();
-        }
+        capacity.markRunning(instance, address);
         log.info(
                 "Instance {} of {} is running on worker {} at {}, after {} s of waiting",
                 instance.id(),
@@ -541,9 +501,7 @@ final class ModelInstanceLifecycle {
                     recordFailure
             );
         }
-        synchronized (lock) {
-            capacity.remove(instance);
-        }
+        capacity.remove(instance);
     }
 
     /** Whether {@code worker} has let its inference server go; false if it didn't answer. */
@@ -613,23 +571,12 @@ final class ModelInstanceLifecycle {
         logStartFailure(worker, profile, exception);
         // a worker may run it unless none was asked to start it: its plan is forgotten now, or was never recorded
         final var mayRun = recordStopping(instance.id());
-        final @Nullable LeaseRecord lease;
-        synchronized (lock) {
-            lease = instance.lease();
-            if (lease != null) {
-                lease.end(FAILED_LEASE_STATE);
-                instance.detach(now());
-            }
-            if (mayRun) {
-                instance.setState(STOPPING);
-            } else {
-                capacity.remove(instance);
-            }
-            victims.forEach(LiveModelInstance::finishOperation);
-        }
-        if (lease != null) {
-            log.warn("Lease {} on {} failed with its instance", lease.id(), profile.id());
-        }
+        capacity.failStart(instance, victims, mayRun, now())
+                .ifPresent(lease -> log.warn(
+                        "Lease {} on {} failed with its instance",
+                        lease.id(),
+                        profile.id()
+                ));
         if (mayRun) {
             stopFailedInstance(instance, worker);
         }
@@ -647,9 +594,7 @@ final class ModelInstanceLifecycle {
     ) {
         switch (exception) {
             case InferenceServerStartRefusedException refusal -> {
-                synchronized (lock) {
-                    capacity.refuse(worker.id(), profile.id());
-                }
+                capacity.refuse(worker.id(), profile.id());
                 log.error(
                         "Worker {} refused to start {} for {}: {}. DECK places {} on its other workers only until it "
                                 + "restarts: fix the worker's configuration or the profile, then restart DECK",
@@ -706,24 +651,17 @@ final class ModelInstanceLifecycle {
                     stopFailure
             );
         }
-        synchronized (lock) {
-            instance.finishOperation();
-        }
+        capacity.finishOperation(instance);
     }
 
     /** Stops an instance on a disabled worker: reconciliation records its end once the worker has let it go. */
     void stopOnDisabledWorker(final LiveModelInstance instance) {
-        final Worker worker;
-        synchronized (lock) {
-            worker = capacity.mainWorkerOf(instance);
-        }
+        final var worker = capacity.mainWorkerOf(instance);
         log.info("Stopping instance {}: its worker {} is disabled", instance.id(), worker.name());
         if (recordStopping(instance.id())) {
             stopAtNextChance(worker, instance.id());
         } else {
-            synchronized (lock) {
-                capacity.remove(instance);
-            }
+            capacity.remove(instance);
         }
     }
 

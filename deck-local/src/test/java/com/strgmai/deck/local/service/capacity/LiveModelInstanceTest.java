@@ -1,8 +1,8 @@
-package com.strgmai.deck.local.service;
+package com.strgmai.deck.local.service.capacity;
 
 import static com.strgmai.deck.TestMemory.gib;
-import static com.strgmai.deck.local.service.InstanceOperation.STOP_TO_MAKE_ROOM;
-import static com.strgmai.deck.local.service.InstanceOperation.WAIT_FOR_START;
+import static com.strgmai.deck.local.service.capacity.InstanceOperation.STOP_TO_MAKE_ROOM;
+import static com.strgmai.deck.local.service.capacity.InstanceOperation.WAIT_FOR_START;
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;

@@ -1,8 +1,8 @@
-package com.strgmai.deck.local.service;
+package com.strgmai.deck.local.service.capacity;
 
 import static com.strgmai.deck.TestMemory.gib;
 import static com.strgmai.deck.api.model.LeaseState.LOADING;
-import static com.strgmai.deck.local.service.InstanceOperation.WAIT_FOR_START;
+import static com.strgmai.deck.local.service.capacity.InstanceOperation.WAIT_FOR_START;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.deck.model.LifecycleState.DISABLED;
@@ -11,8 +11,10 @@ import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STARTING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static java.lang.Thread.State.BLOCKED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LifecycleState;
@@ -32,6 +34,7 @@ import com.strgmai.types.Share;
 import com.strgmai.types.TokenPrices;
 import java.net.URI;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -63,7 +66,23 @@ class LocalCapacityTest {
     /** What each worker reads free unless a test says otherwise: more than any board has, so the plan decides. */
     private static final FreeMemoryBytes PLENTY_OF_MEMORY = new FreeMemoryBytes(1L << 40);
 
-    private final LocalCapacity capacity = new LocalCapacity();
+    /** The server's lock, which the view takes itself. */
+    private final Object lock = new Object();
+    private final LocalCapacity capacity = new LocalCapacity(lock);
+
+    /** No caller can skip the server's lock, or take another: the view takes the lock itself, so a call waits for it. */
+    @Test
+    void aCallWaitsForTheServersLock() throws InterruptedException {
+        final var waitLimit = Duration.ofSeconds(10);
+        final var reading = new Thread(() -> capacity.reportFreeMemory(BOARD_1, free(10)));
+        synchronized (lock) {
+            reading.start();
+            await().atMost(waitLimit).until(() -> reading.getState() == BLOCKED);
+        }
+        reading.join(waitLimit.toMillis());
+
+        assertThat(reading.isAlive()).isFalse();
+    }
 
     @Test
     void aNewInstanceGoesOnAnActiveBoardRunningItsEngineWithRoom() {

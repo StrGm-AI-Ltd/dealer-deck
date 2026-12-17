@@ -1,4 +1,4 @@
-package com.strgmai.deck.local.service;
+package com.strgmai.deck.local.service.capacity;
 
 /**
  * The work under way on a model instance, one at a time: reconciliation leaves the instance to it, and it isn't stopped to

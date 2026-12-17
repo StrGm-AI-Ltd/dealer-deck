@@ -1,4 +1,4 @@
-package com.strgmai.deck.local.service;
+package com.strgmai.deck.local.service.capacity;
 
 /**
  * Numbers the changes to the LOCAL server's view of its instances, so reconciliation can tell which ones changed after it

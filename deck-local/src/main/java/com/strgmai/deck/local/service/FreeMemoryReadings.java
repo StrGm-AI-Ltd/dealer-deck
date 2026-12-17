@@ -3,6 +3,7 @@ package com.strgmai.deck.local.service;
 import static java.util.Optional.empty;
 
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
+import com.strgmai.deck.local.service.capacity.LocalCapacity;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.FreeMemoryBytes;
@@ -19,15 +20,12 @@ import org.slf4j.LoggerFactory;
 final class FreeMemoryReadings {
     private static final Logger log = LoggerFactory.getLogger(FreeMemoryReadings.class);
 
-    /** The server's lock, which guards {@link #capacity}. */
-    private final Object lock;
     private final LocalCapacity capacity;
     private final WorkerPrograms workerPrograms;
     /** The workers whose last reading of their free memory failed, so each move between giving one and not is logged once. */
     private final Set<WorkerId> workersWithoutReading = ConcurrentHashMap.newKeySet();
 
-    FreeMemoryReadings(final Object lock, final LocalCapacity capacity, final WorkerPrograms workerPrograms) {
-        this.lock = lock;
+    FreeMemoryReadings(final LocalCapacity capacity, final WorkerPrograms workerPrograms) {
         this.capacity = capacity;
         this.workerPrograms = workerPrograms;
     }
@@ -40,18 +38,14 @@ final class FreeMemoryReadings {
     Optional<FreeMemoryBytes> read(final Worker worker) {
         try {
             final var freeMemory = workerPrograms.freeMemory(worker);
-            synchronized (lock) {
-                capacity.reportFreeMemory(worker.id(), freeMemory);
-            }
+            capacity.reportFreeMemory(worker.id(), freeMemory);
             if (workersWithoutReading.remove(worker.id())) {
                 log.info("Worker {} gives a reading of its free memory again", worker.name());
             }
             log.debug("Worker {} has {} bytes free", worker.name(), freeMemory);
             return Optional.of(freeMemory);
         } catch (WorkerUnavailableException exception) {
-            synchronized (lock) {
-                capacity.forgetFreeMemory(worker.id());
-            }
+            capacity.forgetFreeMemory(worker.id());
             if (workersWithoutReading.add(worker.id())) {
                 log.warn(
                         "Worker {} gives no reading of its free memory, "
