@@ -694,6 +694,90 @@ class LocalServerTest {
         assertThat(server.lease(first.id()).state()).isEqualTo(EVICTED);
     }
 
+    /** An instance whose lease ended before it ran runs on, idle, and serves the next lease at once. */
+    @Test
+    void anInstanceWhoseLeaseEndedBeforeItRanRunsOnIdle() {
+        final var heldAfterPlan = new HeldAfterPlan();
+        modelInstanceRepository = heldAfterPlan;
+        server = newServer();
+        server.reconcile();
+        final var first = server.acquireLease(SMALL, SESSION_A).lease();
+        await().atMost(WAIT).until(() -> !modelInstanceRepository.liveModelInstances().isEmpty());
+        final var instanceId = modelInstanceRepository.liveModelInstances().getFirst().id();
+        server.evictLease(first.id());
+
+        heldAfterPlan.letStartGoOn();
+
+        await().atMost(WAIT).until(() -> stateOf(instanceId) == RUNNING);
+        assertThat(server.acquireLease(SMALL, SESSION_B).lease().state()).isEqualTo(READY);
+        assertThat(workers.startRequests()).hasSize(1);
+        assertThat(server.lease(first.id()).state()).isEqualTo(EVICTED);
+    }
+
+    /** A start that fails after its lease ended has no lease to fail; its instance is stopped all the same. */
+    @Test
+    void aStartThatFailsAfterItsLeaseEndedIsStoppedWithNoLeaseToFail(final CapturedOutput output) {
+        final var heldAfterPlan = new HeldAfterPlan();
+        modelInstanceRepository = heldAfterPlan;
+        server = newServer();
+        server.reconcile();
+        workers.failNextLoad(BOARD_1);
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+        server.evictLease(lease.id());
+
+        heldAfterPlan.letStartGoOn();
+
+        awaitNoLiveInstances();
+        assertThat(workers.stopped()).hasSize(1);
+        assertThat(output.getOut()).contains("failed to start").doesNotContain("failed with its instance");
+    }
+
+    /**
+     * A failed instance its worker doesn't let go within the stop timeout stays stopping, and reconciliation asks again
+     * until it has gone.
+     */
+    @Test
+    void aFailedInstanceNotLetGoInTimeIsLeftToReconciliation(final CapturedOutput output) {
+        workers.failNextLoad(BOARD_1);
+        workers.ignoreStops(BOARD_1);
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitState(lease.id(), EVICTED);
+        final var instanceId = modelInstanceRepository.liveModelInstances().getFirst().id();
+
+        await().atMost(WAIT).until(() -> output.getOut().contains(
+                "Instance " + instanceId + " on worker board-1 didn't stop within " + STOP_TIMEOUT
+                        + "; reconciliation will ask again"
+        ));
+        assertThat(stateOf(instanceId)).isEqualTo(STOPPING);
+
+        workers.obeyStops(BOARD_1);
+        await().atMost(WAIT).until(() -> {
+            server.reconcile();
+            return stateOf(instanceId) == STOPPED;
+        });
+    }
+
+    /** A failed start whose record didn't move to STOPPING may still run on its worker: it's stopped all the same. */
+    @Test
+    void aFailedStartWhoseRecordDidntMoveToStoppingIsStoppedAllTheSame(final CapturedOutput output) {
+        final var records = new UnchangingRecords();
+        records.refuseMovesTo(STOPPING);
+        modelInstanceRepository = records;
+        server = newServer();
+        server.reconcile();
+        workers.failNextLoad(BOARD_1);
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitState(lease.id(), EVICTED);
+        await().atMost(WAIT).until(() -> output.getOut().contains("its record isn't STOPPING"));
+        assertThat(workers.stopped()).hasSize(1);
+        await().atMost(WAIT).until(() -> {
+            server.reconcile();
+            return modelInstanceRepository.liveModelInstances().isEmpty();
+        });
+    }
+
     /** A lease that takes a new instance before its record exists is logged with the instance's id, which DECK chose. */
     @Test
     void aLeaseOnANewInstanceNotYetRecordedIsLoggedWithItsId(final CapturedOutput output) {
@@ -732,6 +816,24 @@ class LocalServerTest {
         awaitReady(lease.id());
         assertThat(modelInstanceRepository.liveModelInstances()).singleElement()
                 .satisfies(instance -> assertThat(instance.state()).isEqualTo(RUNNING));
+    }
+
+    /** Reconciliation leaves an instance its worker runs to the start under way, which records it running itself. */
+    @Test
+    void reconciliationLeavesAnInstanceItsWorkerRunsToItsStartUnderWay() {
+        final var heldRunning = new HeldRunning();
+        modelInstanceRepository = heldRunning;
+        server = newServer();
+        server.reconcile();
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+        await().atMost(WAIT).until(heldRunning::holdsRunning);
+
+        server.reconcile();
+
+        assertThat(modelInstanceRepository.liveModelInstances()).singleElement()
+                .satisfies(instance -> assertThat(instance.state()).isEqualTo(STARTING));
+        heldRunning.letRunningBeRecorded();
+        awaitReady(lease.id());
     }
 
     /** A start whose plan can't be recorded fails its lease, and asks no worker to stop what none was asked to start. */
@@ -818,6 +920,26 @@ class LocalServerTest {
 
         awaitReady(second.id());
         assertThat(output.getOut()).contains("end wasn't recorded: its record isn't STOPPING");
+    }
+
+    /** An idle instance whose end can't be written once it has stopped still makes room; reconciliation records its end. */
+    @Test
+    void anIdleInstanceWhoseEndCantBeWrittenStillMakesRoom(final CapturedOutput output) {
+        modelInstanceRepository = new FailingFirstMove(STOPPING, STOPPED);
+        server = newServer();
+        disable(BOARD_2);
+        final var first = server.acquireLease(LARGE, SESSION_A).lease();
+        awaitReady(first.id());
+        final var idleId = modelInstanceRepository.liveModelInstances().getFirst().id();
+        server.releaseLease(first.id());
+
+        awaitReady(server.acquireLease(OTHER_LARGE, SESSION_B).lease().id());
+
+        assertThat(output.getOut())
+                .contains("Instance " + idleId + "'s end couldn't be recorded; reconciliation will");
+        assertThat(stateOf(idleId)).isEqualTo(STOPPING);
+        server.reconcile();
+        assertThat(stateOf(idleId)).isEqualTo(STOPPED);
     }
 
     /** Reconciliation that can't record a PLANNED instance's start leaves it to the next one, and says so (#411). */
@@ -1076,6 +1198,31 @@ class LocalServerTest {
         assertThat(modelInstanceRepository.liveModelInstances())
                 .extracting(instance -> instance.parts().getFirst().workerId())
                 .containsExactly(BOARD_2);
+    }
+
+    /** A disabled board's idle instance, with no lease to end, is stopped. */
+    @Test
+    void aDisabledBoardsIdleInstanceIsStopped(final CapturedOutput output) {
+        final var idleId = recordRunning(Instant.parse("2026-12-01T00:00:00Z"));
+        server.reconcile();
+
+        disable(BOARD_1);
+
+        assertThat(workers.stopped()).containsExactly(idleId);
+        assertThat(stateOf(idleId)).isEqualTo(STOPPING);
+        assertThat(output.getOut()).doesNotContain("its instance's worker is disabled");
+    }
+
+    /** A plan an earlier run left on a board that's now disabled is forgotten: no worker was asked to start it. */
+    @Test
+    void aPlanLeftOnADisabledBoardIsForgottenWithNoStop(final CapturedOutput output) {
+        final var leftPlan = planInstance();
+        workers.makeUnreachable(BOARD_1);
+
+        disable(BOARD_1);
+
+        assertThat(modelInstanceRepository.modelInstance(leftPlan)).isEmpty();
+        assertThat(output.getOut()).doesNotContain("couldn't stop inference server");
     }
 
     @Test
@@ -1391,6 +1538,24 @@ class LocalServerTest {
                 .isInstanceOf(UnknownProfileException.class);
     }
 
+    @Test
+    void aProfilesLoadingTimeIsOfferedInMilliseconds() {
+        final var profileId = new ModelProfileId("boards/qwen3-14b");
+        profileRepository.offer(new ModelProfile(
+                profileId,
+                new ModelName("Qwen3"),
+                32768,
+                Duration.ofSeconds(45),
+                null,
+                new ModelName("qwen3-14b"),
+                new TokenPrices(0, 0, 0),
+                new LocalProfileNeeds(LLAMA_CPP, gib(6))
+        ));
+
+        assertThat(offered(profileId).loadingTimeMs()).isEqualTo(45_000);
+        assertThat(offered(SMALL).loadingTimeMs()).isNull();
+    }
+
     /** A LOCAL profile whose deployment left out its engine and memory is hidden, and the log says why, once. */
     @Test
     void aProfileWithoutItsNeedsIsHiddenWithOneWarning(final CapturedOutput output) {
@@ -1584,6 +1749,32 @@ class LocalServerTest {
             final var planned = super.plan(instanceId, profileId, parts, at);
             await().atMost(WAIT).untilTrue(startMayGoOn);
             return planned;
+        }
+    }
+
+    /** A repository that holds the first record of an instance running until the test lets it go on. */
+    private static final class HeldRunning extends FakeModelInstanceRepository {
+        private final AtomicBoolean reached = new AtomicBoolean();
+        private final AtomicBoolean runningMayBeRecorded = new AtomicBoolean();
+
+        /** Whether the first record of an instance running has reached the repository, which holds it. */
+        boolean holdsRunning() {
+            return reached.get() && !runningMayBeRecorded.get();
+        }
+
+        void letRunningBeRecorded() {
+            runningMayBeRecorded.set(true);
+        }
+
+        @Override
+        public boolean markModelInstanceRunning(
+                final ModelInstanceId instanceId,
+                final InferenceServerAddress address
+        ) {
+            if (reached.compareAndSet(false, true)) {
+                await().atMost(WAIT).untilTrue(runningMayBeRecorded);
+            }
+            return super.markModelInstanceRunning(instanceId, address);
         }
     }
 

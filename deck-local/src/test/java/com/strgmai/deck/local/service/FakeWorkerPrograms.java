@@ -399,6 +399,10 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         ignoringStops.add(workerId);
     }
 
+    void obeyStops(final WorkerId workerId) {
+        ignoringStops.remove(workerId);
+    }
+
     /** Stops of {@code instanceId}'s inference server are answered, but nothing stops. */
     void ignoreStopsOf(final ModelInstanceId instanceId) {
         ignoredStops.add(instanceId);
