@@ -1,0 +1,22 @@
+package com.strgmai.architecture;
+
+import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
+
+import com.tngtech.archunit.lang.ArchRule;
+
+/**
+ * No cycles between a module's packages by responsibility (the code conventions' §15.26): a cycle between service and
+ * client, say, means a port's types live in the adapter's package.
+ */
+public final class PackageCycleRule {
+    private PackageCycleRule() {}
+
+    public static ArchRule rule(final String rootPackage) {
+        return slices()
+                .matching(rootPackage + ".(*)..")
+                .should()
+                .beFreeOfCycles()
+                .allowEmptyShould(true)
+                .as("no cycles between the packages of " + rootPackage);
+    }
+}

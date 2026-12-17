@@ -1,0 +1,2 @@
+Constructor <com.strgmai.deck.service.AbstractDeckServer.<init>(com.strgmai.deck.config.DeckProperties, tools.jackson.databind.ObjectMapper)> has parameter of type <tools.jackson.databind.ObjectMapper> in (AbstractDeckServer.java:0)
+Field <com.strgmai.deck.service.AbstractDeckServer.mapper> has type <tools.jackson.databind.ObjectMapper> in (AbstractDeckServer.java:0)

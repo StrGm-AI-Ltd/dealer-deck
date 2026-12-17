@@ -14,6 +14,8 @@ dependencyManagement {
 // What every DECK server shares: the DECK API's web layer, the DeckServer interface and the lease store. The
 // servers themselves are the deck-openai, deck-local and deck-stub applications.
 dependencies {
+    // the hexagonal architecture's rules, which ArchitectureTest checks (the code conventions' §15.26)
+    testImplementation project(':architecture-rules')
     api project(':api')
     // the adapter for servers that speak OpenAI's chat API (D405), whose public signature takes the client's stream;
     // VendorApiRule keeps the client inside the client packages of every module that gets it from here
@@ -24,7 +26,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
     // Each DECK server's own database: PostgreSQL, migrated by Flyway at startup and read through jOOQ
-    api 'org.springframework.boot:spring-boot-starter-jooq'
+    implementation 'org.springframework.boot:spring-boot-starter-jooq'
     implementation 'org.springframework.boot:spring-boot-starter-flyway'
     runtimeOnly 'org.flywaydb:flyway-database-postgresql'
     runtimeOnly 'org.postgresql:postgresql'
@@ -37,7 +39,6 @@ dependencies {
     testFixturesApi 'org.testcontainers:testcontainers-postgresql'
     testFixturesApi 'org.jooq:jooq'
     // the rule that keeps jOOQ in the repositories, which every DECK module's tests check
-    testFixturesApi 'com.tngtech.archunit:archunit:1.5.1'
     testFixturesImplementation 'org.springframework.boot:spring-boot-test'
     testFixturesImplementation 'org.springframework.boot:spring-boot-jdbc'
     testFixturesImplementation 'org.flywaydb:flyway-core'

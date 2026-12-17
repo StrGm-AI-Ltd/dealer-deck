@@ -1,0 +1,63 @@
+package com.strgmai.architecture;
+
+import static com.strgmai.architecture.Packages.ADAPTERS;
+import static com.strgmai.architecture.Packages.CONFIGURATION;
+import static com.strgmai.architecture.Packages.DOMAIN_EXCEPTIONS;
+import static com.strgmai.architecture.Packages.DOMAIN_MODEL;
+import static com.strgmai.architecture.Packages.MAPPERS;
+import static com.strgmai.architecture.Packages.REPOSITORIES;
+import static com.strgmai.architecture.Packages.SERVICES;
+import static com.strgmai.architecture.Packages.VIEWS;
+import static com.strgmai.architecture.Packages.WEB;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+
+import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.CompositeArchRule;
+
+/**
+ * Dependencies point inwards (the code conventions' §15.26): the driving adapters (web, views) call the core (services),
+ * the core reaches the outside world only through ports it owns, and the driven adapters (clients, processes,
+ * repositories) implement them. The domain model and the domain exceptions depend on nothing else. Each layer's rule is
+ * outgoing (mayOnlyAccessLayers): a module's test imports only its own classes, so an incoming rule would never see a
+ * dependency on another module's class.
+ */
+public final class LayerRule {
+    private static final ArchRule LAYERS = layeredArchitecture()
+            .consideringOnlyDependenciesInLayers()
+            .withOptionalLayers(true)
+            .layer("Web").definedBy(WEB)
+            .layer("Views").definedBy(VIEWS)
+            .layer("Mappers").definedBy(MAPPERS)
+            .layer("Services").definedBy(SERVICES)
+            .layer("Repositories").definedBy(REPOSITORIES)
+            .layer("Adapters").definedBy(ADAPTERS)
+            .layer("Configuration").definedBy(CONFIGURATION)
+            .layer("Model").definedBy(DOMAIN_MODEL)
+            .layer("Exceptions").definedBy(DOMAIN_EXCEPTIONS)
+            .whereLayer("Web").mayOnlyAccessLayers("Services", "Mappers", "Model", "Exceptions", "Configuration")
+            .whereLayer("Views").mayOnlyAccessLayers("Services", "Mappers", "Model", "Exceptions", "Configuration")
+            .whereLayer("Mappers").mayOnlyAccessLayers("Model", "Exceptions")
+            .whereLayer("Services").mayOnlyAccessLayers("Repositories", "Model", "Exceptions", "Configuration")
+            .whereLayer("Repositories").mayOnlyAccessLayers("Model", "Exceptions", "Configuration")
+            .whereLayer("Adapters").mayOnlyAccessLayers("Services", "Model", "Exceptions", "Configuration")
+            .whereLayer("Model").mayOnlyAccessLayers("Exceptions")
+            .whereLayer("Exceptions").mayOnlyAccessLayers("Model");
+
+    private LayerRule() {}
+
+    /**
+     * The layers, and the core owns its ports' types: a service uses none of its own module's client packages, their
+     * model included. A client library's domain types (deck-client's model) stay allowed (the code conventions' §15.15).
+     */
+    public static ArchRule rule(final String rootPackage) {
+        return CompositeArchRule.of(LAYERS)
+                .and(noClasses()
+                        .that(SERVICES)
+                        .should()
+                        .dependOnClassesThat()
+                        .resideInAPackage(rootPackage + "..client..")
+                        .allowEmptyShould(true))
+                .as("dependencies point inwards, and the core owns its ports' types");
+    }
+}

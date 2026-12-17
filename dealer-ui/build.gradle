@@ -6,6 +6,8 @@ plugins {
 }
 
 dependencies {
+    // the hexagonal architecture's rules, which ArchitectureTest checks (the code conventions' §15.26)
+    testImplementation project(':architecture-rules')
     implementation project(':api')
     implementation project(':deck-client')
     implementation 'com.vaadin:vaadin-spring-boot-starter'

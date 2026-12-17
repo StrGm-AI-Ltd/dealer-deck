@@ -6,6 +6,8 @@ plugins {
 }
 
 dependencies {
+    // the hexagonal architecture's rules, which ArchitectureTest checks (the code conventions' §15.26)
+    testImplementation project(':architecture-rules')
     implementation project(':api')
     implementation project(':deck-client')
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
@@ -25,7 +27,6 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-testcontainers'
     testImplementation 'org.testcontainers:testcontainers-postgresql'
     testImplementation 'org.postgresql:postgresql'
-    testImplementation 'com.tngtech.archunit:archunit:1.5.1'
 }
 
 // jOOQ's classes are generated from the migrations: the task starts a PostgreSQL container, migrates it with Flyway,

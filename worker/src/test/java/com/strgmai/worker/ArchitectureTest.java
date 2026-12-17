@@ -1,0 +1,53 @@
+package com.strgmai.worker;
+
+import com.strgmai.architecture.CoreIsolationRule;
+import com.strgmai.architecture.DatabaseAccessRule;
+import com.strgmai.architecture.DomainModelRule;
+import com.strgmai.architecture.GeneratedApiRule;
+import com.strgmai.architecture.LayerRule;
+import com.strgmai.architecture.MainClasses;
+import com.strgmai.architecture.PackageCycleRule;
+import com.strgmai.architecture.VendorApiRule;
+import com.tngtech.archunit.core.domain.JavaClasses;
+import org.junit.jupiter.api.Test;
+
+/** The board program follows the hexagonal architecture (the code conventions' §15.26), checked against its own main classes. */
+class ArchitectureTest {
+    private static final String ROOT_PACKAGE = "com.strgmai.worker";
+    private static final JavaClasses MAIN_CLASSES = MainClasses.in(ROOT_PACKAGE);
+
+    @Test
+    void dependenciesPointInwards() {
+        LayerRule.rule(ROOT_PACKAGE).check(MAIN_CLASSES);
+    }
+
+    @Test
+    void theDomainModelIsPlainJava() {
+        DomainModelRule.rule().check(MAIN_CLASSES);
+    }
+
+    @Test
+    void generatedApiCodeStaysAtTheEdges() {
+        GeneratedApiRule.rule().check(MAIN_CLASSES);
+    }
+
+    @Test
+    void noCyclesBetweenPackages() {
+        PackageCycleRule.rule(ROOT_PACKAGE).check(MAIN_CLASSES);
+    }
+
+    @Test
+    void theCoreKnowsNoInfrastructure() {
+        CoreIsolationRule.rule().check(MAIN_CLASSES);
+    }
+
+    @Test
+    void onlyTheRepositoriesUseJooq() {
+        DatabaseAccessRule.rule().check(MAIN_CLASSES);
+    }
+
+    @Test
+    void onlyTheClientsUseAVendorsApi() {
+        VendorApiRule.rule().check(MAIN_CLASSES);
+    }
+}

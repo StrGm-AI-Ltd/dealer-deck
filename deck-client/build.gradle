@@ -13,6 +13,8 @@ dependencyManagement {
 // interfaces generated from the DECK document (the api module), and hides the HTTP underneath. DEALER and the DEALER
 // UI use it.
 dependencies {
+    // the hexagonal architecture's rules, which ArchitectureTest checks (the code conventions' §15.26)
+    testImplementation project(':architecture-rules')
     api project(':api')
     api 'tools.jackson.core:jackson-databind'
     testImplementation testFixtures(project(':api'))
