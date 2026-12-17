@@ -13,7 +13,6 @@ import static org.assertj.core.api.Assertions.within;
 
 import com.strgmai.deck.service.UpstreamChatStream;
 import com.strgmai.deck.config.DeckProperties;
-import com.strgmai.deck.exception.LeaseInactiveException;
 import com.strgmai.deck.exception.UpstreamStreamFailedException;
 import com.strgmai.deck.exception.UnknownLeaseException;
 import com.strgmai.deck.exception.UnknownProfileException;
@@ -137,10 +136,6 @@ class AbstractDeckServerTest {
         assertThat(ids(server.leases(null, OTHER_SESSION))).containsExactly(otherSmall.id());
         assertThat(ids(server.leases(SMALL, SESSION))).containsExactly(small.id());
         assertThat(server.leases(LARGE, null)).isEmpty();
-        assertThat(server.activeLeaseIds(SMALL)).containsExactly(small.id(), otherSmall.id());
-        assertThat(server.activeLeaseRecords())
-                .extracting(LeaseRecord::id)
-                .containsExactly(small.id(), otherSmall.id());
     }
 
     @Test
@@ -163,31 +158,6 @@ class AbstractDeckServerTest {
                 .isInstanceOf(UnknownLeaseException.class);
         assertThatThrownBy(() -> server.evictLease(unknown))
                 .isInstanceOf(UnknownLeaseException.class);
-        assertThatThrownBy(() -> server.activeLeaseRecord(unknown))
-                .isInstanceOf(UnknownLeaseException.class);
-    }
-
-    @Test
-    void aChatOnlyGetsAnActiveLease() {
-        final var lease = server.acquireLease(SMALL, SESSION).lease();
-        assertThat(server.activeLeaseRecord(lease.id()).id()).isEqualTo(lease.id());
-        server.evictLease(lease.id());
-        assertThatThrownBy(() -> server.activeLeaseRecord(lease.id()))
-                .isInstanceOf(LeaseInactiveException.class)
-                .hasMessage("Lease " + lease.id() + " is evicted");
-    }
-
-    @Test
-    void aLoadingLeaseBecomesReadyAndCollectsUsage() {
-        final var leaseRecord = server.activeLeaseRecord(
-                server.acquireLease(SMALL, SESSION).lease().id()
-        );
-        assertThat(server.isLoading(leaseRecord)).isTrue();
-        server.markReady(leaseRecord);
-        assertThat(server.isLoading(leaseRecord)).isFalse();
-        server.addUsage(leaseRecord, 10, 2, 3, true);
-        assertThat(server.lease(leaseRecord.id()).usage())
-                .isEqualTo(new LeaseSnapshot.TokenUsage(10, 2, 3, true));
     }
 
     @Test
@@ -211,7 +181,7 @@ class AbstractDeckServerTest {
         server.acquireLease(LARGE, SESSION);
         server.acquireLease(SMALL, OTHER_SESSION);
         server.grantedLeaseRecords.forEach(
-                leaseRecord -> server.addUsage(leaseRecord, 1_000_000, 0, 0, false)
+                leaseRecord -> server.leaseStore.addUsage(leaseRecord, 1_000_000, 0, 0, false)
         );
         assertThat(server.spendUsd()).isCloseTo(1.0 + 3.0 + 1.0, within(1e-9));
     }
@@ -315,8 +285,7 @@ class AbstractDeckServerTest {
 
     /** The usage of the last lease granted. */
     private TokenUsage usage() {
-        return server.grantedLeaseRecords.getLast()
-                .snapshot()
+        return server.leaseStore.snapshot(server.grantedLeaseRecords.getLast())
                 .usage();
     }
 
@@ -369,7 +338,7 @@ class AbstractDeckServerTest {
 
         @Override
         protected LeaseRecord grantLease(final ModelProfile profile, final SessionRef sessionRef) {
-            final var leaseRecord = registerLease(profile, sessionRef, LOADING);
+            final var leaseRecord = leaseStore.register(profile, sessionRef, LOADING);
             grantedLeaseRecords.add(leaseRecord);
             return leaseRecord;
         }

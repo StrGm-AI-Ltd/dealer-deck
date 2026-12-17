@@ -16,8 +16,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A lease a DECK server has granted. Its id, profile and session never change: it keeps its profile, prices included,
- * as it was when the lease was granted, so a chat on it needs nothing from the database. Its state and usage do, and only
- * {@code AbstractDeckServer} changes or reads them, under its lock: this class isn't thread-safe on its own.
+ * as it was when the lease was granted, so a chat on it needs nothing from the database. Anyone reads them without a lock.
+ * Its state and usage change, and only {@link LeaseStore} creates a lease and reads or changes them, under the server's
+ * lock: they're visible in this package only, since this class isn't thread-safe on its own.
  */
 public final class LeaseRecord {
     /** How many of a random UUID's characters a lease id keeps. */
@@ -36,7 +37,7 @@ public final class LeaseRecord {
     private long completionTokens;
     private boolean estimated;
 
-    public LeaseRecord(
+    LeaseRecord(
             final ModelProfile profile,
             final SessionRef sessionRef,
             final LeaseState state
@@ -66,16 +67,16 @@ public final class LeaseRecord {
         return sessionRef;
     }
 
-    public LeaseState state() {
+    LeaseState state() {
         return state;
     }
 
-    public boolean active() {
+    boolean active() {
         return state == LOADING || state == READY;
     }
 
     /** A loading lease becomes ready; a lease released or evicted while it loaded stays so. */
-    public void markReady() {
+    void markReady() {
         if (state == LOADING) {
             readyAt = now();
             state = READY;
@@ -83,13 +84,13 @@ public final class LeaseRecord {
     }
 
     /** Ends an active lease as {@code endState} (released or evicted); an inactive one stays as it is. */
-    public void end(final LeaseState endState) {
+    void end(final LeaseState endState) {
         if (active()) {
             state = endState;
         }
     }
 
-    public void addUsage(
+    void addUsage(
             final long promptTokens,
             final long cachedTokens,
             final long completionTokens,
@@ -102,7 +103,7 @@ public final class LeaseRecord {
     }
 
     /** The lease as it is now, for reading outside the lock. */
-    public LeaseSnapshot snapshot() {
+    LeaseSnapshot snapshot() {
         return new LeaseSnapshot(id, profile.id(), state, sessionRef, createdAt, readyAt,
                 new TokenUsage(promptTokens, cachedTokens, completionTokens, estimated), profile.prices());
     }

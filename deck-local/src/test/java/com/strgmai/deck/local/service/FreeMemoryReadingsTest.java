@@ -7,6 +7,7 @@ import static java.time.Instant.now;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.strgmai.deck.local.service.capacity.LocalCapacity;
+import com.strgmai.deck.model.LeaseStore;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
@@ -42,7 +43,8 @@ class FreeMemoryReadingsTest {
     private static final String NO_READING_WARNING = "gives no reading of its free memory, so DECK starts nothing there";
     private static final String READING_AGAIN = "gives a reading of its free memory again";
 
-    private final LocalCapacity capacity = new LocalCapacity(new Object());
+    private final Object lock = new Object();
+    private final LocalCapacity capacity = new LocalCapacity(lock, new LeaseStore(lock));
     private final FakeWorkerPrograms workers = new FakeWorkerPrograms();
     private final FreeMemoryReadings readings = new FreeMemoryReadings(capacity, workers);
 

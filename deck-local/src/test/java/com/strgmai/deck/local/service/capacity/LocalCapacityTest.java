@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import com.strgmai.deck.model.LeaseRecord;
+import com.strgmai.deck.model.LeaseStore;
 import com.strgmai.deck.model.LifecycleState;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelInstance;
@@ -68,7 +69,8 @@ class LocalCapacityTest {
 
     /** The server's lock, which the view takes itself. */
     private final Object lock = new Object();
-    private final LocalCapacity capacity = new LocalCapacity(lock);
+    private final LeaseStore leaseStore = new LeaseStore(lock);
+    private final LocalCapacity capacity = new LocalCapacity(lock, leaseStore);
 
     /** No caller can skip the server's lock, or take another: the view takes the lock itself, so a call waits for it. */
     @Test
@@ -709,7 +711,7 @@ class LocalCapacityTest {
         );
     }
 
-    private static LeaseRecord lease(final ModelProfileId profileId) {
+    private LeaseRecord lease(final ModelProfileId profileId) {
         final var profile = new ModelProfile(
                 profileId,
                 new ModelName("Qwen3"),
@@ -720,6 +722,6 @@ class LocalCapacityTest {
                 new TokenPrices(0, 0, 0),
                 new LocalProfileNeeds(LLAMA_CPP, gib(6))
         );
-        return new LeaseRecord(profile, SESSION, LOADING);
+        return leaseStore.register(profile, SESSION, LOADING);
     }
 }

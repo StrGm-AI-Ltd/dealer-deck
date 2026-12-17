@@ -83,7 +83,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     private final ModelInstanceRepository modelInstanceRepository;
     private final InferenceServerChats inferenceServerChats;
     /** The workers and their instances, guarded by {@link #lock}, as the leases are: it takes the lock itself. */
-    private final LocalCapacity capacity = new LocalCapacity(lock);
+    private final LocalCapacity capacity = new LocalCapacity(lock, leaseStore);
     private final ModelInstanceLifecycle lifecycle;
     private final Reconciler reconciler;
     /** The profiles already warned about for lacking their engine and memory: DEALER reads the offer every few seconds. */
@@ -213,7 +213,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                 List.of(),
                 Prices.of(profile.prices()),
                 null,
-                activeLeaseIds(profile.id()).size(),
+                leaseStore.activeLeaseIds(profile.id()).size(),
                 List.of()
         );
     }
@@ -249,7 +249,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         final var placement = capacity.placementFor(profile.id(), needs)
                 .orElseThrow(() -> refusal(profile, sessionRef, needs));
         // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
-        final var lease = registerLease(profile, sessionRef, LOADING);
+        final var lease = leaseStore.register(profile, sessionRef, LOADING);
         final var instance = capacity.reserve(
                 placement,
                 profile.id(),
@@ -296,7 +296,11 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
             final SessionRef sessionRef,
             final LiveModelInstance instance
     ) {
-        final var lease = registerLease(profile, sessionRef, capacity.isRunning(instance) ? READY : LOADING);
+        final var lease = leaseStore.register(
+                profile,
+                sessionRef,
+                capacity.isRunning(instance) ? READY : LOADING
+        );
         final var attachment = capacity.attach(instance, lease);
         log.info(
                 "Lease {} on {} uses instance {}, {}{}",
@@ -393,7 +397,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     /** Where a chat on lease {@code leaseId} goes once its instance runs; none while it loads. Throws once it has ended. */
     private Optional<ChatTarget> chatTargetOf(final LeaseId leaseId) {
         synchronized (lock) {
-            final var leaseRecord = activeLeaseRecord(leaseId);
+            final var leaseRecord = leaseStore.activeLease(leaseId);
             return capacity.runningInstanceLeasedBy(leaseId)
                     .map(runningInstance -> chatTarget(leaseRecord, runningInstance));
         }

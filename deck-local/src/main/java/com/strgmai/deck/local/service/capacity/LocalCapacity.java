@@ -23,6 +23,7 @@ import static java.util.stream.Collectors.toSet;
 
 import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.model.LeaseRecord;
+import com.strgmai.deck.model.LeaseStore;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstancePart;
@@ -80,6 +81,8 @@ public final class LocalCapacity {
 
     /** The server's lock, which guards everything here, and the leases. */
     private final Object lock;
+    /** The server's leases, which the instances' leases are, and which end or become ready with them. */
+    private final LeaseStore leaseStore;
     private final ChangeCounter changeCounter = new ChangeCounter();
     private List<Worker> workers = List.of();
     private final List<LiveModelInstance> modelInstances = new ArrayList<>();
@@ -90,9 +93,10 @@ public final class LocalCapacity {
     /** Each worker's real free memory, as its program last read it (D408); none for a worker that didn't give a reading. */
     private final Map<WorkerId, FreeMemoryBytes> reportedFreeMemory = new HashMap<>();
 
-    /** A view guarded by {@code lock}, the server's lock, which guards its leases too. */
-    public LocalCapacity(final Object lock) {
+    /** A view guarded by {@code lock}, the server's lock, which guards its leases, in {@code leaseStore}, too. */
+    public LocalCapacity(final Object lock, final LeaseStore leaseStore) {
         this.lock = lock;
+        this.leaseStore = leaseStore;
     }
 
     public List<Worker> workers() {
@@ -633,7 +637,7 @@ public final class LocalCapacity {
             instance.markRunning(address);
             final var lease = instance.lease();
             if (lease != null) {
-                lease.markReady();
+                leaseStore.markReady(lease);
             }
             instance.finishOperation();
         }
@@ -668,7 +672,7 @@ public final class LocalCapacity {
         synchronized (lock) {
             final var lease = Optional.ofNullable(instance.lease());
             lease.ifPresent(failedLease -> {
-                failedLease.end(FAILED_LEASE_STATE);
+                leaseStore.end(failedLease, FAILED_LEASE_STATE);
                 instance.detach(now);
             });
             if (mayRun) {
@@ -704,7 +708,7 @@ public final class LocalCapacity {
             }
             final var nextPlacement = placementFor(profileId, needs, excludedWorkers);
             if (nextPlacement.isEmpty()) {
-                lease.end(FAILED_LEASE_STATE);
+                leaseStore.end(lease, FAILED_LEASE_STATE);
                 return new Relocation(lease, null);
             }
             final var nextInstance = reserve(
@@ -740,14 +744,14 @@ public final class LocalCapacity {
     ) {
         synchronized (lock) {
             final var goneLeases = refreshFrom(newWorkers, records, readAfter);
-            goneLeases.forEach(lease -> lease.end(FAILED_LEASE_STATE));
+            goneLeases.forEach(lease -> leaseStore.end(lease, FAILED_LEASE_STATE));
             final var leavingInstances = onDisabledWorkers();
             final List<LeaseRecord> endedLeases = new ArrayList<>();
             leavingInstances.forEach(instance -> {
                 final var lease = instance.lease();
                 if (lease != null) {
                     // TODO(#424): a lease on a disabled worker ends once its chats under way have finished
-                    lease.end(EVICTED);
+                    leaseStore.end(lease, EVICTED);
                     instance.detach(now);
                     endedLeases.add(lease);
                 }

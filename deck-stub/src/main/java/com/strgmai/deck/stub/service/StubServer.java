@@ -250,7 +250,7 @@ public class StubServer extends AbstractDeckServer {
         return new OfferedProfile(profile.id(), profile.modelName(), null, profile.contextWindow(),
                 new Quantization(simulation.quantization(), simulation.bitsPerWeight()), isLoaded ? LOADED : UNLOADED,
                 mapNullable(profile.loadingTime(), loadingTime -> (int) scaled(loadingTime.toMillis())), reductions, Prices.of(profile.prices()),
-                LEASES_PER_PROFILE, activeLeaseIds(profile.id()).size(), speeds);
+                LEASES_PER_PROFILE, leaseStore.activeLeaseIds(profile.id()).size(), speeds);
     }
 
     private List<OfferedProfile> offeredProfiles(final List<ProfileDef> profileDefs) {
@@ -274,7 +274,7 @@ public class StubServer extends AbstractDeckServer {
     protected LeaseRecord grantLease(final ModelProfile profile, final SessionRef sessionRef) {
         final var profileDef = profileDefOf(profile);
         // each active lease keeps the profile it was granted, which may have left the offer since
-        final var blockers = activeLeaseRecords().stream()
+        final var blockers = leaseStore.activeLeases().stream()
                 .filter(other -> overlaps(profileDefOf(other.profile()), profileDef))
                 .map(LeaseRecord::id)
                 .toList();
@@ -286,7 +286,7 @@ public class StubServer extends AbstractDeckServer {
         }
         final var isLoaded = profileDef.workers().stream()
                 .allMatch(worker -> profileDef.id().value().equals(loaded.get(worker)));
-        final var leaseRecord = registerLease(
+        final var leaseRecord = leaseStore.register(
                 profile,
                 sessionRef,
                 isLoaded ? READY : LeaseState.LOADING
@@ -299,7 +299,7 @@ public class StubServer extends AbstractDeckServer {
                 synchronized (lock) {
                     profileDef.workers()
                             .forEach(worker -> loaded.put(worker, profileDef.id().value()));
-                    markReady(leaseRecord);
+                    leaseStore.markReady(leaseRecord);
                 }
             });
         }
@@ -311,7 +311,7 @@ public class StubServer extends AbstractDeckServer {
         final var profileDefs = profileDefs();
         final List<Worker> workers;
         synchronized (lock) {
-            final var activeLeaseRecords = activeLeaseRecords();
+            final var activeLeaseRecords = leaseStore.activeLeases();
             workers = loaded.entrySet().stream()
                     .map(worker -> {
                         final var isLeased = activeLeaseRecords.stream()
@@ -341,7 +341,7 @@ public class StubServer extends AbstractDeckServer {
             final @Nullable String providerAuthorization,
             final ChatRequest chatRequest
     ) {
-        final var leaseRecord = activeLeaseRecord(leaseId);
+        final var leaseRecord = leaseStore.activeLease(leaseId);
         final var profileDef = profileDefOf(leaseRecord.profile());
         final var completionTokens = completionTokens(chatRequest);
         final var includeUsage = chatRequest.includeUsage();
@@ -350,7 +350,7 @@ public class StubServer extends AbstractDeckServer {
         final ChatStream chatStream = out -> {
             final var deadline = now()
                     .plus(Duration.ofSeconds(stubProperties.loadingWaitSeconds()));
-            while (isLoading(leaseRecord) && now().isBefore(deadline)) {
+            while (leaseStore.isLoading(leaseRecord) && now().isBefore(deadline)) {
                 sleeper.accept(stubProperties.loadingPollMillis());
             }
             sleeper.accept(timeToFirstTokenMillis(profileDef, promptTokens, speed));
@@ -370,7 +370,7 @@ public class StubServer extends AbstractDeckServer {
                 // the stub has no prompt cache
                 chunks.writeUsage(promptTokens, 0, completionTokens);
             }
-            addUsage(leaseRecord, promptTokens, 0, completionTokens, false);
+            leaseStore.addUsage(leaseRecord, promptTokens, 0, completionTokens, false);
             chunks.writeDone();
         };
         return chatStream;
