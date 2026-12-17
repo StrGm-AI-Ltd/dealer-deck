@@ -71,6 +71,8 @@ class LocalCapacityTest {
     private final Object lock = new Object();
     private final LeaseStore leaseStore = new LeaseStore(lock);
     private final LocalCapacity capacity = new LocalCapacity(lock, leaseStore);
+    /** How many sessions the leases here have had, so each lease gets a session of its own. */
+    private int sessionCount;
 
     /** No caller can skip the server's lock, or take another: the view takes the lock itself, so a call waits for it. */
     @Test
@@ -200,8 +202,10 @@ class LocalCapacityTest {
                 .filter(liveInstance -> liveInstance.id().equals(usedBySession.id()))
                 .findFirst()
                 .orElseThrow();
-        instance.attach(lease(SMALL));
+        final var endedLease = lease(SMALL, SESSION);
+        instance.attach(endedLease);
         instance.detach(LATER);
+        leaseStore.release(endedLease.id());
 
         assertThat(capacity.freeInstanceOf(SMALL, SESSION))
                 .map(LiveModelInstance::id)
@@ -592,8 +596,10 @@ class LocalCapacityTest {
                 .filter(liveInstance -> liveInstance.id().equals(instanceId))
                 .findFirst()
                 .orElseThrow();
-        instance.attach(lease(SMALL));
+        final var endedLease = lease(SMALL, SESSION);
+        instance.attach(endedLease);
         instance.detach(endedAt);
+        leaseStore.release(endedLease.id());
     }
 
     /** The worker {@code placement} puts the new instance on, if there's a placement. */
@@ -711,7 +717,13 @@ class LocalCapacityTest {
         );
     }
 
+    /** A new loading lease on {@code profileId}, of a session of its own: a session holds one live lease on a profile. */
     private LeaseRecord lease(final ModelProfileId profileId) {
+        sessionCount++;
+        return lease(profileId, new SessionRef("agent-" + sessionCount + "/s-1"));
+    }
+
+    private LeaseRecord lease(final ModelProfileId profileId, final SessionRef sessionRef) {
         final var profile = new ModelProfile(
                 profileId,
                 new ModelName("Qwen3"),
@@ -722,6 +734,6 @@ class LocalCapacityTest {
                 new TokenPrices(0, 0, 0),
                 new LocalProfileNeeds(LLAMA_CPP, gib(6))
         );
-        return leaseStore.register(profile, SESSION, LOADING);
+        return leaseStore.register(profile, sessionRef, LOADING);
     }
 }
