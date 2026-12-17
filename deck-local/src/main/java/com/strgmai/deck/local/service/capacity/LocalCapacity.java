@@ -1,6 +1,5 @@
 package com.strgmai.deck.local.service.capacity;
 
-import static com.strgmai.deck.api.model.LeaseState.EVICTED;
 import static com.strgmai.deck.local.service.capacity.InstanceOperation.STOP_TO_MAKE_ROOM;
 import static com.strgmai.deck.local.service.capacity.InstanceOperation.WAIT_FOR_START;
 import static com.strgmai.deck.local.service.capacity.LiveModelInstance.fromRecord;
@@ -21,7 +20,6 @@ import static java.util.stream.Collectors.toCollection;
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
 
-import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LeaseStore;
 import com.strgmai.deck.model.LocalProfileNeeds;
@@ -71,13 +69,6 @@ public final class LocalCapacity {
     /** A running instance before one still loading: false sorts before true. */
     private static final Comparator<LiveModelInstance> LOADED_FIRST =
             comparing(instance -> instance.state() != RUNNING);
-
-    /**
-     * How a lease ends when its instance fails or goes. DECK's v0.5 API has no failed state yet, and DEALER places an
-     * evicted lease's session again, which is what the domain model asks for a failed one.
-     */
-    // TODO(#175): FAILED, once DECK's API has it
-    private static final LeaseState FAILED_LEASE_STATE = EVICTED;
 
     /** The server's lock, which guards everything here, and the leases. */
     private final Object lock;
@@ -672,7 +663,7 @@ public final class LocalCapacity {
         synchronized (lock) {
             final var lease = Optional.ofNullable(instance.lease());
             lease.ifPresent(failedLease -> {
-                leaseStore.end(failedLease, FAILED_LEASE_STATE);
+                leaseStore.fail(failedLease);
                 instance.detach(now);
             });
             if (mayRun) {
@@ -708,7 +699,7 @@ public final class LocalCapacity {
             }
             final var placementElsewhere = placementFor(profileId, needs, excludedWorkers);
             if (placementElsewhere.isEmpty()) {
-                leaseStore.end(lease, FAILED_LEASE_STATE);
+                leaseStore.fail(lease);
                 return new Relocation(lease, null);
             }
             final var nextInstance = reserve(
@@ -747,14 +738,14 @@ public final class LocalCapacity {
     ) {
         synchronized (lock) {
             final var goneLeases = refreshFrom(newWorkers, records, readAfter);
-            goneLeases.forEach(lease -> leaseStore.end(lease, FAILED_LEASE_STATE));
+            goneLeases.forEach(leaseStore::fail);
             final var leavingInstances = onDisabledWorkers();
             final List<LeaseRecord> endedLeases = new ArrayList<>();
             leavingInstances.forEach(instance -> {
                 final var lease = instance.lease();
                 if (lease != null) {
                     // TODO(#424): a lease on a disabled worker ends once its chats under way have finished
-                    leaseStore.end(lease, EVICTED);
+                    leaseStore.evict(lease);
                     instance.detach(now);
                     endedLeases.add(lease);
                 }

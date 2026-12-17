@@ -165,12 +165,7 @@ public abstract class AbstractDeckServer implements DeckServer {
             final SessionRef sessionRef
     ) {
         final var profile = profileOnOffer(profileId);
-        synchronized (lock) {
-            final var heldLeaseRecord = leaseStore.activeLeaseOf(profileId, sessionRef);
-            return heldLeaseRecord.isPresent()
-                    ? new LeaseAcquisition(leaseStore.snapshot(heldLeaseRecord.get()), false)
-                    : new LeaseAcquisition(leaseStore.snapshot(grantLease(profile, sessionRef)), true);
-        }
+        return leaseStore.acquire(profile, sessionRef, this::grantLease);
     }
 
     /**
@@ -182,8 +177,9 @@ public abstract class AbstractDeckServer implements DeckServer {
     protected abstract ModelProfile profileOnOffer(ModelProfileId profileId);
 
     /**
-     * Grants a new lease on {@code profile}, registered in {@link #leaseStore}, or throws if it has no capacity. Runs
-     * under the lock, so the capacity it checks can't change before the lease is stored; it never reads the database.
+     * Grants a new lease on {@code profile}, registered in {@link #leaseStore}, or throws if it has no capacity. The lease
+     * store runs it under the server's lock, so the capacity it checks can't change before the lease is stored; it never
+     * reads the database.
      */
     protected abstract LeaseRecord grantLease(ModelProfile profile, SessionRef sessionRef);
 

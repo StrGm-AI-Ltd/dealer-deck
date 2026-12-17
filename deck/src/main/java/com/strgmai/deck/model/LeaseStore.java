@@ -14,16 +14,24 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The leases a DECK server has granted, oldest first, and the only place a lease's state and usage are read or changed.
- * The server's lock guards them, as it guards the server's own capacity, so a capacity check and the grant it allows
- * happen together. Each method here takes that lock itself, so nothing reads or changes a lease without it; the server
- * holds the lock around a grant, which calls several of them.
+ * It keeps the domain model's rule that a session has at most one live lease on a profile (#65), and decides how a lease
+ * ends. The server's lock guards the leases, as it guards the server's own capacity, so a capacity check and the grant it
+ * allows happen together: each method here takes that lock itself, and an acquisition holds it around the grant.
  */
 // TODO(#103): keep the leases in a persistent store, so a DECK restart doesn't lose them
 public final class LeaseStore {
+    /**
+     * How a lease ends when its instance fails or goes. DECK's v0.5 API has no failed state yet, and DEALER places an
+     * evicted lease's session again, which is what the domain model asks for a failed one.
+     */
+    // TODO(#175): FAILED, once DECK's API has it
+    private static final LeaseState FAILED_LEASE_STATE = EVICTED;
+
     /** The server's lock, which guards the leases, and the server's own capacity. */
     private final Object lock;
     /** Every lease granted, oldest first. */
@@ -34,32 +42,46 @@ public final class LeaseStore {
         this.lock = lock;
     }
 
-    /** Stores a new lease of {@code sessionRef} on {@code profile}, in {@code state}: it keeps the profile, prices included. */
+    /**
+     * Acquires a lease of {@code sessionRef} on {@code profile}: the live one the session holds on it, if any, so a retried
+     * acquisition whose response was lost doesn't grant a second (#65); otherwise the one {@code grant} registers, which
+     * runs under the lock, so the capacity it checks can't change before the lease is stored.
+     */
+    public LeaseAcquisition acquire(
+            final ModelProfile profile,
+            final SessionRef sessionRef,
+            final BiFunction<ModelProfile, SessionRef, LeaseRecord> grant
+    ) {
+        synchronized (lock) {
+            final var heldLease = activeLeaseOf(profile.id(), sessionRef);
+            if (heldLease.isPresent()) {
+                return new LeaseAcquisition(heldLease.get().snapshot(), false);
+            }
+            return new LeaseAcquisition(grant.apply(profile, sessionRef).snapshot(), true);
+        }
+    }
+
+    /**
+     * Stores a new lease of {@code sessionRef} on {@code profile}, in {@code state}: it keeps the profile, prices included.
+     * Throws if the session already holds a live lease on the profile, which {@link #acquire} would have returned.
+     */
     public LeaseRecord register(
             final ModelProfile profile,
             final SessionRef sessionRef,
             final LeaseState state
     ) {
         synchronized (lock) {
+            if (activeLeaseOf(profile.id(), sessionRef).isPresent()) {
+                throw new IllegalStateException(
+                        "Session %s already holds a live lease on %s".formatted(sessionRef, profile.id())
+                );
+            }
             final var leaseRecord = new LeaseRecord(profile, sessionRef, state);
             leases.put(leaseRecord.id(), leaseRecord);
             return leaseRecord;
         }
     }
 
-    /** The active lease {@code sessionRef} holds on {@code profileId}, if it holds one. */
-    public Optional<LeaseRecord> activeLeaseOf(
-            final ModelProfileId profileId,
-            final SessionRef sessionRef
-    ) {
-        synchronized (lock) {
-            return leases.values().stream()
-                    .filter(leaseRecord -> leaseRecord.active()
-                            && leaseRecord.profileId().equals(profileId)
-                            && leaseRecord.sessionRef().equals(sessionRef))
-                    .findFirst();
-        }
-    }
 
     /** Lease {@code leaseId}, which must still be active, as a chat on it needs. */
     public LeaseRecord activeLease(final LeaseId leaseId) {
@@ -105,10 +127,17 @@ public final class LeaseStore {
         }
     }
 
-    /** Ends {@code leaseRecord} as {@code endState}, if it's active; one already ended stays as it is. */
-    public void end(final LeaseRecord leaseRecord, final LeaseState endState) {
+    /** {@code leaseRecord} fails with its instance, if it's active; one already ended stays as it is. */
+    public void fail(final LeaseRecord leaseRecord) {
         synchronized (lock) {
-            leaseRecord.end(endState);
+            leaseRecord.end(FAILED_LEASE_STATE);
+        }
+    }
+
+    /** Evicts {@code leaseRecord}, if it's active: its instance's worker is disabled, say. */
+    public void evict(final LeaseRecord leaseRecord) {
+        synchronized (lock) {
+            leaseRecord.end(EVICTED);
         }
     }
 
@@ -177,6 +206,18 @@ public final class LeaseStore {
                     .map(LeaseRecord::snapshot)
                     .toList();
         }
+    }
+
+    /** The live lease {@code sessionRef} holds on {@code profileId}, if it holds one. Under the lock. */
+    private Optional<LeaseRecord> activeLeaseOf(
+            final ModelProfileId profileId,
+            final SessionRef sessionRef
+    ) {
+        return leases.values().stream()
+                .filter(leaseRecord -> leaseRecord.active()
+                        && leaseRecord.profileId().equals(profileId)
+                        && leaseRecord.sessionRef().equals(sessionRef))
+                .findFirst();
     }
 
     private LeaseRecord leaseRecord(final LeaseId leaseId) {

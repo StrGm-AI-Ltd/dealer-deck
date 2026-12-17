@@ -18,6 +18,9 @@ import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.TokenPrices;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.BiFunction;
 import org.junit.jupiter.api.Test;
 
 /** A server's leases: the only place one changes, under the server's lock, which the store takes itself. */
@@ -47,17 +50,52 @@ class LeaseStoreTest {
         assertThat(leaseStore.isLoading(leaseRecord)).isFalse();
     }
 
+    /** A session that asks again for a profile gets the live lease it holds; the grant runs only for a new one (#65). */
     @Test
-    void aSessionsActiveLeaseOnAProfileIsFoundUntilItEnds() {
-        final var leaseRecord = leaseStore.register(SMALL, SESSION, READY);
+    void anAcquisitionGrantsUnderTheLockOnlyWhenTheSessionHoldsNoLiveLease() {
+        final List<Boolean> grantsUnderTheLock = new ArrayList<>();
+        final BiFunction<ModelProfile, SessionRef, LeaseRecord> grant = (profile, sessionRef) -> {
+            grantsUnderTheLock.add(Thread.holdsLock(lock));
+            return leaseStore.register(profile, sessionRef, READY);
+        };
 
-        assertThat(leaseStore.activeLeaseOf(SMALL.id(), SESSION)).containsSame(leaseRecord);
-        assertThat(leaseStore.activeLeaseOf(LARGE.id(), SESSION)).isEmpty();
-        assertThat(leaseStore.activeLeaseOf(SMALL.id(), OTHER_SESSION)).isEmpty();
+        final var first = leaseStore.acquire(SMALL, SESSION, grant);
+        final var again = leaseStore.acquire(SMALL, SESSION, grant);
+        final var otherSession = leaseStore.acquire(SMALL, OTHER_SESSION, grant);
+        leaseStore.release(first.lease().id());
+        final var afterRelease = leaseStore.acquire(SMALL, SESSION, grant);
 
-        leaseStore.end(leaseRecord, EVICTED);
+        assertThat(first.created()).isTrue();
+        assertThat(again.created()).isFalse();
+        assertThat(again.lease().id()).isEqualTo(first.lease().id());
+        assertThat(otherSession.created()).isTrue();
+        assertThat(afterRelease.lease().id()).isNotEqualTo(first.lease().id());
+        assertThat(grantsUnderTheLock).containsExactly(true, true, true);
+    }
 
-        assertThat(leaseStore.activeLeaseOf(SMALL.id(), SESSION)).isEmpty();
+    /** The domain model's rule, kept by the store whoever registers: a session has at most one live lease on a profile. */
+    @Test
+    void aSecondLiveLeaseOfASessionOnAProfileIsRefused() {
+        leaseStore.register(SMALL, SESSION, LOADING);
+        leaseStore.register(LARGE, SESSION, LOADING);
+
+        assertThatThrownBy(() -> leaseStore.register(SMALL, SESSION, READY))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Session agent-a/s-1 already holds a live lease on small-a");
+    }
+
+    /** A lease fails with its instance as evicted until DECK's API has a failed state (#175), and stays as it ended. */
+    @Test
+    void aLeaseThatFailsEndsEvicted() {
+        final var failed = leaseStore.register(SMALL, SESSION, LOADING);
+        final var released = leaseStore.register(LARGE, SESSION, READY);
+        leaseStore.release(released.id());
+
+        leaseStore.fail(failed);
+        leaseStore.fail(released);
+
+        assertThat(leaseStore.snapshot(failed).state()).isEqualTo(EVICTED);
+        assertThat(leaseStore.snapshot(released).state()).isEqualTo(RELEASED);
     }
 
     @Test
@@ -106,7 +144,7 @@ class LeaseStoreTest {
         final var leaseRecord = leaseStore.register(SMALL, SESSION, READY);
         leaseStore.release(leaseRecord.id());
 
-        leaseStore.end(leaseRecord, EVICTED);
+        leaseStore.evict(leaseRecord);
 
         assertThat(leaseStore.evict(leaseRecord.id()).state()).isEqualTo(RELEASED);
         assertThat(leaseStore.snapshot(leaseRecord.id()).state()).isEqualTo(RELEASED);
