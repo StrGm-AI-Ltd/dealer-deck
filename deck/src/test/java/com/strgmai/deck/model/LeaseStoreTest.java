@@ -4,10 +4,11 @@ import static com.strgmai.deck.api.model.LeaseState.EVICTED;
 import static com.strgmai.deck.api.model.LeaseState.LOADING;
 import static com.strgmai.deck.api.model.LeaseState.READY;
 import static com.strgmai.deck.api.model.LeaseState.RELEASED;
-import static java.lang.Thread.State.BLOCKED;
+import static com.strgmai.deck.LockAssertions.assertWaitsForTheServersLock;
+import static java.util.Map.entry;
+import static java.util.stream.Collectors.toSet;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.awaitility.Awaitility.await;
 
 import com.strgmai.deck.exception.LeaseInactiveException;
 import com.strgmai.deck.exception.UnknownLeaseException;
@@ -17,15 +18,17 @@ import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.TokenPrices;
-import java.time.Duration;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BiFunction;
 import org.junit.jupiter.api.Test;
 
 /** A server's leases: the only place one changes, under the server's lock, which the store takes itself. */
 class LeaseStoreTest {
-    private static final Duration WAIT_LIMIT = Duration.ofSeconds(10);
     private static final ModelProfile SMALL = profile("small-a");
     private static final ModelProfile LARGE = profile("large");
     private static final SessionRef SESSION = new SessionRef("agent-a/s-1");
@@ -35,19 +38,46 @@ class LeaseStoreTest {
     private final Object lock = new Object();
     private final LeaseStore leaseStore = new LeaseStore(lock);
 
-    /** No caller can skip the server's lock, or take another: the store takes the lock itself, so a call waits for it. */
+    /**
+     * No caller can skip the server's lock, or take another: each public method takes the lock itself, so a call waits for
+     * it. A public method missing from the list fails the test, so a new one is checked too.
+     */
     @Test
-    void aCallWaitsForTheServersLock() throws InterruptedException {
-        final var leaseRecord = leaseStore.register(SMALL, SESSION, LOADING);
-        final var readying = new Thread(() -> leaseStore.markReady(leaseRecord));
-        synchronized (lock) {
-            readying.start();
-            await().atMost(WAIT_LIMIT).until(() -> readying.getState() == BLOCKED);
-        }
-        readying.join(WAIT_LIMIT.toMillis());
+    void everyPublicMethodWaitsForTheServersLock() throws InterruptedException {
+        final var loading = leaseStore.register(SMALL, SESSION, LOADING);
+        final var failing = leaseStore.register(LARGE, SESSION, READY);
+        final var evicted = leaseStore.register(SMALL, OTHER_SESSION, READY);
+        // in an order where each call's arguments are still valid
+        final List<Map.Entry<String, Runnable>> calls = List.of(
+                entry("acquire", () -> leaseStore.acquire(SMALL, SESSION, (profile, sessionRef) -> loading)),
+                entry("register", () -> leaseStore.register(LARGE, OTHER_SESSION, READY)),
+                entry("activeLease", () -> leaseStore.activeLease(loading.id())),
+                entry("activeLeases", leaseStore::activeLeases),
+                entry("activeLeaseIds", () -> leaseStore.activeLeaseIds(SMALL.id())),
+                entry("isLoading", () -> leaseStore.isLoading(loading)),
+                entry("markReady", () -> leaseStore.markReady(loading)),
+                entry("addUsage", () -> leaseStore.addUsage(loading, 10, 2, 3, false)),
+                entry("snapshot(LeaseRecord)", () -> leaseStore.snapshot(loading)),
+                entry("snapshot(LeaseId)", () -> leaseStore.snapshot(loading.id())),
+                entry("snapshots", leaseStore::snapshots),
+                entry("activeSnapshots", () -> leaseStore.activeSnapshots(null, null)),
+                entry("fail", () -> leaseStore.fail(failing)),
+                entry("evict(LeaseRecord)", () -> leaseStore.evict(evicted)),
+                entry("release", () -> leaseStore.release(loading.id())),
+                entry("evict(LeaseId)", () -> leaseStore.evict(loading.id()))
+        );
+        final var publicMethods = Arrays.stream(LeaseStore.class.getDeclaredMethods())
+                .filter(method -> Modifier.isPublic(method.getModifiers()))
+                .map(Method::getName)
+                .collect(toSet());
 
-        assertThat(readying.isAlive()).isFalse();
-        assertThat(leaseStore.isLoading(leaseRecord)).isFalse();
+        assertThat(calls)
+                .extracting(call -> call.getKey().replaceFirst("\\(.*", ""))
+                .containsAll(publicMethods)
+                .allMatch(publicMethods::contains);
+        for (final var call : calls) {
+            assertWaitsForTheServersLock(lock, call.getKey(), call.getValue());
+        }
     }
 
     /** A session that asks again for a profile gets the live lease it holds; the grant runs only for a new one (#65). */

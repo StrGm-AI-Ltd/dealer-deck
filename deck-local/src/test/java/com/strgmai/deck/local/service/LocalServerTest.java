@@ -1235,6 +1235,18 @@ class LocalServerTest {
                 .satisfies(instance -> assertThat(instance.lastUsedAt()).isNotNull());
     }
 
+    /** Evicting a lease whose instance failed, and let it go, records no instance's use. */
+    @Test
+    void anEvictedLeaseWithNoInstanceRecordsNoUse() {
+        workers.refuseStarts(BOARD_1);
+        workers.refuseStarts(BOARD_2);
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitState(lease.id(), EVICTED);
+
+        assertThat(server.evictLease(lease.id()).state()).isEqualTo(EVICTED);
+        assertThat(modelInstanceRepository.liveModelInstances()).isEmpty();
+    }
+
     @Test
     void anIdleInstanceFoundStartingIsStoppedToMakeRoomToo() {
         disable(BOARD_2);

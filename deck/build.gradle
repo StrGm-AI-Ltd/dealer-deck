@@ -45,6 +45,9 @@ dependencies {
     testFixturesImplementation 'org.flywaydb:flyway-database-postgresql'
     testFixturesImplementation 'org.postgresql:postgresql'
     testFixturesImplementation 'org.jspecify:jspecify'
+    // LockAssertions, which the DECK modules' tests share
+    testFixturesImplementation 'org.assertj:assertj-core'
+    testFixturesImplementation 'org.awaitility:awaitility'
     testImplementation testFixtures(project(':api'))
     testImplementation testFixtures(project(':openai-client'))
     testImplementation 'org.springframework.boot:spring-boot-starter-jooq-test'
