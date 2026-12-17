@@ -445,8 +445,9 @@ class LocalServerTest {
 
     /**
      * Without turns, a second start's fresh reading, taken while the first instance still loads, would count only part of
-     * it, and both would start on a board with room for one. In turn, the second reads the board once the first runs, and
-     * falls short (D411).
+     * it, and both would start on a board with room for one. In turn, the start that takes the board's turn second reads
+     * the board once the other's instance runs, and falls short (D411). Each start runs on a thread of its own, so either
+     * may take the turn first (#439).
      */
     @Test
     void aSecondStartInItsTurnCountsAllOfTheFirstInstance() {
@@ -462,8 +463,10 @@ class LocalServerTest {
         final var second = server.acquireLease(SMALL, SESSION_B).lease();
         workers.releaseStatusReplies();
 
-        awaitReady(first.id());
-        awaitState(second.id(), EVICTED);
+        await().atMost(WAIT).untilAsserted(() -> assertThat(List.of(
+                server.lease(first.id()).state(),
+                server.lease(second.id()).state()
+        )).containsExactlyInAnyOrder(READY, EVICTED));
         assertThat(workers.startRequests()).hasSize(1);
     }
 
