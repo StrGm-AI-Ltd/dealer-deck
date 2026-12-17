@@ -185,6 +185,22 @@ public final class LiveModelInstance {
         return lease == null && operation == null && state.canMoveTo(STOPPING);
     }
 
+    /** What choosing workers needs to know of it, copied: see {@link InstanceFacts}. */
+    InstanceFacts facts() {
+        return new InstanceFacts(
+                id,
+                profileId,
+                parts,
+                state,
+                isFree(),
+                isIdle(),
+                hasOperationUnderWay(),
+                lease == null ? null : lease.id(),
+                lastUsedAt,
+                lastSessionRef
+        );
+    }
+
     /** Whether it has changed since change number {@code change}: after reconciliation read the records, say. */
     boolean changedSince(final long change) {
         return lastChange > change;
