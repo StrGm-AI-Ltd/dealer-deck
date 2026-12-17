@@ -4,6 +4,7 @@ import static com.strgmai.deck.jooq.Tables.MODEL_DEFINITION;
 import static com.strgmai.deck.jooq.Tables.MODEL_PROFILE;
 import static com.strgmai.deck.jooq.Tables.WORKER;
 
+import com.strgmai.deck.service.ModelInstanceRepository;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 

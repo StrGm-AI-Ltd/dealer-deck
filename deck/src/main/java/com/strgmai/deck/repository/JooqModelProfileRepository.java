@@ -16,6 +16,7 @@ import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.LifecycleState;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelProfile;
+import com.strgmai.deck.service.ModelProfileRepository;
 import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;

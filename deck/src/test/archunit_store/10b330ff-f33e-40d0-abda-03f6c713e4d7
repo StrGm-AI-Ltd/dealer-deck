@@ -1,0 +1,1 @@
+Method <com.strgmai.deck.service.AbstractDeckServer.relayCompletion(com.strgmai.deck.model.LeaseRecord, com.strgmai.types.ChatRequest, java.lang.String, com.strgmai.deck.service.UpstreamChatStream)> calls method <com.strgmai.deck.mapper.DeckApiMapper.errorEvent(tools.jackson.databind.ObjectMapper, java.lang.String, java.lang.String)> in (AbstractDeckServer.java:196)

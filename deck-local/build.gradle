@@ -8,6 +8,8 @@ plugins {
 // with room, starts and stops it through the board's worker program (worker.yaml), and reconciles its records with what
 // each worker runs, at startup and on a timer. Its client of the workers' programs is in the client package.
 dependencies {
+    // the hexagonal architecture's rules, which ArchitectureTest checks (the code conventions' §15.26)
+    testImplementation project(':architecture-rules')
     implementation project(':deck')
     // the boards' inference servers speak OpenAI's chat API (D405)
     implementation project(':openai-client')

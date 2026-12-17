@@ -14,6 +14,8 @@ dependencyManagement {
 // server on a board, for deck-local. It hides the HTTP underneath and throws its own exceptions, which each server turns
 // into its own.
 dependencies {
+    // the hexagonal architecture's rules, which ArchitectureTest checks (the code conventions' §15.26)
+    testImplementation project(':architecture-rules')
     api project(':types')
     api 'org.springframework:spring-web'
     api 'tools.jackson.core:jackson-databind'

@@ -21,7 +21,6 @@ import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.WorkerFixtures;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.api.model.InstanceState;
-import com.strgmai.worker.client.ReadinessProbe;
 import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
 import com.strgmai.worker.exception.InstanceConflictException;
@@ -30,10 +29,8 @@ import com.strgmai.worker.exception.UnknownInstanceException;
 import com.strgmai.worker.model.HelperRef;
 import com.strgmai.worker.model.InstanceRequest;
 import com.strgmai.worker.model.StoredInstance;
-import com.strgmai.worker.process.InferenceServerLauncher;
-import com.strgmai.worker.process.InferenceServerProcess;
-import com.strgmai.worker.process.ProcessExit;
-import com.strgmai.worker.repository.InstanceStore;
+import com.strgmai.worker.model.ProcessExit;
+import com.strgmai.worker.repository.JsonFileInstanceStore;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -106,7 +103,7 @@ class InstanceServiceTest {
                 properties,
                 launcher,
                 readinessProbe,
-                new InstanceStore(properties, JSON)
+                new JsonFileInstanceStore(properties, JSON)
         );
     }
 

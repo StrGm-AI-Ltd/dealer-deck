@@ -13,6 +13,8 @@ dependencyManagement {
 // declare them as named string schemas, and the generated code uses these classes for them (api/build.gradle).
 // Also small utilities both share (com.strgmai.util).
 dependencies {
+    // the hexagonal architecture's rules, which ArchitectureTest checks (the code conventions' §15.26)
+    testImplementation project(':architecture-rules')
     api 'com.fasterxml.jackson.core:jackson-annotations'
     // ChatRequest reads a chat request's JSON
     api 'tools.jackson.core:jackson-databind'

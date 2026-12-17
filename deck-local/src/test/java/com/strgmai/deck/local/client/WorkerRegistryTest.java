@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
-import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
+import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
 import com.strgmai.deck.local.exception.WorkerKeyRefusedException;

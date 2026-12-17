@@ -5,6 +5,8 @@ plugins {
 }
 
 dependencies {
+    // the hexagonal architecture's rules, which ArchitectureTest checks (the code conventions' §15.26)
+    testImplementation project(':architecture-rules')
     implementation project(':deck')
     testImplementation testFixtures(project(':api'))
     testImplementation testFixtures(project(':deck'))

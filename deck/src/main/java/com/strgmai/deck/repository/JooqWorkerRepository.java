@@ -11,6 +11,7 @@ import com.strgmai.deck.model.LifecycleState;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
+import com.strgmai.deck.service.WorkerRepository;
 import com.strgmai.types.MemoryBytes;
 import java.net.URI;
 import java.nio.file.Path;

@@ -8,7 +8,6 @@ import static org.mockito.Mockito.when;
 
 import com.strgmai.deck.exception.MissingDeckSettingsException;
 import com.strgmai.deck.model.DeckSettings;
-import com.strgmai.deck.repository.DeckSettingsRepository;
 import java.util.Currency;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;

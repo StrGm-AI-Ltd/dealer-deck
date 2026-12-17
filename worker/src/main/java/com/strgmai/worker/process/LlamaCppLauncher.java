@@ -6,6 +6,8 @@ import com.strgmai.types.ModelInstanceId;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.model.InstanceRequest;
+import com.strgmai.worker.service.InferenceServerLauncher;
+import com.strgmai.worker.service.InferenceServerProcess;
 import java.io.IOException;
 import java.lang.ProcessBuilder.Redirect;
 import java.nio.file.Files;

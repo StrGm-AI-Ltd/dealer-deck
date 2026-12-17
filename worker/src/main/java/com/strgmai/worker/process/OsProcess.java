@@ -1,5 +1,7 @@
 package com.strgmai.worker.process;
 
+import com.strgmai.worker.model.ProcessExit;
+import com.strgmai.worker.service.InferenceServerProcess;
 import java.util.concurrent.CompletableFuture;
 import org.jspecify.annotations.Nullable;
 

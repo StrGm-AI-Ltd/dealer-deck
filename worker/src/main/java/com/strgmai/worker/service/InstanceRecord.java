@@ -13,7 +13,6 @@ import com.strgmai.worker.api.model.InstanceState;
 import com.strgmai.worker.model.InstanceRequest;
 import com.strgmai.worker.model.InstanceSnapshot;
 import com.strgmai.worker.model.StoredInstance;
-import com.strgmai.worker.process.InferenceServerProcess;
 import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
