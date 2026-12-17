@@ -98,7 +98,7 @@ final class ModelInstanceLifecycle {
 
     /**
      * Waits, on a thread of its own, for {@code instance}, which reconciliation found starting, to run for {@code lease};
-     * if it doesn't, the lease fails with it. Under the lock.
+     * if it doesn't, the lease fails with it.
      */
     void awaitStartInBackground(
             final LeaseRecord lease,
