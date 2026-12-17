@@ -4,6 +4,7 @@ import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.IpAddress;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.config.WorkerProperties;
+import com.strgmai.worker.service.ReadinessProbe;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;

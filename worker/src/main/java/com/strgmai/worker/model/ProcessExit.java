@@ -1,4 +1,4 @@
-package com.strgmai.worker.process;
+package com.strgmai.worker.model;
 
 import org.jspecify.annotations.Nullable;
 

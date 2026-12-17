@@ -1,4 +1,4 @@
-package com.strgmai.deck.local.client.model;
+package com.strgmai.deck.local.model;
 
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;

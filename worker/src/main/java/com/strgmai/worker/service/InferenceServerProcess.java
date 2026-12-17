@@ -1,5 +1,6 @@
-package com.strgmai.worker.process;
+package com.strgmai.worker.service;
 
+import com.strgmai.worker.model.ProcessExit;
 import java.util.concurrent.CompletableFuture;
 
 /** An inference server's process, which the worker started, or found again after it restarted. */

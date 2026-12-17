@@ -1,7 +1,7 @@
 package com.strgmai.deck.local.service;
 
-import com.strgmai.deck.local.client.model.InferenceServer;
-import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
+import com.strgmai.deck.local.model.InferenceServer;
+import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.types.FreeMemoryBytes;

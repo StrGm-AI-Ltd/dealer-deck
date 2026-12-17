@@ -16,6 +16,8 @@ import com.strgmai.worker.config.WorkerProperties.LlamaCpp;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
 import com.strgmai.worker.config.WorkerProperties.WorkerModel;
 import com.strgmai.worker.model.InstanceRequest;
+import com.strgmai.worker.model.ProcessExit;
+import com.strgmai.worker.service.InferenceServerProcess;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;

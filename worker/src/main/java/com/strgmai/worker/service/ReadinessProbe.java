@@ -1,4 +1,4 @@
-package com.strgmai.worker.client;
+package com.strgmai.worker.service;
 
 import com.strgmai.types.IpAddress;
 import com.strgmai.worker.api.model.InstanceRole;

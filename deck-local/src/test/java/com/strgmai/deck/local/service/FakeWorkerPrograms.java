@@ -10,8 +10,8 @@ import static java.lang.Thread.currentThread;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.Objects.requireNonNull;
 
-import com.strgmai.deck.local.client.model.InferenceServer;
-import com.strgmai.deck.local.client.model.InferenceServerStartRequest;
+import com.strgmai.deck.local.model.InferenceServer;
+import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
 import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;

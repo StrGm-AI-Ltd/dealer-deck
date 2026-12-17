@@ -1,4 +1,4 @@
-package com.strgmai.worker.process;
+package com.strgmai.worker.service;
 
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.worker.api.model.InstanceRole;
