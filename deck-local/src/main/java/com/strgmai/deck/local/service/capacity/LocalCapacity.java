@@ -1,5 +1,7 @@
 package com.strgmai.deck.local.service.capacity;
 
+import static com.strgmai.deck.api.model.LeaseState.LOADING;
+import static com.strgmai.deck.api.model.LeaseState.READY;
 import static com.strgmai.deck.local.service.capacity.InstanceOperation.STOP_TO_MAKE_ROOM;
 import static com.strgmai.deck.local.service.capacity.InstanceOperation.WAIT_FOR_START;
 import static com.strgmai.deck.local.service.capacity.LiveModelInstance.fromRecord;
@@ -21,11 +23,13 @@ import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
 
 import com.strgmai.deck.model.LeaseRecord;
+import com.strgmai.deck.model.LeaseSnapshot;
 import com.strgmai.deck.model.LeaseStore;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.ModelInstanceState;
+import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.FreeMemoryBytes;
@@ -88,12 +92,6 @@ public final class LocalCapacity {
     public LocalCapacity(final Object lock, final LeaseStore leaseStore) {
         this.lock = lock;
         this.leaseStore = leaseStore;
-    }
-
-    public List<Worker> workers() {
-        synchronized (lock) {
-            return workers;
-        }
     }
 
     List<LiveModelInstance> modelInstances() {
@@ -185,7 +183,7 @@ public final class LocalCapacity {
      * session used last, whose cache may still hold its prompt; otherwise a running one before one still loading (D270: a
      * model already loaded first), then the one unused longest.
      */
-    public Optional<LiveModelInstance> freeInstanceOf(
+    Optional<LiveModelInstance> freeInstanceOf(
             final ModelProfileId profileId,
             final SessionRef sessionRef
     ) {
@@ -252,8 +250,25 @@ public final class LocalCapacity {
         }
     }
 
+    /**
+     * Whether an instance of {@code profileId}, which needs {@code needs}, can be placed here: one worker that hasn't
+     * refused to start it could hold it. Until reconciliation has found the workers, any can.
+     */
+    public boolean canPlace(final ModelProfileId profileId, final LocalProfileNeeds needs) {
+        synchronized (lock) {
+            return workers.isEmpty() || hasCandidateFor(profileId, needs);
+        }
+    }
+
+    /** Whether one worker could hold an instance needing {@code needs}, by its size alone; any could until they're found. */
+    public boolean fitsSomeWorker(final LocalProfileNeeds needs) {
+        synchronized (lock) {
+            return workers.isEmpty() || fitsOneWorker(needs);
+        }
+    }
+
     /** Whether some worker could hold an instance that needs {@code needs} on its own, whether or not it refused one. */
-    public boolean fitsOneWorker(final LocalProfileNeeds needs) {
+    boolean fitsOneWorker(final LocalProfileNeeds needs) {
         synchronized (lock) {
             return workers.stream()
                     .anyMatch(worker -> worker.couldHold(needs));
@@ -261,7 +276,7 @@ public final class LocalCapacity {
     }
 
     /** Whether some worker could hold an instance of {@code profileId}, which needs {@code needs}: it has a candidate. */
-    public boolean hasCandidateFor(final ModelProfileId profileId, final LocalProfileNeeds needs) {
+    boolean hasCandidateFor(final ModelProfileId profileId, final LocalProfileNeeds needs) {
         synchronized (lock) {
             return !candidatesFor(profileId, needs).isEmpty();
         }
@@ -438,7 +453,7 @@ public final class LocalCapacity {
      * it; one still loading can't be, so its lease isn't named.
      */
     // TODO(#172): DECK ends the leases DEALER allows itself, as few as it can, instead of naming them
-    public List<LeaseId> leasesInTheWay(
+    List<LeaseId> leasesInTheWay(
             final ModelProfileId profileId,
             final LocalProfileNeeds needs
     ) {
@@ -481,7 +496,7 @@ public final class LocalCapacity {
      * {@code neededMemory}, with an id chosen now: its victims are marked stopping, each with its stop under way, and the
      * new instance has its start under way.
      */
-    public LiveModelInstance reserve(
+    LiveModelInstance reserve(
             final ModelInstancePlacement placement,
             final ModelProfileId profileId,
             final MemoryBytes neededMemory,
@@ -541,73 +556,136 @@ public final class LocalCapacity {
         }
     }
 
-    /** Whether {@code instance} runs, so a lease on it is ready at once. */
-    public boolean isRunning(final LiveModelInstance instance) {
-        synchronized (lock) {
-            return instance.state() == RUNNING;
-        }
-    }
-
     /**
-     * {@code lease} takes free {@code instance}. Says how the lease found it: its state, whether the lease's session used
-     * it last, and whether it's starting with nothing waiting for it, as when reconciliation found it starting.
+     * Grants a lease of {@code sessionRef} on {@code profile} at {@code now}, and registers it, under the lock, with the
+     * decision: on a free instance of the profile, if there is one ({@link #freeInstanceOf}); otherwise on a new instance
+     * reserved at the profile's placement ({@link #placementFor}), its victims marked stopping; otherwise it's refused,
+     * naming the leases whose end would make room ({@link #leasesInTheWay}).
      */
-    public Attachment attach(final LiveModelInstance instance, final LeaseRecord lease) {
-        synchronized (lock) {
-            final var attachment = new Attachment(
-                    instance.state(),
-                    instance.wasLastUsedBy(lease.sessionRef()),
-                    instance.state() != RUNNING && !instance.hasOperationUnderWay()
-            );
-            instance.attach(lease);
-            return attachment;
-        }
-    }
-
-    /**
-     * How a lease found the free instance it took: its state, whether the lease's session used it last, and whether it's
-     * starting with nothing waiting for it.
-     */
-    public record Attachment(
-            ModelInstanceState state,
-            boolean lastUsedBySession,
-            boolean startUnwatched
-    ) {}
-
-    /** Frees the instance {@code leaseId} used, if any, at {@code now}, and returns its id, to record its last use. */
-    public Optional<ModelInstanceId> detachInstanceLeasedBy(
-            final LeaseId leaseId,
+    public Grant grant(
+            final ModelProfile profile,
+            final SessionRef sessionRef,
             final Instant now
     ) {
         synchronized (lock) {
-            final var usedInstance = instanceLeasedBy(leaseId);
-            usedInstance.ifPresent(instance -> instance.detach(now));
-            return usedInstance.map(LiveModelInstance::id);
+            final var needs = requireNonNull(profile.localNeeds(), "a profile on offer here has its needs");
+            final var freeInstance = freeInstanceOf(profile.id(), sessionRef);
+            if (freeInstance.isPresent()) {
+                return grantOnFreeInstance(profile, sessionRef, freeInstance.get());
+            }
+            final var placement = placementFor(profile.id(), needs);
+            if (placement.isEmpty()) {
+                return new Refused(leasesInTheWay(profile.id(), needs));
+            }
+            // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
+            final var lease = leaseStore.register(profile, sessionRef, LOADING);
+            final var instance = reserve(placement.get(), profile.id(), needs.memoryBytes(), lease, now);
+            return new OnNewInstance(lease, instance, placement.get());
         }
     }
 
-    /** The instance {@code leaseId} uses, once it runs: where it answers, and on which worker. */
-    public Optional<RunningInstance> runningInstanceLeasedBy(final LeaseId leaseId) {
+    /**
+     * A lease on free {@code instance}: ready at once if it runs, or once its start finishes. One found starting by
+     * reconciliation, with nothing waiting for it, has a wait for its start begun now. Under the lock.
+     */
+    private OnFreeInstance grantOnFreeInstance(
+            final ModelProfile profile,
+            final SessionRef sessionRef,
+            final LiveModelInstance instance
+    ) {
+        final var stateFound = instance.state();
+        final var lease = leaseStore.register(profile, sessionRef, stateFound == RUNNING ? READY : LOADING);
+        final var lastUsedBySession = instance.wasLastUsedBy(sessionRef);
+        instance.attach(lease);
+        if (stateFound == RUNNING || instance.hasOperationUnderWay()) {
+            return new OnFreeInstance(lease, instance, stateFound, lastUsedBySession, null);
+        }
+        instance.begin(WAIT_FOR_START);
+        return new OnFreeInstance(lease, instance, stateFound, lastUsedBySession, mainWorkerOf(instance));
+    }
+
+    /** What a grant decided: the lease on a free instance, or on a new one, or a refusal. */
+    public sealed interface Grant permits OnFreeInstance, OnNewInstance, Refused {}
+
+    /**
+     * A lease on a free instance, found in {@code stateFound}, which its session used last if {@code lastUsedBySession}.
+     * {@code workerToAsk} is the worker to ask how its start goes, when the grant began the wait for it; none otherwise.
+     */
+    public record OnFreeInstance(
+            LeaseRecord lease,
+            LiveModelInstance instance,
+            ModelInstanceState stateFound,
+            boolean lastUsedBySession,
+            @Nullable Worker workerToAsk
+    ) implements Grant {}
+
+    /** A lease on a new instance, reserved at {@code placement}, whose start is under way. */
+    public record OnNewInstance(
+            LeaseRecord lease,
+            LiveModelInstance instance,
+            ModelInstancePlacement placement
+    ) implements Grant {}
+
+    /** No worker has room: the leases whose end would make room, the fewest on one worker. */
+    public record Refused(List<LeaseId> blockers) implements Grant {}
+
+    /** Releases lease {@code leaseId}, and frees the instance it used, if any, at {@code now}; returns that instance's id. */
+    public Optional<ModelInstanceId> releaseLease(final LeaseId leaseId, final Instant now) {
         synchronized (lock) {
+            leaseStore.release(leaseId);
+            return detachInstanceLeasedBy(leaseId, now);
+        }
+    }
+
+    /** Evicts lease {@code leaseId}, and frees the instance it used, if any, at {@code now}. */
+    public EvictedLease evictLease(final LeaseId leaseId, final Instant now) {
+        synchronized (lock) {
+            final var lease = leaseStore.evict(leaseId);
+            return new EvictedLease(lease, detachInstanceLeasedBy(leaseId, now).orElse(null));
+        }
+    }
+
+    /** An evicted lease, as it was then, and the instance it used, if any, to record its last use. */
+    public record EvictedLease(LeaseSnapshot lease, @Nullable ModelInstanceId usedInstanceId) {}
+
+    /** Frees the instance {@code leaseId} used, if any, at {@code now}, and returns its id. Under the lock. */
+    private Optional<ModelInstanceId> detachInstanceLeasedBy(
+            final LeaseId leaseId,
+            final Instant now
+    ) {
+        final var usedInstance = instanceLeasedBy(leaseId);
+        usedInstance.ifPresent(instance -> instance.detach(now));
+        return usedInstance.map(LiveModelInstance::id);
+    }
+
+    /**
+     * Active lease {@code leaseId}, once its instance runs: where a chat on it goes. None while the instance loads; throws
+     * if the lease has ended or is unknown.
+     */
+    public Optional<RunningLease> runningLease(final LeaseId leaseId) {
+        synchronized (lock) {
+            final var lease = leaseStore.activeLease(leaseId);
             return instanceLeasedBy(leaseId)
                     .filter(instance -> instance.state() == RUNNING)
-                    .flatMap(this::runningInstance);
+                    .flatMap(instance -> runningLease(lease, instance));
         }
     }
 
-    /** Where running {@code instance} answers; none if it has no address. */
-    private Optional<RunningInstance> runningInstance(final LiveModelInstance instance) {
+    /** {@code lease} on running {@code instance}; none if the instance has no address. */
+    private Optional<RunningLease> runningLease(final LeaseRecord lease, final LiveModelInstance instance) {
         return Optional.ofNullable(instance.address())
-                .map(address -> new RunningInstance(
+                .map(address -> new RunningLease(
+                        lease,
                         instance.id(),
                         mainWorkerOf(instance),
                         address
                 ));
     }
 
-    /** A running instance: its id, the worker its MAIN part is on, and where that part answers. */
-    public record RunningInstance(
-            ModelInstanceId id,
+    /** A lease on a running instance: the lease, its instance's id, the worker its MAIN part is on, and its address. */
+    public record RunningLease(
+            LeaseRecord lease,
+            ModelInstanceId instanceId,
             Worker mainWorker,
             InferenceServerAddress address
     ) {}
@@ -638,14 +716,6 @@ public final class LocalCapacity {
     public void finishOperation(final LiveModelInstance instance) {
         synchronized (lock) {
             instance.finishOperation();
-        }
-    }
-
-    /** A wait begins for {@code instance}'s start, which reconciliation found under way; returns the worker to ask. */
-    public Worker beginWaitForStart(final LiveModelInstance instance) {
-        synchronized (lock) {
-            instance.begin(WAIT_FOR_START);
-            return mainWorkerOf(instance);
         }
     }
 

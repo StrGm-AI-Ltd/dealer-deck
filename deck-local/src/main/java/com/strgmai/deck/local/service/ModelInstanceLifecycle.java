@@ -98,15 +98,15 @@ final class ModelInstanceLifecycle {
     }
 
     /**
-     * Waits, on a thread of its own, for {@code instance}, which reconciliation found starting, to run for {@code lease};
-     * if it doesn't, the lease fails with it.
+     * Waits, on a thread of its own, for {@code instance}, which reconciliation found starting on {@code worker}, to run
+     * for {@code lease}; if it doesn't, the lease fails with it. The grant has begun the wait.
      */
     void awaitStartInBackground(
             final LeaseRecord lease,
             final LiveModelInstance instance,
+            final Worker worker,
             final ModelProfile profile
     ) {
-        final var worker = capacity.beginWaitForStart(instance);
         Thread.ofVirtual()
                 .name("await-" + lease.id())
                 .start(() -> runOrFail(

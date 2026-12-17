@@ -18,12 +18,13 @@ import com.strgmai.deck.exception.LeaseInactiveException;
 import com.strgmai.deck.exception.LeaseNotReadyException;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.local.config.LocalProperties;
-import com.strgmai.deck.local.service.capacity.LiveModelInstance;
 import com.strgmai.deck.local.service.capacity.LocalCapacity;
-import com.strgmai.deck.local.service.capacity.LocalCapacity.RunningInstance;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.OnFreeInstance;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.OnNewInstance;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.Refused;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.RunningLease;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LeaseSnapshot;
-import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.OfferedProfile;
 import com.strgmai.deck.model.OfferedProfile.Prices;
@@ -71,8 +72,8 @@ import tools.jackson.databind.ObjectMapper;
  *   with it, as EVICTED until DECK's API has a failed state (#175).</li>
  *   <li>An instance goes on running after its lease ends, for the next lease on its profile.</li>
  * </ul>
- * The decisions are made under {@link #lock}, from memory, by {@link LocalCapacity}, which takes the lock itself; the
- * server holds it around a lease's grant. Recording and calling workers happen outside it.
+ * {@link LocalCapacity} makes the decisions, from memory, under the server's lock, which it takes itself; the lease
+ * store holds the lock around a lease's grant. Recording and calling workers happen outside it.
  */
 @Component
 public class LocalServer extends AbstractDeckServer implements SmartInitializingSingleton {
@@ -145,16 +146,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         if (needs == null) {
             return false;
         }
-        synchronized (lock) {
-            return capacity.workers().isEmpty() || capacity.hasCandidateFor(profile.id(), needs);
-        }
-    }
-
-    /** Whether one worker could hold an instance needing {@code needs}, by its size alone; any could until they're found. */
-    private boolean fitsSomeWorker(final LocalProfileNeeds needs) {
-        synchronized (lock) {
-            return capacity.workers().isEmpty() || capacity.fitsOneWorker(needs);
-        }
+        return capacity.canPlace(profile.id(), needs);
     }
 
     /**
@@ -171,7 +163,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                         profile.id()
                 );
             }
-        } else if (!fitsSomeWorker(needs) && profilesWarnedTooLarge.add(profile.id())) {
+        } else if (!capacity.fitsSomeWorker(needs) && profilesWarnedTooLarge.add(profile.id())) {
             log.warn(
                     "Profile {} isn't offered: it needs {} bytes of memory with {}, "
                             + "more than any active worker running it has; "
@@ -189,14 +181,12 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         final var placeableProfiles = profilesOnOffer.stream()
                 .filter(this::canBePlaced)
                 .toList();
-        synchronized (lock) {
-            return placeableProfiles.stream()
-                    .map(this::offeredProfile)
-                    .toList();
-        }
+        return placeableProfiles.stream()
+                .map(this::offeredProfile)
+                .toList();
     }
 
-    /** {@code profile} as DEALER sees it: loaded while an instance of it runs. Under the lock. */
+    /** {@code profile} as DEALER sees it: loaded while an instance of it runs. */
     // TODO(#433): the free leases, and the mark of a profile that needs several workers
     private OfferedProfile offeredProfile(final ModelProfile profile) {
         return new OfferedProfile(
@@ -236,48 +226,53 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         );
     }
 
+    /** Runs under the server's lock, which the lease store holds around it: see {@link LocalCapacity#grant}. */
     @Override
     protected LeaseRecord grantLease(final ModelProfile profile, final SessionRef sessionRef) {
+        return switch (capacity.grant(profile, sessionRef, now())) {
+            case OnFreeInstance(var lease, var instance, var stateFound, var lastUsedBySession, var workerToAsk) -> {
+                log.info(
+                        "Lease {} on {} uses instance {}, {}{}",
+                        lease.id(),
+                        profile.id(),
+                        instance.id(),
+                        stateFound,
+                        lastUsedBySession ? ", which its session used last" : ""
+                );
+                if (workerToAsk != null) {
+                    // found starting by reconciliation, with nothing waiting for it: wait for it now
+                    lifecycle.awaitStartInBackground(lease, instance, workerToAsk, profile);
+                }
+                yield lease;
+            }
+            case OnNewInstance(var lease, var instance, var placement) -> {
+                log.info(
+                        "Lease {} on {} gets a new instance on worker {}, which first stops {} idle ones",
+                        lease.id(),
+                        profile.id(),
+                        placement.worker().name(),
+                        placement.victims().size()
+                );
+                lifecycle.startInBackground(lease, instance, placement, profile);
+                yield lease;
+            }
+            case Refused(var blockers) -> throw refusal(profile, sessionRef, blockers);
+        };
+    }
+
+    /**
+     * The refusal of a lease on {@code profile} that no worker has room for, naming {@code blockers}, the leases whose end
+     * would make room, and logged, since an operator may ask why.
+     */
+    private static LeaseConflictException refusal(
+            final ModelProfile profile,
+            final SessionRef sessionRef,
+            final List<LeaseId> blockers
+    ) {
         final var needs = requireNonNull(
                 profile.localNeeds(),
                 "a profile on offer here has its needs"
         );
-        final var freeInstance = capacity.freeInstanceOf(profile.id(), sessionRef);
-        if (freeInstance.isPresent()) {
-            return leaseOnFreeInstance(profile, sessionRef, freeInstance.get());
-        }
-        final var placement = capacity.placementFor(profile.id(), needs)
-                .orElseThrow(() -> refusal(profile, sessionRef, needs));
-        // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
-        final var lease = leaseStore.register(profile, sessionRef, LOADING);
-        final var instance = capacity.reserve(
-                placement,
-                profile.id(),
-                needs.memoryBytes(),
-                lease,
-                now()
-        );
-        log.info(
-                "Lease {} on {} gets a new instance on worker {}, which first stops {} idle ones",
-                lease.id(),
-                profile.id(),
-                placement.worker().name(),
-                placement.victims().size()
-        );
-        lifecycle.startInBackground(lease, instance, placement, profile);
-        return lease;
-    }
-
-    /**
-     * The refusal of a lease on {@code profile} that no worker has room for, naming the leases whose end would make room,
-     * and logged, since an operator may ask why. Under the lock.
-     */
-    private LeaseConflictException refusal(
-            final ModelProfile profile,
-            final SessionRef sessionRef,
-            final LocalProfileNeeds needs
-    ) {
-        final var blockers = capacity.leasesInTheWay(profile.id(), needs);
         log.info(
                 "Lease on {} for {} refused: no worker has room for {} bytes with {}; "
                         + "the leases whose end would make room: {}",
@@ -290,59 +285,22 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         return new LeaseConflictException("No worker has room for " + profile.id(), blockers);
     }
 
-    /** A lease on a free instance: ready at once if it runs, or once its start finishes. Under the lock. */
-    private LeaseRecord leaseOnFreeInstance(
-            final ModelProfile profile,
-            final SessionRef sessionRef,
-            final LiveModelInstance instance
-    ) {
-        final var lease = leaseStore.register(
-                profile,
-                sessionRef,
-                capacity.isRunning(instance) ? READY : LOADING
-        );
-        final var attachment = capacity.attach(instance, lease);
-        log.info(
-                "Lease {} on {} uses instance {}, {}{}",
-                lease.id(),
-                profile.id(),
-                instance.id(),
-                attachment.state(),
-                attachment.lastUsedBySession() ? ", which its session used last" : ""
-        );
-        if (attachment.startUnwatched()) {
-            // found starting by reconciliation, with nothing waiting for it: wait for it now
-            lifecycle.awaitStartInBackground(lease, instance, profile);
-        }
-        return lease;
-    }
-
     @Override
     public void releaseLease(final LeaseId leaseId) {
         final var at = now();
-        final Optional<ModelInstanceId> usedInstance;
-        synchronized (lock) {
-            super.releaseLease(leaseId);
-            usedInstance = capacity.detachInstanceLeasedBy(leaseId, at);
-        }
-        usedInstance.ifPresent(
-                instanceId -> modelInstanceRepository.markModelInstanceUsed(instanceId, at)
-        );
+        capacity.releaseLease(leaseId, at)
+                .ifPresent(instanceId -> modelInstanceRepository.markModelInstanceUsed(instanceId, at));
     }
 
     @Override
     public LeaseSnapshot evictLease(final LeaseId leaseId) {
         final var at = now();
-        final LeaseSnapshot evicted;
-        final Optional<ModelInstanceId> usedInstance;
-        synchronized (lock) {
-            evicted = super.evictLease(leaseId);
-            usedInstance = capacity.detachInstanceLeasedBy(leaseId, at);
+        final var evicted = capacity.evictLease(leaseId, at);
+        final var usedInstanceId = evicted.usedInstanceId();
+        if (usedInstanceId != null) {
+            modelInstanceRepository.markModelInstanceUsed(usedInstanceId, at);
         }
-        usedInstance.ifPresent(
-                instanceId -> modelInstanceRepository.markModelInstanceUsed(instanceId, at)
-        );
-        return evicted;
+        return evicted.lease();
     }
 
     /**
@@ -396,19 +354,14 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
 
     /** Where a chat on lease {@code leaseId} goes once its instance runs; none while it loads. Throws once it has ended. */
     private Optional<ChatTarget> chatTargetOf(final LeaseId leaseId) {
-        synchronized (lock) {
-            final var leaseRecord = leaseStore.activeLease(leaseId);
-            return capacity.runningInstanceLeasedBy(leaseId)
-                    .map(runningInstance -> chatTarget(leaseRecord, runningInstance));
-        }
+        return capacity.runningLease(leaseId)
+                .map(LocalServer::chatTarget);
     }
 
-    /** Where a chat on {@code leaseRecord}, on {@code runningInstance}, goes: its address, and its engine's key file. */
-    private static ChatTarget chatTarget(
-            final LeaseRecord leaseRecord,
-            final RunningInstance runningInstance
-    ) {
-        final var worker = runningInstance.mainWorker();
+    /** Where a chat on {@code runningLease} goes: its instance's address, and its engine's key file. */
+    private static ChatTarget chatTarget(final RunningLease runningLease) {
+        final var leaseRecord = runningLease.lease();
+        final var worker = runningLease.mainWorker();
         final var needs = requireNonNull(
                 leaseRecord.profile().localNeeds(),
                 "a lease here is on a LOCAL profile"
@@ -419,9 +372,9 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         );
         return new ChatTarget(
                 leaseRecord,
-                runningInstance.id(),
+                runningLease.instanceId(),
                 worker.name(),
-                runningInstance.address(),
+                runningLease.address(),
                 keyFile
         );
     }
