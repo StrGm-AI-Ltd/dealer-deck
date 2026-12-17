@@ -1,5 +1,7 @@
 package com.strgmai.deck.local.service;
 
+import static java.util.Optional.empty;
+
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
@@ -61,7 +63,7 @@ final class FreeMemoryReadings {
             } else {
                 log.debug("Worker {} still gives no reading of its free memory", worker.name());
             }
-            return Optional.empty();
+            return empty();
         }
     }
 }

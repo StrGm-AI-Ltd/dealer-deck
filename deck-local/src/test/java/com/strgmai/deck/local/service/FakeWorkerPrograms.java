@@ -7,6 +7,7 @@ import static com.strgmai.worker.api.model.InstanceState.STARTING;
 import static com.strgmai.worker.api.model.InstanceState.STOPPING;
 import static java.lang.Math.max;
 import static java.lang.Thread.currentThread;
+import static java.util.Optional.empty;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.Objects.requireNonNull;
 
@@ -166,7 +167,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         }
         final var server = serversOn(worker.id()).get(instanceId);
         if (server == null) {
-            return Optional.empty();
+            return empty();
         }
         if (server.state == STARTING && ++server.polls >= pollsToLoad) {
             if (failingNextLoad.remove(worker.id())) {

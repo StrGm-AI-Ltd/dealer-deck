@@ -1,5 +1,7 @@
 package com.strgmai.deck.local.client;
 
+import static java.util.Optional.empty;
+
 import com.strgmai.deck.local.client.config.WorkerEndpoint;
 import com.strgmai.deck.local.client.config.WorkerTimeouts;
 import com.strgmai.deck.local.client.exception.UnknownInferenceServerException;
@@ -89,7 +91,7 @@ public class WorkerRegistry implements WorkerPrograms {
             );
         } catch (UnknownInferenceServerException exception) {
             // the expected answer for an instance the worker doesn't run, or no longer runs
-            return Optional.empty();
+            return empty();
         }
     }
 

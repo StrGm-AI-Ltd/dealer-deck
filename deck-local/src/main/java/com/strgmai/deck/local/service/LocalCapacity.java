@@ -13,6 +13,7 @@ import static java.util.Comparator.comparing;
 import static java.util.Comparator.comparingInt;
 import static java.util.Comparator.comparingLong;
 import static java.util.Objects.requireNonNull;
+import static java.util.Optional.empty;
 import static java.util.stream.Collectors.toCollection;
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
@@ -325,7 +326,7 @@ final class LocalCapacity {
         }
         return freeMemory >= neededMemory.value()
                 ? Optional.of(List.copyOf(victims))
-                : Optional.empty();
+                : empty();
     }
 
     /** How many model instances have a part on {@code worker}: its models in use. */
@@ -419,7 +420,7 @@ final class LocalCapacity {
         }
         return freeMemory >= neededMemory.value()
                 ? Optional.of(List.copyOf(leaseIds))
-                : Optional.empty();
+                : empty();
     }
 
     /**

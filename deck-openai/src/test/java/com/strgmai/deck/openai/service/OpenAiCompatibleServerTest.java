@@ -4,6 +4,7 @@ import static com.strgmai.deck.api.model.Readiness.LOADED;
 import static com.strgmai.deck.model.ServerType.EXTERNAL;
 import static com.strgmai.deck.model.ServerType.LOCAL;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.Optional.empty;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -238,7 +239,7 @@ class OpenAiCompatibleServerTest {
     @Test
     void aChatOnAGrantedLeaseUsesTheProfileItWasGranted() throws IOException {
         final var leaseId = lease(QWEN_PROFILE, "agent-a/s-1");
-        when(modelProfileRepository.profileOnOffer(any(), any())).thenReturn(Optional.empty());
+        when(modelProfileRepository.profileOnOffer(any(), any())).thenReturn(empty());
         assertThat(relay(leaseId, OpenAiChatStreams.of(CHUNK + DONE))).isEqualTo(CHUNK + DONE);
         verify(providerClient).openChatStream(CREDENTIAL, CAPPED, CHAT_REQUEST);
     }

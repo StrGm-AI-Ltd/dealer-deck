@@ -11,6 +11,7 @@ import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.lang.Thread.currentThread;
 import static java.time.Instant.now;
 import static java.util.Objects.requireNonNull;
+import static java.util.Optional.empty;
 
 import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.local.model.InferenceServer;
@@ -179,7 +180,7 @@ final class ModelInstanceLifecycle {
                 }
             }
             recordAndStart(instance, worker, profile);
-            return Optional.empty();
+            return empty();
         });
     }
 
@@ -227,7 +228,7 @@ final class ModelInstanceLifecycle {
                 .mapToLong(victim -> victim.memoryOn(worker.id()))
                 .sum();
         if (freeMemory.get().value() + memoryToFree >= neededMemory) {
-            return Optional.empty();
+            return empty();
         }
         return Optional.of(
                 "worker " + worker.name() + " has " + freeMemory.get() + " bytes really free, and "
@@ -573,7 +574,7 @@ final class ModelInstanceLifecycle {
     ) {
         attemptOrFail(instance, worker, profile, victims, () -> {
             work.run();
-            return Optional.empty();
+            return empty();
         });
     }
 
@@ -593,7 +594,7 @@ final class ModelInstanceLifecycle {
             return attempt.get();
         } catch (RuntimeException exception) {
             failModelInstanceStart(instance, worker, profile, victims, exception);
-            return Optional.empty();
+            return empty();
         }
     }
 
