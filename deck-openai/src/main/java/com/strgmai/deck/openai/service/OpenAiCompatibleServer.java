@@ -107,6 +107,7 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
 
     @Override
     protected LeaseRecord grantLease(final ModelProfile profile, final SessionRef sessionRef) {
+        requireLock();
         final var activeLeaseIds = leaseStore.activeLeaseIds(profile.id());
         if (concurrencyInUse(profile, activeLeaseIds.size())) {
             throw new LeaseConflictException(

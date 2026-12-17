@@ -19,6 +19,7 @@ import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -206,7 +207,13 @@ public final class LiveModelInstance {
         return lastChange > change;
     }
 
+    /** {@code newLease} takes it; it must be free, or a second lease would share it. */
     void attach(final LeaseRecord newLease) {
+        if (!isFree()) {
+            throw new IllegalStateException(
+                    "Instance %s can't take lease %s: it isn't free".formatted(id, newLease.id())
+            );
+        }
         lease = newLease;
         changed();
     }
@@ -256,8 +263,16 @@ public final class LiveModelInstance {
         changed();
     }
 
-    /** The operation under way on it has finished, or there was none. */
-    void finishOperation() {
+    /**
+     * The operation under way on it, one of {@code expected}, has finished. Finishing another, or none, is a bug: it would
+     * let reconciliation settle an instance whose work is still under way.
+     */
+    void finishOperation(final Set<InstanceOperation> expected) {
+        if (operation == null || !expected.contains(operation)) {
+            throw new IllegalStateException(
+                    "Instance %s can't finish %s: %s is under way".formatted(id, expected, operation)
+            );
+        }
         operation = null;
         changed();
     }

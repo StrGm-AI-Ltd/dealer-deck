@@ -273,6 +273,7 @@ public class StubServer extends AbstractDeckServer {
 
     @Override
     protected LeaseRecord grantLease(final ModelProfile profile, final SessionRef sessionRef) {
+        requireLock();
         final var profileDef = profileDefOf(profile);
         // each active lease keeps the profile it was granted, which may have left the offer since
         final var blockers = leaseStore.activeLeases().stream()

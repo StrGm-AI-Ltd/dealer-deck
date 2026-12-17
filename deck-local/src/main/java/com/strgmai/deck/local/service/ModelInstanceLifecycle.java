@@ -23,6 +23,9 @@ import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.exception.WorkerUnreachableException;
 import com.strgmai.deck.local.service.capacity.LiveModelInstance;
 import com.strgmai.deck.local.service.capacity.LocalCapacity;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.LeaseEnded;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.LeaseFailed;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.LeaseMoved;
 import com.strgmai.deck.local.service.capacity.ModelInstancePlacement;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.ModelInstanceState;
@@ -252,38 +255,29 @@ final class ModelInstanceLifecycle {
                 workersNowTried,
                 now()
         );
-        final var lease = relocation.lease();
-        if (lease == null) {
-            log.info(
+        switch (relocation) {
+            case LeaseEnded() -> log.info(
                     "Instance {} of {} isn't started: its lease ended before its worker could take it",
                     instance.id(),
                     profile.id()
             );
-            return;
-        }
-        final var nextPlacement = relocation.nextPlacement();
-        if (nextPlacement == null) {
-            log.warn(
+            case LeaseFailed(var lease) -> log.warn(
                     "Lease {} on {} failed: no worker really has room for it; the last one tried: {}",
                     lease.id(),
                     profile.id(),
                     shortfall
             );
-            return;
+            case LeaseMoved(var lease, var nextInstance, var nextPlacement) -> {
+                log.info(
+                        "Lease {} on {} goes to worker {}: {}",
+                        lease.id(),
+                        profile.id(),
+                        nextPlacement.worker().name(),
+                        shortfall
+                );
+                startModelInstance(nextInstance, nextPlacement, profile, workersNowTried);
+            }
         }
-        log.info(
-                "Lease {} on {} goes to worker {}: {}",
-                lease.id(),
-                profile.id(),
-                nextPlacement.placement().worker().name(),
-                shortfall
-        );
-        startModelInstance(
-                nextPlacement.instance(),
-                nextPlacement.placement(),
-                profile,
-                workersNowTried
-        );
     }
 
     /**
@@ -658,7 +652,7 @@ final class ModelInstanceLifecycle {
                     stopFailure
             );
         }
-        capacity.finishOperation(instance);
+        capacity.finishStart(instance);
     }
 
     /** Stops an instance on a disabled worker: reconciliation records its end once the worker has let it go. */

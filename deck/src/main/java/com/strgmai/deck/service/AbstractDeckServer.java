@@ -183,6 +183,13 @@ public abstract class AbstractDeckServer implements DeckServer {
      */
     protected abstract LeaseRecord grantLease(ModelProfile profile, SessionRef sessionRef);
 
+    /** Throws unless this thread holds the server's lock: {@link #grantLease} starts with it, since it must run under it. */
+    protected final void requireLock() {
+        if (!Thread.holdsLock(lock)) {
+            throw new IllegalStateException("A lease's grant must run under the server's lock");
+        }
+    }
+
     @Override
     public LeaseSnapshot lease(final LeaseId leaseId) {
         return leaseStore.snapshot(leaseId);

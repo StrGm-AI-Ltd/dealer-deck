@@ -229,6 +229,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     /** Runs under the server's lock, which the lease store holds around it: see {@link LocalCapacity#grant}. */
     @Override
     protected LeaseRecord grantLease(final ModelProfile profile, final SessionRef sessionRef) {
+        requireLock();
         return switch (capacity.grant(profile, sessionRef, now())) {
             case OnFreeInstance(var lease, var instance, var stateFound, var lastUsedBySession, var workerToAsk) -> {
                 log.info(

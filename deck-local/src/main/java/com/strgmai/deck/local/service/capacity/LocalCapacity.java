@@ -2,6 +2,7 @@ package com.strgmai.deck.local.service.capacity;
 
 import static com.strgmai.deck.api.model.LeaseState.LOADING;
 import static com.strgmai.deck.api.model.LeaseState.READY;
+import static com.strgmai.deck.local.service.capacity.InstanceOperation.START;
 import static com.strgmai.deck.local.service.capacity.InstanceOperation.STOP_TO_MAKE_ROOM;
 import static com.strgmai.deck.local.service.capacity.InstanceOperation.WAIT_FOR_START;
 import static com.strgmai.deck.local.service.capacity.LiveModelInstance.fromRecord;
@@ -60,6 +61,11 @@ import org.slf4j.LoggerFactory;
  */
 public final class LocalCapacity {
     private static final Logger log = LoggerFactory.getLogger(LocalCapacity.class);
+
+    /** A start, or a wait for one: what a running instance, or a failed start, finishes. */
+    private static final Set<InstanceOperation> START_OR_WAIT = Set.of(START, WAIT_FOR_START);
+    /** A stop to make room: what a victim's stop finishes, or a start that gave up its victims. */
+    private static final Set<InstanceOperation> STOP_FOR_ROOM = Set.of(STOP_TO_MAKE_ROOM);
 
     /** The server's lock, which guards everything here, and the leases. */
     private final Object lock;
@@ -332,6 +338,14 @@ public final class LocalCapacity {
             final Instant now
     ) {
         synchronized (lock) {
+            placement.victims().stream()
+                    .filter(victim -> !victim.isIdle())
+                    .findFirst()
+                    .ifPresent(busyVictim -> {
+                        throw new IllegalStateException(
+                                "Instance %s can't be stopped to make room: it isn't idle".formatted(busyVictim.id())
+                        );
+                    });
             placement.victims().forEach(victim -> {
                 victim.setState(STOPPING);
                 victim.begin(STOP_TO_MAKE_ROOM);
@@ -559,14 +573,14 @@ public final class LocalCapacity {
             if (lease != null) {
                 leaseStore.markReady(lease);
             }
-            instance.finishOperation();
+            instance.finishOperation(START_OR_WAIT);
         }
     }
 
-    /** The operation under way on {@code instance} has finished: reconciliation may settle it again. */
-    public void finishOperation(final LiveModelInstance instance) {
+    /** {@code instance}'s start, or the wait for one, has finished: reconciliation may settle it again. */
+    public void finishStart(final LiveModelInstance instance) {
         synchronized (lock) {
-            instance.finishOperation();
+            instance.finishOperation(START_OR_WAIT);
         }
     }
 
@@ -592,7 +606,7 @@ public final class LocalCapacity {
             } else {
                 remove(instance);
             }
-            victims.forEach(LiveModelInstance::finishOperation);
+            victims.forEach(victim -> victim.finishOperation(STOP_FOR_ROOM));
             return lease;
         }
     }
@@ -614,14 +628,14 @@ public final class LocalCapacity {
         synchronized (lock) {
             final var lease = instance.lease();
             remove(instance);
-            placement.victims().forEach(LiveModelInstance::finishOperation);
+            placement.victims().forEach(victim -> victim.finishOperation(STOP_FOR_ROOM));
             if (lease == null) {
-                return new Relocation(null, null);
+                return new LeaseEnded();
             }
             final var placementElsewhere = placementFor(profileId, needs, excludedWorkers);
             if (placementElsewhere.isEmpty()) {
                 leaseStore.fail(lease);
-                return new Relocation(lease, null);
+                return new LeaseFailed(lease);
             }
             final var nextInstance = reserve(
                     placementElsewhere.get(),
@@ -630,21 +644,25 @@ public final class LocalCapacity {
                     lease,
                     now
             );
-            return new Relocation(
-                    lease,
-                    new PlacedInstance(nextInstance, placementElsewhere.get())
-            );
+            return new LeaseMoved(lease, nextInstance, placementElsewhere.get());
         }
     }
 
-    /**
-     * Where a lease goes once the worker first chosen couldn't take its instance: none if the lease had already ended;
-     * otherwise the lease, and its new instance with its placement, or none if the lease failed for want of a worker.
-     */
-    public record Relocation(@Nullable LeaseRecord lease, @Nullable PlacedInstance nextPlacement) {}
+    /** Where a lease goes once the worker first chosen couldn't take its instance. */
+    public sealed interface Relocation permits LeaseEnded, LeaseFailed, LeaseMoved {}
 
-    /** A new instance reserved for a lease, and where it goes. */
-    public record PlacedInstance(LiveModelInstance instance, ModelInstancePlacement placement) {}
+    /** The lease had already ended: nothing to place. */
+    public record LeaseEnded() implements Relocation {}
+
+    /** No worker is left with room: the lease failed. */
+    public record LeaseFailed(LeaseRecord lease) implements Relocation {}
+
+    /** The lease has a new instance, reserved at {@code nextPlacement}, whose start is under way. */
+    public record LeaseMoved(
+            LeaseRecord lease,
+            LiveModelInstance nextInstance,
+            ModelInstancePlacement nextPlacement
+    ) implements Relocation {}
 
     /**
      * Takes reconciliation's findings, read once change {@code readAfter} had happened (see {@link #refreshFrom}): the

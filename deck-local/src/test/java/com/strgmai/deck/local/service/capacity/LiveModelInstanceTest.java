@@ -18,6 +18,7 @@ import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.Share;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -45,10 +46,26 @@ class LiveModelInstanceTest {
         assertThat(instance.hasOperationUnderWay()).isTrue();
         assertThat(instance.isIdle()).isFalse();
 
-        instance.finishOperation();
+        instance.finishOperation(Set.of(WAIT_FOR_START));
 
         assertThat(instance.hasOperationUnderWay()).isFalse();
         assertThat(instance.isIdle()).isTrue();
+    }
+
+    /** Finishing an operation other than the one under way, or none, is a bug: reconciliation would settle it too early. */
+    @Test
+    void onlyTheOperationUnderWayCanFinish() {
+        final var instance = fromRecord(RUNNING);
+        assertThatThrownBy(() -> instance.finishOperation(Set.of(STOP_TO_MAKE_ROOM)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageEndingWith("can't finish [STOP_TO_MAKE_ROOM]: null is under way");
+
+        instance.begin(WAIT_FOR_START);
+
+        assertThatThrownBy(() -> instance.finishOperation(Set.of(STOP_TO_MAKE_ROOM)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageEndingWith("can't finish [STOP_TO_MAKE_ROOM]: WAIT_FOR_START is under way");
+        assertThat(instance.hasOperationUnderWay()).isTrue();
     }
 
     /** Only a start makes a plan free: one an earlier run left, waited on, never runs (#412). */

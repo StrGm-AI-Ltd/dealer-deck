@@ -7,6 +7,7 @@ import static com.strgmai.deck.model.UpstreamChatEvent.Kind.CHUNK;
 import static com.strgmai.deck.model.UpstreamChatEvent.Kind.DONE;
 import static com.strgmai.deck.model.UpstreamChatEvent.Kind.ERROR;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
@@ -114,6 +115,16 @@ class AbstractDeckServerTest {
         assertThatThrownBy(() -> server.acquireLease(new ModelProfileId("unknown"), SESSION))
                 .isInstanceOf(UnknownProfileException.class);
         assertThat(server.grantedLeaseRecords).hasSize(1);
+    }
+
+    /** A grant must run under the server's lock, as the lease store runs it: one called without it is refused. */
+    @Test
+    void aGrantOutsideTheLockIsRefused() {
+        final var profile = requireNonNull(PROFILES.get(SMALL));
+
+        assertThatThrownBy(() -> server.grantLease(profile, SESSION))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("A lease's grant must run under the server's lock");
     }
 
     @Test
@@ -338,6 +349,7 @@ class AbstractDeckServerTest {
 
         @Override
         protected LeaseRecord grantLease(final ModelProfile profile, final SessionRef sessionRef) {
+            requireLock();
             final var leaseRecord = leaseStore.register(profile, sessionRef, LOADING);
             grantedLeaseRecords.add(leaseRecord);
             return leaseRecord;

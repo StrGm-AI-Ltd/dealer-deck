@@ -2,6 +2,7 @@ package com.strgmai.deck.local.service.capacity;
 
 import static com.strgmai.deck.TestMemory.gib;
 import static com.strgmai.deck.api.model.LeaseState.LOADING;
+import static com.strgmai.deck.local.service.capacity.InstanceOperation.STOP_TO_MAKE_ROOM;
 import static com.strgmai.deck.local.service.capacity.InstanceOperation.WAIT_FOR_START;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
@@ -442,7 +443,7 @@ class LocalCapacityTest {
         instance.begin(WAIT_FOR_START);
         instance.setState(RUNNING);
         final var readAfter = capacity.lastChange();
-        instance.finishOperation();
+        instance.finishOperation(Set.of(WAIT_FOR_START));
 
         capacity.refreshFrom(List.of(board1()), List.of(starting), readAfter);
 
@@ -462,6 +463,24 @@ class LocalCapacityTest {
         assertThat(capacity.modelInstances()).isEmpty();
     }
 
+    /** An instance with a lease takes no second one, and isn't stopped to make room: both would be bugs, so both throw. */
+    @Test
+    void aBusyInstanceTakesNoLeaseAndIsntStoppedToMakeRoom() {
+        refresh(List.of(board1()), List.of(running(record(1, LARGE, EARLIER, null))));
+        final var instance = capacity.modelInstances().getFirst();
+        instance.attach(lease(LARGE));
+        final var placementOverIt = new ModelInstancePlacement(board1(), List.of(instance));
+
+        assertThatThrownBy(() -> instance.attach(lease(LARGE)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageEndingWith("it isn't free");
+        assertThatThrownBy(() -> capacity.reserve(placementOverIt, SMALL, gib(6), lease(SMALL), NOW))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageEndingWith("can't be stopped to make room: it isn't idle");
+        assertThat(instance.state()).isEqualTo(RUNNING);
+        assertThat(capacity.modelInstances()).hasSize(1);
+    }
+
     /** A victim marked stopping whose stop was never asked for, after a failed make-room, is in line with its record again (#404). */
     @Test
     void aRefreshBringsAnInstanceThatDriftedFromItsRecordBackInLine() {
@@ -471,7 +490,7 @@ class LocalCapacityTest {
         final var reserved = capacity.reserve(placement, LARGE, gib(10), lease(LARGE), NOW);
         // the make-room failed before it reached the victim
         capacity.remove(reserved);
-        placement.victims().getFirst().finishOperation();
+        placement.victims().getFirst().finishOperation(Set.of(STOP_TO_MAKE_ROOM));
 
         refresh(List.of(board1()), List.of(victimRecord));
 
