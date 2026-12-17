@@ -106,6 +106,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Map<WorkerId, SimulatedMemory> simulatedMemory = new ConcurrentHashMap<>();
     private final Set<WorkerId> withoutStatus = ConcurrentHashMap.newKeySet();
     private final Map<WorkerId, AtomicInteger> statusReadsLeft = new ConcurrentHashMap<>();
+    private final Map<WorkerId, AtomicInteger> statusReadsBeforeBreaking = new ConcurrentHashMap<>();
     /** Open unless a test holds the workers' status replies back. */
     private volatile CountDownLatch statusHold = new CountDownLatch(0);
 
@@ -266,6 +267,10 @@ final class FakeWorkerPrograms implements WorkerPrograms {
                     SIMULATED_FAULT
             );
         }
+        final var readsBeforeBreaking = statusReadsBeforeBreaking.get(worker.id());
+        if (readsBeforeBreaking != null && readsBeforeBreaking.getAndDecrement() <= 0) {
+            throw new IllegalStateException("a bug in reading the status (simulated)");
+        }
         if (givesNoStatus(worker.id())) {
             throw new WorkerUnavailableException(
                     worker.name(),
@@ -320,6 +325,11 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     void releaseStatusReplies() {
         statusHold.countDown();
+    }
+
+    /** {@code worker} gives its status {@code reads} more times, then reading it throws as a bug would, unexpectedly. */
+    void breakStatusAfter(final WorkerId workerId, final int reads) {
+        statusReadsBeforeBreaking.put(workerId, new AtomicInteger(reads));
     }
 
     /** {@code worker} gives its status {@code reads} more times, then its status fails. */

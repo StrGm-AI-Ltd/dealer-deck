@@ -308,8 +308,8 @@ class LocalCapacityTest {
                 LATER
         );
 
-        assertThat(refresh.goneLeases()).containsExactly(goneLease);
-        assertThat(refresh.endedLeases()).containsExactly(evictedLease);
+        assertThat(refresh.failedLeases()).containsExactly(goneLease);
+        assertThat(refresh.evictedLeases()).containsExactly(evictedLease);
         assertThat(refresh.leavingInstances())
                 .extracting(LiveModelInstance::id)
                 .containsExactly(onDisabledWorker.id());

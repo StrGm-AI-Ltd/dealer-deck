@@ -231,7 +231,13 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     protected LeaseRecord grantLease(final ModelProfile profile, final SessionRef sessionRef) {
         requireLock();
         return switch (capacity.grant(profile, sessionRef, now())) {
-            case OnFreeInstance(var lease, var instance, var stateFound, var lastUsedBySession, var workerToAsk) -> {
+            case OnFreeInstance(
+                    var lease,
+                    var instance,
+                    var stateFound,
+                    var lastUsedBySession,
+                    var workerToAsk
+            ) -> {
                 log.info(
                         "Lease {} on {} uses instance {}, {}{}",
                         lease.id(),
@@ -290,7 +296,10 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     public void releaseLease(final LeaseId leaseId) {
         final var at = now();
         capacity.releaseLease(leaseId, at)
-                .ifPresent(instanceId -> modelInstanceRepository.markModelInstanceUsed(instanceId, at));
+                .ifPresent(instanceId -> modelInstanceRepository.markModelInstanceUsed(
+                        instanceId,
+                        at
+                ));
     }
 
     @Override

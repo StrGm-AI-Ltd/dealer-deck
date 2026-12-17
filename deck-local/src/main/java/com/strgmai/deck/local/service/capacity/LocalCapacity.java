@@ -676,21 +676,21 @@ public final class LocalCapacity {
             final Instant now
     ) {
         synchronized (lock) {
-            final var goneLeases = refreshFrom(newWorkers, records, readAfter);
-            goneLeases.forEach(leaseStore::fail);
+            final var failedLeases = refreshFrom(newWorkers, records, readAfter);
+            failedLeases.forEach(leaseStore::fail);
             final var leavingInstances = onDisabledWorkers();
-            final List<LeaseRecord> endedLeases = new ArrayList<>();
+            final List<LeaseRecord> evictedLeases = new ArrayList<>();
             leavingInstances.forEach(instance -> {
                 final var lease = instance.lease();
                 if (lease != null) {
                     // TODO(#424): a lease on a disabled worker ends once its chats under way have finished
                     leaseStore.evict(lease);
                     instance.detach(now);
-                    endedLeases.add(lease);
+                    evictedLeases.add(lease);
                 }
                 instance.setState(STOPPING);
             });
-            return new Refresh(goneLeases, leavingInstances, List.copyOf(endedLeases));
+            return new Refresh(failedLeases, leavingInstances, List.copyOf(evictedLeases));
         }
     }
 
@@ -699,8 +699,8 @@ public final class LocalCapacity {
      * disabled workers, now stopping, and the leases they ended.
      */
     public record Refresh(
-            List<LeaseRecord> goneLeases,
+            List<LeaseRecord> failedLeases,
             List<LiveModelInstance> leavingInstances,
-            List<LeaseRecord> endedLeases
+            List<LeaseRecord> evictedLeases
     ) {}
 }

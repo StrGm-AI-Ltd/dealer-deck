@@ -104,7 +104,15 @@ public final class LeaseRecord {
 
     /** The lease as it is now, for reading outside the lock. */
     LeaseSnapshot snapshot() {
-        return new LeaseSnapshot(id, profile.id(), state, sessionRef, createdAt, readyAt,
-                new TokenUsage(promptTokens, cachedTokens, completionTokens, estimated), profile.prices());
+        return new LeaseSnapshot(
+                id,
+                profile.id(),
+                state,
+                sessionRef,
+                createdAt,
+                readyAt,
+                new TokenUsage(promptTokens, cachedTokens, completionTokens, estimated),
+                profile.prices()
+        );
     }
 }

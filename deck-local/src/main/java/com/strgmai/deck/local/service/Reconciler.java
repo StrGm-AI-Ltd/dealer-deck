@@ -90,10 +90,13 @@ final class Reconciler {
         final long readAfter = capacity.lastChange();
         final var refreshedRecords = modelInstanceRepository.liveModelInstances();
         final var refresh = capacity.refresh(workers, refreshedRecords, readAfter, now());
-        refresh.goneLeases()
+        refresh.failedLeases()
                 .forEach(lease -> log.warn("Lease {} failed: its instance has gone", lease.id()));
-        refresh.endedLeases()
-                .forEach(lease -> log.warn("Lease {} ended: its instance's worker is disabled", lease.id()));
+        refresh.evictedLeases()
+                .forEach(lease -> log.warn(
+                        "Lease {} ended: its instance's worker is disabled",
+                        lease.id()
+                ));
         refresh.leavingInstances()
                 .forEach(lifecycle::stopOnDisabledWorker);
         return new Reconciliation(answeredWorkers.get(), workers.size(), refreshedRecords.size());
@@ -128,7 +131,11 @@ final class Reconciler {
                         exception
                 );
             } else {
-                log.debug("Worker {} still doesn't answer: {}", worker.name(), exception.getMessage());
+                log.debug(
+                        "Worker {} still doesn't answer: {}",
+                        worker.name(),
+                        exception.getMessage()
+                );
             }
             return false;
         }
@@ -140,10 +147,11 @@ final class Reconciler {
         // way by now
         final var idsWithOperationUnderWay = capacity.idsWithOperationUnderWay();
         final Map<ModelInstanceId, ModelInstance> recordsOnWorker = records.stream()
-                .filter(record -> record.parts().stream().anyMatch(part -> part.workerId().equals(worker.id())))
+                .filter(record -> hasPartOn(record, worker))
                 .collect(toMap(ModelInstance::id, Function.identity()));
         inferenceServers.stream()
-                .filter(inferenceServer -> !idsWithOperationUnderWay.contains(inferenceServer.instanceId()))
+                .filter(inferenceServer ->
+                        !idsWithOperationUnderWay.contains(inferenceServer.instanceId()))
                 .forEach(inferenceServer -> settleOrLeaveForNextTime(
                         worker,
                         inferenceServer,
@@ -153,7 +161,8 @@ final class Reconciler {
                 .map(InferenceServer::instanceId)
                 .collect(toSet());
         recordsOnWorker.values().stream()
-                .filter(record -> !listedIds.contains(record.id()) && !idsWithOperationUnderWay.contains(record.id()))
+                .filter(record -> !listedIds.contains(record.id())
+                        && !idsWithOperationUnderWay.contains(record.id()))
                 .forEach(record -> recordGoneFrom(worker, record));
         return true;
     }
@@ -251,13 +260,17 @@ final class Reconciler {
                 }
             }
             case STARTING -> recordStarted(record);
-            case STOPPING -> log.debug("Instance {} is stopping on worker {}", instanceId, worker.name());
+            case STOPPING -> log.debug(
+                    "Instance {} is stopping on worker {}",
+                    instanceId,
+                    worker.name()
+            );
         }
     }
 
     /** Records that a worker has started a PLANNED instance; one already STARTING needs nothing. */
     private void recordStarted(final ModelInstance record) {
-        if (record.state() == PLANNED && !moveRecord(record.id(), PLANNED, STARTING)) {
+        if (record.state() == PLANNED && !lifecycle.moveRecord(record.id(), PLANNED, STARTING)) {
             log.warn(
                     "Instance {}'s start wasn't recorded: "
                             + "its record changed since reconciliation read it",
@@ -295,7 +308,7 @@ final class Reconciler {
     private void recordEnd(final ModelInstance record) {
         final var recorded = record.state() == PLANNED
                 ? modelInstanceRepository.forgetPlannedModelInstance(record.id())
-                : moveRecord(record.id(), record.state(), STOPPED);
+                : lifecycle.moveRecord(record.id(), record.state(), STOPPED);
         if (!recorded) {
             log.warn(
                     "Instance {}'s end wasn't recorded: "
@@ -305,12 +318,9 @@ final class Reconciler {
         }
     }
 
-    /** Moves instance {@code instanceId}'s record from {@code from} to {@code to}, now; false if it wasn't in {@code from}. */
-    private boolean moveRecord(
-            final ModelInstanceId instanceId,
-            final ModelInstanceState from,
-            final ModelInstanceState to
-    ) {
-        return modelInstanceRepository.changeModelInstanceState(instanceId, from, to, now());
+    /** Whether {@code record} has a part on {@code worker}. */
+    private static boolean hasPartOn(final ModelInstance record, final Worker worker) {
+        return record.parts().stream()
+                .anyMatch(part -> part.workerId().equals(worker.id()));
     }
 }

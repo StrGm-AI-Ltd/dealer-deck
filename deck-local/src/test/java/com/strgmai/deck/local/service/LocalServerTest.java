@@ -1235,6 +1235,22 @@ class LocalServerTest {
                 .satisfies(instance -> assertThat(instance.lastUsedAt()).isNotNull());
     }
 
+    /** An exception nothing handles, which ends a start's thread after its instance runs, is logged as an error. */
+    @Test
+    void anUnexpectedErrorThatEndsAStartsThreadIsLogged(final CapturedOutput output) {
+        disable(BOARD_2);
+        // the start's own reading, then the one after its instance runs, which breaks
+        workers.breakStatusAfter(BOARD_1, 1);
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        await().atMost(WAIT).until(() -> output.getOut().contains(
+                "Thread start-" + lease.id() + " ended with an unexpected error"
+        ));
+        assertThat(output.getOut()).contains("a bug in reading the status (simulated)");
+    }
+
     /** Evicting a lease whose instance failed, and let it go, records no instance's use. */
     @Test
     void anEvictedLeaseWithNoInstanceRecordsNoUse() {

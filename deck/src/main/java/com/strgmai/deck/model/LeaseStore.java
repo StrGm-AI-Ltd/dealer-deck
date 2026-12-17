@@ -107,7 +107,8 @@ public final class LeaseStore {
     public List<LeaseId> activeLeaseIds(final ModelProfileId profileId) {
         synchronized (lock) {
             return leases.values().stream()
-                    .filter(leaseRecord -> leaseRecord.active() && leaseRecord.profileId().equals(profileId))
+                    .filter(leaseRecord -> leaseRecord.active()
+                            && leaseRecord.profileId().equals(profileId))
                     .map(LeaseRecord::id)
                     .toList();
         }
@@ -201,8 +202,10 @@ public final class LeaseStore {
         synchronized (lock) {
             return leases.values().stream()
                     .filter(LeaseRecord::active)
-                    .filter(leaseRecord -> profileId == null || leaseRecord.profileId().equals(profileId))
-                    .filter(leaseRecord -> sessionRef == null || sessionRef.equals(leaseRecord.sessionRef()))
+                    .filter(leaseRecord -> profileId == null
+                            || leaseRecord.profileId().equals(profileId))
+                    .filter(leaseRecord -> sessionRef == null
+                            || sessionRef.equals(leaseRecord.sessionRef()))
                     .map(LeaseRecord::snapshot)
                     .toList();
         }

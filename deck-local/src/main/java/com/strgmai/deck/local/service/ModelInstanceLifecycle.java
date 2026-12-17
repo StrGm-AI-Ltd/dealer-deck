@@ -97,6 +97,7 @@ final class ModelInstanceLifecycle {
     ) {
         Thread.ofVirtual()
                 .name("start-" + lease.id())
+                .uncaughtExceptionHandler(ModelInstanceLifecycle::logUnexpectedEnd)
                 .start(() -> startModelInstance(instance, placement, profile, Set.of()));
     }
 
@@ -112,6 +113,7 @@ final class ModelInstanceLifecycle {
     ) {
         Thread.ofVirtual()
                 .name("await-" + lease.id())
+                .uncaughtExceptionHandler(ModelInstanceLifecycle::logUnexpectedEnd)
                 .start(() -> runOrFail(
                         instance,
                         worker,
@@ -681,12 +683,20 @@ final class ModelInstanceLifecycle {
     }
 
     /** Moves instance {@code instanceId}'s record from {@code from} to {@code to}, now; false if it wasn't in {@code from}. */
-    private boolean moveRecord(
+    boolean moveRecord(
             final ModelInstanceId instanceId,
             final ModelInstanceState from,
             final ModelInstanceState to
     ) {
         return modelInstanceRepository.changeModelInstanceState(instanceId, from, to, now());
+    }
+
+    /**
+     * Logs an exception that ended one of the lifecycle's threads, which nothing else handles: a bug, which an operator
+     * must see in the log rather than on standard error.
+     */
+    private static void logUnexpectedEnd(final Thread thread, final Throwable exception) {
+        log.error("Thread {} ended with an unexpected error", thread.getName(), exception);
     }
 
     /** Waits {@code duration}; an interrupt ends the work it's part of, with the interrupt restored. */
