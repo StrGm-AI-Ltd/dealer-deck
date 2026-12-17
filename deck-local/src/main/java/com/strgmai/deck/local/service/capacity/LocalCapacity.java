@@ -706,19 +706,22 @@ public final class LocalCapacity {
             if (lease == null) {
                 return new Relocation(null, null);
             }
-            final var nextPlacement = placementFor(profileId, needs, excludedWorkers);
-            if (nextPlacement.isEmpty()) {
+            final var placementElsewhere = placementFor(profileId, needs, excludedWorkers);
+            if (placementElsewhere.isEmpty()) {
                 leaseStore.end(lease, FAILED_LEASE_STATE);
                 return new Relocation(lease, null);
             }
             final var nextInstance = reserve(
-                    nextPlacement.get(),
+                    placementElsewhere.get(),
                     profileId,
                     needs.memoryBytes(),
                     lease,
                     now
             );
-            return new Relocation(lease, new PlacedInstance(nextInstance, nextPlacement.get()));
+            return new Relocation(
+                    lease,
+                    new PlacedInstance(nextInstance, placementElsewhere.get())
+            );
         }
     }
 
@@ -726,7 +729,7 @@ public final class LocalCapacity {
      * Where a lease goes once the worker first chosen couldn't take its instance: none if the lease had already ended;
      * otherwise the lease, and its new instance with its placement, or none if the lease failed for want of a worker.
      */
-    public record Relocation(@Nullable LeaseRecord lease, @Nullable PlacedInstance next) {}
+    public record Relocation(@Nullable LeaseRecord lease, @Nullable PlacedInstance nextPlacement) {}
 
     /** A new instance reserved for a lease, and where it goes. */
     public record PlacedInstance(LiveModelInstance instance, ModelInstancePlacement placement) {}

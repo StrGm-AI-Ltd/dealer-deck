@@ -261,8 +261,8 @@ final class ModelInstanceLifecycle {
             );
             return;
         }
-        final var next = relocation.next();
-        if (next == null) {
+        final var nextPlacement = relocation.nextPlacement();
+        if (nextPlacement == null) {
             log.warn(
                     "Lease {} on {} failed: no worker really has room for it; the last one tried: {}",
                     lease.id(),
@@ -275,10 +275,15 @@ final class ModelInstanceLifecycle {
                 "Lease {} on {} goes to worker {}: {}",
                 lease.id(),
                 profile.id(),
-                next.placement().worker().name(),
+                nextPlacement.placement().worker().name(),
                 shortfall
         );
-        startModelInstance(next.instance(), next.placement(), profile, workersNowTried);
+        startModelInstance(
+                nextPlacement.instance(),
+                nextPlacement.placement(),
+                profile,
+                workersNowTried
+        );
     }
 
     /**
