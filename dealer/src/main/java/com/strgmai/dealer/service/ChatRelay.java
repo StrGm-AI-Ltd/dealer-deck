@@ -218,7 +218,8 @@ public final class ChatRelay {
             final var silentSeconds = exception.idleTimeout().toSeconds();
             streamEnd = new DeckFailed(
                     new DeckStreamFailedException(
-                            "DECK server " + serverName() + " sent nothing for " + silentSeconds + " s",
+                            "DECK server %s sent nothing for %s s"
+                                    .formatted(serverName(), silentSeconds),
                             exception
                     )
             );
@@ -264,7 +265,11 @@ public final class ChatRelay {
                 return openCompletionOn(newRequestPlacement);
             } catch (LeaseLostException again) {
                 throw new LeaseUnavailableException(
-                        "DECK server " + newRequestPlacement.profileRef().serverRef().name() + " lost lease " + newRequestPlacement.leaseId() + " too: try again later",
+                        "DECK server %s lost lease %s too: try again later"
+                                .formatted(
+                                        newRequestPlacement.profileRef().serverRef().name(),
+                                        newRequestPlacement.leaseId()
+                                ),
                         again
                 );
             }

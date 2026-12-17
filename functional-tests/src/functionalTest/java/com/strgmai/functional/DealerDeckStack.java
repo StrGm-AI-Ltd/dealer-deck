@@ -188,7 +188,8 @@ final class DealerDeckStack {
 
     private static URI baseUri(final GenericContainer<?> container) {
         return URI.create(
-                "http://" + container.getHost() + ":" + container.getMappedPort(APPLICATION_PORT)
+                "http://%s:%s"
+                        .formatted(container.getHost(), container.getMappedPort(APPLICATION_PORT))
         );
     }
 
@@ -265,7 +266,9 @@ final class DealerDeckStack {
         withDatabase(deckOpenAi, "deck-openai-db")
                 .withEnv("DECK_DEPLOYMENTMIGRATIONS_LOCATIONS", "filesystem:" + DEPLOYMENT_MIGRATIONS);
         DEPLOYMENT_MIGRATION_FILES.forEach(migration -> deckOpenAi.withCopyFileToContainer(
-                MountableFile.forClasspathResource("deck-openai-deployment/" + migration), DEPLOYMENT_MIGRATIONS + "/" + migration));
+                MountableFile.forClasspathResource("deck-openai-deployment/" + migration),
+                "%s/%s".formatted(DEPLOYMENT_MIGRATIONS, migration)
+        ));
         final var deckLocal = application(
                 "deck-local",
                 List.of(
@@ -286,7 +289,7 @@ final class DealerDeckStack {
                 );
         LOCAL_DEPLOYMENT_MIGRATION_FILES.forEach(migration -> deckLocal.withCopyFileToContainer(
                 MountableFile.forClasspathResource("deck-local-deployment/" + migration),
-                DEPLOYMENT_MIGRATIONS + "/" + migration
+                "%s/%s".formatted(DEPLOYMENT_MIGRATIONS, migration)
         ));
         Startables.deepStart(deckStub, deckOpenAi, deckLocal).join();
         final var dealer = application("dealer", List.of(
@@ -307,7 +310,14 @@ final class DealerDeckStack {
                 .withEnv("DEALER_SERVERS_2_URL", "http://deck-local:" + APPLICATION_PORT)
                 .withEnv("DEALER_SERVERS_2_EGRESS", "local")
                 .withEnv("DEALER_SERVERS_2_KEY", DECK_LOCAL_KEY)
-                .withEnv("DEALER_DB_URL", "jdbc:postgresql://" + DATABASE_HOST + ":" + PostgreSQLContainer.POSTGRESQL_PORT + "/" + DATABASE)
+                .withEnv(
+                        "DEALER_DB_URL",
+                        "jdbc:postgresql://%s:%s/%s".formatted(
+                                DATABASE_HOST,
+                                PostgreSQLContainer.POSTGRESQL_PORT,
+                                DATABASE
+                        )
+                )
                 .withEnv("DEALER_DB_USERNAME", DATABASE)
                 .withEnv("DEALER_DB_PASSWORD", DATABASE_PASSWORD);
         dealer.start();
@@ -363,7 +373,8 @@ final class DealerDeckStack {
     ) {
         return deck.withEnv(
                 "DECK_DB_URL",
-                "jdbc:postgresql://" + databaseHost + ":" + PostgreSQLContainer.POSTGRESQL_PORT + "/" + DECK_DATABASE
+                "jdbc:postgresql://%s:%s/%s"
+                        .formatted(databaseHost, PostgreSQLContainer.POSTGRESQL_PORT, DECK_DATABASE)
         )
                 .withEnv("DECK_DB_USERNAME", DECK_DATABASE)
                 .withEnv("DECK_DB_PASSWORD", DECK_DATABASE_PASSWORD);

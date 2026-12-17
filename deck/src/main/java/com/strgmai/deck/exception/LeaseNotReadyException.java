@@ -16,7 +16,7 @@ public class LeaseNotReadyException extends RuntimeException {
             final Duration waited,
             final Duration retryAfter
     ) {
-        super("Lease " + leaseId + "'s instance didn't run within " + waited.toSeconds() + " s");
+        super("Lease %s's instance didn't run within %s s".formatted(leaseId, waited.toSeconds()));
         this.retryAfter = retryAfter;
     }
 

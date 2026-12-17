@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
  * ended: a stream under way runs to its end.
  */
 class EvictionTest extends FunctionalTest {
-    private static final String SINGLE_LEASE_PROFILE = FAKE + "/" + SINGLE_LEASE_MODEL;
+    private static final String SINGLE_LEASE_PROFILE = "%s/%s".formatted(FAKE, SINGLE_LEASE_MODEL);
 
     @Test
     void aHigherPriorityClientGetsTheLeaseOnceTheVictimsStreamEnds() throws Exception {

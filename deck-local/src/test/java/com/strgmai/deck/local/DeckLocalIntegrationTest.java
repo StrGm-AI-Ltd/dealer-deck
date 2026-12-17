@@ -153,7 +153,8 @@ class DeckLocalIntegrationTest {
             final @Nullable String body,
             final String... headers
     ) throws IOException, InterruptedException {
-        final var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+        final var uri = URI.create("http://localhost:%s%s".formatted(port, path));
+        final var request = HttpRequest.newBuilder(uri)
                 .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body))
                 .header("Authorization", "Bearer " + DECK_KEY);
         if (body != null) {
@@ -325,7 +326,8 @@ class DeckLocalIntegrationTest {
         return aResponse()
                 .withStatus(status)
                 .withHeader("Content-Type", "application/json")
-                .withBody("{\"error\": {\"message\": \"" + message + "\", \"type\": \"" + type + "\"}}");
+                .withBody("{\"error\": {\"message\": \"%s\", \"type\": \"%s\"}}"
+                        .formatted(message, type));
     }
 
     private static void answerWith(final ResponseDefinitionBuilder response) {

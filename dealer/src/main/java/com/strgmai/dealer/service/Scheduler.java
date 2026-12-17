@@ -494,7 +494,12 @@ public class Scheduler {
                                         victimLease -> victimLease.profileRef().profile().id()
                                 ),
                                 leaseRequest.session().clientConfig().name(),
-                                "priority " + leaseRequest.session().clientConfig().priority() + " > " + victim.clientConfig().priority() + " needs " + target.profile().id()
+                                "priority %s > %s needs %s"
+                                        .formatted(
+                                                leaseRequest.session().clientConfig().priority(),
+                                                victim.clientConfig().priority(),
+                                                target.profile().id()
+                                        )
                         )
                 );
                 while (evictions.size() > properties.evictionHistory()) {

@@ -20,6 +20,6 @@ public class LeaseLostException extends RuntimeException {
     }
 
     private static String message(final ServerName serverName, final LeaseId leaseId) {
-        return "DECK server " + serverName + " no longer has lease " + leaseId;
+        return "DECK server %s no longer has lease %s".formatted(serverName, leaseId);
     }
 }

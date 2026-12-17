@@ -94,8 +94,13 @@ public class ChatController {
         try {
             priority = requestPriority == null ? Priority.DEFAULT_REQUEST : new Priority(requestPriority);
         } catch (IllegalArgumentException exception) {
-            throw new ApiException(BAD_REQUEST, "invalid_request_error",
-                    "X-Request-Priority must be between " + Priority.MIN + " and " + Priority.MAX, "X-Request-Priority", exception);
+            throw new ApiException(
+                    BAD_REQUEST,
+                    "invalid_request_error",
+                    "X-Request-Priority must be between %s and %s".formatted(Priority.MIN, Priority.MAX),
+                    "X-Request-Priority",
+                    exception
+            );
         }
         final var requestedModel = chatRequest.model();
         if (requestedModel == null) {

@@ -328,7 +328,7 @@ public class LocalServerSteps {
         return send(
                 "POST",
                 "/leases",
-                "{\"profileId\": \"" + profileName + "\", \"sessionRef\": \"" + sessionRef + "\"}"
+                "{\"profileId\": \"%s\", \"sessionRef\": \"%s\"}".formatted(profileName, sessionRef)
         );
     }
 
@@ -376,7 +376,8 @@ public class LocalServerSteps {
             final @Nullable String body,
             final String... headers
     ) throws IOException, InterruptedException {
-        final var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+        final var uri = URI.create("http://localhost:%s%s".formatted(port, path));
+        final var request = HttpRequest.newBuilder(uri)
                 .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body))
                 .header("Authorization", "Bearer " + LocalDeckContext.DECK_KEY);
         if (body != null) {

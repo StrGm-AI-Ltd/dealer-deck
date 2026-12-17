@@ -150,7 +150,8 @@ class OpenAiChatClientTest {
         assertThatThrownBy(() -> openChatStream(clientOf(SERVER.baseUrl() + "/v1")))
                 .isInstanceOfSatisfying(OpenAiErrorResponseException.class, error -> {
                     assertThat(error.reason()).isEqualTo(reason);
-                    assertThat(error.getMessage()).isEqualTo(LABEL + " error " + status);
+                    assertThat(error.getMessage()).isEqualTo("%s error %s"
+                            .formatted(LABEL, status));
                     assertThat(error.errorBody()).isEqualTo("{\"error\": {\"message\": \"no\"}}");
                     assertThat(error.retryAfter()).isEqualTo("7");
                     assertThat(error.getCause()).isNull();

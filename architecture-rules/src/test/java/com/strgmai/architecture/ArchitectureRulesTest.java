@@ -134,7 +134,7 @@ class ArchitectureRulesTest {
             final String samplePackage,
             final String offender
     ) {
-        final var samples = classesIn(SAMPLES + "." + samplePackage);
+        final var samples = classesIn("%s.%s".formatted(SAMPLES, samplePackage));
 
         assertThatThrownBy(() -> rule.check(samples))
                 .isInstanceOf(AssertionError.class)

@@ -154,7 +154,8 @@ class DeckWebIntegrationTest {
             final @Nullable String body,
             final String... headers
     ) throws IOException, InterruptedException {
-        final var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+        final var uri = URI.create("http://localhost:%s%s".formatted(port, path));
+        final var request = HttpRequest.newBuilder(uri)
                 .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body));
         if (key != null) {
             request.header("Authorization", "Bearer " + key);

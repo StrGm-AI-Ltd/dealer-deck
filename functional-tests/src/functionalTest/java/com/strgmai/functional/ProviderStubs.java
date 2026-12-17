@@ -82,7 +82,13 @@ final class ProviderStubs {
                 "{\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
         );
         final var usage = event(
-                "{\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"choices\":[],\"usage\":{\"prompt_tokens\":" + PROMPT_TOKENS + ",\"completion_tokens\":" + COMPLETION_TOKENS + ",\"total_tokens\":" + (PROMPT_TOKENS + COMPLETION_TOKENS) + ",\"prompt_tokens_details\":{\"cached_tokens\":" + CACHED_TOKENS + "}}}"
+                "{\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"choices\":[],\"usage\":{\"prompt_tokens\":%s,\"completion_tokens\":%s,\"total_tokens\":%s,\"prompt_tokens_details\":{\"cached_tokens\":%s}}}"
+                        .formatted(
+                                PROMPT_TOKENS,
+                                COMPLETION_TOKENS,
+                                (PROMPT_TOKENS + COMPLETION_TOKENS),
+                                CACHED_TOKENS
+                        )
         );
         return aResponse()
                 .withStatus(200)

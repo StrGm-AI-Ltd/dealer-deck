@@ -32,6 +32,7 @@ import java.time.Duration;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
@@ -84,12 +85,17 @@ public class DashboardView extends VerticalLayout {
         sessions.addColumn(session -> seconds(session.idle())).setHeader("Idle").setAutoWidth(true);
         sessions.addColumn(SessionSnapshot::requests).setHeader("Requests").setAutoWidth(true);
         sessions.addColumn(
-                session -> session.promptTokens() + " / " + session.cachedTokens() + " / " + session.completionTokens()
+                session -> "%s / %s / %s"
+                        .formatted(
+                                session.promptTokens(),
+                                session.cachedTokens(),
+                                session.completionTokens()
+                        )
         )
                 .setHeader("Tokens (prompt / cached / completion)")
                 .setAutoWidth(true);
         // TODO(#104): format money in its own currency, which the API doesn't carry yet; "$" is assumed
-        sessions.addColumn(session -> String.format("$%.6f", session.costUsd()))
+        sessions.addColumn(session -> String.format(Locale.ROOT, "$%.6f", session.costUsd()))
                 .setHeader("Cost")
                 .setAutoWidth(true);
         sessions.setAllRowsVisible(true);
@@ -109,11 +115,14 @@ public class DashboardView extends VerticalLayout {
         evictions.addColumn(eviction -> TIME.format(eviction.createdAt()))
                 .setHeader("Time")
                 .setAutoWidth(true);
-        evictions.addColumn(eviction -> eviction.victimClient() + " / " + eviction.victimSession())
+        evictions.addColumn(eviction -> "%s / %s"
+                .formatted(eviction.victimClient(), eviction.victimSession()))
                 .setHeader("Evicted")
                 .setAutoWidth(true);
         evictions.addColumn(
-                eviction -> eviction.profileId() == null ? eviction.deckServer().value() : eviction.deckServer() + "/" + eviction.profileId()
+                eviction -> eviction.profileId() == null
+                        ? eviction.deckServer().value()
+                        : "%s/%s".formatted(eviction.deckServer(), eviction.profileId())
         )
                 .setHeader("From")
                 .setAutoWidth(true);
@@ -146,7 +155,11 @@ public class DashboardView extends VerticalLayout {
                     .setHeader("Readiness")
                     .setAutoWidth(true);
             profiles.addColumn(
-                    profile -> profile.activeLeases() + " / " + (profile.maxLeases() == null ? "∞" : profile.maxLeases())
+                    profile -> "%s / %s"
+                            .formatted(
+                                    profile.activeLeases(),
+                                    profile.maxLeases() == null ? "∞" : profile.maxLeases()
+                            )
             )
                     .setHeader("Leases / budget")
                     .setAutoWidth(true);
@@ -245,9 +258,13 @@ public class DashboardView extends VerticalLayout {
             evictions.setItems(dealerSnapshot.evictions().reversed());
             clientGrid.setItems(dealerSnapshot.clients());
             dealerStatus.setText(
-                    "DEALER: " + dealerSnapshot.sessions().size() + " sessions, " + dealerSnapshot.queue().size() + " queued, " + dealerSnapshot.evictions().size() + " evictions · " + TIME.format(
-                            now()
-                    )
+                    "DEALER: %s sessions, %s queued, %s evictions · %s"
+                            .formatted(
+                                    dealerSnapshot.sessions().size(),
+                                    dealerSnapshot.queue().size(),
+                                    dealerSnapshot.evictions().size(),
+                                    TIME.format(now())
+                            )
             );
         } else {
             dealerStatus.setText("DEALER unreachable: " + refreshedMetrics.dealerError());
@@ -275,7 +292,7 @@ public class DashboardView extends VerticalLayout {
             statusLabel.setText(deck.implementation().getValue()
                     + (deck.provider() == null ? "" : " · provider " + deck.provider())
                     // TODO(#104): the spend's own currency, as for the session cost
-                    + String.format(" · spend $%.6f", deck.spendUsd()));
+                    + String.format(Locale.ROOT, " · spend $%.6f", deck.spendUsd()));
         });
     }
 
@@ -285,11 +302,14 @@ public class DashboardView extends VerticalLayout {
             return "-";
         }
         return profile.reductions().stream()
-                .map(reduction -> reduction.profileId() + " \u2212" + reduction.leases())
+                .map(reduction -> "%s \u2212%s"
+                        .formatted(reduction.profileId(), reduction.leases()))
                 .collect(joining(", "));
     }
 
     private static String seconds(final @Nullable Duration duration) {
-        return duration == null ? "-" : String.format("%.1f s", duration.toMillis() / MILLIS_PER_SECOND);
+        return duration == null
+                ? "-"
+                : String.format(Locale.ROOT, "%.1f s", duration.toMillis() / MILLIS_PER_SECOND);
     }
 }

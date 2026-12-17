@@ -13,7 +13,6 @@ import org.jspecify.annotations.Nullable;
  * a board's memory for these few fields. A field that breaks a rule is a 400 that names it.
  */
 final class InstanceStartChecks {
-    private static final String INVALID = "Invalid request body: ";
 
     private InstanceStartChecks() {}
 
@@ -46,7 +45,10 @@ final class InstanceStartChecks {
 
     private static void require(final boolean rule, final String param, final String reason) {
         if (!rule) {
-            throw new InvalidInstanceStartException(INVALID + param + " " + reason, param);
+            throw new InvalidInstanceStartException(
+                    "Invalid request body: %s %s".formatted(param, reason),
+                    param
+            );
         }
     }
 }

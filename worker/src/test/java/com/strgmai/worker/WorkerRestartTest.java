@@ -27,8 +27,9 @@ class WorkerRestartTest {
 
     /** The worker, configured on the command line, which overrides application.yml as a board's own settings do. */
     private ConfigurableApplicationContext startTheWorker() {
-        final var arguments = Stream.concat(worker.properties().entrySet().stream()
-                        .map(property -> "--" + property.getKey() + "=" + property.getValue()), Stream.of("--server.port=0"))
+        final var propertyArguments = worker.properties().entrySet().stream()
+                .map(property -> "--%s=%s".formatted(property.getKey(), property.getValue()));
+        final var arguments = Stream.concat(propertyArguments, Stream.of("--server.port=0"))
                 .toArray(String[]::new);
         return new SpringApplicationBuilder(WorkerApplication.class).run(arguments);
     }

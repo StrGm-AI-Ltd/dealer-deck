@@ -35,6 +35,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -110,7 +111,7 @@ class InstanceServiceTest {
     private static ModelInstanceId instanceId(final int number) {
         return new ModelInstanceId(
                 UUID.fromString(
-                        "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d" + String.format("%02d", number)
+                        String.format(Locale.ROOT, "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d%02d", number)
                 )
         );
     }
@@ -160,8 +161,10 @@ class InstanceServiceTest {
         awaitGone(FIRST);
 
         assertThat(output.getOut())
-                .contains("Instance " + FIRST + " is starting: main of qwen3-8b, share 1.0, port " + FIRST_MAIN_PORT)
-                .contains("Instance " + FIRST + " is running at 192.0.2.11:" + FIRST_MAIN_PORT)
+                .contains("Instance %s is starting: main of qwen3-8b, share 1.0, port %s"
+                        .formatted(FIRST, FIRST_MAIN_PORT))
+                .contains("Instance %s is running at 192.0.2.11:%s"
+                        .formatted(FIRST, FIRST_MAIN_PORT))
                 .contains("Instance " + FIRST + " is stopping")
                 .contains("Instance " + FIRST + " is gone");
     }

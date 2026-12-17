@@ -10,6 +10,7 @@ import static org.awaitility.Awaitility.await;
 import com.strgmai.api.contract.ApiContract;
 import com.strgmai.util.AuthorizationHeaders;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -43,7 +44,11 @@ class WorkerApiIntegrationTest {
     }
 
     private static String instancePath(final int number) {
-        return "/instances/019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d" + String.format("%02d", number);
+        return String.format(
+                Locale.ROOT,
+                "/instances/019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d%02d",
+                number
+        );
     }
 
     private WorkerTestServer.Response awaitState(final String path, final String state) {

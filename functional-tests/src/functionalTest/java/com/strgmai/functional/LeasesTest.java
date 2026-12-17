@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
  * new one, unnoticed, when DECK no longer has it.
  */
 class LeasesTest extends FunctionalTest {
-    private static final String STREAM_PROFILE = FAKE + "/" + STREAM_MODEL;
+    private static final String STREAM_PROFILE = "%s/%s".formatted(FAKE, STREAM_MODEL);
     /** How often a retrying agent sends a request: well within the stack's idle timeout, so the session never idles. */
     private static final Duration AGENT_RETRY_INTERVAL = Duration.ofMillis(500);
 

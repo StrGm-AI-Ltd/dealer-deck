@@ -142,7 +142,8 @@ class StubServerTest {
             final boolean includeUsage
     ) {
         return ChatRequest.parse(
-                "{\"stream\": true, \"max_tokens\": " + maxTokens + ", \"stream_options\": {\"include_usage\": " + includeUsage + "}, \"messages\": [{\"role\": \"user\", \"content\": \"" + "x".repeat(promptChars) + "\"}]}",
+                "{\"stream\": true, \"max_tokens\": %s, \"stream_options\": {\"include_usage\": %s}, \"messages\": [{\"role\": \"user\", \"content\": \"%s\"}]}"
+                        .formatted(maxTokens, includeUsage, "x".repeat(promptChars)),
                 JSON
         );
     }

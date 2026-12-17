@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 
 /** #115: each event reaches the client when it's produced, not all at once when the stream ends. */
 class StreamingTest extends FunctionalTest {
-    private static final String STREAM_PROFILE = FAKE + "/" + STREAM_MODEL;
+    private static final String STREAM_PROFILE = "%s/%s".formatted(FAKE, STREAM_MODEL);
 
     @Test
     void eventsThroughTheOpenAiCompatibleDeckArriveAsTheProviderSendsThem() throws Exception {

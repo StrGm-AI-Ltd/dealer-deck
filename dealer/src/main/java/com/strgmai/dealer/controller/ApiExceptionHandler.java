@@ -206,7 +206,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 .sorted(comparing(FieldError::getField))
                 .toList();
         final var details = errors.stream()
-                .map(fieldError -> fieldError.getField() + " " + fieldError.getDefaultMessage())
+                .map(fieldError -> "%s %s"
+                        .formatted(fieldError.getField(), fieldError.getDefaultMessage()))
                 .collect(joining("; "));
         return invalidRequest(
                 status,
@@ -226,7 +227,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 : exception.getPropertyName();
         return invalidRequest(
                 status,
-                "Invalid value for " + parameterName + ": " + exception.getValue(),
+                "Invalid value for %s: %s".formatted(parameterName, exception.getValue()),
                 parameterName
         );
     }

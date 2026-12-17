@@ -122,8 +122,14 @@ class MicroTypeEqualityTest {
         final List<Object> microTypes = oneOfEveryType();
         microTypes.forEach(microType -> microTypes.stream()
                 .filter(otherType -> otherType != microType)
-                .forEach(otherType -> assertNotEquals(microType, otherType, microType.getClass().getSimpleName() + " equals "
-                        + otherType.getClass().getSimpleName())));
+                .forEach(otherType -> assertNotEquals(
+                        microType,
+                        otherType,
+                        "%s equals %s".formatted(
+                                microType.getClass().getSimpleName(),
+                                otherType.getClass().getSimpleName()
+                        )
+                )));
     }
 
     @Test

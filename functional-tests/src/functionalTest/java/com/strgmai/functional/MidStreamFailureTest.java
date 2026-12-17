@@ -17,7 +17,7 @@ import tools.jackson.databind.JsonNode;
  * SDKs raise, and the stream ends without {@code [DONE]}.
  */
 class MidStreamFailureTest extends FunctionalTest {
-    private static final String STREAM_PROFILE = FAKE + "/" + STREAM_MODEL;
+    private static final String STREAM_PROFILE = "%s/%s".formatted(FAKE, STREAM_MODEL);
 
     @Test
     void aProviderStreamThatBreaksOffEndsWithDecksErrorEvent() throws Exception {

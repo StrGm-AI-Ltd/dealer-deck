@@ -32,13 +32,19 @@ class ChatChunkWriterTest {
         writer.writeUsage(10, 4, 2);
         writer.writeDone();
         final var prefix = "{\"id\":\"chatcmpl-lease-1\",\"object\":\"chat.completion.chunk\",\"created\":1795545071,\"model\":\"stub/small-a\",";
-        assertThat(out.toString(UTF_8)).isEqualTo(
-                "data: " + prefix + "\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Here \"},\"finish_reason\":null}]}\n\n"
-                + "data: " + prefix + "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"is\"},\"finish_reason\":null}]}\n\n"
-                + "data: " + prefix + "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
-                + "data: " + prefix + "\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2,\"total_tokens\":12,"
-                + "\"prompt_tokens_details\":{\"cached_tokens\":4}}}\n\n"
-                + "data: [DONE]\n\n");
+        assertThat(out.toString(UTF_8)).isEqualTo("""
+                data: %1$s"choices":[{"index":0,"delta":{"role":"assistant","content":"Here "},"finish_reason":null}]}
+
+                data: %1$s"choices":[{"index":0,"delta":{"content":"is"},"finish_reason":null}]}
+
+                data: %1$s"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+                data: %1$s"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12,\
+                "prompt_tokens_details":{"cached_tokens":4}}}
+
+                data: [DONE]
+
+                """.formatted(prefix));
         assertThat(out.flushes).isEqualTo(5);
     }
 
