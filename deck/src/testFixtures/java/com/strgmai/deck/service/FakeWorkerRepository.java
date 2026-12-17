@@ -1,10 +1,11 @@
-package com.strgmai.deck.repository;
+package com.strgmai.deck.service;
 
 import static com.strgmai.deck.model.LifecycleState.DISABLED;
 import static java.util.Comparator.comparing;
 
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
+import com.strgmai.deck.service.WorkerRepository;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;

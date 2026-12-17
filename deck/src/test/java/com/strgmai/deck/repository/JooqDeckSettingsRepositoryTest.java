@@ -24,7 +24,7 @@ class DeckSettingsRepositoryTest {
     private static final long CATALOGUE_VERSION = 3;
     private static final long LEASE_LIST_VERSION = 7;
 
-    private final DeckSettingsRepository repository = new DeckSettingsRepository(
+    private final JooqDeckSettingsRepository repository = new JooqDeckSettingsRepository(
             TestDatabase.dslContext()
     );
 

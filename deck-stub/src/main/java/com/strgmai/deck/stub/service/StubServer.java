@@ -31,7 +31,7 @@ import com.strgmai.deck.model.OfferedProfiles;
 import com.strgmai.deck.model.ServerState;
 import com.strgmai.deck.model.ServerState.Worker;
 import com.strgmai.deck.exception.UnknownProfileException;
-import com.strgmai.deck.repository.ModelProfileRepository;
+import com.strgmai.deck.service.ModelProfileRepository;
 import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.api.model.WorkerState;
 import com.strgmai.types.ChatRequest;

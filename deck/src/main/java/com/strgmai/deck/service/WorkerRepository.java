@@ -1,4 +1,4 @@
-package com.strgmai.deck.repository;
+package com.strgmai.deck.service;
 
 import com.strgmai.deck.model.Worker;
 import java.util.List;

@@ -31,6 +31,15 @@ class ArchitectureRulesTest {
     }
 
     @Test
+    void aServiceUsingARepositoryBreaksTheLayers() {
+        assertBreaks(
+                LayerRule.rule(SAMPLES + ".layers.serviceusesrepository"),
+                "layers.serviceusesrepository",
+                "BoardTable"
+        );
+    }
+
+    @Test
     void aPortsTypeInTheAdaptersPackageBreaksTheLayers() {
         assertBreaks(LayerRule.rule(SAMPLES + ".layers.porttypesinclient"), "layers.porttypesinclient", "BoardReport");
     }

@@ -4,6 +4,7 @@ import static com.strgmai.deck.jooq.Tables.WORKER;
 import static com.strgmai.deck.jooq.Tables.WORKER_ENGINE;
 
 import com.strgmai.deck.model.Worker;
+import com.strgmai.deck.service.WorkerRepository;
 import org.junit.jupiter.api.BeforeEach;
 
 /** The database's repository lists workers as the services' fake does. */

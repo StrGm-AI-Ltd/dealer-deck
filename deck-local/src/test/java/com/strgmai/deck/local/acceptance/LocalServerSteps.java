@@ -12,9 +12,9 @@ import static org.awaitility.Awaitility.await;
 
 import com.strgmai.api.contract.ApiContract;
 import com.strgmai.deck.local.service.LocalServer;
-import com.strgmai.deck.repository.ModelProfileRepository;
+import com.strgmai.deck.service.ModelProfileRepository;
 import com.strgmai.deck.repository.TestDatabase;
-import com.strgmai.deck.repository.WorkerRepository;
+import com.strgmai.deck.service.WorkerRepository;
 import io.cucumber.java.After;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.And;

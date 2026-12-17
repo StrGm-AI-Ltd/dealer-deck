@@ -2,7 +2,6 @@ package com.strgmai.deck.service;
 
 import com.strgmai.deck.exception.MissingDeckSettingsException;
 import com.strgmai.deck.model.DeckSettings;
-import com.strgmai.deck.repository.DeckSettingsRepository;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;

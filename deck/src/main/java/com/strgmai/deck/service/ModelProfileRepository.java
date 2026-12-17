@@ -1,4 +1,4 @@
-package com.strgmai.deck.repository;
+package com.strgmai.deck.service;
 
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.types.ModelProfileId;

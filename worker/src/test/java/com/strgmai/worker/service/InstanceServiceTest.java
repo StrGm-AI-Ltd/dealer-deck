@@ -30,7 +30,7 @@ import com.strgmai.worker.model.HelperRef;
 import com.strgmai.worker.model.InstanceRequest;
 import com.strgmai.worker.model.StoredInstance;
 import com.strgmai.worker.model.ProcessExit;
-import com.strgmai.worker.repository.InstanceStore;
+import com.strgmai.worker.repository.JsonFileInstanceStore;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -103,7 +103,7 @@ class InstanceServiceTest {
                 properties,
                 launcher,
                 readinessProbe,
-                new InstanceStore(properties, JSON)
+                new JsonFileInstanceStore(properties, JSON)
         );
     }
 

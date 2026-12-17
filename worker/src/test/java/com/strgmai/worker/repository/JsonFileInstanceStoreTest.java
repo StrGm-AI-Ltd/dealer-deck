@@ -56,8 +56,8 @@ class InstanceStoreTest {
     @TempDir
     private Path directory;
 
-    private InstanceStore store() {
-        return new InstanceStore(WorkerFixtures.properties(directory), JSON);
+    private JsonFileInstanceStore store() {
+        return new JsonFileInstanceStore(WorkerFixtures.properties(directory), JSON);
     }
 
     @Test
@@ -101,7 +101,7 @@ class InstanceStoreTest {
                 .hasMessageContaining("instances.json");
 
         Files.writeString(directory.resolve("blocked"), "a file where a directory should be");
-        final var blocked = new InstanceStore(
+        final var blocked = new JsonFileInstanceStore(
                 WorkerFixtures.properties(directory.resolve("blocked")),
                 JSON
         );

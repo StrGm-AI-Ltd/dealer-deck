@@ -29,7 +29,7 @@ import com.strgmai.deck.model.OfferedProfile.LeaseReduction;
 import com.strgmai.deck.model.OfferedProfile.Quantization;
 import com.strgmai.deck.model.OfferedProfile.SpeedPoint;
 import com.strgmai.deck.model.ServerState.Worker;
-import com.strgmai.deck.repository.ModelProfileRepository;
+import com.strgmai.deck.service.ModelProfileRepository;
 import com.strgmai.deck.stub.config.StubProperties;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;

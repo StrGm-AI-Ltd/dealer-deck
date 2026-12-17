@@ -1,8 +1,9 @@
-package com.strgmai.deck.repository;
+package com.strgmai.deck.service;
 
 import static java.util.Comparator.comparing;
 
 import com.strgmai.deck.model.ModelProfile;
+import com.strgmai.deck.service.ModelProfileRepository;
 import com.strgmai.types.ModelProfileId;
 import java.time.Instant;
 import java.util.LinkedHashMap;

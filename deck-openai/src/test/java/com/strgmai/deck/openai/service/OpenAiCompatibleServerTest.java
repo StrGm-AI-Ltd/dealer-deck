@@ -26,7 +26,7 @@ import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.OfferedProfile;
 import com.strgmai.deck.openai.client.ProviderClient;
 import com.strgmai.deck.openai.model.UpstreamSettings;
-import com.strgmai.deck.repository.ModelProfileRepository;
+import com.strgmai.deck.service.ModelProfileRepository;
 import com.strgmai.deck.util.TokenEstimates;
 import com.strgmai.openai.client.OpenAiChatStream;
 import com.strgmai.openai.client.OpenAiChatStreams;

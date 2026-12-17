@@ -1,4 +1,4 @@
-package com.strgmai.deck.repository;
+package com.strgmai.deck.service;
 
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
@@ -9,6 +9,7 @@ import static java.util.Comparator.comparing;
 import com.strgmai.deck.model.ModelInstance;
 import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.ModelInstanceState;
+import com.strgmai.deck.service.ModelInstanceRepository;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelProfileId;

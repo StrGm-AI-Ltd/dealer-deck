@@ -20,7 +20,7 @@ import com.strgmai.deck.model.OfferedProfile;
 import com.strgmai.deck.model.OfferedProfile.Prices;
 import com.strgmai.deck.model.OfferedProfiles;
 import com.strgmai.deck.exception.ProviderCredentialMissingException;
-import com.strgmai.deck.repository.ModelProfileRepository;
+import com.strgmai.deck.service.ModelProfileRepository;
 import com.strgmai.deck.model.ServerState;
 import com.strgmai.deck.exception.UnknownProfileException;
 import com.strgmai.deck.api.model.Implementation;

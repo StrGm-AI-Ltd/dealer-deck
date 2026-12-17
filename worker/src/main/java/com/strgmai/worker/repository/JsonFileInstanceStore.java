@@ -5,6 +5,7 @@ import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
 import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.model.StoredInstance;
+import com.strgmai.worker.service.InstanceStore;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -17,23 +18,23 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The worker's instances, kept in a JSON file between runs. Each save replaces the whole file in one step, so a
- * crash leaves the old file or the new one, never half of one.
+ * The {@link InstanceStore} in a JSON file. Each save replaces the whole file in one step, so a crash leaves the old
+ * file or the new one, never half of one.
  */
 @Repository
-public class InstanceStore {
-    private static final Logger log = LoggerFactory.getLogger(InstanceStore.class);
+public class JsonFileInstanceStore implements InstanceStore {
+    private static final Logger log = LoggerFactory.getLogger(JsonFileInstanceStore.class);
     private static final TypeReference<List<StoredInstance>> INSTANCES = new TypeReference<>() {};
 
     private final WorkerProperties properties;
     private final ObjectMapper mapper;
 
-    public InstanceStore(final WorkerProperties properties, final ObjectMapper mapper) {
+    public JsonFileInstanceStore(final WorkerProperties properties, final ObjectMapper mapper) {
         this.properties = properties;
         this.mapper = mapper;
     }
 
-    /** The instances the worker kept, or none the first time it runs. */
+    @Override
     public List<StoredInstance> load() {
         if (!Files.exists(properties.stateFile())) {
             log.info(
@@ -62,6 +63,7 @@ public class InstanceStore {
         }
     }
 
+    @Override
     public void save(final List<StoredInstance> instances) {
         final var stateFile = properties.stateFile();
         try {

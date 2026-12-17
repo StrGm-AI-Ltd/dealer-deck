@@ -18,7 +18,8 @@ import com.tngtech.archunit.lang.CompositeArchRule;
 /**
  * Dependencies point inwards (the code conventions' §15.26): the driving adapters (web, views) call the core (services),
  * the core reaches the outside world only through ports it owns, and the driven adapters (clients, processes,
- * repositories) implement them. The domain model and the domain exceptions depend on nothing else. Each layer's rule is
+ * repositories) implement them: a service never uses a repository class, only the port the repository implements. The
+ * domain model and the domain exceptions depend on nothing else. Each layer's rule is
  * outgoing (mayOnlyAccessLayers): a module's test imports only its own classes, so an incoming rule would never see a
  * dependency on another module's class.
  */
@@ -38,8 +39,8 @@ public final class LayerRule {
             .whereLayer("Web").mayOnlyAccessLayers("Services", "Mappers", "Model", "Exceptions", "Configuration")
             .whereLayer("Views").mayOnlyAccessLayers("Services", "Mappers", "Model", "Exceptions", "Configuration")
             .whereLayer("Mappers").mayOnlyAccessLayers("Model", "Exceptions")
-            .whereLayer("Services").mayOnlyAccessLayers("Repositories", "Model", "Exceptions", "Configuration")
-            .whereLayer("Repositories").mayOnlyAccessLayers("Model", "Exceptions", "Configuration")
+            .whereLayer("Services").mayOnlyAccessLayers("Model", "Exceptions", "Configuration")
+            .whereLayer("Repositories").mayOnlyAccessLayers("Services", "Model", "Exceptions", "Configuration")
             .whereLayer("Adapters").mayOnlyAccessLayers("Services", "Model", "Exceptions", "Configuration")
             .whereLayer("Model").mayOnlyAccessLayers("Exceptions")
             .whereLayer("Exceptions").mayOnlyAccessLayers("Model");
