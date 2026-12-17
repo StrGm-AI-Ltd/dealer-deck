@@ -2,8 +2,8 @@ package com.strgmai.functional;
 
 import static com.strgmai.functional.Chats.AGENT_A;
 import static com.strgmai.functional.Chats.AGENT_A_KEY;
-import static com.strgmai.functional.DealerDeckStack.FAKE;
 import static com.strgmai.functional.DealerDeckStack.STREAM_MODEL;
+import static com.strgmai.functional.DealerDeckStack.STREAM_PROFILE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 
 /** A client that goes away ends its request, so its lease can idle out or be evicted, instead of holding it. */
 class DisconnectTest extends FunctionalTest {
-    private static final String STREAM_PROFILE = "%s/%s".formatted(FAKE, STREAM_MODEL);
     /**
      * How long DEALER may take to notice a client that left: each hop between the client and DEALER notices only when it
      * writes, and the client's connection crosses Docker's port forwarding too. Mid-stream, events come every 0.4 s;

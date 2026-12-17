@@ -13,7 +13,6 @@ import org.jspecify.annotations.Nullable;
  * a board's memory for these few fields. A field that breaks a rule is a 400 that names it.
  */
 final class InstanceStartChecks {
-
     private InstanceStartChecks() {}
 
     /** {@code instanceStart}, once it meets worker.yaml's rules; throws for the first field that doesn't. */

@@ -48,7 +48,7 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
     ) throws IOException {
         Files.createDirectories(properties.logDirectory());
         final var logFile = properties.logDirectory()
-                .resolve("%s-%s.log".formatted(instanceId, request.role().getValue()));
+                .resolve(instanceId + "-" + request.role().getValue() + ".log");
         final var command = LlamaCppCommands.command(properties, request, port);
         final var processBuilder = new ProcessBuilder(command)
                 .redirectErrorStream(true)

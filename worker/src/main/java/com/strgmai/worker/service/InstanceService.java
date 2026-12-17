@@ -250,8 +250,9 @@ public class InstanceService {
         return IntStream.rangeClosed(ports.first(), ports.last())
                 .filter(port -> !usedPorts.contains(port))
                 .findFirst()
-                .orElseThrow(() -> new IllegalStateException("Every port from %s to %s is in use"
-                        .formatted(ports.first(), ports.last())));
+                .orElseThrow(() -> new IllegalStateException(
+                        "Every port from %s to %s is in use".formatted(ports.first(), ports.last())
+                ));
     }
 
     /** Once the process ends: a stopping instance is gone, and any other has failed. */

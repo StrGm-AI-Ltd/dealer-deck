@@ -172,11 +172,11 @@ class InferenceServerRegistryTest {
         assertThatThrownBy(this::chat)
                 .isInstanceOf(UpstreamConfigurationException.class)
                 .hasMessage("Inference server on worker board-1 rejected DECK's key for instance " + INSTANCE_ID);
+        final var keyRefusalLine =
+                "Inference server %s of instance %s on worker board-1 rejected the key in %s"
+                        .formatted(address, INSTANCE_ID, keyFile);
         assertThat(output)
-                .contains(
-                        "Inference server %s of instance %s on worker board-1 rejected the key in %s"
-                                .formatted(address, INSTANCE_ID, keyFile)
-                )
+                .contains(keyRefusalLine)
                 .doesNotContain(INFERENCE_KEY);
     }
 

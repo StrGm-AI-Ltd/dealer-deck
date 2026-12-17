@@ -13,7 +13,7 @@ public record SessionRef(String value) implements MicroType<String> {
 
     /** The reference DEALER sends for a client's session. */
     public static SessionRef of(final ClientName clientName, final SessionId sessionId) {
-        return new SessionRef("%s/%s".formatted(clientName.value(), sessionId.value()));
+        return new SessionRef(clientName.value() + "/" + sessionId.value());
     }
 
     @Override

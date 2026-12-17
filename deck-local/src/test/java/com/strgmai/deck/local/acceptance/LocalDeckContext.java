@@ -48,7 +48,7 @@ public class LocalDeckContext {
                 INSERT INTO deck.model_definition (id, name) VALUES ('019b0c30-0000-7000-8000-000000000501', 'Qwen3-8B');
                 INSERT INTO deck.model_profile (id, name, model_definition_id, context_window, capabilities, upstream_model_name, engine, memory_bytes)
                 VALUES ('019b0c30-0001-7000-8000-000000000501', 'boards/qwen3-8b', '019b0c30-0000-7000-8000-000000000501',
-                        32768, '{}', 'qwen3-8b', 'LLAMA_CPP', %d);
+                        32768, '{}', 'qwen3-8b', 'LLAMA_CPP', %s);
                 INSERT INTO deck.profile_price (model_profile_id, valid_from, input_per_million, cached_input_per_million, output_per_million)
                 SELECT id, timestamptz '2026-01-01 00:00:00+00', 0, 0, 0 FROM deck.model_profile;
                 %s
@@ -64,7 +64,7 @@ public class LocalDeckContext {
     ) {
         return """
                 INSERT INTO deck.worker (id, name, address, key_ref, memory_bytes)
-                VALUES ('%s', '%s', '%s', '%s', %d);
+                VALUES ('%s', '%s', '%s', '%s', %s);
                 INSERT INTO deck.worker_engine (worker_id, engine, key_ref)
                 VALUES ('%s', 'LLAMA_CPP', '%s');
                 """.formatted(

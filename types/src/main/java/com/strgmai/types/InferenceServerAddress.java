@@ -33,7 +33,7 @@ public record InferenceServerAddress(String value) implements MicroType<String> 
     /** The address of {@code port} on {@code host}, bracketing an IPv6 address. */
     public static InferenceServerAddress of(final IpAddress host, final int port) {
         final var bracketedHost = host.isIpv6() ? "[" + host.value() + "]" : host.value();
-        return new InferenceServerAddress("%s:%s".formatted(bracketedHost, port));
+        return new InferenceServerAddress(bracketedHost + ":" + port);
     }
 
     @Override

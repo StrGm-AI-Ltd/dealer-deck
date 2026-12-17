@@ -4,6 +4,7 @@ import static com.strgmai.functional.Chats.AGENT_A;
 import static com.strgmai.functional.Chats.AGENT_A_KEY;
 import static com.strgmai.functional.DealerDeckStack.FAKE;
 import static com.strgmai.functional.DealerDeckStack.STREAM_MODEL;
+import static com.strgmai.functional.DealerDeckStack.STREAM_PROFILE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -17,8 +18,6 @@ import tools.jackson.databind.JsonNode;
  * SDKs raise, and the stream ends without {@code [DONE]}.
  */
 class MidStreamFailureTest extends FunctionalTest {
-    private static final String STREAM_PROFILE = "%s/%s".formatted(FAKE, STREAM_MODEL);
-
     @Test
     void aProviderStreamThatBreaksOffEndsWithDecksErrorEvent() throws Exception {
         final var error = errorAfterTwoEvents(STACK.providerProxy());

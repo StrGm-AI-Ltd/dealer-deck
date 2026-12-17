@@ -105,8 +105,7 @@ class DeckOpenAiIntegrationTest {
             final @Nullable String body,
             final String... headers
     ) throws IOException, InterruptedException {
-        final var uri = URI.create("http://localhost:%s%s".formatted(port, path));
-        final var request = HttpRequest.newBuilder(uri)
+        final var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body))
                 .header("Authorization", "Bearer " + DECK_KEY);
         if (body != null) {
@@ -224,16 +223,16 @@ class DeckOpenAiIntegrationTest {
         assertThat(limited.body()).isEqualTo(rateLimit);
         for (final var providerStatus : new int[] {401, 403}) {
             providerAnswers(aResponse().withStatus(providerStatus));
-            assertThat(chat().status()).as("provider %d", providerStatus).isEqualTo(401);
+            assertThat(chat().status()).as("provider %s", providerStatus).isEqualTo(401);
         }
         for (final var providerStatus : new int[] {400, 404, 422}) {
             providerAnswers(aResponse().withStatus(providerStatus));
-            assertThat(chat().status()).as("provider %d", providerStatus).isEqualTo(400);
+            assertThat(chat().status()).as("provider %s", providerStatus).isEqualTo(400);
         }
         for (final var providerStatus : new int[] {500, 599}) {
             providerAnswers(aResponse().withStatus(providerStatus));
             final var unavailable = chat();
-            assertThat(unavailable.status()).as("provider %d", providerStatus).isEqualTo(503);
+            assertThat(unavailable.status()).as("provider %s", providerStatus).isEqualTo(503);
             assertThat(unavailable.json().path("error").path("message").asString())
                     .isEqualTo("Provider nebius error " + providerStatus);
         }

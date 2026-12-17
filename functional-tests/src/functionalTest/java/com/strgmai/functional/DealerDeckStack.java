@@ -7,6 +7,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static java.util.Objects.requireNonNull;
+import static org.testcontainers.postgresql.PostgreSQLContainer.POSTGRESQL_PORT;
 
 import com.github.tomakehurst.wiremock.client.WireMock;
 import eu.rekawek.toxiproxy.Proxy;
@@ -109,6 +110,8 @@ final class DealerDeckStack {
     static final String FAKE = "fake";
     /** The provider's model without a lease limit (its deployment migration's profiles). */
     static final String STREAM_MODEL = "stream";
+    /** The streaming model's profile, as DEALER names it: the server's name, then the model's. */
+    static final String STREAM_PROFILE = FAKE + "/" + STREAM_MODEL;
     /** The provider's model with a budget of one lease, so a second session's request needs an eviction. */
     static final String SINGLE_LEASE_MODEL = "single";
     /** DEALER's timers, short so the tests are quick. */
@@ -188,8 +191,7 @@ final class DealerDeckStack {
 
     private static URI baseUri(final GenericContainer<?> container) {
         return URI.create(
-                "http://%s:%s"
-                        .formatted(container.getHost(), container.getMappedPort(APPLICATION_PORT))
+                "http://" + container.getHost() + ":" + container.getMappedPort(APPLICATION_PORT)
         );
     }
 
@@ -266,9 +268,7 @@ final class DealerDeckStack {
         withDatabase(deckOpenAi, "deck-openai-db")
                 .withEnv("DECK_DEPLOYMENTMIGRATIONS_LOCATIONS", "filesystem:" + DEPLOYMENT_MIGRATIONS);
         DEPLOYMENT_MIGRATION_FILES.forEach(migration -> deckOpenAi.withCopyFileToContainer(
-                MountableFile.forClasspathResource("deck-openai-deployment/" + migration),
-                "%s/%s".formatted(DEPLOYMENT_MIGRATIONS, migration)
-        ));
+                MountableFile.forClasspathResource("deck-openai-deployment/" + migration), DEPLOYMENT_MIGRATIONS + "/" + migration));
         final var deckLocal = application(
                 "deck-local",
                 List.of(
@@ -289,7 +289,7 @@ final class DealerDeckStack {
                 );
         LOCAL_DEPLOYMENT_MIGRATION_FILES.forEach(migration -> deckLocal.withCopyFileToContainer(
                 MountableFile.forClasspathResource("deck-local-deployment/" + migration),
-                "%s/%s".formatted(DEPLOYMENT_MIGRATIONS, migration)
+                DEPLOYMENT_MIGRATIONS + "/" + migration
         ));
         Startables.deepStart(deckStub, deckOpenAi, deckLocal).join();
         final var dealer = application("dealer", List.of(
@@ -312,11 +312,8 @@ final class DealerDeckStack {
                 .withEnv("DEALER_SERVERS_2_KEY", DECK_LOCAL_KEY)
                 .withEnv(
                         "DEALER_DB_URL",
-                        "jdbc:postgresql://%s:%s/%s".formatted(
-                                DATABASE_HOST,
-                                PostgreSQLContainer.POSTGRESQL_PORT,
-                                DATABASE
-                        )
+                        "jdbc:postgresql://" + DATABASE_HOST + ":" + POSTGRESQL_PORT
+                                + "/" + DATABASE
                 )
                 .withEnv("DEALER_DB_USERNAME", DATABASE)
                 .withEnv("DEALER_DB_PASSWORD", DATABASE_PASSWORD);
@@ -373,8 +370,7 @@ final class DealerDeckStack {
     ) {
         return deck.withEnv(
                 "DECK_DB_URL",
-                "jdbc:postgresql://%s:%s/%s"
-                        .formatted(databaseHost, PostgreSQLContainer.POSTGRESQL_PORT, DECK_DATABASE)
+                "jdbc:postgresql://" + databaseHost + ":" + POSTGRESQL_PORT + "/" + DECK_DATABASE
         )
                 .withEnv("DECK_DB_USERNAME", DECK_DATABASE)
                 .withEnv("DECK_DB_PASSWORD", DECK_DATABASE_PASSWORD);

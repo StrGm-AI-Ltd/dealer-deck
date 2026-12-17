@@ -206,8 +206,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 .sorted(comparing(FieldError::getField))
                 .toList();
         final var details = errors.stream()
-                .map(fieldError -> "%s %s"
-                        .formatted(fieldError.getField(), fieldError.getDefaultMessage()))
+                .map(fieldError -> fieldError.getField() + " " + fieldError.getDefaultMessage())
                 .collect(joining("; "));
         return invalidRequest(
                 status,

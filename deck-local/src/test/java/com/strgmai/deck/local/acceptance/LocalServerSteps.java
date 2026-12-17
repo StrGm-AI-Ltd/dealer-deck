@@ -376,8 +376,7 @@ public class LocalServerSteps {
             final @Nullable String body,
             final String... headers
     ) throws IOException, InterruptedException {
-        final var uri = URI.create("http://localhost:%s%s".formatted(port, path));
-        final var request = HttpRequest.newBuilder(uri)
+        final var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body))
                 .header("Authorization", "Bearer " + LocalDeckContext.DECK_KEY);
         if (body != null) {

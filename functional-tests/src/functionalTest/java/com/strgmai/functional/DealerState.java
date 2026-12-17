@@ -37,7 +37,7 @@ final class DealerState {
 
     /** The leases the OpenAI-compatible DECK holds for a session. */
     static long deckOpenAiLeasesOf(final String client, final String sessionId) {
-        final var sessionRef = "%s/%s".formatted(client, sessionId);
+        final var sessionRef = client + "/" + sessionId;
         return get(
                 DealerDeckStack.stack().deckOpenAi().resolve("/leases"),
                 DealerDeckStack.DECK_OPENAI_KEY

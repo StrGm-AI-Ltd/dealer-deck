@@ -145,8 +145,7 @@ public final class WorkerTestServer {
             final Map<String, String> headers,
             final @Nullable String body
     ) {
-        final var uri = URI.create("http://127.0.0.1:%s%s".formatted(port, path));
-        final var request = HttpRequest.newBuilder(uri)
+        final var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                 .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body, UTF_8));
         headers.forEach(request::header);
         try {

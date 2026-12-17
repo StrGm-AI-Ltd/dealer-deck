@@ -195,11 +195,11 @@ public final class ApiContract {
 
     private void assertValid(final String what, final ValidationReport report) {
         if (report.hasErrors()) {
-            final var errors = report.getMessages().stream()
+            final var errorLines = report.getMessages().stream()
                     .filter(message -> message.getLevel() == ValidationReport.Level.ERROR)
-                    .map(message -> "  - %s: %s".formatted(message.getKey(), message.getMessage()))
+                    .map(message -> "  - " + message.getKey() + ": " + message.getMessage())
                     .collect(joining("\n"));
-            throw new AssertionError("The %s breaks %s:\n%s".formatted(what, document, errors));
+            throw new AssertionError("The %s breaks %s:\n%s".formatted(what, document, errorLines));
         }
     }
 

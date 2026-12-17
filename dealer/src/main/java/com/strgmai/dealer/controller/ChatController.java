@@ -97,7 +97,8 @@ public class ChatController {
             throw new ApiException(
                     BAD_REQUEST,
                     "invalid_request_error",
-                    "X-Request-Priority must be between %s and %s".formatted(Priority.MIN, Priority.MAX),
+                    "X-Request-Priority must be between %s and %s"
+                            .formatted(Priority.MIN, Priority.MAX),
                     "X-Request-Priority",
                     exception
             );

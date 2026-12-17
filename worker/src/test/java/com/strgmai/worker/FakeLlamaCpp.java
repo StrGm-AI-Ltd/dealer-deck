@@ -82,7 +82,7 @@ public final class FakeLlamaCpp {
     /** What the fake server {@code name} on {@code port} was started with: its arguments, then its library path. */
     public static String arguments(final Path directory, final String name, final int port) {
         try {
-            return Files.readString(directory.resolve("%s-%s.args".formatted(name, port)));
+            return Files.readString(directory.resolve(name + "-" + port + ".args"));
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }

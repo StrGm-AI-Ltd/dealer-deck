@@ -92,12 +92,12 @@ class ChatServiceTest {
         )
                 .isInstanceOf(ModelNotFoundException.class)
                 .hasMessage(
-                        "No DECK profile serves \"nebius/Qwen3\" for client agent-b (external routing is off for this client)"
+                        "No model profile serves \"nebius/Qwen3\" for client agent-b (external routing is off for this client)"
                 );
         assertThatThrownBy(
                 () -> chatService.openChatStream(AGENT_A, new SessionId("s-1"), new ModelName("none"), Priority.DEFAULT_REQUEST, CHAT_REQUEST)
         )
-                .hasMessage("No DECK profile serves \"none\" for client agent-a");
+                .hasMessage("No model profile serves \"none\" for client agent-a");
         verify(scheduler, never()).placeRequest(any(), any(), any(), any());
     }
 }

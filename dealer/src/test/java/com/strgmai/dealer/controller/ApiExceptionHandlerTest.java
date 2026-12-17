@@ -98,7 +98,7 @@ class ApiExceptionHandlerTest {
         assertThat(rejected.getStatusCode()).isEqualTo(BAD_REQUEST);
         assertThat(errorBody(rejected).getError().getParam()).isEqualTo("X-Request-Priority");
         final var notFound = handler.handle(
-                new ModelNotFoundException("No DECK profile serves \"x\" for client agent-a")
+                new ModelNotFoundException("No model profile serves \"x\" for client agent-a")
         );
         assertThat(notFound.getStatusCode()).isEqualTo(NOT_FOUND);
         assertThat(errorBody(notFound).getError().getType()).isEqualTo("model_not_found");
