@@ -7,6 +7,7 @@ import static com.strgmai.deck.api.model.LeaseState.READY;
 import static com.strgmai.deck.api.model.Readiness.LOADED;
 import static com.strgmai.deck.api.model.Readiness.UNLOADED;
 import static com.strgmai.deck.local.service.InferenceServerChats.inferenceServerLabel;
+import static com.strgmai.deck.local.service.InstanceOperation.WAIT_FOR_START;
 import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STARTING;
@@ -348,9 +349,9 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                 instance.state(),
                 lastUsedBySession ? ", which its session used last" : ""
         );
-        if (!running && !instance.isBusy()) {
+        if (!running && !instance.hasOperationUnderWay()) {
             // found starting by reconciliation, with nothing waiting for it: wait for it now
-            instance.startWork();
+            instance.begin(WAIT_FOR_START);
             final var worker = capacity.mainWorkerOf(instance);
             Thread.ofVirtual()
                     .name("await-" + lease.id())
@@ -493,7 +494,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         synchronized (lock) {
             lease = instance.lease();
             capacity.remove(instance);
-            placement.victims().forEach(LiveModelInstance::finishWork);
+            placement.victims().forEach(LiveModelInstance::finishOperation);
             if (lease != null) {
                 final var nextPlacement = capacity.placementFor(
                         profile.id(),
@@ -722,7 +723,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
             if (lease != null) {
                 markReady(lease);
             }
-            instance.finishWork();
+            instance.finishOperation();
         }
         log.info(
                 "Instance {} of {} is running on worker {} at {}, after {} s of waiting",
@@ -892,7 +893,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
             } else {
                 capacity.remove(instance);
             }
-            victims.forEach(LiveModelInstance::finishWork);
+            victims.forEach(LiveModelInstance::finishOperation);
         }
         if (lease != null) {
             log.warn("Lease {} on {} failed with its instance", lease.id(), profile.id());
@@ -974,7 +975,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
             );
         }
         synchronized (lock) {
-            instance.finishWork();
+            instance.finishOperation();
         }
     }
 
@@ -1263,16 +1264,16 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         }
         readFreeMemory(worker);
         // under the lock, since other threads add, remove and finish instances as this runs; read after the worker answered:
-        // an instance it lists that a start has just recorded is busy by now
-        final Set<ModelInstanceId> busyIds;
+        // an instance it lists that a start has just recorded has that start under way by now
+        final Set<ModelInstanceId> idsWithOperationUnderWay;
         synchronized (lock) {
-            busyIds = capacity.busyIds();
+            idsWithOperationUnderWay = capacity.idsWithOperationUnderWay();
         }
         final Map<ModelInstanceId, ModelInstance> recordsOnWorker = records.stream()
                 .filter(record -> record.parts().stream().anyMatch(part -> part.workerId().equals(worker.id())))
                 .collect(toMap(ModelInstance::id, Function.identity()));
         inferenceServers.stream()
-                .filter(inferenceServer -> !busyIds.contains(inferenceServer.instanceId()))
+                .filter(inferenceServer -> !idsWithOperationUnderWay.contains(inferenceServer.instanceId()))
                 .forEach(inferenceServer -> settleOrLeaveForNextTime(
                         worker,
                         inferenceServer,
@@ -1282,7 +1283,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                 .map(InferenceServer::instanceId)
                 .collect(toSet());
         recordsOnWorker.values().stream()
-                .filter(record -> !listedIds.contains(record.id()) && !busyIds.contains(record.id()))
+                .filter(record -> !listedIds.contains(record.id()) && !idsWithOperationUnderWay.contains(record.id()))
                 .forEach(record -> recordGoneFrom(worker, record));
         return true;
     }

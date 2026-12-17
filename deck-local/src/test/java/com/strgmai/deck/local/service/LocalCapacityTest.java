@@ -2,6 +2,7 @@ package com.strgmai.deck.local.service;
 
 import static com.strgmai.deck.TestMemory.gib;
 import static com.strgmai.deck.api.model.LeaseState.LOADING;
+import static com.strgmai.deck.local.service.InstanceOperation.WAIT_FOR_START;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.deck.model.LifecycleState.DISABLED;
@@ -321,18 +322,18 @@ class LocalCapacityTest {
 
         final var reserved = capacity.reserve(placement, LARGE, gib(10), lease, NOW);
 
-        assertThat(reserved.isBusy()).isTrue();
+        assertThat(reserved.hasOperationUnderWay()).isTrue();
         assertThat(reserved.lease()).isSameAs(lease);
         assertThat(capacity.instanceLeasedBy(lease.id())).contains(reserved);
         assertThat(placement.victims()).allSatisfy(victim -> {
             assertThat(victim.state()).isEqualTo(STOPPING);
-            assertThat(victim.isBusy()).isTrue();
+            assertThat(victim.hasOperationUnderWay()).isTrue();
         });
         final var underWay = Stream.concat(placement.victims().stream(), Stream.of(reserved))
                 .map(LiveModelInstance::id)
                 .toList();
         // the new instance is among them from its reservation, before its plan is recorded (#420)
-        assertThat(capacity.busyIds()).containsExactlyInAnyOrderElementsOf(underWay);
+        assertThat(capacity.idsWithOperationUnderWay()).containsExactlyInAnyOrderElementsOf(underWay);
         // DECK chose its id, as PostgreSQL's uuidv7() would have
         assertThat(reserved.id().value().version()).isEqualTo(7);
     }
@@ -413,10 +414,10 @@ class LocalCapacityTest {
         final var starting = record(1, SMALL, EARLIER, null);
         refresh(List.of(board1()), List.of(starting));
         final var instance = capacity.modelInstances().getFirst();
-        instance.startWork();
+        instance.begin(WAIT_FOR_START);
         instance.setState(RUNNING);
         final var readAfter = capacity.lastChange();
-        instance.finishWork();
+        instance.finishOperation();
 
         capacity.refreshFrom(List.of(board1()), List.of(starting), readAfter);
 
@@ -445,7 +446,7 @@ class LocalCapacityTest {
         final var reserved = capacity.reserve(placement, LARGE, gib(10), lease(LARGE), NOW);
         // the make-room failed before it reached the victim
         capacity.remove(reserved);
-        placement.victims().getFirst().finishWork();
+        placement.victims().getFirst().finishOperation();
 
         refresh(List.of(board1()), List.of(victimRecord));
 

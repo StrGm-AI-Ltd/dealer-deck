@@ -1,5 +1,6 @@
 package com.strgmai.deck.local.service;
 
+import static com.strgmai.deck.local.service.InstanceOperation.STOP_TO_MAKE_ROOM;
 import static com.strgmai.deck.local.service.LiveModelInstance.fromRecord;
 import static com.strgmai.deck.local.service.LiveModelInstance.planned;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
@@ -97,7 +98,7 @@ final class LocalCapacity {
                 .collect(toMap(ModelInstance::id, Function.identity()));
         final List<LiveModelInstance> goneInstances = new ArrayList<>();
         modelInstances.stream()
-                .filter(instance -> !instance.isBusy())
+                .filter(instance -> !instance.hasOperationUnderWay())
                 .forEach(instance -> {
                     if (instance.changedSince(readAfter)) {
                         log.debug(
@@ -210,7 +211,9 @@ final class LocalCapacity {
     /** The instances on a disabled worker with nothing under way that can still serve, which reconciliation stops. */
     List<LiveModelInstance> onDisabledWorkers() {
         return modelInstances.stream()
-                .filter(instance -> !instance.isBusy() && instance.state().canServe() && !isOnActiveWorkers(instance))
+                .filter(instance -> !instance.hasOperationUnderWay()
+                        && instance.state().canServe()
+                        && !isOnActiveWorkers(instance))
                 .toList();
     }
 
@@ -399,7 +402,9 @@ final class LocalCapacity {
             final MemoryBytes neededMemory
     ) {
         final var leasedOnWorker = modelInstances.stream()
-                .filter(instance -> instance.lease() != null && !instance.isBusy() && instance.memoryOn(worker.id()) > 0)
+                .filter(instance -> instance.lease() != null
+                        && !instance.hasOperationUnderWay()
+                        && instance.memoryOn(worker.id()) > 0)
                 .sorted(comparingLong((LiveModelInstance instance) -> instance.memoryOn(worker.id())).reversed())
                 .toList();
         final List<LeaseId> leaseIds = new ArrayList<>();
@@ -419,8 +424,8 @@ final class LocalCapacity {
 
     /**
      * Reserves {@code placement} for a new instance of {@code profileId} for {@code lease}, which needs
-     * {@code neededMemory}, with an id chosen now: its victims are marked stopping, and every one is busy until its
-     * work is done.
+     * {@code neededMemory}, with an id chosen now: its victims are marked stopping, each with its stop under way, and the
+     * new instance has its start under way.
      */
     LiveModelInstance reserve(
             final ModelInstancePlacement placement,
@@ -431,7 +436,7 @@ final class LocalCapacity {
     ) {
         placement.victims().forEach(victim -> {
             victim.setState(STOPPING);
-            victim.startWork();
+            victim.begin(STOP_TO_MAKE_ROOM);
         });
         final var instance = planned(
                 changeCounter,
@@ -458,10 +463,10 @@ final class LocalCapacity {
                 .findFirst();
     }
 
-    /** The ids of the instances with a start or a stop under way, which reconciliation leaves alone. */
-    Set<ModelInstanceId> busyIds() {
+    /** The ids of the instances with an operation under way, which reconciliation leaves to it. */
+    Set<ModelInstanceId> idsWithOperationUnderWay() {
         return modelInstances.stream()
-                .filter(LiveModelInstance::isBusy)
+                .filter(LiveModelInstance::hasOperationUnderWay)
                 .map(LiveModelInstance::id)
                 .collect(toSet());
     }
