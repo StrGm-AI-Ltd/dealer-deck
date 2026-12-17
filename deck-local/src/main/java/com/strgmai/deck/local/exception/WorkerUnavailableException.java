@@ -12,7 +12,7 @@ public class WorkerUnavailableException extends RuntimeException {
             final WorkerName workerName,
             final String reason
     ) {
-        super("Worker " + workerName + " is unavailable: " + reason);
+        super("Worker %s is unavailable: %s".formatted(workerName, reason));
     }
 
     public WorkerUnavailableException(
@@ -20,6 +20,6 @@ public class WorkerUnavailableException extends RuntimeException {
             final String reason,
             final Throwable cause
     ) {
-        super("Worker " + workerName + " is unavailable: " + reason, cause);
+        super("Worker %s is unavailable: %s".formatted(workerName, reason), cause);
     }
 }

@@ -58,7 +58,8 @@ public record LocalProperties(
         endpoints.forEach((engine, template) -> {
             if (!template.contains(ADDRESS_PLACEHOLDER)) {
                 throw new IllegalArgumentException(
-                        "deck.local.inference-server-endpoints." + engine + " has no " + ADDRESS_PLACEHOLDER
+                        "deck.local.inference-server-endpoints.%s has no %s"
+                                .formatted(engine, ADDRESS_PLACEHOLDER)
                 );
             }
             // a template that can't become a URI fails now, rather than at the first chat

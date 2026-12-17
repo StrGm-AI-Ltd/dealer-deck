@@ -2,9 +2,9 @@ package com.strgmai.functional;
 
 import static com.strgmai.functional.Chats.AGENT_A;
 import static com.strgmai.functional.Chats.AGENT_A_KEY;
-import static com.strgmai.functional.DealerDeckStack.FAKE;
 import static com.strgmai.functional.DealerDeckStack.IDLE_TIMEOUT;
 import static com.strgmai.functional.DealerDeckStack.STREAM_MODEL;
+import static com.strgmai.functional.DealerDeckStack.STREAM_PROFILE;
 import static java.util.concurrent.TimeUnit.MINUTES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -20,7 +20,6 @@ import org.junit.jupiter.api.Test;
  * new one, unnoticed, when DECK no longer has it.
  */
 class LeasesTest extends FunctionalTest {
-    private static final String STREAM_PROFILE = FAKE + "/" + STREAM_MODEL;
     /** How often a retrying agent sends a request: well within the stack's idle timeout, so the session never idles. */
     private static final Duration AGENT_RETRY_INTERVAL = Duration.ofMillis(500);
 

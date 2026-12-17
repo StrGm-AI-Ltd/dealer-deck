@@ -92,7 +92,10 @@ public final class ApiContract {
         if (body != null) {
             request.withBody(body);
         }
-        assertValid("request " + method + " " + path, validator.validateRequest(request.build()));
+        assertValid(
+                "request %s %s".formatted(method, path),
+                validator.validateRequest(request.build())
+        );
     }
 
     /** Fails when the document doesn't allow the response to the request. */
@@ -107,8 +110,14 @@ public final class ApiContract {
             assertStream(method, path, status, body == null ? "" : body);
             return;
         }
-        assertValid("response " + status + " to " + method + " " + path,
-                validator.validateResponse(pathOnly(path), Method.valueOf(method), response(status, contentType, body)));
+        assertValid(
+                "response %s to %s %s".formatted(status, method, path),
+                validator.validateResponse(
+                        pathOnly(path),
+                        Method.valueOf(method),
+                        response(status, contentType, body)
+                )
+        );
     }
 
     /**
@@ -122,10 +131,15 @@ public final class ApiContract {
             final String stream
     ) {
         final var events = eventData(stream);
-        final var what = "stream of the response to " + method + " " + path;
+        final var what = "stream of the response to %s %s".formatted(method, path);
         if (events.isEmpty() || !(events.getLast().equals(DONE) || isError(events.getLast()))) {
             throw new AssertionError(
-                    "The " + what + " breaks " + document + ": it must end with [DONE] or an error event, but ends with " + (events.isEmpty() ? "nothing" : events.getLast())
+                    "The %s breaks %s: it must end with [DONE] or an error event, but ends with %s"
+                            .formatted(
+                                    what,
+                                    document,
+                                    events.isEmpty() ? "nothing" : events.getLast()
+                            )
             );
         }
         final var eventSchema = api.getPaths()
@@ -142,7 +156,7 @@ public final class ApiContract {
                 assertResponse(method, path, ERROR_EVENT_STATUS, JSON, eventData);
             } else if (!eventData.equals(DONE)) {
                 assertValid(
-                        "event " + eventData + " of the " + what,
+                        "event %s of the %s".formatted(eventData, what),
                         schemaValidator.validate(eventData, eventSchema, "response.body")
                 );
             }
@@ -181,12 +195,11 @@ public final class ApiContract {
 
     private void assertValid(final String what, final ValidationReport report) {
         if (report.hasErrors()) {
-            throw new AssertionError(
-                    "The " + what + " breaks " + document + ":\n" + report.getMessages().stream()
-                            .filter(message -> message.getLevel() == ValidationReport.Level.ERROR)
-                            .map(message -> "  - " + message.getKey() + ": " + message.getMessage())
-                            .collect(joining("\n"))
-            );
+            final var errorLines = report.getMessages().stream()
+                    .filter(message -> message.getLevel() == ValidationReport.Level.ERROR)
+                    .map(message -> "  - " + message.getKey() + ": " + message.getMessage())
+                    .collect(joining("\n"));
+            throw new AssertionError("The %s breaks %s:\n%s".formatted(what, document, errorLines));
         }
     }
 

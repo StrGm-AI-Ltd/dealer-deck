@@ -325,7 +325,8 @@ class DeckLocalIntegrationTest {
         return aResponse()
                 .withStatus(status)
                 .withHeader("Content-Type", "application/json")
-                .withBody("{\"error\": {\"message\": \"" + message + "\", \"type\": \"" + type + "\"}}");
+                .withBody("{\"error\": {\"message\": \"%s\", \"type\": \"%s\"}}"
+                        .formatted(message, type));
     }
 
     private static void answerWith(final ResponseDefinitionBuilder response) {

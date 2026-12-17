@@ -8,6 +8,6 @@ public class ModelInstanceStopFailedException extends RuntimeException {
             final ModelInstanceId instanceId,
             final String reason
     ) {
-        super("Instance " + instanceId + " didn't stop: " + reason);
+        super("Instance %s didn't stop: %s".formatted(instanceId, reason));
     }
 }

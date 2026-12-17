@@ -226,7 +226,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 : exception.getPropertyName();
         return invalidRequest(
                 status,
-                "Invalid value for " + parameterName + ": " + exception.getValue(),
+                "Invalid value for %s: %s".formatted(parameterName, exception.getValue()),
                 parameterName
         );
     }

@@ -2,9 +2,9 @@ package com.strgmai.functional;
 
 import static com.strgmai.functional.Chats.AGENT_A;
 import static com.strgmai.functional.Chats.AGENT_A_KEY;
-import static com.strgmai.functional.DealerDeckStack.FAKE;
 import static com.strgmai.functional.DealerDeckStack.PROVIDER_CREDENTIAL;
 import static com.strgmai.functional.DealerDeckStack.STREAM_MODEL;
+import static com.strgmai.functional.DealerDeckStack.STREAM_PROFILE;
 import static com.strgmai.functional.ProviderStubs.CACHED_TOKENS;
 import static com.strgmai.functional.ProviderStubs.CHAT_COMPLETIONS;
 import static com.strgmai.functional.ProviderStubs.COMPLETION_TOKENS;
@@ -24,8 +24,6 @@ import org.junit.jupiter.api.Test;
  * it asks for it ({@code stream_options.include_usage}).
  */
 class UsageTest extends FunctionalTest {
-    private static final String STREAM_PROFILE = FAKE + "/" + STREAM_MODEL;
-
     @Test
     void aClientThatAsksForUsageGetsTheProvidersUsage() throws Exception {
         ProviderStubs.streams(STREAM_MODEL, 3, Duration.ofMillis(300));

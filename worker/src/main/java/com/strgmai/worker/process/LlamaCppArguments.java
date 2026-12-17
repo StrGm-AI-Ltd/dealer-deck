@@ -90,7 +90,7 @@ public final class LlamaCppArguments {
                 .toList();
         if (!found.isEmpty()) {
             throw new IllegalArgumentException(
-                    "Model " + modelName + "'s arguments " + reason + ": " + found
+                    "Model %s's arguments %s: %s".formatted(modelName, reason, found)
             );
         }
     }

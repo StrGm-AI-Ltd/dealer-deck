@@ -92,7 +92,7 @@ public class FakeModelInstanceRepository implements ModelInstanceRepository {
     ) {
         if (!from.canMoveTo(to)) {
             throw new IllegalArgumentException(
-                    "A model instance can't move from " + from + " to " + to
+                    "A model instance can't move from %s to %s".formatted(from, to)
             );
         }
         if (to == RUNNING) {

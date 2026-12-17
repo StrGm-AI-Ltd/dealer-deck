@@ -66,7 +66,8 @@ class DashboardViewTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Instant EVICTED_AT = Instant.ofEpochSecond(1795545071);
     private static final Instant LATER_EVICTED_AT = EVICTED_AT.plusSeconds(90);
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss")
+    private static final DateTimeFormatter TIME = DateTimeFormatter
+            .ofPattern("HH:mm:ss", Locale.ROOT)
             .withZone(ZoneId.systemDefault());
     private static final SessionSnapshot LEASED_SESSION = new SessionSnapshot(
             new ClientName("agent-a"),
@@ -196,9 +197,9 @@ class DashboardViewTest {
 
     @BeforeEach
     void setUp() {
-        // the view formats numbers in the JVM's locale; the test pins one, so the decimal point is a point
+        // a German default writes a decimal comma: the view's numbers must not follow the JVM's locale (#445)
         defaultLocale = Locale.getDefault();
-        Locale.setDefault(Locale.ROOT);
+        Locale.setDefault(Locale.GERMANY);
         final var clientsByName = new LinkedHashMap<String, DeckClient>();
         clientsByName.put("stub", stubClient);
         clientsByName.put("nebius", nebiusClient);

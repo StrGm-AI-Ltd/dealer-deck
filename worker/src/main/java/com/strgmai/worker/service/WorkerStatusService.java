@@ -75,7 +75,9 @@ public class WorkerStatusService {
                     .map(line -> line.substring(MEMORY_AVAILABLE.length()).strip().split("\\s+")[0])
                     .mapToLong(kibibytes -> parseLong(kibibytes) * BYTES_PER_KIB)
                     .findFirst()
-                    .orElseThrow(() -> new IllegalStateException(memInfoFile + " has no " + MEMORY_AVAILABLE + " line"));
+                    .orElseThrow(() -> new IllegalStateException(
+                            "%s has no %s line".formatted(memInfoFile, MEMORY_AVAILABLE)
+                    ));
         } catch (IOException exception) {
             throw new UncheckedIOException(
                     "The system's available memory can't be read from " + memInfoFile,

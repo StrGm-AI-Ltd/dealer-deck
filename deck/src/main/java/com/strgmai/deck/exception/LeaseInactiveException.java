@@ -6,6 +6,6 @@ import com.strgmai.types.LeaseId;
 /** A chat request names a lease that was released or evicted. */
 public class LeaseInactiveException extends RuntimeException {
     public LeaseInactiveException(final LeaseId leaseId, final LeaseState state) {
-        super("Lease " + leaseId + " is " + state.getValue());
+        super("Lease %s is %s".formatted(leaseId, state.getValue()));
     }
 }

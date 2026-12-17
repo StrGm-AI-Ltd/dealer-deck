@@ -60,7 +60,8 @@ public final class OpenAiChatStream implements AutoCloseable {
             event = events.nextEvent();
         } catch (IdleTimeoutException exception) {
             throw new OpenAiStreamBrokeOffException(
-                    serverLabel + " sent nothing for " + exception.idleTimeout().toSeconds() + " s",
+                    "%s sent nothing for %s s"
+                            .formatted(serverLabel, exception.idleTimeout().toSeconds()),
                     exception
             );
         } catch (IOException exception) {

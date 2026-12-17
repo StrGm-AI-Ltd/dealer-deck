@@ -78,8 +78,8 @@ public class InferenceServerRegistry implements InferenceServerChats {
                     keyFile
             );
             throw new UpstreamConfigurationException(
-                    inferenceServerLabel(workerName) + " rejected DECK's key for instance "
-                            + instanceId,
+                    "%s rejected DECK's key for instance %s"
+                            .formatted(inferenceServerLabel(workerName), instanceId),
                     exception
             );
         }

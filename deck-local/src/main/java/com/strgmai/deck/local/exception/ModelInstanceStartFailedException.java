@@ -8,6 +8,6 @@ public class ModelInstanceStartFailedException extends RuntimeException {
             final ModelInstanceId instanceId,
             final String reason
     ) {
-        super("Instance " + instanceId + " didn't start: " + reason);
+        super("Instance %s didn't start: %s".formatted(instanceId, reason));
     }
 }

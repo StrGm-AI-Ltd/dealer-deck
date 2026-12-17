@@ -172,11 +172,11 @@ class InferenceServerRegistryTest {
         assertThatThrownBy(this::chat)
                 .isInstanceOf(UpstreamConfigurationException.class)
                 .hasMessage("Inference server on worker board-1 rejected DECK's key for instance " + INSTANCE_ID);
+        final var keyRefusalLine =
+                "Inference server %s of instance %s on worker board-1 rejected the key in %s"
+                        .formatted(address, INSTANCE_ID, keyFile);
         assertThat(output)
-                .contains(
-                        "Inference server " + address + " of instance " + INSTANCE_ID
-                                + " on worker board-1 rejected the key in " + keyFile
-                )
+                .contains(keyRefusalLine)
                 .doesNotContain(INFERENCE_KEY);
     }
 
@@ -218,7 +218,8 @@ class InferenceServerRegistryTest {
                 .isInstanceOf(UpstreamConfigurationException.class)
                 .hasMessage("The inference key for instance " + INSTANCE_ID + " can't be read");
         assertThat(output).contains(
-                "The inference key file " + keyFile + " for instance " + INSTANCE_ID + " on worker board-1 can't be read"
+                "The inference key file %s for instance %s on worker board-1 can't be read"
+                        .formatted(keyFile, INSTANCE_ID)
         );
         assertThat(INFERENCE_SERVER.getAllServeEvents()).isEmpty();
     }
@@ -231,7 +232,8 @@ class InferenceServerRegistryTest {
                 .isInstanceOf(UpstreamConfigurationException.class)
                 .hasMessage("The inference key for instance " + INSTANCE_ID + " is empty");
         assertThat(output).contains(
-                "The inference key file " + keyFile + " for instance " + INSTANCE_ID + " on worker board-1 is empty"
+                "The inference key file %s for instance %s on worker board-1 is empty"
+                        .formatted(keyFile, INSTANCE_ID)
         );
         assertThat(INFERENCE_SERVER.getAllServeEvents()).isEmpty();
     }

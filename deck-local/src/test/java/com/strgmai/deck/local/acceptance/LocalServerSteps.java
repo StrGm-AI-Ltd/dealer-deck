@@ -328,7 +328,7 @@ public class LocalServerSteps {
         return send(
                 "POST",
                 "/leases",
-                "{\"profileId\": \"" + profileName + "\", \"sessionRef\": \"" + sessionRef + "\"}"
+                "{\"profileId\": \"%s\", \"sessionRef\": \"%s\"}".formatted(profileName, sessionRef)
         );
     }
 

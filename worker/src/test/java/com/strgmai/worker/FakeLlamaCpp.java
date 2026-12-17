@@ -39,9 +39,10 @@ public final class FakeLlamaCpp {
                 os._exit(0)
             threading.Thread(target=end_with_parent, daemon=True).start()
             """;
-    private static final String LLAMA_SERVER = RECORD_ARGUMENTS + """
+    private static final String LLAMA_SERVER = """
+            %s\
             exec python3 -c '
-            """ + END_WITH_PARENT + """
+            %s\
             import http.server, sys
             class Health(http.server.BaseHTTPRequestHandler):
                 def do_GET(self):
@@ -52,10 +53,11 @@ public final class FakeLlamaCpp {
                     pass
             http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), Health).serve_forever()
             ' "$port" "$0"
-            """;
-    private static final String RPC_SERVER = RECORD_ARGUMENTS + """
+            """.formatted(RECORD_ARGUMENTS, END_WITH_PARENT);
+    private static final String RPC_SERVER = """
+            %s\
             exec python3 -c '
-            """ + END_WITH_PARENT + """
+            %s\
             import socket, sys
             listener = socket.socket()
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -65,7 +67,7 @@ public final class FakeLlamaCpp {
                 connection, _ = listener.accept()
                 connection.close()
             ' "$port" "$0"
-            """;
+            """.formatted(RECORD_ARGUMENTS, END_WITH_PARENT);
     /** Where the scan for free ports starts: above the ports the system hands out for its own connections. */
     private static final int FIRST_CANDIDATE_PORT = 20_000;
 

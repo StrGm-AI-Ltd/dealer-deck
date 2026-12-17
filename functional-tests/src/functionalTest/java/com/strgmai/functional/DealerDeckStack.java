@@ -7,6 +7,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static java.util.Objects.requireNonNull;
+import static org.testcontainers.postgresql.PostgreSQLContainer.POSTGRESQL_PORT;
 
 import com.github.tomakehurst.wiremock.client.WireMock;
 import eu.rekawek.toxiproxy.Proxy;
@@ -109,6 +110,8 @@ final class DealerDeckStack {
     static final String FAKE = "fake";
     /** The provider's model without a lease limit (its deployment migration's profiles). */
     static final String STREAM_MODEL = "stream";
+    /** The streaming model's profile, as DEALER names it: the server's name, then the model's. */
+    static final String STREAM_PROFILE = FAKE + "/" + STREAM_MODEL;
     /** The provider's model with a budget of one lease, so a second session's request needs an eviction. */
     static final String SINGLE_LEASE_MODEL = "single";
     /** DEALER's timers, short so the tests are quick. */
@@ -307,7 +310,11 @@ final class DealerDeckStack {
                 .withEnv("DEALER_SERVERS_2_URL", "http://deck-local:" + APPLICATION_PORT)
                 .withEnv("DEALER_SERVERS_2_EGRESS", "local")
                 .withEnv("DEALER_SERVERS_2_KEY", DECK_LOCAL_KEY)
-                .withEnv("DEALER_DB_URL", "jdbc:postgresql://" + DATABASE_HOST + ":" + PostgreSQLContainer.POSTGRESQL_PORT + "/" + DATABASE)
+                .withEnv(
+                        "DEALER_DB_URL",
+                        "jdbc:postgresql://" + DATABASE_HOST + ":" + POSTGRESQL_PORT
+                                + "/" + DATABASE
+                )
                 .withEnv("DEALER_DB_USERNAME", DATABASE)
                 .withEnv("DEALER_DB_PASSWORD", DATABASE_PASSWORD);
         dealer.start();
@@ -363,7 +370,7 @@ final class DealerDeckStack {
     ) {
         return deck.withEnv(
                 "DECK_DB_URL",
-                "jdbc:postgresql://" + databaseHost + ":" + PostgreSQLContainer.POSTGRESQL_PORT + "/" + DECK_DATABASE
+                "jdbc:postgresql://" + databaseHost + ":" + POSTGRESQL_PORT + "/" + DECK_DATABASE
         )
                 .withEnv("DECK_DB_USERNAME", DECK_DATABASE)
                 .withEnv("DECK_DB_PASSWORD", DECK_DATABASE_PASSWORD);

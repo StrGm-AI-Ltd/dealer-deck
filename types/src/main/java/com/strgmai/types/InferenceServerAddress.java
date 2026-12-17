@@ -24,7 +24,8 @@ public record InferenceServerAddress(String value) implements MicroType<String> 
         final var hostAndPort = HOST_AND_PORT.matcher(value);
         if (!hostAndPort.matches() || parseInt(hostAndPort.group(2)) == 0 || parseInt(hostAndPort.group(2)) > MAX_PORT) {
             throw new IllegalArgumentException(
-                    "An inference server's address must be a host and a port from 1 to " + MAX_PORT + ", not " + value
+                    "An inference server's address must be a host and a port from 1 to %s, not %s"
+                            .formatted(MAX_PORT, value)
             );
         }
     }

@@ -32,6 +32,7 @@ import java.time.Duration;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
@@ -40,7 +41,8 @@ import org.jspecify.annotations.Nullable;
 @PageTitle("DEALER + DECK")
 public class DashboardView extends VerticalLayout {
     private static final double MILLIS_PER_SECOND = 1000.0;
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss")
+    private static final DateTimeFormatter TIME = DateTimeFormatter
+            .ofPattern("HH:mm:ss", Locale.ROOT)
             .withZone(ZoneId.systemDefault());
 
     private final DealerClient dealerClient;
@@ -71,9 +73,7 @@ public class DashboardView extends VerticalLayout {
         sessions.addColumn(SessionSnapshot::client).setHeader("Client").setAutoWidth(true);
         sessions.addColumn(SessionSnapshot::sessionId).setHeader("Session").setAutoWidth(true);
         sessions.addColumn(SessionSnapshot::model).setHeader("Model").setAutoWidth(true);
-        sessions.addColumn(session -> session.deckServer() == null ? "-"
-                : session.deckServer() + (session.serverType() == null ? "" : " (" + session.serverType().getValue() + ")"))
-                .setHeader("DECK server").setAutoWidth(true);
+        sessions.addColumn(DashboardView::deckServerOf).setHeader("DECK server").setAutoWidth(true);
         sessions.addColumn(session -> session.profileId() == null ? "-" : session.profileId())
                 .setHeader("Profile")
                 .setAutoWidth(true);
@@ -84,12 +84,13 @@ public class DashboardView extends VerticalLayout {
         sessions.addColumn(session -> seconds(session.idle())).setHeader("Idle").setAutoWidth(true);
         sessions.addColumn(SessionSnapshot::requests).setHeader("Requests").setAutoWidth(true);
         sessions.addColumn(
-                session -> session.promptTokens() + " / " + session.cachedTokens() + " / " + session.completionTokens()
+                session -> session.promptTokens() + " / " + session.cachedTokens()
+                        + " / " + session.completionTokens()
         )
                 .setHeader("Tokens (prompt / cached / completion)")
                 .setAutoWidth(true);
         // TODO(#104): format money in its own currency, which the API doesn't carry yet; "$" is assumed
-        sessions.addColumn(session -> String.format("$%.6f", session.costUsd()))
+        sessions.addColumn(session -> String.format(Locale.ROOT, "$%.6f", session.costUsd()))
                 .setHeader("Cost")
                 .setAutoWidth(true);
         sessions.setAllRowsVisible(true);
@@ -113,7 +114,9 @@ public class DashboardView extends VerticalLayout {
                 .setHeader("Evicted")
                 .setAutoWidth(true);
         evictions.addColumn(
-                eviction -> eviction.profileId() == null ? eviction.deckServer().value() : eviction.deckServer() + "/" + eviction.profileId()
+                eviction -> eviction.profileId() == null
+                        ? eviction.deckServer().value()
+                        : eviction.deckServer() + "/" + eviction.profileId()
         )
                 .setHeader("From")
                 .setAutoWidth(true);
@@ -141,12 +144,13 @@ public class DashboardView extends VerticalLayout {
             final var profiles = new Grid<DeckProfileState>();
             profiles.addColumn(DeckProfileState::id).setHeader("Profile").setAutoWidth(true);
             profiles.addColumn(
-                    profile -> profile.readiness().getValue() + (profile.readiness() != UNLOADED || profile.loadingTime() == null ? "" : " (" + seconds(profile.loadingTime()) + " to load)")
+                    DashboardView::readinessOf
             )
                     .setHeader("Readiness")
                     .setAutoWidth(true);
             profiles.addColumn(
-                    profile -> profile.activeLeases() + " / " + (profile.maxLeases() == null ? "∞" : profile.maxLeases())
+                    profile -> profile.activeLeases() + " / "
+                            + (profile.maxLeases() == null ? "∞" : profile.maxLeases())
             )
                     .setHeader("Leases / budget")
                     .setAutoWidth(true);
@@ -245,9 +249,13 @@ public class DashboardView extends VerticalLayout {
             evictions.setItems(dealerSnapshot.evictions().reversed());
             clientGrid.setItems(dealerSnapshot.clients());
             dealerStatus.setText(
-                    "DEALER: " + dealerSnapshot.sessions().size() + " sessions, " + dealerSnapshot.queue().size() + " queued, " + dealerSnapshot.evictions().size() + " evictions · " + TIME.format(
-                            now()
-                    )
+                    "DEALER: %s sessions, %s queued, %s evictions · %s"
+                            .formatted(
+                                    dealerSnapshot.sessions().size(),
+                                    dealerSnapshot.queue().size(),
+                                    dealerSnapshot.evictions().size(),
+                                    TIME.format(now())
+                            )
             );
         } else {
             dealerStatus.setText("DEALER unreachable: " + refreshedMetrics.dealerError());
@@ -272,10 +280,15 @@ public class DashboardView extends VerticalLayout {
             );
             workerGrid.setItems(deck.workers());
             workerGrid.setVisible(!deck.workers().isEmpty());
-            statusLabel.setText(deck.implementation().getValue()
-                    + (deck.provider() == null ? "" : " · provider " + deck.provider())
-                    // TODO(#104): the spend's own currency, as for the session cost
-                    + String.format(" · spend $%.6f", deck.spendUsd()));
+            // TODO(#104): the spend's own currency, as for the session cost
+            final var spend = String.format(Locale.ROOT, "spend $%.6f", deck.spendUsd());
+            statusLabel.setText(deck.provider() == null
+                    ? "%s · %s".formatted(deck.implementation().getValue(), spend)
+                    : "%s · provider %s · %s".formatted(
+                            deck.implementation().getValue(),
+                            deck.provider(),
+                            spend
+                    ));
         });
     }
 
@@ -289,7 +302,29 @@ public class DashboardView extends VerticalLayout {
                 .collect(joining(", "));
     }
 
+    /** A session's DECK server, with its type if known, e.g. {@code boards (local)}; {@code -} if it has none. */
+    private static String deckServerOf(final SessionSnapshot session) {
+        if (session.deckServer() == null) {
+            return "-";
+        }
+        return session.serverType() == null
+                ? session.deckServer().toString()
+                : "%s (%s)".formatted(session.deckServer(), session.serverType().getValue());
+    }
+
+    /** A profile's readiness, with its loading time while it's unloaded, e.g. {@code unloaded (45.0 s to load)}. */
+    private static String readinessOf(final DeckProfileState profile) {
+        return profile.readiness() != UNLOADED || profile.loadingTime() == null
+                ? profile.readiness().getValue()
+                : "%s (%s to load)".formatted(
+                        profile.readiness().getValue(),
+                        seconds(profile.loadingTime())
+                );
+    }
+
     private static String seconds(final @Nullable Duration duration) {
-        return duration == null ? "-" : String.format("%.1f s", duration.toMillis() / MILLIS_PER_SECOND);
+        return duration == null
+                ? "-"
+                : String.format(Locale.ROOT, "%.1f s", duration.toMillis() / MILLIS_PER_SECOND);
     }
 }

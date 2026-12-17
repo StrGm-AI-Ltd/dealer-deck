@@ -117,7 +117,7 @@ public class OpenAiChatClient {
             final Throwable failure = requireNonNullElse(exception.getCause(), exception);
             final var connectionFailure = requireNonNullElse(failure.getMessage(), failure.getClass().getSimpleName());
             throw new OpenAiUnreachableException(
-                    serverLabel + " unreachable: " + connectionFailure,
+                    "%s unreachable: %s".formatted(serverLabel, connectionFailure),
                     isTimeout(failure),
                     exception
             );
@@ -132,7 +132,7 @@ public class OpenAiChatClient {
     /** The server's error response as an exception: what its status means, and its body and Retry-After, as it sent them. */
     private OpenAiErrorResponseException errorResponse(final ClientHttpResponse response) throws IOException {
         final var status = response.getStatusCode().value();
-        final var message = serverLabel + " error " + status;
+        final var message = "%s error %s".formatted(serverLabel, status);
         final String errorBody;
         try (var body = response.getBody()) {
             errorBody = new String(body.readAllBytes(), UTF_8);

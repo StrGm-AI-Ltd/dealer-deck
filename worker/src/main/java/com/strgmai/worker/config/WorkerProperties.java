@@ -93,7 +93,8 @@ public record WorkerProperties(
         public PortRange {
             if (first > last) {
                 throw new IllegalArgumentException(
-                        "A port range's first port (" + first + ") is after its last (" + last + ")"
+                        "A port range's first port (%s) is after its last (%s)"
+                                .formatted(first, last)
                 );
             }
         }

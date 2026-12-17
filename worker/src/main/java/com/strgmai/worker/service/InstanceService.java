@@ -163,8 +163,12 @@ public class InstanceService {
             }
             if (contextWindow > model.maxContextWindow()) {
                 throw new InvalidInstanceStartException(
-                        "Model " + request.model() + " takes at most " + model.maxContextWindow()
-                                + " tokens of context, not " + contextWindow,
+                        "Model %s takes at most %s tokens of context, not %s"
+                                .formatted(
+                                        request.model(),
+                                        model.maxContextWindow(),
+                                        contextWindow
+                                ),
                         "contextWindow"
                 );
             }
@@ -246,7 +250,9 @@ public class InstanceService {
         return IntStream.rangeClosed(ports.first(), ports.last())
                 .filter(port -> !usedPorts.contains(port))
                 .findFirst()
-                .orElseThrow(() -> new IllegalStateException("Every port from " + ports.first() + " to " + ports.last() + " is in use"));
+                .orElseThrow(() -> new IllegalStateException(
+                        "Every port from %s to %s is in use".formatted(ports.first(), ports.last())
+                ));
     }
 
     /** Once the process ends: a stopping instance is gone, and any other has failed. */

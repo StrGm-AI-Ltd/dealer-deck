@@ -1,8 +1,8 @@
 package com.strgmai.functional;
 
 import static com.strgmai.functional.Chats.AGENT_A_KEY;
-import static com.strgmai.functional.DealerDeckStack.FAKE;
 import static com.strgmai.functional.DealerDeckStack.STREAM_MODEL;
+import static com.strgmai.functional.DealerDeckStack.STREAM_PROFILE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
@@ -13,7 +13,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** A failure before the stream starts is an error response, with the documented status and error body. */
 class ErrorsTest extends FunctionalTest {
-    private static final String STREAM_PROFILE = FAKE + "/" + STREAM_MODEL;
     private static final JsonMapper JSON = JsonMapper.builder().build();
     /** When the provider's stream is broken: after its headers, before its first whole event, within a keep-alive interval. */
     private static final Duration BREAK_AFTER = Duration.ofMillis(300);

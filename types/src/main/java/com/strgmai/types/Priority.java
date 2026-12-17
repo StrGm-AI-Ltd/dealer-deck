@@ -20,7 +20,7 @@ public record Priority(Integer value) implements MicroType<Integer>, Comparable<
         requireNonNull(value, "value");
         if (value < MIN || value > MAX) {
             throw new IllegalArgumentException(
-                    "A priority must be between " + MIN + " and " + MAX + ", not " + value
+                    "A priority must be between %s and %s, not %s".formatted(MIN, MAX, value)
             );
         }
     }
