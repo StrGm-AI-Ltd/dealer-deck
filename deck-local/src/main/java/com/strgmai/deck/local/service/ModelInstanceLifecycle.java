@@ -13,6 +13,7 @@ import static java.util.Optional.empty;
 
 import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
+import com.strgmai.deck.local.model.ShortfallReason;
 import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
 import com.strgmai.deck.local.exception.ModelInstanceStartFailedException;
@@ -149,7 +150,7 @@ final class ModelInstanceLifecycle {
      * starts it, and waits for it to run. Returns why the worker can't take it, before anything is recorded or started
      * there, if it can't.
      */
-    private Optional<String> startInTurn(
+    private Optional<ShortfallReason> startInTurn(
             final LiveModelInstance instance,
             final ModelInstancePlacement placement,
             final ModelProfile profile
@@ -200,14 +201,16 @@ final class ModelInstanceLifecycle {
      * Why {@code worker} can't take {@code instance} now, by a fresh reading of its real free memory, crediting what
      * stopping {@code victims} will free; none if it can. A worker that gives no reading can't take it (D408, D411).
      */
-    private Optional<String> realMemoryShortfall(
+    private Optional<ShortfallReason> realMemoryShortfall(
             final Worker worker,
             final LiveModelInstance instance,
             final List<LiveModelInstance> victims
     ) {
         final var freeMemory = freeMemoryReadings.read(worker);
         if (freeMemory.isEmpty()) {
-            return Optional.of("worker " + worker.name() + " gave no reading of its free memory");
+            return Optional.of(new ShortfallReason(
+                    "worker " + worker.name() + " gave no reading of its free memory"
+            ));
         }
         final long neededMemory = instance.memoryOn(worker.id());
         final long memoryToFree = victims.stream()
@@ -216,11 +219,10 @@ final class ModelInstanceLifecycle {
         if (freeMemory.get().value() + memoryToFree >= neededMemory) {
             return empty();
         }
-        return Optional.of(
-                "worker " + worker.name() + " has " + freeMemory.get() + " bytes really free, and "
-                        + memoryToFree + " to free by stopping idle instances, "
-                        + "less than the " + neededMemory + " needed"
-        );
+        return Optional.of(new ShortfallReason(
+                "worker %s has %s bytes really free, and %s to free by stopping idle instances, less than the %s needed"
+                        .formatted(worker.name(), freeMemory.get(), memoryToFree, neededMemory)
+        ));
     }
 
     /**
@@ -234,7 +236,7 @@ final class ModelInstanceLifecycle {
             final ModelInstancePlacement placement,
             final ModelProfile profile,
             final Set<WorkerId> triedWorkers,
-            final String shortfall
+            final ShortfallReason shortfall
     ) {
         final var needs = requireNonNull(
                 profile.localNeeds(),
@@ -356,8 +358,8 @@ final class ModelInstanceLifecycle {
             if (now().isAfter(deadline)) {
                 throw new ModelInstanceStartFailedException(
                         instance.id(),
-                        "worker " + worker.name() + " didn't answer within "
-                                + localProperties.loadTimeout()
+                        "worker %s didn't answer within %s"
+                                .formatted(worker.name(), localProperties.loadTimeout())
                 );
             }
             return false;
@@ -435,8 +437,8 @@ final class ModelInstanceLifecycle {
         if (!awaitGone(worker, victim.id())) {
             throw new ModelInstanceStopFailedException(
                     victim.id(),
-                    "worker " + worker.name() + " didn't let it go within "
-                            + localProperties.stopTimeout()
+                    "worker %s didn't let it go within %s"
+                            .formatted(worker.name(), localProperties.stopTimeout())
             );
         }
         recordGone(victim);

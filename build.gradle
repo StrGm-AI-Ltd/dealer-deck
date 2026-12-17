@@ -69,6 +69,7 @@ configure(subprojects.findAll { it.name != 'api' }) {
             error('NullAway')
             error('EqualsIncompatibleType')
             error('CollectionIncompatibleType')
+            error('FormatString')
             option('NullAway:OnlyNullMarked', 'true')
             option('NullAway:JSpecifyMode', 'true')
             // tests check for null with AssertJ (assertThat(event).isNotNull()), which NullAway then trusts

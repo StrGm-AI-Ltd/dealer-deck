@@ -238,8 +238,8 @@ public final class LocalCapacity {
         synchronized (lock) {
             return worker(instance.mainWorkerId())
                     .orElseThrow(() -> new IllegalStateException(
-                            "Instance " + instance.id() + " is on worker " + instance.mainWorkerId()
-                                    + ", which DECK doesn't know"
+                            "Instance %s is on worker %s, which DECK doesn't know"
+                                    .formatted(instance.id(), instance.mainWorkerId())
                     ));
         }
     }

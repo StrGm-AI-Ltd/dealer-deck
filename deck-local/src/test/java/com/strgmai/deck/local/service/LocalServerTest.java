@@ -499,9 +499,8 @@ class LocalServerTest {
                 .asInstanceOf(InstanceOfAssertFactories.LIST)
                 .containsExactly(first.id());
         assertThat(output.getOut()).contains(
-                "Lease on " + OTHER_LARGE + " for " + SESSION_C + " refused: "
-                        + "no worker has room for " + 10 * GIB + " bytes with LLAMA_CPP; "
-                        + "the leases whose end would make room: [" + first.id() + "]"
+                "Lease on %s for %s refused: no worker has room for %s bytes with LLAMA_CPP; the leases whose end would make room: [%s]"
+                        .formatted(OTHER_LARGE, SESSION_C, 10 * GIB, first.id())
         );
     }
 
@@ -515,7 +514,8 @@ class LocalServerTest {
         assertThatThrownBy(() -> server.acquireLease(HUGE, SESSION_A))
                 .isInstanceOf(UnknownProfileException.class);
 
-        final var warning = "Profile " + HUGE + " isn't offered: it needs " + 20 * GIB + " bytes of memory with LLAMA_CPP";
+        final var warning = "Profile %s isn't offered: it needs %s bytes of memory with LLAMA_CPP"
+                .formatted(HUGE, 20 * GIB);
         assertThat(output.getOut()).contains("WARN").contains(warning);
         assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
         // until reconciliation has found the workers, none is hidden for its size
@@ -745,8 +745,8 @@ class LocalServerTest {
         final var instanceId = modelInstanceRepository.liveModelInstances().getFirst().id();
 
         await().atMost(WAIT).until(() -> output.getOut().contains(
-                "Instance " + instanceId + " on worker board-1 didn't stop within " + STOP_TIMEOUT
-                        + "; reconciliation will ask again"
+                "Instance %s on worker board-1 didn't stop within %s; reconciliation will ask again"
+                        .formatted(instanceId, STOP_TIMEOUT)
         ));
         assertThat(stateOf(instanceId)).isEqualTo(STOPPING);
 
@@ -794,8 +794,7 @@ class LocalServerTest {
         awaitReady(second.id());
         final var instanceId = modelInstanceRepository.liveModelInstances().getFirst().id();
         assertThat(output.getOut()).contains(
-                "Lease " + second.id() + " on " + SMALL
-                        + " uses instance " + instanceId + ", PLANNED"
+                "Lease %s on %s uses instance %s, PLANNED".formatted(second.id(), SMALL, instanceId)
         );
         assertThat(workers.startRequests()).hasSize(1);
     }

@@ -110,7 +110,8 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
         final var activeLeaseIds = leaseStore.activeLeaseIds(profile.id());
         if (concurrencyInUse(profile, activeLeaseIds.size())) {
             throw new LeaseConflictException(
-                    "The instance budget of " + profile.id() + " (" + profile.maxConcurrency() + ") is in use",
+                    "The instance budget of %s (%s) is in use"
+                            .formatted(profile.id(), profile.maxConcurrency()),
                     activeLeaseIds
             );
         }

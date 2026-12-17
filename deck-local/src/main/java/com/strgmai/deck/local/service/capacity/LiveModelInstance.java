@@ -232,7 +232,8 @@ public final class LiveModelInstance {
     void begin(final InstanceOperation newOperation) {
         if (operation != null) {
             throw new IllegalStateException(
-                    "Instance " + id + " can't begin " + newOperation + ": " + operation + " is under way"
+                    "Instance %s can't begin %s: %s is under way"
+                            .formatted(id, newOperation, operation)
             );
         }
         operation = newOperation;

@@ -230,7 +230,8 @@ final class Reconciler {
         // case null makes the compiler check that every state is handled: one the worker's API adds can't go unhandled
         switch (inferenceServer.state()) {
             case null -> throw new IllegalStateException(
-                    "Worker " + worker.name() + " gave no state for inference server " + instanceId
+                    "Worker %s gave no state for inference server %s"
+                            .formatted(worker.name(), instanceId)
             );
             case FAILED -> {
                 log.warn(

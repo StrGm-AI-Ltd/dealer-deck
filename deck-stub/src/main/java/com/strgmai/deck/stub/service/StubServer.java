@@ -198,7 +198,8 @@ public class StubServer extends AbstractDeckServer {
         final var simulation = SIMULATIONS.get(profileId);
         if (simulation == null) {
             throw new IllegalStateException(
-                    "The stub simulates the hardware of profiles " + SIMULATIONS.keySet() + " only, not of " + profileId
+                    "The stub simulates the hardware of profiles %s only, not of %s"
+                            .formatted(SIMULATIONS.keySet(), profileId)
             );
         }
         return simulation;
