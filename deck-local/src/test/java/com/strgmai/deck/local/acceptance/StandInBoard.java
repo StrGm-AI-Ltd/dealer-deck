@@ -13,9 +13,12 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static java.util.stream.Collectors.joining;
+import static java.util.stream.Collectors.toMap;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import java.net.URI;
+import java.util.Map;
 
 /**
  * A board as the LOCAL DECK server sees it, played by WireMock: its worker program, as worker.yaml says it answers,
@@ -82,6 +85,21 @@ final class StandInBoard {
                 .size();
     }
 
+    /**
+     * The starts DECK has asked the board's worker for, of {@code role} parts of {@code workersModelName}: each instance's
+     * id, with the start request's body.
+     */
+    Map<String, String> partStartRequests(
+            final String workersModelName,
+            final String role
+    ) {
+        return server.findAll(putRequestedFor(urlPathMatching(INSTANCES))
+                        .withRequestBody(matchingJsonPath("$.model", equalTo(workersModelName)))
+                        .withRequestBody(matchingJsonPath("$.role", equalTo(role))))
+                .stream()
+                .collect(toMap(StandInBoard::instanceIdIn, LoggedRequest::getBodyAsString));
+    }
+
     /** How many chats the board's inference server has answered with {@code inferenceKey} for {@code workersModelName}. */
     int chatsAnswered(
             final String inferenceKey,
@@ -104,10 +122,15 @@ final class StandInBoard {
      */
     void listsTheInstancesItRuns() {
         final var instances = server.findAll(putRequestedFor(urlPathMatching(INSTANCES))).stream()
-                .map(request -> request.getUrl().substring(request.getUrl().lastIndexOf('/') + 1))
+                .map(StandInBoard::instanceIdIn)
                 .map(this::running)
                 .collect(joining(", ", "{\"instances\": [", "]}"));
         server.stubFor(get(urlEqualTo("/instances")).willReturn(okJson(instances)));
+    }
+
+    /** The id of the instance a request to the board's worker is about, the last segment of its path. */
+    private static String instanceIdIn(final LoggedRequest request) {
+        return request.getUrl().substring(request.getUrl().lastIndexOf('/') + 1);
     }
 
     /** Instance {@code instanceId}, as the board's worker reports it once it runs. */

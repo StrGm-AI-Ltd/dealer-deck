@@ -54,7 +54,7 @@ import org.springframework.util.unit.DataSize;
 
 /**
  * The start of an instance split over several workers (D415, D416), through the capacity's grant and the lifecycle
- * directly: the server doesn't offer a profile that needs several workers until #171's last pull request.
+ * directly, so a test can hold or fail each step of it.
  */
 class SplitStartTest {
     private static final Duration WAIT = Duration.ofSeconds(10);

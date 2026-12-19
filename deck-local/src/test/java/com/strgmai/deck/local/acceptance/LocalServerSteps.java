@@ -179,6 +179,18 @@ public class LocalServerSteps {
         assertThat(instancesStartedOnBothBoards).isEqualTo(2);
     }
 
+    @Then("DECK starts the model's main part on {string}, which uses its helper part on {string}")
+    public void deckSplitsTheModel(
+            final String mainWorkerName,
+            final String helperWorkerName
+    ) {
+        final var mainBoard = StandInBoards.board(mainWorkerName);
+        final var helperBoard = StandInBoards.board(helperWorkerName);
+        await()
+                .atMost(WAIT)
+                .until(() -> !splitInstanceIds(mainBoard, helperBoard).isEmpty());
+    }
+
     @And("DECK starts nothing on {string}")
     public void deckStartsNothingOn(final String workerName) {
         assertThat(instancesStartedInTheScenario(workerName)).isZero();
@@ -346,6 +358,25 @@ public class LocalServerSteps {
             }
         }
         return null;
+    }
+
+    /**
+     * The instances whose main part DECK asked {@code mainBoard} to start, using a helper part at {@code helperBoard}'s
+     * address, which it asked {@code helperBoard} to start.
+     */
+    private static List<String> splitInstanceIds(
+            final StandInBoard mainBoard,
+            final StandInBoard helperBoard
+    ) {
+        final var helperInstanceIds = helperBoard.partStartRequests(WORKERS_MODEL_NAME, "helper").keySet();
+        return mainBoard.partStartRequests(WORKERS_MODEL_NAME, "main").entrySet().stream()
+                .filter(mainStart -> helperInstanceIds.contains(mainStart.getKey()))
+                .filter(mainStart -> JSON.readTree(mainStart.getValue()).path("helpers").valueStream()
+                        .map(helper -> helper.path("address").asString())
+                        .toList()
+                        .equals(List.of(helperBoard.inferenceServerAddress())))
+                .map(Map.Entry::getKey)
+                .toList();
     }
 
     private int instancesStartedInTheScenario(final String workerName) {

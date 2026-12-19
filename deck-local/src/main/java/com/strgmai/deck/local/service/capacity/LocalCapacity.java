@@ -51,8 +51,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * The LOCAL server's view of its workers and the instances on them, and where a new instance goes (the domain model's
- * "Choosing workers for a lease", without splits in v0.6: #171). It never reads the database or calls a worker, so a
- * decision and the reservation it makes happen together.
+ * "Choosing workers for a lease", splits included). It never reads the database or calls a worker, so a decision and the
+ * reservation it makes happen together.
  * <p>
  * The server's lock guards it, as it guards the leases, so a placement and the lease it's for are decided together. Each
  * of its methods takes that lock itself, and it's the only class that changes an instance, so nothing changes its state
@@ -231,32 +231,28 @@ public final class LocalCapacity {
 
     /**
      * Whether an instance of {@code profileId}, which needs {@code needs}, can be placed here: one worker that hasn't
-     * refused to start it could hold it. Until reconciliation has found the workers, any can.
+     * refused to start it could hold it, or a split over such workers could (D409). Until reconciliation has found the
+     * workers, any can.
      */
     public boolean canPlace(final ModelProfileId profileId, final LocalProfileNeeds needs) {
         synchronized (lock) {
-            return workers.isEmpty() || hasCandidateFor(profileId, needs);
+            final var workerChoice = workerChoice();
+            return workers.isEmpty()
+                    || workerChoice.hasCandidateFor(profileId, needs)
+                    || workerChoice.couldSplit(profileId, needs, splitOverhead);
         }
     }
 
-    /** Whether one worker could hold an instance needing {@code needs}, by its size alone; any could until they're found. */
-    public boolean fitsSomeWorker(final LocalProfileNeeds needs) {
+    /**
+     * Whether one worker, or a split over several, could ever hold an instance needing {@code needs}, by their size alone,
+     * whether or not they refused one; any could until the workers are found.
+     */
+    public boolean couldEverHold(final LocalProfileNeeds needs) {
         synchronized (lock) {
-            return workers.isEmpty() || fitsOneWorker(needs);
-        }
-    }
-
-    /** Whether some worker could hold an instance that needs {@code needs} on its own, whether or not it refused one. */
-    boolean fitsOneWorker(final LocalProfileNeeds needs) {
-        synchronized (lock) {
-            return workerChoice().fitsOneWorker(needs);
-        }
-    }
-
-    /** Whether some worker could hold an instance of {@code profileId}, which needs {@code needs}: it has a candidate. */
-    boolean hasCandidateFor(final ModelProfileId profileId, final LocalProfileNeeds needs) {
-        synchronized (lock) {
-            return workerChoice().hasCandidateFor(profileId, needs);
+            final var workerChoice = workerChoice();
+            return workers.isEmpty()
+                    || workerChoice.fitsOneWorker(needs)
+                    || workerChoice.fitsSplit(needs, splitOverhead);
         }
     }
 
@@ -495,8 +491,7 @@ public final class LocalCapacity {
 
     /**
      * A lease on a new instance split over several workers (D409), for a profile no one worker could ever hold, if
-     * {@link WorkerChoice#splitFor} finds workers with room for it. Such a profile isn't offered yet, so no lease reaches
-     * this until #171 offers it. Under the lock.
+     * {@link WorkerChoice#splitFor} finds workers with room for it. Under the lock.
      */
     private Optional<Grant> grantOnSplitInstance(
             final ModelProfile profile,
