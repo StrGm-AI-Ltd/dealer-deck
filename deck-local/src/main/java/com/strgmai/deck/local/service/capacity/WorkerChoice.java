@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.ToLongFunction;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -173,7 +174,6 @@ final class WorkerChoice {
      * (D412), then the most free memory. Where room must be made, idle instances are stopped, the one unused longest first.
      * A worker that hasn't given a reading of its real free memory gets nothing (D411).
      */
-    // TODO(#171): a model too big for one worker goes on as few workers as can hold it
     Optional<Choice> placementFor(
             final ModelProfileId profileId,
             final LocalProfileNeeds needs,
@@ -196,15 +196,16 @@ final class WorkerChoice {
 
     /**
      * How an instance of {@code profileId}, which needs {@code needs} and fits on no one worker, is split over several
-     * (D409): over the fewest workers whose free memory covers its memory plus {@code overheadPerExtraWorker} for each
-     * worker past the first, which are those with the most free memory. Each part's memory is in proportion to its
-     * worker's free memory, and its share of the layers in proportion to its memory; the MAIN part goes on the worker
-     * with the most free memory, first in the list. Only active workers that run its engine, haven't refused it, have a
-     * reading (D411) and aren't in {@code excludedWorkers} take a part; one with no more free memory than the overhead
-     * can't help, since it would add more to the split than it holds. None if no workers can hold it together.
+     * (D409), and the idle instances to stop first, if room must be made. A split over workers with room comes before one
+     * where room must be made, as on one worker: first over the fewest workers whose free memory covers its memory plus
+     * {@code overheadPerExtraWorker} for each worker past the first, which are those with the most free memory; if none,
+     * over the fewest whose free memory and idle instances together cover it. Each part's memory is in proportion to its
+     * worker's memory counted so (free, or free and idle), and its share of the layers in proportion to its memory; the
+     * MAIN part goes on the worker with the most, first in the list. Only active workers that run its engine, haven't
+     * refused it, have a reading (D411) and aren't in {@code excludedWorkers} take a part; one with no more memory than
+     * the overhead can't help, since it would add more to the split than it holds. None if no workers can hold it.
      */
-    // TODO(#171): making room for a split, by stopping idle instances on its workers
-    Optional<List<ModelInstancePart>> splitFor(
+    Optional<SplitChoice> splitFor(
             final ModelProfileId profileId,
             final LocalProfileNeeds needs,
             final MemoryBytes overheadPerExtraWorker,
@@ -214,20 +215,47 @@ final class WorkerChoice {
                 .filter(worker -> worker.runs(needs.engine())
                         && !refusedProfilesOf(worker).contains(profileId)
                         && hasReading(worker)
-                        && !excludedWorkers.contains(worker.id())
-                        && freeMemoryOn(worker) > overheadPerExtraWorker.value())
-                .sorted(comparingLong(this::freeMemoryOn)
+                        && !excludedWorkers.contains(worker.id()))
+                .toList();
+        return splitOver(candidates, needs, overheadPerExtraWorker, this::freeMemoryOn)
+                .map(parts -> new SplitChoice(parts, List.of()))
+                .or(() -> splitOver(candidates, needs, overheadPerExtraWorker, this::roomOn)
+                        .map(parts -> new SplitChoice(parts, victimsFor(parts))));
+    }
+
+    /** A split chosen for a new instance: its parts, MAIN first, and the idle instances to stop first, each once. */
+    record SplitChoice(List<ModelInstancePart> parts, List<ModelInstanceId> victimIds) {
+        SplitChoice {
+            parts = List.copyOf(parts);
+            victimIds = List.copyOf(victimIds);
+        }
+    }
+
+    /**
+     * The parts of a split over the fewest of {@code candidates} whose memory, as {@code memoryOf} counts it, covers the
+     * model's memory plus the overhead for each worker past the first; none if all of them together don't.
+     */
+    private Optional<List<ModelInstancePart>> splitOver(
+            final List<Worker> candidates,
+            final LocalProfileNeeds needs,
+            final MemoryBytes overheadPerExtraWorker,
+            final ToLongFunction<Worker> memoryOf
+    ) {
+        final var mostMemoryFirst = candidates.stream()
+                .filter(worker -> memoryOf.applyAsLong(worker) > overheadPerExtraWorker.value())
+                .sorted(comparingLong(memoryOf)
                         .reversed()
                         .thenComparing(worker -> worker.id().value()))
                 .toList();
-        return IntStream.rangeClosed(MIN_SPLIT_WORKERS, candidates.size())
-                .mapToObj(workerCount -> candidates.subList(0, workerCount))
-                .filter(splitWorkers -> totalFreeMemoryOn(splitWorkers)
+        return IntStream.rangeClosed(MIN_SPLIT_WORKERS, mostMemoryFirst.size())
+                .mapToObj(workerCount -> mostMemoryFirst.subList(0, workerCount))
+                .filter(splitWorkers -> totalMemoryOn(splitWorkers, memoryOf)
                         >= splitMemory(needs, overheadPerExtraWorker, splitWorkers.size()))
                 .findFirst()
                 .map(splitWorkers -> splitParts(
                         splitWorkers,
-                        splitMemory(needs, overheadPerExtraWorker, splitWorkers.size())
+                        splitMemory(needs, overheadPerExtraWorker, splitWorkers.size()),
+                        memoryOf
                 ));
     }
 
@@ -240,25 +268,31 @@ final class WorkerChoice {
         return needs.memoryBytes().value() + overheadPerExtraWorker.value() * (workerCount - 1);
     }
 
-    private long totalFreeMemoryOn(final List<Worker> splitWorkers) {
+    private static long totalMemoryOn(final List<Worker> splitWorkers, final ToLongFunction<Worker> memoryOf) {
         return splitWorkers.stream()
-                .mapToLong(this::freeMemoryOn)
+                .mapToLong(memoryOf)
                 .sum();
     }
 
+    /** {@code worker}'s free memory, and what stopping its idle instances would free: the most a part there can have. */
+    private long roomOn(final Worker worker) {
+        return freeMemoryOn(worker) + idleMemoryOn(worker);
+    }
+
     /**
-     * The parts of a split of {@code splitMemory} over {@code splitWorkers}, the one with the most free memory first: a
-     * HELPER on each worker after the first, with memory in proportion to its free memory, and the MAIN part on the first
-     * with the rest, so the parts' memory adds up to {@code splitMemory} and their shares to 1.
+     * The parts of a split of {@code splitMemory} over {@code splitWorkers}, the one with the most memory first: a HELPER
+     * on each worker after the first, with memory in proportion to its memory as {@code memoryOf} counts it, and the MAIN
+     * part on the first with the rest, so the parts' memory adds up to {@code splitMemory} and their shares to 1.
      */
     private List<ModelInstancePart> splitParts(
             final List<Worker> splitWorkers,
-            final long splitMemory
+            final long splitMemory,
+            final ToLongFunction<Worker> memoryOf
     ) {
-        final long freeMemory = totalFreeMemoryOn(splitWorkers);
+        final long totalMemory = totalMemoryOn(splitWorkers, memoryOf);
         final var helpers = splitWorkers.subList(1, splitWorkers.size()).stream()
                 .map(worker -> {
-                    final long helperMemory = inProportion(splitMemory, freeMemoryOn(worker), freeMemory);
+                    final long helperMemory = inProportion(splitMemory, memoryOf.applyAsLong(worker), totalMemory);
                     return new ModelInstancePart(
                             worker.id(),
                             HELPER,
@@ -278,6 +312,23 @@ final class WorkerChoice {
                         .sum())
         );
         return Stream.concat(Stream.of(main), helpers.stream())
+                .toList();
+    }
+
+    /**
+     * The idle instances to stop so each of {@code parts} has its memory free on its worker, MAIN's worker first, the one
+     * unused longest first on each. An instance stopped for one part frees its memory on every worker it's on, so it
+     * counts on each of them, and is named once. Each part fits its worker's free and idle memory, so there's always enough.
+     */
+    private List<ModelInstanceId> victimsFor(final List<ModelInstancePart> parts) {
+        final List<InstanceFacts> victims = new ArrayList<>();
+        parts.forEach(part -> victims.addAll(idleToStopOn(
+                worker(part.workerId()).orElseThrow(),
+                part.memoryBytes(),
+                victims
+        ).orElseThrow()));
+        return victims.stream()
+                .map(InstanceFacts::id)
                 .toList();
     }
 
@@ -320,21 +371,40 @@ final class WorkerChoice {
             final Worker worker,
             final MemoryBytes neededMemory
     ) {
+        return idleToStopOn(worker, neededMemory, List.of())
+                .map(victims -> victims.stream()
+                        .map(InstanceFacts::id)
+                        .toList());
+    }
+
+    /**
+     * The idle instances on {@code worker}, other than {@code stopping}, to stop, the one unused longest first, for it to
+     * have {@code neededMemory} free, counting what {@code stopping} frees there; none if all of them wouldn't be enough.
+     */
+    private Optional<List<InstanceFacts>> idleToStopOn(
+            final Worker worker,
+            final MemoryBytes neededMemory,
+            final List<InstanceFacts> stopping
+    ) {
         final var idleOnWorker = instances.stream()
-                .filter(instance -> instance.idle() && instance.memoryOn(worker.id()) > 0)
+                .filter(instance -> instance.idle()
+                        && instance.memoryOn(worker.id()) > 0
+                        && !stopping.contains(instance))
                 .sorted(comparing(InstanceFacts::lastUsedAt))
                 .toList();
-        final List<ModelInstanceId> victimIds = new ArrayList<>();
-        long freeMemory = freeMemoryOn(worker);
+        final List<InstanceFacts> victims = new ArrayList<>();
+        long freeMemory = freeMemoryOn(worker) + stopping.stream()
+                .mapToLong(instance -> instance.memoryOn(worker.id()))
+                .sum();
         for (final var idleInstance : idleOnWorker) {
             if (freeMemory >= neededMemory.value()) {
                 break;
             }
-            victimIds.add(idleInstance.id());
+            victims.add(idleInstance);
             freeMemory += idleInstance.memoryOn(worker.id());
         }
         return freeMemory >= neededMemory.value()
-                ? Optional.of(List.copyOf(victimIds))
+                ? Optional.of(List.copyOf(victims))
                 : empty();
     }
 

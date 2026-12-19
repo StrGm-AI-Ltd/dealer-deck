@@ -359,18 +359,7 @@ public final class LocalCapacity {
             final Instant now
     ) {
         synchronized (lock) {
-            placement.victims().stream()
-                    .filter(victim -> !victim.isIdle())
-                    .findFirst()
-                    .ifPresent(busyVictim -> {
-                        throw new IllegalStateException(
-                                "Instance %s can't be stopped to make room: it isn't idle".formatted(busyVictim.id())
-                        );
-                    });
-            placement.victims().forEach(victim -> {
-                victim.setState(STOPPING);
-                victim.begin(STOP_TO_MAKE_ROOM);
-            });
+            beginStopsToMakeRoom(placement.victims());
             final var instance = planned(
                     changeCounter,
                     new ModelInstanceId(uuidV7(now)),
@@ -384,28 +373,51 @@ public final class LocalCapacity {
         }
     }
 
+    /** Marks {@code victims} stopping, each with its stop to make room under way; each must be idle. Under the lock. */
+    private void beginStopsToMakeRoom(final List<LiveModelInstance> victims) {
+        victims.stream()
+                .filter(victim -> !victim.isIdle())
+                .findFirst()
+                .ifPresent(busyVictim -> {
+                    throw new IllegalStateException(
+                            "Instance %s can't be stopped to make room: it isn't idle".formatted(busyVictim.id())
+                    );
+                });
+        victims.forEach(victim -> {
+            victim.setState(STOPPING);
+            victim.begin(STOP_TO_MAKE_ROOM);
+        });
+    }
+
     /**
-     * Reserves {@code parts}, a split over several workers, for a new instance of {@code profileId} for {@code lease},
-     * with an id chosen now; the new instance has its start under way.
+     * Reserves {@code split} for a new instance of {@code profileId} for {@code lease}, with an id chosen now: its victims,
+     * returned, are marked stopping, each with its stop under way, and the new instance has its start under way. Under the
+     * lock.
      */
-    // TODO(#171): the idle instances a split stops to make room, as reserve stops them for one worker
-    private LiveModelInstance reserveSplitInstance(
-            final List<ModelInstancePart> parts,
+    private SplitReservation reserveSplitInstance(
+            final WorkerChoice.SplitChoice split,
             final ModelProfileId profileId,
             final LeaseRecord lease,
             final Instant now
     ) {
+        final var victims = split.victimIds().stream()
+                .map(this::instance)
+                .toList();
+        beginStopsToMakeRoom(victims);
         final var instance = planned(
                 changeCounter,
                 new ModelInstanceId(uuidV7(now)),
                 profileId,
-                parts,
+                split.parts(),
                 lease,
                 now
         );
         modelInstances.add(instance);
-        return instance;
+        return new SplitReservation(instance, victims);
     }
+
+    /** A split instance reserved, and the idle instances to stop first to make room for it. */
+    private record SplitReservation(LiveModelInstance instance, List<LiveModelInstance> victims) {}
 
     /** Takes {@code instance} out of the view, once nothing of it is left on its workers. */
     public void remove(final LiveModelInstance instance) {
@@ -497,13 +509,11 @@ public final class LocalCapacity {
             return empty();
         }
         return workerChoice.splitFor(profile.id(), needs, splitOverhead, Set.of())
-                .map(parts -> {
+                .map(split -> {
                     // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
                     final var lease = leaseStore.register(profile, sessionRef, LOADING);
-                    return new OnNewSplitInstance(
-                            lease,
-                            reserveSplitInstance(parts, profile.id(), lease, now)
-                    );
+                    final var reservation = reserveSplitInstance(split, profile.id(), lease, now);
+                    return new OnNewSplitInstance(lease, reservation.instance(), reservation.victims());
                 });
     }
 
@@ -559,8 +569,19 @@ public final class LocalCapacity {
             ModelInstancePlacement placement
     ) implements Grant {}
 
-    /** A lease on a new instance split over several workers, reserved by its parts, whose start is under way. */
-    public record OnNewSplitInstance(LeaseRecord lease, LiveModelInstance instance) implements Grant {}
+    /**
+     * A lease on a new instance split over several workers, reserved by its parts, whose start is under way, and the idle
+     * instances, marked stopping, to stop first to make room for it.
+     */
+    public record OnNewSplitInstance(
+            LeaseRecord lease,
+            LiveModelInstance instance,
+            List<LiveModelInstance> victims
+    ) implements Grant {
+        public OnNewSplitInstance {
+            victims = List.copyOf(victims);
+        }
+    }
 
     /** No worker has room: the leases whose end would make room, the fewest on one worker. */
     public record Refused(List<LeaseId> blockers) implements Grant {}
@@ -722,14 +743,59 @@ public final class LocalCapacity {
         }
     }
 
+    /**
+     * A split's worker couldn't take its part of {@code instance}, before anything was recorded or started: the instance
+     * leaves the view, and its victims not yet stopped are left as reconciliation finds them. Its lease, if it still has
+     * one, gets a new split instance of {@code profileId}, which needs {@code needs}, reserved at {@code now} on workers
+     * other than {@code excludedWorkers} (D411); or fails, if no split is left.
+     */
+    public SplitRelocation relocateSplit(
+            final LiveModelInstance instance,
+            final List<LiveModelInstance> victims,
+            final ModelProfileId profileId,
+            final LocalProfileNeeds needs,
+            final Set<WorkerId> excludedWorkers,
+            final Instant now
+    ) {
+        synchronized (lock) {
+            final var lease = instance.lease();
+            remove(instance);
+            victims.forEach(victim -> victim.finishOperation(STOP_FOR_ROOM));
+            if (lease == null) {
+                return new LeaseEnded();
+            }
+            final var splitElsewhere = workerChoice().splitFor(profileId, needs, splitOverhead, excludedWorkers);
+            if (splitElsewhere.isEmpty()) {
+                leaseStore.fail(lease);
+                return new LeaseFailed(lease);
+            }
+            final var reservation = reserveSplitInstance(splitElsewhere.get(), profileId, lease, now);
+            return new SplitMoved(lease, reservation.instance(), reservation.victims());
+        }
+    }
+
     /** Where a lease goes once the worker first chosen couldn't take its instance. */
     public sealed interface Relocation permits LeaseEnded, LeaseFailed, LeaseMoved {}
 
+    /** Where a split's lease goes once one of the workers first chosen couldn't take its part. */
+    public sealed interface SplitRelocation permits LeaseEnded, LeaseFailed, SplitMoved {}
+
     /** The lease had already ended: nothing to place. */
-    public record LeaseEnded() implements Relocation {}
+    public record LeaseEnded() implements Relocation, SplitRelocation {}
 
     /** No worker is left with room: the lease failed. */
-    public record LeaseFailed(LeaseRecord lease) implements Relocation {}
+    public record LeaseFailed(LeaseRecord lease) implements Relocation, SplitRelocation {}
+
+    /** The split's lease has a new split instance, whose start is under way, and the idle instances to stop for it. */
+    public record SplitMoved(
+            LeaseRecord lease,
+            LiveModelInstance nextInstance,
+            List<LiveModelInstance> victims
+    ) implements SplitRelocation {
+        public SplitMoved {
+            victims = List.copyOf(victims);
+        }
+    }
 
     /** The lease has a new instance, reserved at {@code nextPlacement}, whose start is under way. */
     public record LeaseMoved(

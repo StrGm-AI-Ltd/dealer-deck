@@ -196,7 +196,8 @@ class WorkerChoiceTest {
                         gib(1),
                         Set.of(excluded.id())
                 )
-                .orElseThrow();
+                .orElseThrow()
+                .parts();
 
         assertThat(parts)
                 .extracting(ModelInstancePart::workerId)
@@ -247,9 +248,82 @@ class WorkerChoiceTest {
                 .containsExactly(tuple(board(2).id(), MAIN), tuple(board(1).id(), HELPER));
     }
 
+    /** Boards with free memory enough for a split stop nothing, though each runs an idle instance it could stop. */
+    @Test
+    void aSplitOverFreeMemoryStopsNothing() {
+        final var choice = choiceWith(
+                Map.of(board(1), gib(12), board(2), gib(13)),
+                List.of(idle(1, EARLIER, part(1, gib(4))), idle(2, EARLIER, part(2, gib(4))))
+        );
+
+        assertThat(splitChoiceOf(choice, gib(20)).victimIds()).isEmpty();
+    }
+
+    /**
+     * Boards with 8 GiB free each can't hold a 20 GiB split, but can once idle instances stop: on board 1 the older of two
+     * 3 GiB instances is enough, and the newer one stays; on board 2 its 6 GiB instance goes.
+     */
+    @Test
+    void aSplitThatMustMakeRoomStopsTheOldestIdleInstancesItNeedsOnEachBoard() {
+        final var older = idle(1, EARLIER, part(1, gib(3)));
+        final var newer = idle(2, LATER, part(1, gib(3)));
+        final var onBoard2 = idle(3, EARLIER, part(2, gib(6)));
+        final var choice = choiceWith(Map.of(board(1), gib(8), board(2), gib(8)), List.of(older, newer, onBoard2));
+
+        assertThat(splitChoiceOf(choice, gib(20)).victimIds()).containsExactly(older.id(), onBoard2.id());
+    }
+
+    /** An idle split instance on both boards, stopped for the first part, frees memory on both: it's named once. */
+    @Test
+    void anIdleSplitInstanceStoppedForOnePartCountsOnEveryBoard() {
+        final var idleSplit = idle(1, EARLIER, part(1, gib(6)), part(2, gib(6)));
+        final var choice = choiceWith(Map.of(board(1), gib(8), board(2), gib(8)), List.of(idleSplit));
+
+        assertThat(splitChoiceOf(choice, gib(20)).victimIds()).containsExactly(idleSplit.id());
+    }
+
+    /** A snapshot of {@code freeMemory}'s boards, each with that much free by its last reading, and {@code instances}. */
+    private static WorkerChoice choiceWith(
+            final Map<Worker, MemoryBytes> freeMemory,
+            final List<InstanceFacts> instances
+    ) {
+        return new WorkerChoice(List.copyOf(freeMemory.keySet()), instances, readingsOf(freeMemory), Map.of());
+    }
+
+    /** The split, with its victims, of the large profile needing {@code memory}, with 1 GiB of overhead per extra board. */
+    private static WorkerChoice.SplitChoice splitChoiceOf(final WorkerChoice choice, final MemoryBytes memory) {
+        return choice.splitFor(LARGE, new LocalProfileNeeds(LLAMA_CPP, memory), gib(1), Set.of()).orElseThrow();
+    }
+
+    /** {@code memory} on board {@code number}, as the first part listed, MAIN, or a HELPER after it. */
+    private static ModelInstancePart part(final int number, final MemoryBytes memory) {
+        return new ModelInstancePart(board(number).id(), number == 1 ? MAIN : HELPER, memory, Share.WHOLE);
+    }
+
+    /** A running instance of the small profile with no lease, last used then, with {@code parts}. */
+    private static InstanceFacts idle(
+            final int number,
+            final Instant lastUsedAt,
+            final ModelInstancePart... parts
+    ) {
+        return new InstanceFacts(
+                new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d1" + number)),
+                SMALL,
+                List.of(parts),
+                RUNNING,
+                true,
+                true,
+                false,
+                null,
+                lastUsedAt,
+                null
+        );
+    }
+
     /** A split of the large profile, which needs {@code memory}, with 1 GiB of overhead for each extra board. */
     private static Optional<List<ModelInstancePart>> splitOf(final WorkerChoice choice, final MemoryBytes memory) {
-        return choice.splitFor(LARGE, new LocalProfileNeeds(LLAMA_CPP, memory), gib(1), Set.of());
+        return choice.splitFor(LARGE, new LocalProfileNeeds(LLAMA_CPP, memory), gib(1), Set.of())
+                .map(WorkerChoice.SplitChoice::parts);
     }
 
     /** A snapshot of {@code freeMemory}'s boards, each with that much free by its last reading, and nothing on them. */

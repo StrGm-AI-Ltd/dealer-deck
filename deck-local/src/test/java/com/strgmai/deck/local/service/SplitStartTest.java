@@ -5,8 +5,10 @@ import static com.strgmai.deck.api.model.LeaseState.EVICTED;
 import static com.strgmai.deck.api.model.LeaseState.READY;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
+import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STARTING;
+import static com.strgmai.deck.model.ModelInstanceState.STOPPED;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
@@ -18,11 +20,13 @@ import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
+import com.strgmai.deck.local.service.capacity.LiveModelInstance;
 import com.strgmai.deck.local.service.capacity.LocalCapacity;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.OnNewSplitInstance;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.Refused;
 import com.strgmai.deck.model.LeaseStore;
 import com.strgmai.deck.model.LocalProfileNeeds;
+import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.Worker;
@@ -34,7 +38,9 @@ import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
+import com.strgmai.types.Share;
 import com.strgmai.types.TokenPrices;
+import com.strgmai.worker.api.model.InstanceState;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -115,7 +121,7 @@ class SplitStartTest {
         final var mainPart = split.instance().parts().getFirst();
         final var helperPart = split.instance().parts().getLast();
 
-        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), QWEN4);
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), split.victims(), QWEN4);
 
         awaitLeaseState(split, READY);
         final var requests = workers.startRequests();
@@ -144,7 +150,7 @@ class SplitStartTest {
         workers.failNextLoad(BOARD_1.id());
         final var split = grantSplit();
 
-        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), QWEN4);
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), split.victims(), QWEN4);
 
         awaitLeaseState(split, EVICTED);
         await().atMost(WAIT).until(() -> records.liveModelInstances().isEmpty());
@@ -163,7 +169,7 @@ class SplitStartTest {
         workers.refuseStarts(BOARD_2.id());
         final var split = grantSplit();
 
-        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), QWEN4);
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), split.victims(), QWEN4);
 
         awaitLeaseState(split, EVICTED);
         await().atMost(WAIT).until(() -> records.liveModelInstances().isEmpty());
@@ -174,15 +180,15 @@ class SplitStartTest {
     }
 
     /**
-     * A worker whose real free memory, read afresh in its turn, falls short fails the split before anything is recorded
-     * or started (until #171 plans the split again without that worker).
+     * A worker whose real free memory, read afresh in its turn, falls short is left out before anything is recorded or
+     * started, and with only two boards no split is left without it: the lease fails (D411).
      */
     @Test
     void aSplitIsntStartedWhenAWorkersRealFreeMemoryFallsShort() {
         final var split = grantSplit();
         workers.reportFreeMemory(BOARD_1.id(), free(2));
 
-        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), QWEN4);
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), split.victims(), QWEN4);
 
         awaitLeaseState(split, EVICTED);
         assertThat(workers.startRequests()).isEmpty();
@@ -195,7 +201,7 @@ class SplitStartTest {
         records.refuseStarts();
         final var split = grantSplit();
 
-        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), QWEN4);
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), split.victims(), QWEN4);
 
         awaitLeaseState(split, EVICTED);
         assertThat(workers.startRequests()).isEmpty();
@@ -211,7 +217,7 @@ class SplitStartTest {
         workers.ignoreStops(BOARD_1.id());
         final var split = grantSplit();
 
-        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), QWEN4);
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), split.victims(), QWEN4);
 
         awaitLeaseState(split, EVICTED);
         awaitRecordState(split, STOPPING);
@@ -227,10 +233,116 @@ class SplitStartTest {
         workers.refuseStops(BOARD_1.id());
         final var split = grantSplit();
 
-        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), QWEN4);
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), split.victims(), QWEN4);
 
         awaitLeaseState(split, EVICTED);
         awaitRecordState(split, STOPPING);
+    }
+
+    /**
+     * A third board makes another split possible: board 1 falls short at its fresh reading, so the split is planned again
+     * without it, over boards 2 and 3, and starts there (D411).
+     */
+    @Test
+    void aSplitWhoseWorkerFallsShortIsPlannedAgainWithoutIt() {
+        final var board3 = board(3);
+        workers.reportFreeMemory(board3.id(), free(11));
+        capacity.refresh(List.of(BOARD_1, BOARD_2, board3), List.of(), capacity.lastChange(), now());
+        readings.read(board3);
+        final var split = grantSplit();
+        assertThat(split.instance().parts())
+                .extracting(ModelInstancePart::workerId)
+                .containsExactly(BOARD_2.id(), BOARD_1.id());
+        workers.reportFreeMemory(BOARD_1.id(), free(2));
+
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), split.victims(), QWEN4);
+
+        awaitLeaseState(split, READY);
+        assertThat(records.liveModelInstances()).singleElement().satisfies(record -> {
+            assertThat(record.state()).isEqualTo(RUNNING);
+            assertThat(record.parts())
+                    .extracting(ModelInstancePart::workerId)
+                    .containsExactly(BOARD_2.id(), board3.id());
+        });
+    }
+
+    /**
+     * Two boards that each run an idle 6 GiB instance have 8 GiB free, too little for a 20 GiB split even together: the
+     * split makes room, stopping both idle instances, then starts, once each board's fresh reading shows the room.
+     */
+    @Test
+    void aSplitThatMustMakeRoomStopsTheIdleInstancesFirst() {
+        workers.simulateMemory(BOARD_1.id(), gib(14), gib(6));
+        workers.simulateMemory(BOARD_2.id(), gib(14), gib(6));
+        final var idleOnBoard1 = idleInstanceOn(BOARD_1);
+        final var idleOnBoard2 = idleInstanceOn(BOARD_2);
+        capacity.refresh(List.of(BOARD_1, BOARD_2), records.liveModelInstances(), capacity.lastChange(), now());
+        readings.read(BOARD_1);
+        readings.read(BOARD_2);
+        final var split = grantSplit();
+        assertThat(split.victims())
+                .extracting(LiveModelInstance::id)
+                .containsExactly(idleOnBoard1, idleOnBoard2);
+
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), split.victims(), QWEN4);
+
+        awaitLeaseState(split, READY);
+        assertThat(records.modelInstance(idleOnBoard1)).hasValueSatisfying(record ->
+                assertThat(record.state()).isEqualTo(STOPPED));
+        assertThat(records.modelInstance(idleOnBoard2)).hasValueSatisfying(record ->
+                assertThat(record.state()).isEqualTo(STOPPED));
+        assertThat(workers.stopRequestWorkers()).containsExactly(BOARD_1.id(), BOARD_2.id());
+    }
+
+    /**
+     * A board whose status fails once its idle instance has stopped falls short at the check after the stops: the split is
+     * planned again without it, and with two boards none is left, so the lease fails.
+     */
+    @Test
+    void aSplitWhoseWorkerFallsShortAfterTheStopsIsPlannedAgainWithoutIt() {
+        workers.simulateMemory(BOARD_1.id(), gib(14), gib(6));
+        workers.simulateMemory(BOARD_2.id(), gib(14), gib(6));
+        idleInstanceOn(BOARD_1);
+        idleInstanceOn(BOARD_2);
+        capacity.refresh(List.of(BOARD_1, BOARD_2), records.liveModelInstances(), capacity.lastChange(), now());
+        readings.read(BOARD_1);
+        readings.read(BOARD_2);
+        final var split = grantSplit();
+        workers.failStatusAfter(BOARD_1.id(), 1);
+
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), split.victims(), QWEN4);
+
+        awaitLeaseState(split, EVICTED);
+        assertThat(workers.stopRequestWorkers()).containsExactly(BOARD_1.id(), BOARD_2.id());
+        assertThat(workers.startRequests()).isEmpty();
+    }
+
+    /** A split whose lease ended before its worker fell short isn't planned again: nothing starts, and it leaves the view. */
+    @Test
+    void aSplitWhoseLeaseEndedIsntPlannedAgain() {
+        final var split = grantSplit();
+        capacity.releaseLease(split.lease().id(), now());
+        workers.reportFreeMemory(BOARD_1.id(), free(2));
+
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), split.victims(), QWEN4);
+
+        await().atMost(WAIT).until(() -> !capacity.idsWithOperationUnderWay().contains(split.instance().id()));
+        assertThat(workers.startRequests()).isEmpty();
+        assertThat(records.liveModelInstances()).isEmpty();
+    }
+
+    /** An idle 6 GiB instance of another profile, recorded running on {@code board}, which runs it. */
+    private ModelInstanceId idleInstanceOn(final Worker board) {
+        final var instanceId = records.plan(
+                new ModelInstanceId(UUID.randomUUID()),
+                new ModelProfileId("boards/qwen3-8b"),
+                List.of(new ModelInstancePart(board.id(), MAIN, gib(6), Share.WHOLE)),
+                now()
+        ).id();
+        records.changeModelInstanceState(instanceId, PLANNED, STARTING, now());
+        workers.runs(board.id(), instanceId, InstanceState.RUNNING);
+        records.markModelInstanceRunning(instanceId, workers.addressOf(board.id(), instanceId));
+        return instanceId;
     }
 
     private void awaitRecordState(final OnNewSplitInstance split, final ModelInstanceState state) {
