@@ -270,13 +270,8 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                 lifecycle.startInBackground(lease, instance, placement, profile);
                 yield lease;
             }
+            // TODO(#171): reached once a profile that needs several workers is offered
             case OnNewSplitInstance(var lease, var instance) -> {
-                log.info(
-                        "Lease {} on {} gets a new instance split over {} workers",
-                        lease.id(),
-                        profile.id(),
-                        instance.parts().size()
-                );
                 lifecycle.startSplitInBackground(lease, instance, profile);
                 yield lease;
             }

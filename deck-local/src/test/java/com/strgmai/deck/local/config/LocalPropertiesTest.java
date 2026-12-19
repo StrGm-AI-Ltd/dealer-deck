@@ -15,6 +15,13 @@ import org.springframework.util.unit.DataSize;
 /** Where each engine's inference servers answer chats is the deployment's: checked when the server starts. */
 class LocalPropertiesTest {
     private static LocalProperties withEndpoints(final Map<Engine, String> inferenceServerEndpoints) {
+        return with(DataSize.ofGigabytes(1), inferenceServerEndpoints);
+    }
+
+    private static LocalProperties with(
+            final DataSize splitOverhead,
+            final Map<Engine, String> inferenceServerEndpoints
+    ) {
         final var aSecond = Duration.ofSeconds(1);
         return new LocalProperties(
                 aSecond,
@@ -25,9 +32,17 @@ class LocalPropertiesTest {
                 aSecond,
                 aSecond,
                 aSecond,
-                DataSize.ofGigabytes(1),
+                splitOverhead,
                 inferenceServerEndpoints
         );
+    }
+
+    /** A split's overhead per extra worker is some memory: none, or less, is a mistake caught when the server starts. */
+    @Test
+    void aSplitOverheadThatIsntPositiveIsRefused() {
+        assertThatThrownBy(() -> with(DataSize.ofBytes(0), Map.of(LLAMA_CPP, "http://{address}/v1")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("deck.local.split-overhead must be positive, not 0B");
     }
 
     @Test

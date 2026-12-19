@@ -135,6 +135,12 @@ final class ModelInstanceLifecycle {
             final LiveModelInstance instance,
             final ModelProfile profile
     ) {
+        log.info(
+                "Lease {} on {} gets a new instance split over {} workers",
+                lease.id(),
+                profile.id(),
+                instance.parts().size()
+        );
         Thread.ofVirtual()
                 .name("start-" + lease.id())
                 .uncaughtExceptionHandler(ModelInstanceLifecycle::logUnexpectedEnd)
@@ -201,12 +207,7 @@ final class ModelInstanceLifecycle {
         instance.parts().stream()
                 .filter(part -> part.role() == HELPER)
                 .forEach(part -> helpers.add(startHelper(instance, profile, part)));
-        final var mainPart = instance.parts().stream()
-                .filter(part -> part.role() == MAIN)
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException(
-                        "Instance %s has no MAIN part".formatted(instance.id())
-                ));
+        final var mainPart = instance.mainPart();
         final var mainWorker = capacity.workerOf(mainPart);
         runOnPart(mainWorker, () -> {
             startOnWorker(mainWorker, instance.id(), mainRequest(profile, mainPart, helpers));

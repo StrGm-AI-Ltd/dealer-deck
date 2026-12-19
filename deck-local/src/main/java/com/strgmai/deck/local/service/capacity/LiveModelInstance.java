@@ -159,9 +159,17 @@ public final class LiveModelInstance {
         return parts;
     }
 
+    /**
+     * Its MAIN part, which answers requests: the first, since its parts come MAIN first (a record's, as
+     * {@code ModelInstance} orders them; a split's, as {@code WorkerChoice} plans them).
+     */
+    public ModelInstancePart mainPart() {
+        return parts.getFirst();
+    }
+
     /** The worker its MAIN part is on, which answers requests. */
     public WorkerId mainWorkerId() {
-        return parts.getFirst().workerId();
+        return mainPart().workerId();
     }
 
     /** The memory it takes on {@code workerId}: its part there, if it has one. */

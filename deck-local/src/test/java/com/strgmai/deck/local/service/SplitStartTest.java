@@ -6,6 +6,8 @@ import static com.strgmai.deck.api.model.LeaseState.READY;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
+import static com.strgmai.deck.model.ModelInstanceState.STARTING;
+import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.time.Instant.now;
@@ -20,12 +22,14 @@ import com.strgmai.deck.local.service.capacity.LocalCapacity;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.OnNewSplitInstance;
 import com.strgmai.deck.model.LeaseStore;
 import com.strgmai.deck.model.LocalProfileNeeds;
+import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
 import com.strgmai.deck.service.FakeModelInstanceRepository;
 import com.strgmai.types.FreeMemoryBytes;
+import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
@@ -33,6 +37,7 @@ import com.strgmai.types.TokenPrices;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -64,7 +69,7 @@ class SplitStartTest {
     private final Object lock = new Object();
     private final LeaseStore leaseStore = new LeaseStore(lock);
     private final LocalCapacity capacity = new LocalCapacity(lock, leaseStore, gib(1));
-    private final FakeModelInstanceRepository records = new FakeModelInstanceRepository();
+    private final RecordsRefusingStarts records = new RecordsRefusingStarts();
     private final FakeWorkerPrograms workers = new FakeWorkerPrograms();
     private final FreeMemoryReadings readings = new FreeMemoryReadings(capacity, workers);
     private final ModelInstanceLifecycle lifecycle = new ModelInstanceLifecycle(
@@ -103,6 +108,7 @@ class SplitStartTest {
      */
     @Test
     void aSplitStartsItsHelperFirstThenItsMainPartWithTheHelpersAddress() {
+        workers.pollsToLoad = 2;
         final var split = grantSplit();
         final var mainPart = split.instance().parts().getFirst();
         final var helperPart = split.instance().parts().getLast();
@@ -173,6 +179,72 @@ class SplitStartTest {
         awaitLeaseState(split, EVICTED);
         assertThat(workers.startRequests()).isEmpty();
         assertThat(records.liveModelInstances()).isEmpty();
+    }
+
+    /** A split whose record can't be moved to STARTING, as when something else changed it, ends before any part starts. */
+    @Test
+    void aSplitWhoseRecordCantBeMovedToStartingEndsBeforeAnyPartStarts() {
+        records.refuseStarts();
+        final var split = grantSplit();
+
+        lifecycle.startSplitInBackground(split.lease(), split.instance(), QWEN4);
+
+        awaitLeaseState(split, EVICTED);
+        assertThat(workers.startRequests()).isEmpty();
+    }
+
+    /**
+     * A failed split whose helper's worker doesn't let the helper go in time is left stopping, for reconciliation: its
+     * end isn't recorded, though its lease has failed.
+     */
+    @Test
+    void aFailedSplitWhosePartDoesntStopInTimeIsLeftStopping() {
+        workers.failNextLoad(BOARD_1.id());
+        workers.ignoreStops(BOARD_1.id());
+        final var split = grantSplit();
+
+        lifecycle.startSplitInBackground(split.lease(), split.instance(), QWEN4);
+
+        awaitLeaseState(split, EVICTED);
+        awaitRecordState(split, STOPPING);
+    }
+
+    /** A failed split whose helper's worker can't be asked to stop it is left stopping too. */
+    @Test
+    void aFailedSplitWhosePartsWorkerRefusesTheStopIsLeftStopping() {
+        workers.failNextLoad(BOARD_1.id());
+        workers.refuseStops(BOARD_1.id());
+        final var split = grantSplit();
+
+        lifecycle.startSplitInBackground(split.lease(), split.instance(), QWEN4);
+
+        awaitLeaseState(split, EVICTED);
+        awaitRecordState(split, STOPPING);
+    }
+
+    private void awaitRecordState(final OnNewSplitInstance split, final ModelInstanceState state) {
+        await().atMost(WAIT).until(() -> records.modelInstance(split.instance().id())
+                .map(record -> record.state() == state)
+                .orElse(false));
+    }
+
+    /** Instance records that can be made to refuse moving a record to STARTING, as when something else changed it first. */
+    private static final class RecordsRefusingStarts extends FakeModelInstanceRepository {
+        private volatile boolean refusingStarts;
+
+        void refuseStarts() {
+            refusingStarts = true;
+        }
+
+        @Override
+        public boolean changeModelInstanceState(
+                final ModelInstanceId instanceId,
+                final ModelInstanceState from,
+                final ModelInstanceState to,
+                final Instant at
+        ) {
+            return !(refusingStarts && to == STARTING) && super.changeModelInstanceState(instanceId, from, to, at);
+        }
     }
 
     private OnNewSplitInstance grantSplit() {

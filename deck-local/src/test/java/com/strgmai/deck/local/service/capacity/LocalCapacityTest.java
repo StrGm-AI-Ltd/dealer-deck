@@ -913,6 +913,17 @@ class LocalCapacityTest {
         assertThat(capacity.grant(profileNeeding(gib(20)), SESSION, NOW)).isInstanceOf(Refused.class);
     }
 
+    /** A part on a worker DECK doesn't know is a bug: asking for its worker says so. */
+    @Test
+    void thePartOfAWorkerDeckDoesntKnowHasNoWorker() {
+        refresh(List.of(board1()), List.of());
+        final var partElsewhere = new ModelInstancePart(BOARD_2, MAIN, gib(6), Share.WHOLE);
+
+        assertThatThrownBy(() -> capacity.workerOf(partElsewhere))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("which DECK doesn't know");
+    }
+
     private static Optional<WorkerId> placedOn(final Optional<ModelInstancePlacement> placement) {
         return placement.map(found -> found.worker().id());
     }
