@@ -289,11 +289,16 @@ final class ModelInstanceLifecycle {
     private static InferenceServerStartRequest startRequest(final ModelProfile profile) {
         return new InferenceServerStartRequest(
                 MAIN,
-                new WorkerModelName(profile.upstreamModelName().value()),
+                workerModelName(profile),
                 profile.contextWindow(),
                 Share.WHOLE,
                 List.of()
         );
+    }
+
+    /** The name a LOCAL profile's workers give its model, which it keeps as its upstream model name (D403). */
+    private static WorkerModelName workerModelName(final ModelProfile profile) {
+        return new WorkerModelName(profile.upstreamModelName().value());
     }
 
     /**
@@ -345,65 +350,77 @@ final class ModelInstanceLifecycle {
             final ModelProfile profile,
             final Instant waitingSince
     ) {
+        final var runningServer = runningInferenceServer(worker, instance.id(), waitingSince);
+        runningServer.ifPresent(inferenceServer -> markRunning(
+                instance,
+                worker,
+                profile,
+                waitingSince,
+                addressOf(inferenceServer)
+        ));
+        return runningServer.isPresent();
+    }
+
+    /**
+     * Asks {@code worker} once how its inference server for {@code instanceId} is doing: returns it if it runs, nothing
+     * while it starts or its worker doesn't answer, until the load timeout after {@code waitingSince}; throws otherwise.
+     */
+    private Optional<InferenceServer> runningInferenceServer(
+            final Worker worker,
+            final ModelInstanceId instanceId,
+            final Instant waitingSince
+    ) {
         final var deadline = waitingSince.plus(localProperties.loadTimeout());
         final Optional<InferenceServer> foundInferenceServer;
         try {
-            foundInferenceServer = workerPrograms.inferenceServerInstance(worker, instance.id());
+            foundInferenceServer = workerPrograms.inferenceServerInstance(worker, instanceId);
         } catch (WorkerUnavailableException exception) {
             log.debug(
                     "Worker {} didn't say how instance {} is doing; asking again",
                     worker.name(),
-                    instance.id(),
+                    instanceId,
                     exception
             );
             if (now().isAfter(deadline)) {
                 throw new ModelInstanceStartFailedException(
-                        instance.id(),
+                        instanceId,
                         "worker %s didn't answer within %s"
                                 .formatted(worker.name(), localProperties.loadTimeout())
                 );
             }
-            return false;
+            return empty();
         }
         final var inferenceServer = foundInferenceServer.orElseThrow(
                 () -> new ModelInstanceStartFailedException(
-                        instance.id(),
+                        instanceId,
                         "worker " + worker.name() + " runs no inference server for it"
                 )
         );
         // an expression, so a state the worker's API adds can't go unhandled
         return switch (inferenceServer.state()) {
-            case RUNNING -> {
-                markRunning(
-                        instance,
-                        worker,
-                        profile,
-                        waitingSince,
-                        requireNonNull(
-                                inferenceServer.address(),
-                                "a running inference server has an address"
-                        )
-                );
-                yield true;
-            }
+            case RUNNING -> Optional.of(inferenceServer);
             case FAILED -> throw new ModelInstanceStartFailedException(
-                    instance.id(),
+                    instanceId,
                     String.valueOf(inferenceServer.failure())
             );
             case STOPPING -> throw new ModelInstanceStartFailedException(
-                    instance.id(),
+                    instanceId,
                     "its inference server is stopping"
             );
             case STARTING -> {
                 if (now().isAfter(deadline)) {
                     throw new ModelInstanceStartFailedException(
-                            instance.id(),
+                            instanceId,
                             "it didn't load within " + localProperties.loadTimeout()
                     );
                 }
-                yield false;
+                yield empty();
             }
         };
+    }
+
+    private static InferenceServerAddress addressOf(final InferenceServer inferenceServer) {
+        return requireNonNull(inferenceServer.address(), "a running inference server has an address");
     }
 
     /**

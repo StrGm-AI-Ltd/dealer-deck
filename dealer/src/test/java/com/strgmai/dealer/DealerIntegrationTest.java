@@ -120,8 +120,21 @@ class DealerIntegrationTest {
         );
         DECK.stubFor(get(urlPathMatching("/leases/.*")).willReturn(okJson(LEASE)));
         DECK.stubFor(delete(urlPathMatching("/leases/.*")).willReturn(aResponse().withStatus(204)));
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
-                assertThat(send("GET", "/v1/models", AGENT_A_KEY, null).body()).contains("\"small-a\""));
+        // DEALER refreshes its DECK servers on a timer; one that ran while the stand-in had no stubs, between two tests,
+        // marked it unreachable but kept its profiles, so the profiles alone don't show a refresh since the stubs (#455)
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+            assertThat(send("GET", "/v1/models", AGENT_A_KEY, null).body()).contains("\"small-a\"");
+            assertThat(deckServerReachable()).isTrue();
+        });
+    }
+
+    /** Whether DEALER's state reports its one DECK server reachable. */
+    private boolean deckServerReachable() throws IOException, InterruptedException {
+        return send("GET", "/metrics/state", METRICS_KEY, null).json()
+                .path("servers")
+                .get(0)
+                .path("reachable")
+                .asBoolean();
     }
 
     /** The consumer's side of the contract: every request DEALER sent DECK is one the DECK document allows. */
