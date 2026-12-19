@@ -20,6 +20,7 @@ import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.service.capacity.LocalCapacity;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.OnNewSplitInstance;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.Refused;
 import com.strgmai.deck.model.LeaseStore;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelInstanceState;
@@ -52,6 +53,7 @@ import org.springframework.util.unit.DataSize;
 class SplitStartTest {
     private static final Duration WAIT = Duration.ofSeconds(10);
     private static final SessionRef SESSION = new SessionRef("agent-a/s-1");
+    private static final SessionRef OTHER_SESSION = new SessionRef("agent-b/s-1");
     /** Needs 20 GiB, more than either 16 GiB board has. */
     private static final ModelProfile QWEN4 = new ModelProfile(
             new ModelProfileId("boards/qwen4-35b-a3b"),
@@ -150,6 +152,9 @@ class SplitStartTest {
                 .extracting(InferenceServerStartRequest::role)
                 .containsExactly(HELPER);
         assertThat(workers.stopped()).contains(split.instance().id());
+        assertThat(workers.stopRequestWorkers())
+                .as("the MAIN part's worker is asked first (D402), though its part never started")
+                .containsExactly(BOARD_2.id(), BOARD_1.id());
     }
 
     /** A MAIN part its worker refuses ends the whole split too: its lease fails, and the running helper is stopped. */
@@ -163,6 +168,9 @@ class SplitStartTest {
         awaitLeaseState(split, EVICTED);
         await().atMost(WAIT).until(() -> records.liveModelInstances().isEmpty());
         assertThat(workers.inferenceServerInstance(BOARD_1, split.instance().id())).isEmpty();
+        assertThat(capacity.grant(QWEN4, OTHER_SESSION, now()))
+                .as("board 2 isn't asked again while the server runs, and board 1 alone can't hold the model")
+                .isInstanceOf(Refused.class);
     }
 
     /**
@@ -207,6 +215,9 @@ class SplitStartTest {
 
         awaitLeaseState(split, EVICTED);
         awaitRecordState(split, STOPPING);
+        await().atMost(WAIT)
+                .alias("its start has finished, so reconciliation may settle it")
+                .until(() -> !capacity.idsWithOperationUnderWay().contains(split.instance().id()));
     }
 
     /** A failed split whose helper's worker can't be asked to stop it is left stopping too. */
