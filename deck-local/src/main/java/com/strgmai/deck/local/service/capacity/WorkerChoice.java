@@ -35,10 +35,10 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /**
- * The domain model's "Choosing workers for a lease" (splits are planned, but not yet granted: #171), over a snapshot of
- * the workers, their instances, their readings of their real free memory and the profiles they refused. The snapshot is
- * immutable, so the rules need no lock, and the same snapshot always gives the same choice: {@link LocalCapacity} takes
- * one under the server's lock for each decision, and acts on the choice in the same lock hold.
+ * The domain model's "Choosing workers for a lease", splits included, over a snapshot of the workers, their instances,
+ * their readings of their real free memory and the profiles they refused. The snapshot is immutable, so the rules need no
+ * lock, and the same snapshot always gives the same choice: {@link LocalCapacity} takes one under the server's lock for
+ * each decision, and acts on the choice in the same lock hold.
  * <p>
  * A worker's memory is free, idle or taken: an idle instance (no lease, nothing under way, starting or running) is the
  * only kind that may be stopped to make room. Any other holds its memory, including one left stopping, which keeps it
@@ -148,6 +148,43 @@ final class WorkerChoice {
     /** Whether some worker could hold an instance of {@code profileId}, which needs {@code needs}: it has a candidate. */
     boolean hasCandidateFor(final ModelProfileId profileId, final LocalProfileNeeds needs) {
         return !candidatesFor(profileId, needs).isEmpty();
+    }
+
+    /**
+     * Whether the workers that run its engine, other than those that refused {@code profileId}, could ever hold a split of
+     * an instance that needs {@code needs}, by their size alone (D409): such a profile is offered, though no one worker
+     * could hold it.
+     */
+    boolean couldSplit(
+            final ModelProfileId profileId,
+            final LocalProfileNeeds needs,
+            final MemoryBytes overheadPerExtraWorker
+    ) {
+        return splitsBySize(
+                workers.stream()
+                        .filter(worker -> !refusedProfilesOf(worker).contains(profileId))
+                        .toList(),
+                needs,
+                overheadPerExtraWorker
+        );
+    }
+
+    /** Whether the workers that run its engine could ever hold a split of an instance that needs {@code needs}, by size. */
+    boolean fitsSplit(final LocalProfileNeeds needs, final MemoryBytes overheadPerExtraWorker) {
+        return splitsBySize(workers, needs, overheadPerExtraWorker);
+    }
+
+    /** Whether those of {@code someWorkers} that run its engine could ever hold a split, by their memory, not their free memory. */
+    private boolean splitsBySize(
+            final List<Worker> someWorkers,
+            final LocalProfileNeeds needs,
+            final MemoryBytes overheadPerExtraWorker
+    ) {
+        final var runningItsEngine = someWorkers.stream()
+                .filter(worker -> worker.runs(needs.engine()))
+                .toList();
+        return splitOver(runningItsEngine, needs, overheadPerExtraWorker, worker -> worker.memoryBytes().value())
+                .isPresent();
     }
 
     /**

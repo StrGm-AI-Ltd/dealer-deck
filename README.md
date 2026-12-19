@@ -129,7 +129,7 @@ java -jar dealer/build/libs/dealer.jar                                  # :8080 
 | `deck` | What every DECK server shares (`com.strgmai.deck`): the DECK API's web layer, the `DeckServer` interface, the lease store, and each server's own PostgreSQL database: Flyway migrations, and jOOQ in its `repository` package |
 | `deck-openai` | The DECK server backed by an OpenAI-compatible provider: Nebius by default, or a local server such as oMLX |
 | `deck-stub` | The simulated local DECK server |
-| `deck-local` | The LOCAL DECK server, which runs models on the boards through their workers (#160): an instance for each lease on the first board with room, started and stopped through the board's worker program, and reconciled with the boards at startup and on a timer. Chats come with #160's next part |
+| `deck-local` | The LOCAL DECK server, which runs models on the boards through their workers (#160, #171): an instance for each lease, on the board with the fewest instances that has room, after stopping idle instances if none has; a model no board can hold alone split across several boards; each started and stopped through the boards' worker programs, reconciled with the boards at startup and on a timer, and chatting through its inference server |
 | `worker` | The program on each board that starts, lists and stops llama.cpp's inference servers when its DECK server asks (`worker.yaml`; see `worker/README.md`) |
 | `dealer-ui` | The DEALER UI (Vaadin 25) |
 | `functional-tests` | End-to-end tests of DEALER and both DECK servers, run from their boot jars in containers |
@@ -197,7 +197,8 @@ or changed lines are less than 90% covered.
     nothing before it's cut off, and the most the whole chat may take (#426);
   - under `deck.local`, for the LOCAL server: the timeouts of its calls to the workers' programs, how often it asks
     about a starting or stopping instance, how long a load and a stop may take, a chat's idle timeout and cap with a
-    board's inference server, how often it reconciles its records with the boards, and, for each engine, where its
+    board's inference server, how often it reconciles its records with the boards, the memory a model split over several
+    boards needs on top of its own for each board past the first (`split-overhead`), and, for each engine, where its
     inference servers answer chats: a template whose `{address}` becomes the address a worker reports, e.g.
     `http://{address}/v1`, so the scheme and the path are the deployment's.
 

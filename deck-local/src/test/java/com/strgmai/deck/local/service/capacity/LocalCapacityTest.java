@@ -113,7 +113,7 @@ class LocalCapacityTest {
                 entry("mainWorkerOf", () -> capacity.mainWorkerOf(started)),
                 entry("workerOf", () -> capacity.workerOf(started.parts().getFirst())),
                 entry("canPlace", () -> capacity.canPlace(SMALL, SIX_GIB)),
-                entry("fitsSomeWorker", () -> capacity.fitsSomeWorker(SIX_GIB)),
+                entry("couldEverHold", () -> capacity.couldEverHold(SIX_GIB)),
                 entry("refuse", () -> capacity.refuse(BOARD_1, LARGE)),
                 entry("placementFor", () -> capacity.placementFor(SMALL, SIX_GIB)),
                 entry("reportFreeMemory", () -> capacity.reportFreeMemory(BOARD_1, PLENTY_OF_MEMORY)),
@@ -328,12 +328,12 @@ class LocalCapacityTest {
     void untilTheWorkersAreFoundEveryProfileCanBePlaced() {
         final var tooLarge = new LocalProfileNeeds(LLAMA_CPP, gib(100));
         assertThat(capacity.canPlace(LARGE, tooLarge)).isTrue();
-        assertThat(capacity.fitsSomeWorker(tooLarge)).isTrue();
+        assertThat(capacity.couldEverHold(tooLarge)).isTrue();
 
         refresh(List.of(board1()), List.of());
 
         assertThat(capacity.canPlace(LARGE, tooLarge)).isFalse();
-        assertThat(capacity.fitsSomeWorker(tooLarge)).isFalse();
+        assertThat(capacity.couldEverHold(tooLarge)).isFalse();
         assertThat(capacity.canPlace(SMALL, SIX_GIB)).isTrue();
     }
 
@@ -803,15 +803,53 @@ class LocalCapacityTest {
         assertThat(capacity.leasesInTheWay(LARGE, TEN_GIB)).isEmpty();
     }
 
-    /** A profile needing more than any board has fits nowhere, and no lease's end would help (#405). */
+    /**
+     * A profile no 14 GiB board can hold alone can be placed if a split over the boards could hold it, by their size, with
+     * 1 GiB of overhead for the second board (D409): 27 GiB fits two boards, 28 doesn't. A board that refused the profile
+     * doesn't count for its split, though the boards could still hold it.
+     */
+    @Test
+    void aProfileOnlyASplitCanHoldCanBePlacedOverTheBoardsThatHaventRefusedIt() {
+        refresh(List.of(board1(), board2()), List.of());
+        final var twentySevenGib = new LocalProfileNeeds(LLAMA_CPP, gib(27));
+        final var twentyEightGib = new LocalProfileNeeds(LLAMA_CPP, gib(28));
+
+        assertThat(capacity.canPlace(LARGE, twentySevenGib)).isTrue();
+        assertThat(capacity.couldEverHold(twentySevenGib)).isTrue();
+        assertThat(capacity.canPlace(LARGE, twentyEightGib)).isFalse();
+        assertThat(capacity.couldEverHold(twentyEightGib)).isFalse();
+
+        capacity.refuse(BOARD_2, LARGE);
+
+        assertThat(capacity.canPlace(LARGE, twentySevenGib)).isFalse();
+        assertThat(capacity.canPlace(SMALL, twentySevenGib)).isTrue();
+        assertThat(capacity.couldEverHold(twentySevenGib)).isTrue();
+    }
+
+    /** A board that doesn't run the profile's engine, or is disabled, takes no part of a split. */
+    @Test
+    void onlyActiveBoardsRunningItsEngineCountForASplit() {
+        final var twentyGib = new LocalProfileNeeds(LLAMA_CPP, gib(20));
+        refresh(List.of(board1(), worker(BOARD_2, "board-2", ACTIVE, false)), List.of());
+
+        assertThat(capacity.canPlace(LARGE, twentyGib)).isFalse();
+        assertThat(capacity.couldEverHold(twentyGib)).isFalse();
+
+        refresh(List.of(board1(), worker(BOARD_2, "board-2", DISABLED, true)), List.of());
+
+        assertThat(capacity.canPlace(LARGE, twentyGib)).isFalse();
+        assertThat(capacity.couldEverHold(twentyGib)).isFalse();
+    }
+
+    /** A profile needing more than the one board has fits nowhere, and no lease's end would help (#405). */
     @Test
     void aProfileNoBoardCanHoldFitsNowhereAndNamesNoLeases() {
         refresh(List.of(board1()), List.of(running(record(1, SMALL, EARLIER, null))));
         capacity.modelInstances().getFirst().attach(lease(SMALL));
         final var twentyGib = new LocalProfileNeeds(LLAMA_CPP, gib(20));
 
-        assertThat(capacity.fitsOneWorker(twentyGib)).isFalse();
-        assertThat(capacity.fitsOneWorker(TEN_GIB)).isTrue();
+        assertThat(capacity.couldEverHold(twentyGib)).isFalse();
+        assertThat(capacity.couldEverHold(TEN_GIB)).isTrue();
         assertThat(capacity.leasesInTheWay(LARGE, twentyGib)).isEmpty();
     }
 

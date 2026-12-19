@@ -22,6 +22,7 @@ import static java.time.Instant.now;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
 import com.strgmai.deck.api.model.LeaseState;
@@ -114,8 +115,10 @@ class LocalServerTest {
     private static final ModelProfileId LARGE = new ModelProfileId("boards/qwen3.8-27b");
     private static final ModelProfileId OTHER_LARGE = new ModelProfileId("boards/qwen3-30b");
     private static final ModelProfileId EXTERNAL = new ModelProfileId("nebius/qwen3-30b");
-    /** 20 GiB: more than a board has, until #171 splits a model across boards. */
+    /** 20 GiB: more than a board has, so only a split across both boards holds it. */
     private static final ModelProfileId HUGE = new ModelProfileId("boards/qwen4-35b-a3b");
+    /** 40 GiB: more than both boards have together. */
+    private static final ModelProfileId TOO_LARGE = new ModelProfileId("boards/qwen3-235b-a22b");
     private static final SessionRef SESSION_A = new SessionRef("agent-a/s-1");
     private static final SessionRef SESSION_B = new SessionRef("agent-b/s-1");
     private static final SessionRef SESSION_C = new SessionRef("agent-c/s-1");
@@ -508,24 +511,52 @@ class LocalServerTest {
         );
     }
 
-    /** A profile no single board can hold is hidden until #171 splits models, and the log says why, once (#405). */
+    /** A profile not even a split across both boards could hold is hidden, and the log says why, once (#405). */
     @Test
-    void aProfileNoSingleBoardCanHoldIsHiddenWithOneWarning(final CapturedOutput output) {
-        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+    void aProfileTooLargeEvenSplitAcrossTheBoardsIsHiddenWithOneWarning(final CapturedOutput output) {
+        offerProfile(TOO_LARGE, "qwen3-235b-a22b", 40 * GIB);
 
         server.modelProfiles();
         server.state();
-        assertThatThrownBy(() -> server.acquireLease(HUGE, SESSION_A))
+        assertThatThrownBy(() -> server.acquireLease(TOO_LARGE, SESSION_A))
                 .isInstanceOf(UnknownProfileException.class);
 
-        final var warning = "Profile %s isn't offered: it needs %s bytes of memory with LLAMA_CPP"
-                .formatted(HUGE, 20 * GIB);
+        final var warning = ("Profile %s isn't offered: it needs %s bytes of memory with LLAMA_CPP, "
+                + "more than the active workers running it have, even split across them")
+                .formatted(TOO_LARGE, 40 * GIB);
         assertThat(output.getOut()).contains("WARN").contains(warning);
         assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
         // until reconciliation has found the workers, none is hidden for its size
         assertThat(newServer().modelProfiles().profiles())
                 .extracting(OfferedProfile::id)
-                .contains(HUGE);
+                .contains(TOO_LARGE);
+    }
+
+    /**
+     * A profile no board can hold alone is offered, since a split across both boards could hold it (D409), with no
+     * warning. A lease on it is loading, and its profile unloaded, until the split's MAIN part runs, after its HELPER.
+     */
+    @Test
+    void aLeaseOnAProfileOnlyASplitCanHoldIsLoadingUntilItsSplitInstanceRuns(final CapturedOutput output) {
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        assertThat(offered(HUGE).readiness()).isEqualTo(UNLOADED);
+
+        final var lease = server.acquireLease(HUGE, SESSION_A).lease();
+
+        assertThat(lease.state()).isEqualTo(LOADING);
+        awaitReady(lease.id());
+        assertThat(workers.startRequests())
+                .extracting(startRequest -> startRequest.role())
+                .containsExactly(HELPER, MAIN);
+        assertThat(modelInstanceRepository.liveModelInstances()).singleElement()
+                .satisfies(instance -> {
+                    assertThat(instance.state()).isEqualTo(RUNNING);
+                    assertThat(instance.parts())
+                            .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                            .containsExactly(tuple(BOARD_1, MAIN), tuple(BOARD_2, HELPER));
+                });
+        assertThat(offered(HUGE).readiness()).isEqualTo(LOADED);
+        assertThat(output.getOut()).doesNotContain("Profile %s isn't offered".formatted(HUGE));
     }
 
     /** A stopping instance keeps its memory until it's gone, as on a real board: the new one waits for it. */

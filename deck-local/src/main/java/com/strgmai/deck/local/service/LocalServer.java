@@ -143,10 +143,9 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
 
     /**
      * Whether {@code profile} can be placed here: it says which engine it needs and how much memory, and one worker that
-     * hasn't refused to start it could hold it. One that can't is hidden. Until reconciliation has found the workers, none
-     * is hidden.
+     * hasn't refused to start it could hold it, or a split over several could (D409). One that can't is hidden. Until
+     * reconciliation has found the workers, none is hidden.
      */
-    // TODO(#171): offer a profile that needs several workers, which part 2 splits
     // TODO(#433): marked as needing several workers
     private boolean canBePlaced(final ModelProfile profile) {
         final var needs = profile.localNeeds();
@@ -170,11 +169,10 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                         profile.id()
                 );
             }
-        } else if (!capacity.fitsSomeWorker(needs) && profilesWarnedTooLarge.add(profile.id())) {
+        } else if (!capacity.couldEverHold(needs) && profilesWarnedTooLarge.add(profile.id())) {
             log.warn(
                     "Profile {} isn't offered: it needs {} bytes of memory with {}, "
-                            + "more than any active worker running it has; "
-                            + "splitting a model across workers comes with #171",
+                            + "more than the active workers running it have, even split across them",
                     profile.id(),
                     needs.memoryBytes(),
                     needs.engine()
@@ -270,7 +268,6 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                 lifecycle.startInBackground(lease, instance, placement, profile);
                 yield lease;
             }
-            // TODO(#171): reached once a profile that needs several workers is offered
             case OnNewSplitInstance(var lease, var instance, var victims) -> {
                 lifecycle.startSplitInstanceInBackground(lease, instance, victims, profile);
                 yield lease;
