@@ -50,20 +50,6 @@ class ModelFileServiceTest {
         );
     }
 
-    /** Any shard names them all; a name that only looks like a shard's stands for itself. */
-    @Test
-    void onlyAShardsFullNameStandsForEveryShard() {
-        assertThat(ModelFileService.filesOf(Path.of("/models/m-00002-of-00003.gguf"))).containsExactly(
-                Path.of("/models/m-00001-of-00003.gguf"),
-                Path.of("/models/m-00002-of-00003.gguf"),
-                Path.of("/models/m-00003-of-00003.gguf")
-        );
-        assertThat(ModelFileService.filesOf(Path.of("/models/qwen3-8b.gguf")))
-                .containsExactly(Path.of("/models/qwen3-8b.gguf"));
-        assertThat(ModelFileService.filesOf(Path.of("/models/m-1-of-2.gguf")))
-                .containsExactly(Path.of("/models/m-1-of-2.gguf"));
-    }
-
     /** A directory under the model file's name isn't its file. */
     @Test
     void aDirectoryIsntAModelsFile() throws IOException {

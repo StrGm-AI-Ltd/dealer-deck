@@ -1,17 +1,14 @@
 package com.strgmai.worker.service;
 
-import static java.lang.Integer.parseInt;
 import static java.util.Comparator.comparing;
 
 import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.model.ConfiguredModelFiles;
+import com.strgmai.worker.model.ModelFileNames;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
-import java.util.regex.Pattern;
-import java.util.stream.IntStream;
 import org.springframework.stereotype.Service;
 
 /**
@@ -21,9 +18,6 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class ModelFileService {
-    /** A shard's file name, as llama.cpp's gguf-split writes it: the model's name, then its number and the count. */
-    private static final Pattern SHARD = Pattern.compile("^(.+)-(\\d{5})-of-(\\d{5})\\.gguf$");
-
     private final WorkerProperties properties;
 
     public ModelFileService(final WorkerProperties properties) {
@@ -43,22 +37,8 @@ public class ModelFileService {
 
     /** The first file of the model whose configured file is {@code file} that isn't on the disk; none if all are. */
     public Optional<Path> missingFile(final Path file) {
-        return filesOf(file).stream()
+        return ModelFileNames.filesOf(file).stream()
                 .filter(modelFile -> !Files.isRegularFile(modelFile))
                 .findFirst();
-    }
-
-    /** {@code file}, or, if it's a shard of a GGUF split into shards, every shard of it. */
-    static List<Path> filesOf(final Path file) {
-        final var shard = SHARD.matcher(file.getFileName().toString());
-        if (!shard.matches()) {
-            return List.of(file);
-        }
-        final var shardCount = parseInt(shard.group(3));
-        return IntStream.rangeClosed(1, shardCount)
-                .mapToObj(shardNumber -> file.resolveSibling(
-                        String.format(Locale.ROOT, "%s-%05d-of-%05d.gguf", shard.group(1), shardNumber, shardCount)
-                ))
-                .toList();
     }
 }

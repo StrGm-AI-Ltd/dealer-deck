@@ -230,6 +230,22 @@ class InstanceServiceTest {
         assertThat(launcher.started).isEmpty();
     }
 
+    /**
+     * A repeat of a start whose answer was lost returns the running instance unchanged, even if its file has gone since:
+     * llama.cpp has it open, and the refusal is only for a new instance.
+     */
+    @Test
+    void aRepeatedStartReturnsTheRunningInstanceThoughItsFileHasGone() throws IOException {
+        final var request = new InstanceRequest(MAIN, QWEN_8B, 32768, 1.0, List.of());
+        service.start(FIRST, request);
+        Files.delete(directory.resolve("models/qwen3-8b.gguf"));
+
+        final var repeated = service.start(FIRST, request);
+
+        assertThat(repeated.created()).isFalse();
+        assertThat(launcher.started).hasSize(1);
+    }
+
     /** A helper gets its share of the model over the link, so it starts without any of the model's files. */
     @Test
     void aHelperStartsWithoutTheModelsFiles() throws IOException {

@@ -23,10 +23,12 @@ import com.strgmai.worker.model.StartedInstance;
 import com.strgmai.worker.model.StoredInstance;
 import com.strgmai.worker.model.ProcessExit;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.IntStream;
 import org.slf4j.Logger;
@@ -176,11 +178,12 @@ public class InstanceService {
                         "contextWindow"
                 );
             }
-            // a main instance reads the model's file; a helper gets its share over the link
-            modelFileService.missingFile(model.file()).ifPresent(missingFile -> {
-                throw new ModelFilesMissingException(request.model(), missingFile);
-            });
         }
+        // a main instance reads the model's file; a helper gets its share over the link. The disk is read before the
+        // lock, but the refusal is only for a new instance: a repeat of a running one returns it unchanged
+        final Optional<Path> missingFile = request.role() == MAIN
+                ? modelFileService.missingFile(model.file())
+                : Optional.empty();
         lock.lock();
         try {
             final var existing = instances.get(instanceId);
@@ -194,6 +197,9 @@ public class InstanceService {
                 );
                 return new StartedInstance(snapshot(existing), false);
             }
+            missingFile.ifPresent(file -> {
+                throw new ModelFilesMissingException(request.model(), file);
+            });
             final var instanceRecord = launch(instanceId, request, freePort(request.role()));
             save();
             return new StartedInstance(snapshot(instanceRecord), true);
