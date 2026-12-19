@@ -203,6 +203,21 @@ class WorkerChoiceTest {
                 .containsExactly(board(1).id(), board(6).id());
     }
 
+    /**
+     * Two boards with 10 and 7 GiB free hold a 16 GiB model's split exactly, with its 1 GiB of overhead: each part takes
+     * all of its board's free memory.
+     */
+    @Test
+    void aSplitThatNeedsExactlyTheFreeMemoryFits() {
+        final var choice = choiceOver(Map.of(board(1), gib(10), board(2), gib(7)));
+
+        final var parts = splitOf(choice, gib(16)).orElseThrow();
+
+        assertThat(parts)
+                .extracting(ModelInstancePart::workerId, part -> part.memoryBytes().value())
+                .containsExactly(tuple(board(1).id(), gib(10).value()), tuple(board(2).id(), gib(7).value()));
+    }
+
     /** An instance already planned on the board with the most free memory counts: the MAIN part goes on the other. */
     @Test
     void theMainPartGoesOnTheBoardWithTheMostFreeMemoryLessWhatsPlannedThere() {
