@@ -28,6 +28,7 @@ import com.strgmai.deck.local.service.capacity.LocalCapacity;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.LeaseEnded;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.LeaseFailed;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.LeaseMoved;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.SplitMoved;
 import com.strgmai.deck.local.service.capacity.ModelInstancePlacement;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.ModelInstancePart;
@@ -132,6 +133,7 @@ final class ModelInstanceLifecycle {
     void startSplitInstanceInBackground(
             final LeaseRecord lease,
             final LiveModelInstance instance,
+            final List<LiveModelInstance> victims,
             final ModelProfile profile
     ) {
         log.info(
@@ -143,32 +145,86 @@ final class ModelInstanceLifecycle {
         Thread.ofVirtual()
                 .name("start-" + lease.id())
                 .uncaughtExceptionHandler(ModelInstanceLifecycle::logUnexpectedEnd)
-                .start(() -> startSplitInstance(instance, profile));
+                .start(() -> startSplitInstance(instance, victims, profile, Set.of()));
     }
 
     /**
-     * Starts a split instance in all its workers' turns (D415). If any part fails, at its start or while it loads, the
-     * whole instance ends (D416): its lease fails, and its parts are stopped, MAIN first (D402). A worker whose real free
-     * memory falls short fails the start too, before anything is recorded or started.
+     * Starts a split instance in all its workers' turns (D415), stopping {@code victims} first to make room. If any part
+     * fails, at its start or while it loads, the whole instance ends (D416): its lease fails, and its parts are stopped,
+     * MAIN first (D402). A worker whose real free memory falls short, before anything is recorded or started, is left out,
+     * with {@code triedWorkers}, and the split planned again without them; the lease fails only when no split is left
+     * (D411).
      */
-    // TODO(#171): a worker that falls short is left out, and the split planned again without it (D411)
-    private void startSplitInstance(final LiveModelInstance instance, final ModelProfile profile) {
+    private void startSplitInstance(
+            final LiveModelInstance instance,
+            final List<LiveModelInstance> victims,
+            final ModelProfile profile,
+            final Set<WorkerId> triedWorkers
+    ) {
         final var workerIds = instance.parts().stream()
                 .map(ModelInstancePart::workerId)
                 .toList();
         try {
-            startTurns.runInTurns(workerIds, () -> startSplitInstanceInTurns(instance, profile))
-                    .ifPresent(shortfall -> failModelInstanceStart(
-                            instance,
-                            null,
-                            profile,
-                            List.of(),
-                            new ModelInstanceStartFailedException(instance.id(), shortfall.value())
-                    ));
+            startTurns.runInTurns(workerIds, () -> startSplitInstanceInTurns(instance, victims, profile))
+                    .ifPresent(shortfall -> placeSplitElsewhere(instance, victims, profile, triedWorkers, shortfall));
         } catch (PartFailedException partFailure) {
-            failModelInstanceStart(instance, partFailure.worker, profile, List.of(), partFailure.cause);
+            failModelInstanceStart(instance, partFailure.worker, profile, victims, partFailure.cause);
         } catch (RuntimeException exception) {
-            failModelInstanceStart(instance, null, profile, List.of(), exception);
+            failModelInstanceStart(instance, null, profile, victims, exception);
+        }
+    }
+
+    /** Why {@code worker} can't take its part of a split. */
+    private record WorkerShortfall(Worker worker, ShortfallReason reason) {}
+
+    /**
+     * Plans {@code instance}'s split again without {@code shortfall}'s worker, nor {@code triedWorkers}, and starts the new
+     * split, since that worker couldn't take its part (D411). The reservation goes; the lease fails when no split is left.
+     * A lease that ended meanwhile has nothing to place.
+     */
+    private void placeSplitElsewhere(
+            final LiveModelInstance instance,
+            final List<LiveModelInstance> victims,
+            final ModelProfile profile,
+            final Set<WorkerId> triedWorkers,
+            final WorkerShortfall shortfall
+    ) {
+        final var needs = requireNonNull(
+                profile.localNeeds(),
+                "a profile on offer here has its needs"
+        );
+        final Set<WorkerId> workersNowTried = new HashSet<>(triedWorkers);
+        workersNowTried.add(shortfall.worker().id());
+        final var relocation = capacity.relocateSplit(
+                instance,
+                victims,
+                profile.id(),
+                needs,
+                workersNowTried,
+                now()
+        );
+        switch (relocation) {
+            case LeaseEnded() -> log.info(
+                    "Split instance {} of {} isn't started: its lease ended before its workers could take it",
+                    instance.id(),
+                    profile.id()
+            );
+            case LeaseFailed(var lease) -> log.warn(
+                    "Lease {} on {} failed: no split is left with room for it; the last worker tried: {}",
+                    lease.id(),
+                    profile.id(),
+                    shortfall.reason()
+            );
+            case SplitMoved(var lease, var nextInstance, var nextVictims) -> {
+                log.info(
+                        "Lease {} on {} gets another split, without worker {}: {}",
+                        lease.id(),
+                        profile.id(),
+                        shortfall.worker().name(),
+                        shortfall.reason()
+                );
+                startSplitInstance(nextInstance, nextVictims, profile, workersNowTried);
+            }
         }
     }
 
@@ -178,16 +234,21 @@ final class ModelInstanceLifecycle {
      * their addresses and waits for it to run. The MAIN part's load is what fills every part's board, so the turns are
      * held until then. Returns why a worker can't take its part, before anything is recorded or started, if one can't.
      */
-    private Optional<ShortfallReason> startSplitInstanceInTurns(
+    private Optional<WorkerShortfall> startSplitInstanceInTurns(
             final LiveModelInstance instance,
+            final List<LiveModelInstance> victims,
             final ModelProfile profile
     ) {
-        final var shortfall = instance.parts().stream()
-                .map(part -> realMemoryShortfall(capacity.workerOf(part), instance, List.of()))
-                .flatMap(Optional::stream)
-                .findFirst();
+        final var shortfall = partShortfall(instance, victims);
         if (shortfall.isPresent()) {
             return shortfall;
+        }
+        if (!victims.isEmpty()) {
+            victims.forEach(this::stopToMakeRoom);
+            final var shortfallAfterStops = partShortfall(instance, List.of());
+            if (shortfallAfterStops.isPresent()) {
+                return shortfallAfterStops;
+            }
         }
         modelInstanceRepository.plan(instance.id(), profile.id(), instance.parts(), now());
         if (!moveRecord(instance.id(), PLANNED, STARTING)) {
@@ -214,6 +275,22 @@ final class ModelInstanceLifecycle {
             awaitRunning(instance, mainWorker, profile);
         });
         return empty();
+    }
+
+    /**
+     * The first of {@code instance}'s workers that can't take its part now, by a fresh reading of its real free memory,
+     * crediting what stopping {@code victims} will free there (D411); none if all of them can.
+     */
+    private Optional<WorkerShortfall> partShortfall(
+            final LiveModelInstance instance,
+            final List<LiveModelInstance> victims
+    ) {
+        return instance.parts().stream()
+                .map(capacity::workerOf)
+                .flatMap(worker -> realMemoryShortfall(worker, instance, victims)
+                        .map(reason -> new WorkerShortfall(worker, reason))
+                        .stream())
+                .findFirst();
     }
 
     /** Starts a split's HELPER {@code part} on its worker and waits for it to run; returns where it listens, and its share. */
@@ -327,7 +404,7 @@ final class ModelInstanceLifecycle {
             if (shortfall.isPresent()) {
                 return shortfall;
             }
-            placement.victims().forEach(victim -> stopToMakeRoom(victim, worker));
+            placement.victims().forEach(this::stopToMakeRoom);
             if (!placement.victims().isEmpty()) {
                 final var shortfallAfterStops = realMemoryShortfall(worker, instance, List.of());
                 if (shortfallAfterStops.isPresent()) {
@@ -665,12 +742,12 @@ final class ModelInstanceLifecycle {
     }
 
     /**
-     * Stops an idle instance to make room on {@code worker}, and waits for its memory to be free: every part, MAIN first
-     * (D402), as its parts come, since a split instance can't lose one part and go on (D416).
+     * Stops an idle instance to make room, and waits for its memory to be free: every part, MAIN first (D402), as its
+     * parts come, since a split instance can't lose one part and go on (D416).
      */
-    private void stopToMakeRoom(final LiveModelInstance victim, final Worker worker) {
+    private void stopToMakeRoom(final LiveModelInstance victim) {
         recordStopping(victim.id());
-        log.info("Stopping idle instance {} to make room on worker {}", victim.id(), worker.name());
+        log.info("Stopping idle instance {} to make room", victim.id());
         victim.parts().forEach(part -> {
             final var partWorker = capacity.workerOf(part);
             workerPrograms.stopInferenceServerInstance(partWorker, victim.id());

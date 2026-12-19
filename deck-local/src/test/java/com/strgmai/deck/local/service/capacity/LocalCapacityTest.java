@@ -126,6 +126,7 @@ class LocalCapacityTest {
                 entry("finishStart", () -> capacity.finishStart(waitedFor)),
                 entry("failStart", () -> capacity.failStart(failed, List.of(), true, NOW)),
                 entry("relocate", () -> capacity.relocate(given, placementOf(given), SMALL, SIX_GIB, Set.of(), NOW)),
+                entry("relocateSplit", () -> capacity.relocateSplit(given, List.of(), SMALL, SIX_GIB, Set.of(), NOW)),
                 entry("releaseLease", () -> capacity.releaseLease(startedLease.id(), NOW)),
                 entry("evictLease", () -> capacity.evictLease(waitedForLease.id(), NOW)),
                 entry("refresh", () -> capacity.refresh(List.of(board1(), board2()), List.of(), capacity.lastChange(), NOW)),
@@ -911,6 +912,76 @@ class LocalCapacityTest {
         capacity.reportFreeMemory(BOARD_2, free(9));
 
         assertThat(capacity.grant(profileNeeding(gib(20)), SESSION, NOW)).isInstanceOf(Refused.class);
+    }
+
+    /**
+     * A 16 GiB profile no 14 GiB board could hold, with 4 GiB free on each board, gets a split that makes room: the idle
+     * 6 GiB instance on each board is marked stopping, with its stop to make room under way.
+     */
+    @Test
+    void aSplitThatMustMakeRoomMarksItsVictimsStopping() {
+        final var idleOnBoard1 = running(record(1, SMALL, EARLIER, null));
+        final var idleOnBoard2 = onBoard2(running(record(2, SMALL, EARLIER, null)));
+        refresh(List.of(board1(), board2()), List.of(idleOnBoard1, idleOnBoard2));
+        capacity.reportFreeMemory(BOARD_1, free(4));
+        capacity.reportFreeMemory(BOARD_2, free(4));
+
+        final var grant = capacity.grant(profileNeeding(gib(16)), SESSION, NOW);
+
+        assertThat(grant).isInstanceOfSatisfying(OnNewSplitInstance.class, split -> {
+            assertThat(split.victims())
+                    .extracting(LiveModelInstance::id)
+                    .containsExactlyInAnyOrder(idleOnBoard1.id(), idleOnBoard2.id());
+            assertThat(split.victims()).allSatisfy(victim -> assertThat(victim.state()).isEqualTo(STOPPING));
+        });
+        assertThat(capacity.idsWithOperationUnderWay()).contains(idleOnBoard1.id(), idleOnBoard2.id());
+    }
+
+    /**
+     * A split whose worker couldn't take its part, with no other board to replace it, fails its lease; its reservation
+     * goes, and its victims' stops are no longer under way.
+     */
+    @Test
+    void aSplitWithNoWorkerLeftToReplaceTheOneThatFellShortFailsItsLease() {
+        final var idleOnBoard1 = running(record(1, SMALL, EARLIER, null));
+        final var idleOnBoard2 = onBoard2(running(record(2, SMALL, EARLIER, null)));
+        refresh(List.of(board1(), board2()), List.of(idleOnBoard1, idleOnBoard2));
+        capacity.reportFreeMemory(BOARD_1, free(4));
+        capacity.reportFreeMemory(BOARD_2, free(4));
+        final var split = (OnNewSplitInstance) capacity.grant(profileNeeding(gib(16)), SESSION, NOW);
+
+        final var relocation = capacity.relocateSplit(
+                split.instance(),
+                split.victims(),
+                LARGE,
+                new LocalProfileNeeds(LLAMA_CPP, gib(16)),
+                Set.of(BOARD_1),
+                NOW
+        );
+
+        assertThat(relocation).isInstanceOf(LeaseFailed.class);
+        assertThat(capacity.idsWithOperationUnderWay()).isEmpty();
+    }
+
+    /** A split whose lease ended before its worker fell short has nothing to place. */
+    @Test
+    void aSplitWhoseLeaseEndedHasNothingToPlaceAgain() {
+        refresh(List.of(board1(), board2()), List.of());
+        capacity.reportFreeMemory(BOARD_1, free(12));
+        capacity.reportFreeMemory(BOARD_2, free(13));
+        final var split = (OnNewSplitInstance) capacity.grant(profileNeeding(gib(20)), SESSION, NOW);
+        capacity.releaseLease(split.lease().id(), NOW);
+
+        final var relocation = capacity.relocateSplit(
+                split.instance(),
+                split.victims(),
+                LARGE,
+                new LocalProfileNeeds(LLAMA_CPP, gib(20)),
+                Set.of(BOARD_1),
+                NOW
+        );
+
+        assertThat(relocation).isInstanceOf(LeaseEnded.class);
     }
 
     /** A part on a worker DECK doesn't know is a bug: asking for its worker says so. */
