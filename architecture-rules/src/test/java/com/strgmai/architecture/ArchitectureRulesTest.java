@@ -77,6 +77,19 @@ class ArchitectureRulesTest {
     }
 
     @Test
+    void aPackageUsingItsSubpackageOneWayHasNoCycle() {
+        final var kept = SAMPLES + ".cycles.subpackagekept";
+
+        PackageCycleRule.rule(kept).check(classesIn(kept));
+    }
+
+    /** A cycle between a package and its own subpackage is a cycle too (#444). */
+    @Test
+    void aPackageAndItsSubpackageDependingBothWaysHaveACycle() {
+        assertBreaks(PackageCycleRule.rule(SAMPLES + ".cycles.subpackage"), "cycles.subpackage", "Capacity");
+    }
+
+    @Test
     void anAdapterUsingAnHttpClientKeepsTheCoreIsolated() {
         CoreIsolationRule.rule().check(classesIn(SAMPLES + ".core.kept"));
     }
