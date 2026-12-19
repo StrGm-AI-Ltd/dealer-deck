@@ -2,6 +2,8 @@ package com.strgmai.worker.mapper;
 
 import static java.util.Objects.requireNonNullElse;
 
+import com.strgmai.worker.api.model.ConfiguredModel;
+import com.strgmai.worker.api.model.ConfiguredModels;
 import com.strgmai.worker.api.model.ErrorBody;
 import com.strgmai.worker.api.model.ErrorResponse;
 import com.strgmai.worker.api.model.GpuStatus;
@@ -12,6 +14,7 @@ import com.strgmai.worker.api.model.Instances;
 import com.strgmai.worker.api.model.NetworkLink;
 import com.strgmai.worker.api.model.StorageStatus;
 import com.strgmai.worker.api.model.WorkerStatus;
+import com.strgmai.worker.model.ConfiguredModelFiles;
 import com.strgmai.worker.model.HelperRef;
 import com.strgmai.worker.model.InstanceRequest;
 import com.strgmai.worker.model.InstanceSnapshot;
@@ -55,6 +58,12 @@ public final class WorkerApiMapper {
     public static Instances instances(final List<InstanceSnapshot> snapshots) {
         return new Instances(snapshots.stream()
                 .map(WorkerApiMapper::instance)
+                .toList());
+    }
+
+    public static ConfiguredModels configuredModels(final List<ConfiguredModelFiles> models) {
+        return new ConfiguredModels(models.stream()
+                .map(model -> new ConfiguredModel(model.name(), model.filesPresent()))
                 .toList());
     }
 

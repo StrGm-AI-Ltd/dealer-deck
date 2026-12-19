@@ -267,6 +267,29 @@ class WorkerApiIntegrationTest {
                 .isEqualTo("Model qwen3-8b takes at most 32768 tokens of context, not 65536");
         assertThat(tooMuchContext.json().path("error").path("param").asString())
                 .isEqualTo("contextWindow");
+        final var noFile = call(
+                port,
+                "PUT",
+                path,
+                "{\"role\": \"main\", \"model\": \"qwen3.8-27b\", \"contextWindow\": 32768}"
+        );
+        assertThat(noFile.status()).isEqualTo(400);
+        assertThat(noFile.json().path("error").path("message").asString())
+                .startsWith("Model qwen3.8-27b's file isn't on this worker: ")
+                .endsWith("qwen3.8-27b.gguf is missing");
+        assertThat(noFile.json().path("error").path("param").asString()).isEqualTo("model");
+    }
+
+    /** The models say whether their files are on the worker's disk: Qwen3.8-27B is in the configuration, its file isn't. */
+    @Test
+    void theModelsSayWhetherTheirFilesAreOnTheDisk() {
+        final var models = call(port, "GET", "/models", null);
+
+        assertThat(models.status()).isEqualTo(200);
+        assertThat(models.json().path("models").valueStream()
+                .map(model -> model.path("name").asString() + " " + model.path("filesPresent").asBoolean())
+                .toList())
+                .containsExactly("qwen3-8b true", "qwen3.8-27b false", "qwen4-35b-a3b true");
     }
 
     @Test

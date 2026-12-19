@@ -7,6 +7,9 @@ worker's own key, to start, list and stop inference servers. Its API is `api/src
   it reads from a file (`--api-key-file`).
 - **A helper** is llama.cpp's `rpc-server`. It lends a board's GPU to a split model's main instance on another board.
   llama.cpp calls it insecure, so it listens only on the link between the boards (`worker.link.address`).
+- **A main instance needs its model's file on this board; a helper doesn't,** since it gets its share of the model over
+  the link. `GET /models` lists the configured models, and whether each one's files are on the disk: every shard, for a
+  GGUF split into shards. The worker refuses a main instance whose file is missing, with a 400 naming `model`.
 - **DECK names a model** from the worker's configuration, never a command, so a leaked key can't run anything else.
 - **The worker never sets how a model's layers are placed** (D398). It refuses a model whose arguments would, however
   they're spelt (`-ngl`, `--tensor-split`, `--n-cpu-moe`, `-sm` and the like), and keeps llama.cpp's `LLAMA_ARG_*`
@@ -50,7 +53,7 @@ worker:
     llama-server: /usr/local/llama-rpc/bin/llama-server-rpc   # the boards' build, with RPC
   models:
     qwen4-35b-a3b:
-      file: /models/Qwen4-35B-A3B-UD-Q4_K_M.gguf
+      file: /models/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf  # a GGUF split into shards: its first; all go beside it
       max-context-window: 65536 # the most context DECK may ask for: the model's limit, or less to bound its memory
       main-args: [--jinja, -lm, mmap]
     "[qwen3.8-27b]":            # a name with a dot goes in brackets, or Spring reads the dot as a nested key

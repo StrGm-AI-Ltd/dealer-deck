@@ -35,6 +35,7 @@ import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.HelperServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
+import com.strgmai.deck.local.model.WorkerModels;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
@@ -46,6 +47,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -138,6 +140,22 @@ class WorkerClientTest {
                 );
         WORKER.verify(
                 getRequestedFor(urlEqualTo("/status"))
+                        .withHeader("Authorization", equalTo("Bearer " + WORKER_KEY))
+        );
+    }
+
+    /** The models the worker's configuration has, and those whose files are on its disk, read with the worker's key. */
+    @Test
+    void theModelsAndTheirFilesAreReadWithTheWorkersKey() {
+        WORKER.stubFor(get("/models").willReturn(okJson("""
+                {"models": [{"name": "qwen3.6-35b-a3b", "filesPresent": true}, {"name": "qwen4-35b-a3b", "filesPresent": false}]}""")));
+
+        assertThat(workerClient.models()).isEqualTo(new WorkerModels(
+                Set.of(new WorkerModelName("qwen3.6-35b-a3b"), new WorkerModelName("qwen4-35b-a3b")),
+                Set.of(new WorkerModelName("qwen3.6-35b-a3b"))
+        ));
+        WORKER.verify(
+                getRequestedFor(urlEqualTo("/models"))
                         .withHeader("Authorization", equalTo("Bearer " + WORKER_KEY))
         );
     }

@@ -51,6 +51,7 @@ public class InstanceService {
     private static final String STOPPED_WHILE_AWAY = "The inference server stopped while the worker wasn't running";
 
     private final WorkerProperties properties;
+    private final ModelFileService modelFileService;
     private final InferenceServerLauncher launcher;
     private final ReadinessProbe readinessProbe;
     private final InstanceStore store;
@@ -62,9 +63,11 @@ public class InstanceService {
             final WorkerProperties properties,
             final InferenceServerLauncher launcher,
             final ReadinessProbe readinessProbe,
-            final InstanceStore store
+            final InstanceStore store,
+            final ModelFileService modelFileService
     ) {
         this.properties = properties;
+        this.modelFileService = modelFileService;
         this.launcher = launcher;
         this.readinessProbe = readinessProbe;
         this.store = store;
@@ -172,6 +175,13 @@ public class InstanceService {
                         "contextWindow"
                 );
             }
+            // a main instance reads the model's file; a helper gets its share over the link
+            modelFileService.missingFile(model.file()).ifPresent(missingFile -> {
+                throw new InvalidInstanceStartException(
+                        "Model %s's file isn't on this worker: %s is missing".formatted(request.model(), missingFile),
+                        "model"
+                );
+            });
         }
         lock.lock();
         try {

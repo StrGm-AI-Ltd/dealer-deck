@@ -3,14 +3,17 @@ package com.strgmai.worker.controller;
 import static org.springframework.http.HttpStatus.ACCEPTED;
 
 import com.strgmai.types.ModelInstanceId;
+import com.strgmai.worker.api.model.ConfiguredModels;
 import com.strgmai.worker.api.model.Instance;
 import com.strgmai.worker.api.model.InstanceStart;
 import com.strgmai.worker.api.model.Instances;
 import com.strgmai.worker.api.model.WorkerStatus;
 import com.strgmai.worker.api.server.InstancesApi;
+import com.strgmai.worker.api.server.ModelsApi;
 import com.strgmai.worker.api.server.StatusApi;
 import com.strgmai.worker.mapper.WorkerApiMapper;
 import com.strgmai.worker.service.InstanceService;
+import com.strgmai.worker.service.ModelFileService;
 import com.strgmai.worker.service.WorkerStatusService;
 import java.net.URI;
 import org.springframework.http.ResponseEntity;
@@ -18,21 +21,29 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** The worker API (worker.yaml): its status, and the instances DECK starts, lists and stops. */
 @RestController
-public class WorkerApiController implements StatusApi, InstancesApi {
+public class WorkerApiController implements StatusApi, ModelsApi, InstancesApi {
     private final InstanceService instanceService;
     private final WorkerStatusService workerStatusService;
+    private final ModelFileService modelFileService;
 
     public WorkerApiController(
             final InstanceService instanceService,
-            final WorkerStatusService workerStatusService
+            final WorkerStatusService workerStatusService,
+            final ModelFileService modelFileService
     ) {
         this.instanceService = instanceService;
         this.workerStatusService = workerStatusService;
+        this.modelFileService = modelFileService;
     }
 
     @Override
     public ResponseEntity<WorkerStatus> getWorkerStatus() {
         return ResponseEntity.ok(WorkerApiMapper.workerStatus(workerStatusService.resources()));
+    }
+
+    @Override
+    public ResponseEntity<ConfiguredModels> listModels() {
+        return ResponseEntity.ok(WorkerApiMapper.configuredModels(modelFileService.models()));
     }
 
     @Override

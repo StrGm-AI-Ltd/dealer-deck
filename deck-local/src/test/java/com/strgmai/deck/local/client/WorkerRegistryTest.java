@@ -24,6 +24,7 @@ import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
 import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.exception.WorkerUnreachableException;
+import com.strgmai.deck.local.model.WorkerModels;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
@@ -39,6 +40,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -303,6 +305,35 @@ class WorkerRegistryTest {
                  "storage": {"readBytesPerSecond": 1500000000}}""")));
 
         assertThat(registry.freeMemory(worker)).isEqualTo(new FreeMemoryBytes(15728640000L));
+    }
+
+    /** A worker's models are what its program reports: the configured ones, and those whose files it has (#460). */
+    @Test
+    void aWorkersModelsAreWhatItsProgramReports() {
+        WORKER.stubFor(get("/models").willReturn(okJson("""
+                {"models": [{"name": "qwen4-35b-a3b", "filesPresent": true}]}""")));
+
+        assertThat(registry.models(worker)).isEqualTo(new WorkerModels(
+                Set.of(new WorkerModelName("qwen4-35b-a3b")),
+                Set.of(new WorkerModelName("qwen4-35b-a3b"))
+        ));
+    }
+
+    @Test
+    void aWorkerWithoutAListOfModelsIsUnavailable() {
+        WORKER.stubFor(
+                get("/models")
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(404)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(UNKNOWN)
+                        )
+        );
+
+        assertThatThrownBy(() -> registry.models(worker))
+                .isInstanceOf(WorkerUnavailableException.class)
+                .hasMessage("Worker board-1 is unavailable: its program has no list of models");
     }
 
     @Test

@@ -25,6 +25,8 @@ security:
 tags:
   - name: Status
     description: What this worker has to offer
+  - name: Models
+    description: The models this worker can run, and whether it holds their files
   - name: Instances
     description: The models running on this worker
 paths:
@@ -46,6 +48,30 @@ paths:
               examples:
                 board:
                   $ref: '#/components/examples/BoardStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /models:
+    get:
+      tags: [Models]
+      operationId: listModels
+      summary: The models in this worker's configuration, and whether their files are on its disk
+      description: >-
+        Each model the worker's configuration has, by name, and whether every file of it is on the worker's disk: each
+        shard of a GGUF split into shards. A main instance, which reads the model's file, starts only on a worker that
+        has it; a helper, which gets its share of the model over the link, needs only the model in the configuration.
+        Read when DECK asks, so a file copied or deleted since shows at once.
+      responses:
+        '200':
+          description: The models
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfiguredModels'
+              examples:
+                board:
+                  $ref: '#/components/examples/BoardModels'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -151,8 +177,9 @@ paths:
         '400':
           description: >-
             The id isn't a UUID, or the body isn't valid JSON, lacks a field its role needs, has a value of the wrong
-            type, names a model this worker isn't configured to run, or asks a main instance for more context than the
-            model's maximum in the worker's configuration; `param` names the field
+            type, names a model this worker isn't configured to run, asks a main instance for more context than the
+            model's maximum in the worker's configuration, or asks for a main instance of a model whose file isn't on
+            this worker's disk; `param` names the field
           content:
             application/json:
               schema:
@@ -164,6 +191,8 @@ paths:
                   $ref: '#/components/examples/MissingContextWindow'
                 contextTooLarge:
                   $ref: '#/components/examples/ContextWindowTooLarge'
+                fileMissing:
+                  $ref: '#/components/examples/ModelFileMissing'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
@@ -337,6 +366,16 @@ components:
       summary: More context than the model's maximum in the worker's configuration
       value:
         error: {message: 'Model qwen3-8b takes at most 32768 tokens of context, not 65536', type: invalid_request_error, code: null, param: contextWindow}
+    ModelFileMissing:
+      summary: A main instance of a model whose file isn't on this worker's disk
+      value:
+        error: {message: "Model qwen4-35b-a3b's file isn't on this worker: /models/qwen4-35b-a3b-00002-of-00002.gguf is missing", type: invalid_request_error, code: null, param: model}
+    BoardModels:
+      summary: A board with one model's file, and another model only a helper can run here
+      value:
+        models:
+          - {name: qwen3.6-35b-a3b, filesPresent: true}
+          - {name: qwen4-35b-a3b, filesPresent: false}
     MissingContextWindow:
       summary: A main instance without a context window
       value:
@@ -467,6 +506,27 @@ components:
           maximum: 1
           description: The helper's planned share of the model
           example: 0.45
+    ConfiguredModels:
+      type: object
+      description: The models in this worker's configuration, by name
+      required: [models]
+      properties:
+        models:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfiguredModel'
+    ConfiguredModel:
+      type: object
+      description: A model in this worker's configuration
+      required: [name, filesPresent]
+      properties:
+        name:
+          $ref: '#/components/schemas/WorkerModelName'
+        filesPresent:
+          type: boolean
+          description: >-
+            Whether every file of the model is on this worker's disk, each shard of a GGUF split into shards. False
+            means a main instance of it can't start here; a helper still can.
     WorkerStatus:
       type: object
       description: What this worker has to offer

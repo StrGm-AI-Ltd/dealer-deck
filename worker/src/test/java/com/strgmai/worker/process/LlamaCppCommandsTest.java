@@ -34,7 +34,7 @@ class LlamaCppCommandsTest {
                         "setsid",
                         "/opt/llama/llama-server",
                         "-m",
-                        "/models/qwen3-8b.gguf",
+                        "/var/lib/deck-worker/models/qwen3-8b.gguf",
                         "-c",
                         "32768",
                         "--host",

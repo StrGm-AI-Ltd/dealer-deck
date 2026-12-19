@@ -32,6 +32,7 @@ import com.strgmai.worker.model.StoredInstance;
 import com.strgmai.worker.model.ProcessExit;
 import com.strgmai.worker.repository.JsonFileInstanceStore;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -96,6 +97,7 @@ class InstanceServiceTest {
     @BeforeEach
     void startTheWorker() {
         properties = WorkerFixtures.properties(directory);
+        WorkerFixtures.putModelFiles(directory);
         service = restartedService();
     }
 
@@ -104,7 +106,8 @@ class InstanceServiceTest {
                 properties,
                 launcher,
                 readinessProbe,
-                new JsonFileInstanceStore(properties, JSON)
+                new JsonFileInstanceStore(properties, JSON),
+                new ModelFileService(properties)
         );
     }
 
@@ -214,6 +217,32 @@ class InstanceServiceTest {
     }
 
     /** llama.cpp's fit never shrinks a context it's given, so more than the model's configured maximum is refused. */
+    /** A main instance reads the model's file: one whose second shard isn't on the disk is refused, naming the shard. */
+    @Test
+    void aMainInstanceOfAModelWithAShardMissingIsRefused() throws IOException {
+        final var secondShard = directory.resolve("models/qwen4-35b-a3b-00002-of-00002.gguf");
+        Files.delete(secondShard);
+
+        assertThatThrownBy(() -> service.start(FIRST, new InstanceRequest(MAIN, QWEN_35B, 65536, 1.0, List.of())))
+                .isInstanceOfSatisfying(
+                        InvalidInstanceStartException.class,
+                        refusal -> assertThat(refusal.param()).isEqualTo("model")
+                )
+                .hasMessage("Model qwen4-35b-a3b's file isn't on this worker: %s is missing".formatted(secondShard));
+        assertThat(launcher.started).isEmpty();
+    }
+
+    /** A helper gets its share of the model over the link, so it starts without any of the model's files. */
+    @Test
+    void aHelperStartsWithoutTheModelsFiles() throws IOException {
+        Files.delete(directory.resolve("models/qwen4-35b-a3b-00001-of-00002.gguf"));
+        Files.delete(directory.resolve("models/qwen4-35b-a3b-00002-of-00002.gguf"));
+
+        service.start(FIRST, HELPER);
+
+        assertThat(launcher.started).hasSize(1);
+    }
+
     @Test
     void aMainInstanceMayHoldAtMostItsModelsMaximumContext() {
         final var tooMuch = QWEN_8B_MAX_CONTEXT + 1;

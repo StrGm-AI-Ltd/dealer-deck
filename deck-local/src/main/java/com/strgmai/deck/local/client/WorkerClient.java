@@ -1,6 +1,7 @@
 package com.strgmai.deck.local.client;
 
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
+import static java.util.stream.Collectors.toSet;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.CONFLICT;
@@ -19,13 +20,17 @@ import com.strgmai.deck.local.client.exception.WorkerResponseException;
 import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
+import com.strgmai.deck.local.model.WorkerModels;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
 import com.strgmai.util.AuthorizationHeaders;
 import com.strgmai.util.JsonFields;
 import com.strgmai.worker.api.client.InstancesApi;
+import com.strgmai.worker.api.client.ModelsApi;
 import com.strgmai.worker.api.client.StatusApi;
+import com.strgmai.worker.api.model.ConfiguredModel;
+import com.strgmai.worker.api.model.ConfiguredModels;
 import com.strgmai.worker.api.model.Instance;
 import com.strgmai.worker.api.model.InstanceHelper;
 import com.strgmai.worker.api.model.InstanceStart;
@@ -69,6 +74,7 @@ public final class WorkerClient {
     private final WorkerEndpoint endpoint;
     private final InstancesApi instancesApi;
     private final StatusApi statusApi;
+    private final ModelsApi modelsApi;
 
     public WorkerClient(final WorkerEndpoint endpoint, final WorkerTimeouts timeouts) {
         this.endpoint = endpoint;
@@ -87,6 +93,7 @@ public final class WorkerClient {
                 .build();
         this.instancesApi = apis.createClient(InstancesApi.class);
         this.statusApi = apis.createClient(StatusApi.class);
+        this.modelsApi = apis.createClient(ModelsApi.class);
     }
 
     /** What the worker has for models: its GPU memory and how much is free, its link to the other boards, and its storage. */
@@ -105,6 +112,24 @@ public final class WorkerClient {
                 workerStatus.getLink().getAddress(),
                 workerStatus.getLink().getBytesPerSecond(),
                 workerStatus.getStorage().getReadBytesPerSecond()
+        );
+    }
+
+    /** The models in the worker's configuration, and those whose files are on its disk now. */
+    public WorkerModels models() {
+        return call(modelsApi::listModels, WorkerClient::workerModels);
+    }
+
+    private static WorkerModels workerModels(final ConfiguredModels configuredModels) {
+        final var models = configuredModels.getModels();
+        return new WorkerModels(
+                models.stream()
+                        .map(ConfiguredModel::getName)
+                        .collect(toSet()),
+                models.stream()
+                        .filter(ConfiguredModel::getFilesPresent)
+                        .map(ConfiguredModel::getName)
+                        .collect(toSet())
         );
     }
 
