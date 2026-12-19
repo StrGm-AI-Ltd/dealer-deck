@@ -123,17 +123,27 @@ class WorkerApiIntegrationTest {
     }
 
     /**
-     * A path dressed up as one under the documents' folder, which needs no key, reaches no endpoint without it: neither
-     * {@code ..} nor a path parameter ({@code ;}) carries a request past the key check.
+     * Only worker.yaml, and the schemas it refers to, need no key. A path dressed up as one under the documents' folder is
+     * refused by the key check itself, as is any other document: neither {@code ..}, a path parameter ({@code ;}) nor an
+     * encoded character carries a request past it.
      */
     @Test
-    void aPathDressedUpAsADocumentReachesNoEndpointWithoutTheKey() {
-        assertThat(List.of("/openapi/..;/models", "/openapi/../models", "/openapi/%2e%2e/models", "/openapi/;/../models"))
-                .allSatisfy(path -> {
-                    final var response = send(port, "GET", path, Map.of(), null);
-                    assertThat(response.status()).as(path).isNotEqualTo(200);
-                    assertThat(response.body()).as(path).doesNotContain("fileState");
-                });
+    void onlyTheWorkersOwnDocumentsNeedNoKey() {
+        assertThat(send(port, "GET", "/openapi/common.yaml", Map.of(), null).status()).isEqualTo(200);
+        assertThat(List.of(
+                "/openapi/..;/models",
+                "/openapi/../models",
+                "/openapi/%2e%2e/models",
+                "/openapi/;/../models",
+                "/openapi/worker.yaml;/../../models",
+                "/openapi/dealer.yaml"
+        )).allSatisfy(path -> {
+            final var response = send(port, "GET", path, Map.of(), null);
+            assertThat(response.status()).as(path).isEqualTo(401);
+            assertThat(response.json().path("error").path("type").asString())
+                    .as(path)
+                    .isEqualTo("authentication_error");
+        });
     }
 
     @Test
