@@ -406,6 +406,11 @@ final class ModelInstanceLifecycle {
         };
     }
 
+    /**
+     * Records the instance running at {@code address}, and readies its lease. A record that reconciliation has already
+     * marked RUNNING at that address counts too: both saw the same inference server run (#443). Throws if the record is
+     * in any other state.
+     */
     private void markRunning(
             final LiveModelInstance instance,
             final Worker worker,
@@ -414,9 +419,16 @@ final class ModelInstanceLifecycle {
             final InferenceServerAddress address
     ) {
         if (!modelInstanceRepository.markModelInstanceRunning(instance.id(), address)) {
-            throw new ModelInstanceStartFailedException(
+            if (!isRecordedRunningAt(instance.id(), address)) {
+                throw new ModelInstanceStartFailedException(
+                        instance.id(),
+                        "its record isn't STARTING, or RUNNING at " + address
+                );
+            }
+            log.info(
+                    "Instance {} was already recorded running at {}: reconciliation recorded it first",
                     instance.id(),
-                    "its record isn't STARTING any more"
+                    address
             );
         }
         capacity.markRunning(instance, address);
@@ -428,6 +440,16 @@ final class ModelInstanceLifecycle {
                 address,
                 Duration.between(waitingSince, now()).toSeconds()
         );
+    }
+
+    /** Whether the instance's record says it runs at {@code address}, as reconciliation records it. */
+    private boolean isRecordedRunningAt(
+            final ModelInstanceId instanceId,
+            final InferenceServerAddress address
+    ) {
+        return modelInstanceRepository.modelInstance(instanceId)
+                .filter(record -> record.state() == RUNNING && address.equals(record.address()))
+                .isPresent();
     }
 
     /** Stops an idle instance on {@code worker} and waits for its memory to be free. */

@@ -46,6 +46,7 @@ import com.strgmai.deck.service.FakeWorkerRepository;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.InferenceServerAddress;
+import com.strgmai.types.IpAddress;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelInstanceId;
@@ -1554,6 +1555,39 @@ class LocalServerTest {
         assertThat(workers.startRequests()).isEmpty();
     }
 
+    /**
+     * A lease that waits for an instance found starting is ready, and its instance keeps running, when reconciliation
+     * records the instance running before the wait does (#443).
+     */
+    @Test
+    void aLeaseWaitingForAStartIsReadyWhenReconciliationRecordsItRunningFirst() throws InterruptedException {
+        final var heldAfterRunning = new HeldAfterRunning();
+        final var reconciliation = reconciliationHeldAfterRecordingRunning(heldAfterRunning);
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        heldAfterRunning.letWriterGoOn();
+        assertThat(reconciliation.join(WAIT)).isTrue();
+        assertThat(modelInstanceRepository.liveModelInstances()).singleElement()
+                .satisfies(instance -> assertThat(instance.state()).isEqualTo(RUNNING));
+        assertThat(workers.stopped()).isEmpty();
+    }
+
+    /** A lease that waits for a start fails when the record says its instance runs at another address (#443). */
+    @Test
+    void aLeaseWaitingForAStartFailsWhenTheRecordSaysItRunsElsewhere() throws InterruptedException {
+        final var heldAfterRunning = new HeldAfterRunning();
+        heldAfterRunning.recordElsewhere();
+        final var reconciliation = reconciliationHeldAfterRecordingRunning(heldAfterRunning);
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitState(lease.id(), EVICTED);
+        heldAfterRunning.letWriterGoOn();
+        assertThat(reconciliation.join(WAIT)).isTrue();
+    }
+
     @Test
     void onlyProfilesWithTheirNeedsAreOfferedHere() {
         assertThat(server.modelProfiles().profiles())
@@ -1805,6 +1839,51 @@ class LocalServerTest {
         }
     }
 
+    /**
+     * Instance records that hold the writer of the first record of an instance running right after it's written, as
+     * reconciliation is held before it refreshes the server's view. That record can be given another address.
+     */
+    private static final class HeldAfterRunning extends FakeModelInstanceRepository {
+        private static final InferenceServerAddress ANOTHER_ADDRESS = InferenceServerAddress.of(
+                new IpAddress("192.0.2.99"),
+                8099
+        );
+
+        private final AtomicBoolean reached = new AtomicBoolean();
+        private final AtomicBoolean writerMayGoOn = new AtomicBoolean();
+        private volatile boolean recordingElsewhere;
+
+        /** Whether the first record of an instance running has been written, and its writer is held. */
+        boolean holdsWriter() {
+            return reached.get() && !writerMayGoOn.get();
+        }
+
+        void letWriterGoOn() {
+            writerMayGoOn.set(true);
+        }
+
+        /** Makes the first record of an instance running give another address than the worker's. */
+        void recordElsewhere() {
+            recordingElsewhere = true;
+        }
+
+        @Override
+        public boolean markModelInstanceRunning(
+                final ModelInstanceId instanceId,
+                final InferenceServerAddress address
+        ) {
+            if (!reached.compareAndSet(false, true)) {
+                return super.markModelInstanceRunning(instanceId, address);
+            }
+            final var marked = super.markModelInstanceRunning(
+                    instanceId,
+                    recordingElsewhere ? ANOTHER_ADDRESS : address
+            );
+            await().atMost(WAIT).untilTrue(writerMayGoOn);
+            return marked;
+        }
+    }
+
     /** Instance records whose chosen changes don't happen and return false, as when something else changed them first. */
     private static final class UnchangingRecords extends FakeModelInstanceRepository {
         private final Set<ModelInstanceState> refusedMoveTargets = ConcurrentHashMap.newKeySet();
@@ -1875,6 +1954,23 @@ class LocalServerTest {
         final var instanceId = planInstance();
         modelInstanceRepository.changeModelInstanceState(instanceId, PLANNED, state, now());
         return instanceId;
+    }
+
+    /**
+     * Restarts the server with an instance its worker is still starting, which reconciliation finds; then the worker runs
+     * it, and a second reconciliation starts on a thread of its own, which {@code heldAfterRunning} holds right after it
+     * records the instance running, before it refreshes the server's view. Returns that reconciliation's thread.
+     */
+    private Thread reconciliationHeldAfterRecordingRunning(final HeldAfterRunning heldAfterRunning) {
+        modelInstanceRepository = heldAfterRunning;
+        server = newServer();
+        final var instanceId = recordInstance(STARTING);
+        workers.runs(BOARD_1, instanceId, InstanceState.STARTING);
+        server.reconcile();
+        workers.runs(BOARD_1, instanceId, InstanceState.RUNNING);
+        final var reconciliation = Thread.ofVirtual().start(server::reconcile);
+        await().atMost(WAIT).until(heldAfterRunning::holdsWriter);
+        return reconciliation;
     }
 
     private void offerProfile(
