@@ -13,6 +13,7 @@ import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static com.strgmai.util.Uuids.uuidV7;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.util.Objects.requireNonNull;
+import static java.util.Optional.empty;
 import static java.util.stream.Collectors.toCollection;
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
@@ -71,6 +72,8 @@ public final class LocalCapacity {
     private final Object lock;
     /** The server's leases, which the instances' leases are, and which end or become ready with them. */
     private final LeaseStore leaseStore;
+    /** The memory a split needs on top of its model's, for each worker past the first (D409). */
+    private final MemoryBytes splitOverhead;
     private final ChangeCounter changeCounter = new ChangeCounter();
     private List<Worker> workers = List.of();
     private final List<LiveModelInstance> modelInstances = new ArrayList<>();
@@ -81,10 +84,18 @@ public final class LocalCapacity {
     /** Each worker's real free memory, as its program last read it (D408); none for a worker that didn't give a reading. */
     private final Map<WorkerId, FreeMemoryBytes> reportedFreeMemory = new HashMap<>();
 
-    /** A view guarded by {@code lock}, the server's lock, which guards its leases, in {@code leaseStore}, too. */
-    public LocalCapacity(final Object lock, final LeaseStore leaseStore) {
+    /**
+     * A view guarded by {@code lock}, the server's lock, which guards its leases, in {@code leaseStore}, too. A split adds
+     * {@code splitOverhead} for each worker past the first (D409).
+     */
+    public LocalCapacity(
+            final Object lock,
+            final LeaseStore leaseStore,
+            final MemoryBytes splitOverhead
+    ) {
         this.lock = lock;
         this.leaseStore = leaseStore;
+        this.splitOverhead = splitOverhead;
     }
 
     List<LiveModelInstance> modelInstances() {
@@ -189,6 +200,16 @@ public final class LocalCapacity {
                     .orElseThrow(() -> new IllegalStateException(
                             "Instance %s is on worker %s, which DECK doesn't know"
                                     .formatted(instance.id(), instance.mainWorkerId())
+                    ));
+        }
+    }
+
+    /** The worker {@code part} is on. */
+    public Worker workerOf(final ModelInstancePart part) {
+        synchronized (lock) {
+            return worker(part.workerId())
+                    .orElseThrow(() -> new IllegalStateException(
+                            "A part is on worker %s, which DECK doesn't know".formatted(part.workerId())
                     ));
         }
     }
@@ -354,13 +375,36 @@ public final class LocalCapacity {
                     changeCounter,
                     new ModelInstanceId(uuidV7(now)),
                     profileId,
-                    new ModelInstancePart(placement.worker().id(), MAIN, neededMemory, Share.WHOLE),
+                    List.of(new ModelInstancePart(placement.worker().id(), MAIN, neededMemory, Share.WHOLE)),
                     lease,
                     now
             );
             modelInstances.add(instance);
             return instance;
         }
+    }
+
+    /**
+     * Reserves {@code parts}, a split over several workers, for a new instance of {@code profileId} for {@code lease},
+     * with an id chosen now; the new instance has its start under way.
+     */
+    // TODO(#171): the idle instances a split stops to make room, as reserve stops them for one worker
+    private LiveModelInstance reserveSplit(
+            final List<ModelInstancePart> parts,
+            final ModelProfileId profileId,
+            final LeaseRecord lease,
+            final Instant now
+    ) {
+        final var instance = planned(
+                changeCounter,
+                new ModelInstanceId(uuidV7(now)),
+                profileId,
+                parts,
+                lease,
+                now
+        );
+        modelInstances.add(instance);
+        return instance;
     }
 
     /** Takes {@code instance} out of the view, once nothing of it is left on its workers. */
@@ -421,7 +465,8 @@ public final class LocalCapacity {
             }
             final var placement = placementFor(profile.id(), needs);
             if (placement.isEmpty()) {
-                return new Refused(leasesInTheWay(profile.id(), needs));
+                return grantOnSplitInstance(profile, sessionRef, needs, now)
+                        .orElseGet(() -> new Refused(leasesInTheWay(profile.id(), needs)));
             }
             // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
             final var lease = leaseStore.register(profile, sessionRef, LOADING);
@@ -434,6 +479,29 @@ public final class LocalCapacity {
             );
             return new OnNewInstance(lease, instance, placement.get());
         }
+    }
+
+    /**
+     * A lease on a new instance split over several workers (D409), for a profile no one worker could ever hold, if
+     * {@link WorkerChoice#splitFor} finds workers with room for it. Such a profile isn't offered yet, so no lease reaches
+     * this until #171 offers it. Under the lock.
+     */
+    private Optional<Grant> grantOnSplitInstance(
+            final ModelProfile profile,
+            final SessionRef sessionRef,
+            final LocalProfileNeeds needs,
+            final Instant now
+    ) {
+        final var workerChoice = workerChoice();
+        if (workerChoice.fitsOneWorker(needs)) {
+            return empty();
+        }
+        return workerChoice.splitFor(profile.id(), needs, splitOverhead, Set.of())
+                .map(parts -> {
+                    // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
+                    final var lease = leaseStore.register(profile, sessionRef, LOADING);
+                    return new OnNewSplitInstance(lease, reserveSplit(parts, profile.id(), lease, now));
+                });
     }
 
     /**
@@ -467,7 +535,7 @@ public final class LocalCapacity {
     }
 
     /** What a grant decided: the lease on a free instance, or on a new one, or a refusal. */
-    public sealed interface Grant permits OnFreeInstance, OnNewInstance, Refused {}
+    public sealed interface Grant permits OnFreeInstance, OnNewInstance, OnNewSplitInstance, Refused {}
 
     /**
      * A lease on a free instance, found in {@code stateFound}, which its session used last if {@code lastUsedBySession}.
@@ -487,6 +555,9 @@ public final class LocalCapacity {
             LiveModelInstance instance,
             ModelInstancePlacement placement
     ) implements Grant {}
+
+    /** A lease on a new instance split over several workers, reserved by its parts, whose start is under way. */
+    public record OnNewSplitInstance(LeaseRecord lease, LiveModelInstance instance) implements Grant {}
 
     /** No worker has room: the leases whose end would make room, the fewest on one worker. */
     public record Refused(List<LeaseId> blockers) implements Grant {}

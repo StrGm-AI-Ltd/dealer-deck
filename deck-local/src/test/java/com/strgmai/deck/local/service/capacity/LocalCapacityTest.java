@@ -14,12 +14,14 @@ import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STARTING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
+import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.util.Map.entry;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toSet;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.strgmai.deck.exception.LeaseInactiveException;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.LeaseEnded;
@@ -27,6 +29,7 @@ import com.strgmai.deck.local.service.capacity.LocalCapacity.LeaseFailed;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.LeaseMoved;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.OnFreeInstance;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.OnNewInstance;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.OnNewSplitInstance;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.Refused;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LeaseStore;
@@ -40,6 +43,7 @@ import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.InferenceServerAddress;
+import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
@@ -86,7 +90,7 @@ class LocalCapacityTest {
     /** The server's lock, which the view takes itself. */
     private final Object lock = new Object();
     private final LeaseStore leaseStore = new LeaseStore(lock);
-    private final LocalCapacity capacity = new LocalCapacity(lock, leaseStore);
+    private final LocalCapacity capacity = new LocalCapacity(lock, leaseStore, gib(1));
     /** How many sessions the leases here have had, so each lease gets a session of its own. */
     private int sessionCount;
 
@@ -107,6 +111,7 @@ class LocalCapacityTest {
         final List<Map.Entry<String, Runnable>> calls = List.of(
                 entry("lastChange", capacity::lastChange),
                 entry("mainWorkerOf", () -> capacity.mainWorkerOf(started)),
+                entry("workerOf", () -> capacity.workerOf(started.parts().getFirst())),
                 entry("canPlace", () -> capacity.canPlace(SMALL, SIX_GIB)),
                 entry("fitsSomeWorker", () -> capacity.fitsSomeWorker(SIX_GIB)),
                 entry("refuse", () -> capacity.refuse(BOARD_1, LARGE)),
@@ -864,6 +869,50 @@ class LocalCapacityTest {
     }
 
     /** The worker {@code placement} puts the new instance on, if there's a placement. */
+    /**
+     * A 20 GiB profile, which no 14 GiB board could ever hold, gets a lease on a new instance split over both boards
+     * (D409): the MAIN part on the board with the most free memory, a HELPER on the other.
+     */
+    @Test
+    void aProfileNoBoardCouldHoldIsGrantedASplitOverSeveralBoards() {
+        refresh(List.of(board1(), board2()), List.of());
+        capacity.reportFreeMemory(BOARD_1, free(12));
+        capacity.reportFreeMemory(BOARD_2, free(13));
+
+        final var grant = capacity.grant(profileNeeding(gib(20)), SESSION, NOW);
+
+        assertThat(grant).isInstanceOfSatisfying(OnNewSplitInstance.class, split -> {
+            assertThat(split.instance().parts())
+                    .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                    .containsExactly(tuple(BOARD_2, MAIN), tuple(BOARD_1, HELPER));
+            assertThat(split.instance().isLeasedBy(split.lease().id())).isTrue();
+            assertThat(leaseStore.snapshot(split.lease()).state()).isEqualTo(LOADING);
+        });
+    }
+
+    /**
+     * A profile one board could hold is never split, even when no board has room for it now and both together would:
+     * its lease is refused, as before.
+     */
+    @Test
+    void aProfileOneBoardCouldHoldIsNeverSplit() {
+        refresh(List.of(board1(), board2()), List.of());
+        capacity.reportFreeMemory(BOARD_1, free(7));
+        capacity.reportFreeMemory(BOARD_2, free(7));
+
+        assertThat(capacity.grant(profile(LARGE), SESSION, NOW)).isInstanceOf(Refused.class);
+    }
+
+    /** A profile no board could hold, whose split doesn't fit the boards' free memory either, is refused. */
+    @Test
+    void aSplitThatDoesntFitTheBoardsFreeMemoryIsRefused() {
+        refresh(List.of(board1(), board2()), List.of());
+        capacity.reportFreeMemory(BOARD_1, free(9));
+        capacity.reportFreeMemory(BOARD_2, free(9));
+
+        assertThat(capacity.grant(profileNeeding(gib(20)), SESSION, NOW)).isInstanceOf(Refused.class);
+    }
+
     private static Optional<WorkerId> placedOn(final Optional<ModelInstancePlacement> placement) {
         return placement.map(found -> found.worker().id());
     }
@@ -998,6 +1047,20 @@ class LocalCapacityTest {
     /** Where {@code instance} is: its worker, with nothing to stop. */
     private ModelInstancePlacement placementOf(final LiveModelInstance instance) {
         return new ModelInstancePlacement(capacity.mainWorkerOf(instance), List.of());
+    }
+
+    /** The large profile, needing {@code memory}. */
+    private static ModelProfile profileNeeding(final MemoryBytes memory) {
+        return new ModelProfile(
+                LARGE,
+                new ModelName("Qwen4"),
+                32768,
+                null,
+                null,
+                new ModelName("qwen4-35b-a3b"),
+                new TokenPrices(0, 0, 0),
+                new LocalProfileNeeds(LLAMA_CPP, memory)
+        );
     }
 
     /** Profile {@code profileId}: 6 GiB for the small one, 10 GiB for any other. */

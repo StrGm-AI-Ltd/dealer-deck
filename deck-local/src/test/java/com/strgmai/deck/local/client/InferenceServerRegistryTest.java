@@ -48,6 +48,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.util.unit.DataSize;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -105,6 +106,7 @@ class InferenceServerRegistryTest {
                 Duration.ofSeconds(5),
                 Duration.ofMinutes(1),
                 Duration.ofMinutes(10),
+                DataSize.ofGigabytes(1),
                 Map.of(LLAMA_CPP, endpointTemplate)
         );
         return new InferenceServerRegistry(

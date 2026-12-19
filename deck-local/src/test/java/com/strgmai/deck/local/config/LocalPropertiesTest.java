@@ -10,6 +10,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.util.unit.DataSize;
 
 /** Where each engine's inference servers answer chats is the deployment's: checked when the server starts. */
 class LocalPropertiesTest {
@@ -24,6 +25,7 @@ class LocalPropertiesTest {
                 aSecond,
                 aSecond,
                 aSecond,
+                DataSize.ofGigabytes(1),
                 inferenceServerEndpoints
         );
     }

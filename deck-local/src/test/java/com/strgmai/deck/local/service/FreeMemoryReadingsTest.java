@@ -44,7 +44,7 @@ class FreeMemoryReadingsTest {
     private static final String READING_AGAIN = "gives a reading of its free memory again";
 
     private final Object lock = new Object();
-    private final LocalCapacity capacity = new LocalCapacity(lock, new LeaseStore(lock));
+    private final LocalCapacity capacity = new LocalCapacity(lock, new LeaseStore(lock), gib(1));
     private final FakeWorkerPrograms workers = new FakeWorkerPrograms();
     private final FreeMemoryReadings readings = new FreeMemoryReadings(capacity, workers);
 

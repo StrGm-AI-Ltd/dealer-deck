@@ -75,7 +75,7 @@ public final class LiveModelInstance {
             final ChangeCounter changeCounter,
             final ModelInstanceId instanceId,
             final ModelProfileId profileId,
-            final ModelInstancePart part,
+            final List<ModelInstancePart> parts,
             final LeaseRecord lease,
             final Instant now
     ) {
@@ -83,7 +83,7 @@ public final class LiveModelInstance {
                 changeCounter,
                 instanceId,
                 profileId,
-                List.of(part),
+                parts,
                 PLANNED,
                 null,
                 now,
