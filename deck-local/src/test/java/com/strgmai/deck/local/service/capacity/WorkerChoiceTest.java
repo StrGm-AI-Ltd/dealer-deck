@@ -3,10 +3,18 @@ package com.strgmai.deck.local.service.capacity;
 import static com.strgmai.deck.TestMemory.gib;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
+import static com.strgmai.deck.model.LifecycleState.DISABLED;
+import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
+import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static java.util.stream.Collectors.toMap;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.assertj.core.api.Assertions.within;
 
+import com.strgmai.deck.model.Engine;
+import com.strgmai.deck.model.LifecycleState;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.Worker;
@@ -14,6 +22,7 @@ import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.LeaseId;
+import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
@@ -26,6 +35,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -44,6 +54,7 @@ class WorkerChoiceTest {
     private static final ModelProfileId SMALL = new ModelProfileId("boards/qwen3-8b");
     private static final ModelProfileId LARGE = new ModelProfileId("boards/qwen3.8-27b");
     private static final LocalProfileNeeds TEN_GIB = new LocalProfileNeeds(LLAMA_CPP, gib(10));
+    private static final Map<Engine, Path> LLAMA_CPP_KEYS = Map.of(LLAMA_CPP, Path.of("/etc/deck/inference.key"));
     private static final Worker BOARD = new Worker(
             BOARD_1,
             new WorkerName("board-1"),
@@ -96,6 +107,170 @@ class WorkerChoiceTest {
         assertThat(choice.placementFor(LARGE, fourteenGib, Set.of())).isEmpty();
         assertThat(choice.leasesInTheWay(LARGE, fourteenGib)).containsExactly(new LeaseId("lease-held"));
         assertThat(choice.freeInstanceOf(SMALL, new SessionRef("agent-a/s-1"))).contains(idle.id());
+    }
+
+    /**
+     * A 16 GiB model on three 16 GiB boards with 10, 8 and 6 GiB free, and 1 GiB of overhead for each extra board: two
+     * boards hold 18 GiB of the 17 needed, so it's split over the two with the most free memory. The helper takes 8/18 of
+     * the 17 GiB, the MAIN part the rest, on the board with the most free memory, and the shares add up to 1.
+     */
+    @Test
+    void aModelTooBigForOneBoardIsSplitOverTheFewestBoardsWithTheMostFreeMemory() {
+        final var choice = choiceOver(Map.of(board(1), gib(10), board(2), gib(8), board(3), gib(6)));
+
+        final var parts = splitOf(choice, gib(16)).orElseThrow();
+
+        final long helperMemory = gib(17).value() * 8 / 18;
+        assertThat(parts)
+                .extracting(
+                        ModelInstancePart::workerId,
+                        ModelInstancePart::role,
+                        part -> part.memoryBytes().value()
+                )
+                .containsExactly(
+                        tuple(board(1).id(), MAIN, gib(17).value() - helperMemory),
+                        tuple(board(2).id(), HELPER, helperMemory)
+                );
+        assertThat(parts.getLast().share().value()).isCloseTo(8.0 / 18, within(1e-9));
+        assertThat(parts.stream()
+                .mapToDouble(part -> part.share().value())
+                .sum())
+                .isCloseTo(1, within(1e-9));
+    }
+
+    /**
+     * A 20 GiB model on the same boards: two hold 18 GiB of the 21 GiB a split over two needs, so the split goes over all
+     * three, which hold 24 of the 22 GiB needed. A 30 GiB model doesn't fit even on all three.
+     */
+    @Test
+    void aThirdBoardIsUsedOnlyWhenTwoCantHoldTheModel() {
+        final var choice = choiceOver(Map.of(board(1), gib(10), board(2), gib(8), board(3), gib(6)));
+
+        final var parts = splitOf(choice, gib(20)).orElseThrow();
+
+        assertThat(parts)
+                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                .containsExactly(
+                        tuple(board(1).id(), MAIN),
+                        tuple(board(2).id(), HELPER),
+                        tuple(board(3).id(), HELPER)
+                );
+        assertThat(parts.stream()
+                .mapToLong(part -> part.memoryBytes().value())
+                .sum())
+                .isEqualTo(gib(22).value());
+        assertThat(splitOf(choice, gib(30))).isEmpty();
+    }
+
+    /**
+     * Only a board that could take a part takes one: of seven boards, one refused the profile, one gave no reading, one is
+     * excluded, one has no more free memory than the overhead, one is disabled and one runs no engine. The split goes
+     * over the board with 10 GiB free and the one with 6 GiB, although the others have more.
+     */
+    @Test
+    void onlyBoardsThatCouldTakeAPartAreUsedForASplit() {
+        final var refusing = board(2);
+        final var unread = board(3);
+        final var excluded = board(4);
+        final var nearlyFull = board(5);
+        final var disabled = board(7, DISABLED, LLAMA_CPP_KEYS);
+        final var withoutEngine = board(8, ACTIVE, Map.of());
+        final var choice = new WorkerChoice(
+                List.of(board(1), refusing, unread, excluded, nearlyFull, board(6), disabled, withoutEngine),
+                List.of(),
+                readingsOf(Map.ofEntries(
+                        Map.entry(board(1), gib(10)),
+                        Map.entry(refusing, gib(9)),
+                        Map.entry(excluded, gib(9)),
+                        Map.entry(nearlyFull, gib(1)),
+                        Map.entry(board(6), gib(6)),
+                        Map.entry(disabled, gib(9)),
+                        Map.entry(withoutEngine, gib(9))
+                )),
+                Map.of(refusing.id(), Set.of(LARGE))
+        );
+
+        final var parts = choice.splitFor(
+                        LARGE,
+                        new LocalProfileNeeds(LLAMA_CPP, gib(14)),
+                        gib(1),
+                        Set.of(excluded.id())
+                )
+                .orElseThrow();
+
+        assertThat(parts)
+                .extracting(ModelInstancePart::workerId)
+                .containsExactly(board(1).id(), board(6).id());
+    }
+
+    /** An instance already planned on the board with the most free memory counts: the MAIN part goes on the other. */
+    @Test
+    void theMainPartGoesOnTheBoardWithTheMostFreeMemoryLessWhatsPlannedThere() {
+        final var planned = new InstanceFacts(
+                new ModelInstanceId(UUID.fromString("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d09")),
+                SMALL,
+                List.of(new ModelInstancePart(board(1).id(), MAIN, gib(4), Share.WHOLE)),
+                PLANNED,
+                false,
+                false,
+                true,
+                new LeaseId("lease-planned"),
+                EARLIER,
+                null
+        );
+        final var choice = new WorkerChoice(
+                List.of(board(1), board(2)),
+                List.of(planned),
+                readingsOf(Map.of(board(1), gib(12), board(2), gib(10))),
+                Map.of()
+        );
+
+        final var parts = splitOf(choice, gib(16)).orElseThrow();
+
+        assertThat(parts)
+                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                .containsExactly(tuple(board(2).id(), MAIN), tuple(board(1).id(), HELPER));
+    }
+
+    /** A split of the large profile, which needs {@code memory}, with 1 GiB of overhead for each extra board. */
+    private static Optional<List<ModelInstancePart>> splitOf(final WorkerChoice choice, final MemoryBytes memory) {
+        return choice.splitFor(LARGE, new LocalProfileNeeds(LLAMA_CPP, memory), gib(1), Set.of());
+    }
+
+    /** A snapshot of {@code freeMemory}'s boards, each with that much free by its last reading, and nothing on them. */
+    private static WorkerChoice choiceOver(final Map<Worker, MemoryBytes> freeMemory) {
+        return new WorkerChoice(List.copyOf(freeMemory.keySet()), List.of(), readingsOf(freeMemory), Map.of());
+    }
+
+    /** Each board's last reading of its real free memory: {@code freeMemory}'s. */
+    private static Map<WorkerId, FreeMemoryBytes> readingsOf(final Map<Worker, MemoryBytes> freeMemory) {
+        return freeMemory.entrySet().stream()
+                .collect(toMap(
+                        entry -> entry.getKey().id(),
+                        entry -> new FreeMemoryBytes(entry.getValue().value())
+                ));
+    }
+
+    /** An active 16 GiB board, number {@code number}, that runs llama.cpp. */
+    private static Worker board(final int number) {
+        return board(number, ACTIVE, LLAMA_CPP_KEYS);
+    }
+
+    /** A 16 GiB board, number {@code number}, in {@code state}, that runs the engines of {@code inferenceKeyFiles}. */
+    private static Worker board(
+            final int number,
+            final LifecycleState state,
+            final Map<Engine, Path> inferenceKeyFiles
+    ) {
+        return new Worker(
+                new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e60" + number)),
+                new WorkerName("board-" + number),
+                URI.create("http://192.0.2.2" + number + ":8083"),
+                Path.of("/etc/deck/board-" + number + ".key"),
+                gib(16),
+                state,
+                inferenceKeyFiles
+        );
     }
 
     /** A running 6 GiB instance of the small profile on board 1, serving {@code leaseId} if given, last used then. */
