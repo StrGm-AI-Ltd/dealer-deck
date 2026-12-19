@@ -35,7 +35,7 @@ import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.HelperServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
-import com.strgmai.deck.local.model.WorkerModels;
+import com.strgmai.deck.local.model.WorkerModelFiles;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
@@ -144,13 +144,13 @@ class WorkerClientTest {
         );
     }
 
-    /** The models the worker's configuration has, and those whose files are on its disk, read with the worker's key. */
+    /** The models the worker's configuration has, and those whose files are present on its disk, read with its key. */
     @Test
     void theModelsAndTheirFilesAreReadWithTheWorkersKey() {
         WORKER.stubFor(get("/models").willReturn(okJson("""
-                {"models": [{"name": "qwen3.6-35b-a3b", "filesPresent": true}, {"name": "qwen4-35b-a3b", "filesPresent": false}]}""")));
+                {"models": [{"name": "qwen3.6-35b-a3b", "fileState": "present"}, {"name": "qwen4-35b-a3b", "fileState": "missing"}]}""")));
 
-        assertThat(workerClient.models()).isEqualTo(new WorkerModels(
+        assertThat(workerClient.workerModelFiles()).isEqualTo(new WorkerModelFiles(
                 Set.of(new WorkerModelName("qwen3.6-35b-a3b"), new WorkerModelName("qwen4-35b-a3b")),
                 Set.of(new WorkerModelName("qwen3.6-35b-a3b"))
         ));
@@ -158,6 +158,30 @@ class WorkerClientTest {
                 getRequestedFor(urlEqualTo("/models"))
                         .withHeader("Authorization", equalTo("Bearer " + WORKER_KEY))
         );
+    }
+
+    /** A file state this DECK doesn't know, such as a later worker's copy under way, reads as missing, not as a broken answer. */
+    @Test
+    void aFileStateThisDeckDoesntKnowReadsAsMissing() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get("/models").willReturn(okJson("""
+                {"models": [{"name": "qwen4-35b-a3b", "fileState": "copying"}]}""")));
+
+        assertThat(workerClient.workerModelFiles())
+                .isEqualTo(new WorkerModelFiles(Set.of(new WorkerModelName("qwen4-35b-a3b")), Set.of()));
+    }
+
+    /** A model's required field left out is an answer outside worker.yaml, not a raw error. */
+    @Test
+    void aModelWithoutItsFileStateBreaksTheContract() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get("/models").willReturn(okJson("""
+                {"models": [{"name": "qwen4-35b-a3b"}]}""")));
+
+        assertThatThrownBy(() -> workerClient.workerModelFiles())
+                .isExactlyInstanceOf(WorkerContractException.class)
+                .rootCause()
+                .hasMessage("The worker's answer has no fileState for a model, which worker.yaml requires");
     }
 
     @Test

@@ -21,7 +21,7 @@ import com.strgmai.deck.local.client.exception.WorkerResponseException;
 import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
-import com.strgmai.deck.local.model.WorkerModels;
+import com.strgmai.deck.local.model.WorkerModelFiles;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
@@ -35,11 +35,14 @@ import com.strgmai.worker.api.model.ConfiguredModels;
 import com.strgmai.worker.api.model.Instance;
 import com.strgmai.worker.api.model.InstanceHelper;
 import com.strgmai.worker.api.model.InstanceStart;
+import com.strgmai.worker.api.model.ModelFileState;
 import com.strgmai.worker.api.model.WorkerStatus;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
@@ -52,8 +55,12 @@ import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.support.RestClientAdapter;
 import org.springframework.web.service.invoker.HttpServiceProxyFactory;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ValueDeserializer;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
 
 /**
  * DECK's client of one worker's program (worker.yaml), which starts, lists and stops inference servers on its board,
@@ -72,6 +79,7 @@ public final class WorkerClient {
     private static final JsonMapper JSON_MAPPER = JsonMapper.builder()
             .changeDefaultPropertyInclusion(inclusion -> inclusion.withValueInclusion(NON_NULL))
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .addModule(new SimpleModule().addDeserializer(ModelFileState.class, new ModelFileStateDeserializer()))
             .build();
 
     private final WorkerEndpoint endpoint;
@@ -118,22 +126,49 @@ public final class WorkerClient {
         );
     }
 
-    /** The models in the worker's configuration, and those whose files are on its disk now. */
-    public WorkerModels models() {
-        return call(modelsApi::listModels, WorkerClient::workerModels);
+    /** The models in the worker's configuration, and those whose files are present on its disk now. */
+    public WorkerModelFiles workerModelFiles() {
+        return call(modelsApi::listModels, WorkerClient::workerModelFiles);
     }
 
-    private static WorkerModels workerModels(final ConfiguredModels configuredModels) {
-        final var models = configuredModels.getModels();
-        return new WorkerModels(
-                models.stream()
-                        .map(ConfiguredModel::getName)
-                        .collect(toSet()),
-                models.stream()
-                        .filter(ConfiguredModel::getFilesPresent)
-                        .map(ConfiguredModel::getName)
-                        .collect(toSet())
-        );
+    private static WorkerModelFiles workerModelFiles(final ConfiguredModels configuredModels) {
+        // a required field left out is outside worker.yaml: IllegalArgumentException, which call() reports as a broken contract
+        final var configuredModelList = requireField(configuredModels.getModels(), "models");
+        configuredModelList.forEach(configuredModel -> {
+            requireField(configuredModel.getName(), "name for a model");
+            requireField(configuredModel.getFileState(), "fileState for a model");
+        });
+        final var configuredModelNames = configuredModelList.stream()
+                .map(ConfiguredModel::getName)
+                .collect(toSet());
+        final var modelNamesWithFilesPresent = configuredModelList.stream()
+                .filter(configuredModel -> configuredModel.getFileState() == ModelFileState.PRESENT)
+                .map(ConfiguredModel::getName)
+                .collect(toSet());
+        return new WorkerModelFiles(configuredModelNames, modelNamesWithFilesPresent);
+    }
+
+    /** {@code value}, which worker.yaml requires; throws, naming {@code field}, if the worker left it out. */
+    private static <T> T requireField(final @Nullable T value, final String field) {
+        if (value == null) {
+            throw new IllegalArgumentException("The worker's answer has no %s, which worker.yaml requires".formatted(field));
+        }
+        return value;
+    }
+
+    /**
+     * Reads a model's file state, and one this DECK doesn't know as missing (worker.yaml's {@code ModelFileState}): a
+     * newer worker may add states, such as a copy under way (#465), which mustn't make the whole report unreadable.
+     */
+    private static final class ModelFileStateDeserializer extends ValueDeserializer<ModelFileState> {
+        @Override
+        public ModelFileState deserialize(final JsonParser parser, final DeserializationContext context) {
+            final var fileState = parser.getValueAsString();
+            return Arrays.stream(ModelFileState.values())
+                    .filter(knownState -> knownState.getValue().equals(fileState))
+                    .findFirst()
+                    .orElse(ModelFileState.MISSING);
+        }
     }
 
     /** Every inference server the worker runs, starting or stopping, each with the id of the model instance it's a part of. */

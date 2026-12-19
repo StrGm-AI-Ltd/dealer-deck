@@ -43,7 +43,7 @@ public class WorkerApiController implements StatusApi, ModelsApi, InstancesApi {
 
     @Override
     public ResponseEntity<ConfiguredModels> listModels() {
-        return ResponseEntity.ok(WorkerApiMapper.configuredModels(modelFileService.models()));
+        return ResponseEntity.ok(WorkerApiMapper.configuredModels(modelFileService.modelFiles()));
     }
 
     @Override

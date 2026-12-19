@@ -25,12 +25,12 @@ public class ModelFileService {
     }
 
     /** Each model in the worker's configuration, by name, and whether every file of it is on the disk. */
-    public List<ConfiguredModelFiles> models() {
+    public List<ConfiguredModelFiles> modelFiles() {
         return properties.models().entrySet().stream()
-                .sorted(comparing(model -> model.getKey().value()))
-                .map(model -> new ConfiguredModelFiles(
-                        model.getKey(),
-                        missingFile(model.getValue().file()).isEmpty()
+                .sorted(comparing(configuredModel -> configuredModel.getKey().value()))
+                .map(configuredModel -> new ConfiguredModelFiles(
+                        configuredModel.getKey(),
+                        missingFile(configuredModel.getValue().file()).isEmpty()
                 ))
                 .toList();
     }

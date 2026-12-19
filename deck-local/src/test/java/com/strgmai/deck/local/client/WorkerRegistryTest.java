@@ -25,7 +25,7 @@ import com.strgmai.deck.local.exception.ModelFilesMissingException;
 import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.exception.WorkerUnreachableException;
-import com.strgmai.deck.local.model.WorkerModels;
+import com.strgmai.deck.local.model.WorkerModelFiles;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
@@ -334,9 +334,9 @@ class WorkerRegistryTest {
     @Test
     void aWorkersModelsAreWhatItsProgramReports() {
         WORKER.stubFor(get("/models").willReturn(okJson("""
-                {"models": [{"name": "qwen4-35b-a3b", "filesPresent": true}]}""")));
+                {"models": [{"name": "qwen4-35b-a3b", "fileState": "present"}]}""")));
 
-        assertThat(registry.models(worker)).isEqualTo(new WorkerModels(
+        assertThat(registry.modelFiles(worker)).isEqualTo(new WorkerModelFiles(
                 Set.of(new WorkerModelName("qwen4-35b-a3b")),
                 Set.of(new WorkerModelName("qwen4-35b-a3b"))
         ));
@@ -354,7 +354,7 @@ class WorkerRegistryTest {
                         )
         );
 
-        assertThatThrownBy(() -> registry.models(worker))
+        assertThatThrownBy(() -> registry.modelFiles(worker))
                 .isInstanceOf(WorkerUnavailableException.class)
                 .hasMessage("Worker board-1 is unavailable: its program has no list of models");
     }

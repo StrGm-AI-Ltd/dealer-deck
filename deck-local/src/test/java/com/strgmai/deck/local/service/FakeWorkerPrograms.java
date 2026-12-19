@@ -18,7 +18,7 @@ import com.strgmai.deck.local.exception.ModelFilesMissingException;
 import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.exception.WorkerUnreachableException;
-import com.strgmai.deck.local.model.WorkerModels;
+import com.strgmai.deck.local.model.WorkerModelFiles;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.InferenceServerAddress;
@@ -257,8 +257,8 @@ final class FakeWorkerPrograms implements WorkerPrograms {
      */
     /** Every worker reports no models: nothing places by them before #460's second part. */
     @Override
-    public WorkerModels models(final Worker worker) {
-        return new WorkerModels(Set.of(), Set.of());
+    public WorkerModelFiles modelFiles(final Worker worker) {
+        return new WorkerModelFiles(Set.of(), Set.of());
     }
 
     @Override

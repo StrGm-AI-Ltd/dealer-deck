@@ -288,9 +288,9 @@ class WorkerApiIntegrationTest {
 
         assertThat(models.status()).isEqualTo(200);
         assertThat(models.json().path("models").valueStream()
-                .map(model -> model.path("name").asString() + " " + model.path("filesPresent").asBoolean())
+                .map(model -> model.path("name").asString() + " " + model.path("fileState").asString())
                 .toList())
-                .containsExactly("qwen3-8b true", "qwen3.8-27b false", "qwen4-35b-a3b true");
+                .containsExactly("qwen3-8b present", "qwen3.8-27b missing", "qwen4-35b-a3b present");
     }
 
     @Test

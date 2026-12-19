@@ -11,6 +11,7 @@ import com.strgmai.worker.api.model.Instance;
 import com.strgmai.worker.api.model.InstanceHelper;
 import com.strgmai.worker.api.model.InstanceStart;
 import com.strgmai.worker.api.model.Instances;
+import com.strgmai.worker.api.model.ModelFileState;
 import com.strgmai.worker.api.model.NetworkLink;
 import com.strgmai.worker.api.model.StorageStatus;
 import com.strgmai.worker.api.model.WorkerStatus;
@@ -61,9 +62,12 @@ public final class WorkerApiMapper {
                 .toList());
     }
 
-    public static ConfiguredModels configuredModels(final List<ConfiguredModelFiles> models) {
-        return new ConfiguredModels(models.stream()
-                .map(model -> new ConfiguredModel(model.name(), model.filesPresent()))
+    public static ConfiguredModels configuredModels(final List<ConfiguredModelFiles> allModelFiles) {
+        return new ConfiguredModels(allModelFiles.stream()
+                .map(modelFiles -> new ConfiguredModel(
+                        modelFiles.modelName(),
+                        modelFiles.filesPresent() ? ModelFileState.PRESENT : ModelFileState.MISSING
+                ))
                 .toList());
     }
 

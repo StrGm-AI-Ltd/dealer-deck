@@ -375,8 +375,8 @@ components:
       summary: A board with one model's file, and another model only a helper can run here
       value:
         models:
-          - {name: qwen3.6-35b-a3b, filesPresent: true}
-          - {name: qwen4-35b-a3b, filesPresent: false}
+          - {name: qwen3.6-35b-a3b, fileState: present}
+          - {name: qwen4-35b-a3b, fileState: missing}
     MissingContextWindow:
       summary: A main instance without a context window
       value:
@@ -519,15 +519,21 @@ components:
     ConfiguredModel:
       type: object
       description: A model in this worker's configuration
-      required: [name, filesPresent]
+      required: [name, fileState]
       properties:
         name:
           $ref: '#/components/schemas/WorkerModelName'
-        filesPresent:
-          type: boolean
-          description: >-
-            Whether every file of the model is on this worker's disk, each shard of a GGUF split into shards. False
-            means a main instance of it can't start here; a helper still can.
+        fileState:
+          $ref: '#/components/schemas/ModelFileState'
+    ModelFileState:
+      type: string
+      enum: [present, missing]
+      description: >-
+        Whether a model's files are on this worker's disk, the GGUF file or every shard of one split into shards.
+        `present`: all of them are, so a main instance of it can start here. `missing`: at least one isn't, so only a
+        helper can. A later version may add states, such as a copy under way (dealer#465): a reader treats a state it
+        doesn't know as `missing`.
+      example: present
     WorkerStatus:
       type: object
       description: What this worker has to offer

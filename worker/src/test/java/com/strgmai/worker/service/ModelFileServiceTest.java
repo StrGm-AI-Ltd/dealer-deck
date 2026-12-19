@@ -21,14 +21,14 @@ class ModelFileServiceTest {
     @Test
     void eachModelSaysWhetherAllItsFilesAreOnTheDisk() {
         final var service = new ModelFileService(WorkerFixtures.properties(directory));
-        assertThat(service.models()).containsExactly(
+        assertThat(service.modelFiles()).containsExactly(
                 new ConfiguredModelFiles(QWEN_8B, false),
                 new ConfiguredModelFiles(QWEN_35B, false)
         );
 
         WorkerFixtures.putModelFiles(directory);
 
-        assertThat(service.models()).containsExactly(
+        assertThat(service.modelFiles()).containsExactly(
                 new ConfiguredModelFiles(QWEN_8B, true),
                 new ConfiguredModelFiles(QWEN_35B, true)
         );
@@ -44,7 +44,7 @@ class ModelFileServiceTest {
 
         assertThat(service.missingFile(directory.resolve("models/qwen4-35b-a3b-00001-of-00002.gguf")))
                 .contains(secondShard);
-        assertThat(service.models()).containsExactly(
+        assertThat(service.modelFiles()).containsExactly(
                 new ConfiguredModelFiles(QWEN_8B, true),
                 new ConfiguredModelFiles(QWEN_35B, false)
         );
