@@ -79,6 +79,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.util.unit.DataSize;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -142,6 +143,7 @@ class LocalServerTest {
                         Duration.ofSeconds(5),
                         Duration.ofMinutes(1),
                         RECONCILE_INTERVAL,
+                        DataSize.ofGigabytes(1),
                         Map.of(LLAMA_CPP, "http://{address}/v1")
                 ),
                 profileRepository,

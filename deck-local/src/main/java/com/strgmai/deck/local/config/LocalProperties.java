@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.EnumSet;
 import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.unit.DataSize;
 
 /**
  * How the LOCAL server works with its workers' programs.
@@ -25,6 +26,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *        it also bounds the wait for the answer to start
  * @param reconcileInterval how long after one reconciliation with the boards the next one starts; scheduling reads it
  *        from its key, {@code deck.local.reconcile-interval}, so it's bound here to be checked when the server starts
+ * @param splitOverhead the memory a model split over several workers needs on top of its own, for each worker past the
+ *        first (D409): an estimate, to measure on the boards
  * @param inferenceServerEndpoints for each engine, where its inference servers' chats are: a template with
  *        {@value #ADDRESS_PLACEHOLDER}, which becomes the address a worker reports for an instance, e.g.
  *        {@code http://{address}/v1}. Its scheme and path are the deployment's: nothing in the code assumes HTTP, or
@@ -40,12 +43,16 @@ public record LocalProperties(
         Duration chatIdleTimeout,
         Duration chatMaxDuration,
         Duration reconcileInterval,
+        DataSize splitOverhead,
         Map<Engine, String> inferenceServerEndpoints
 ) {
     /** The part of an endpoint's template that becomes an instance's address. */
     public static final String ADDRESS_PLACEHOLDER = "{address}";
 
     public LocalProperties {
+        if (splitOverhead.toBytes() <= 0) {
+            throw new IllegalArgumentException("deck.local.split-overhead must be positive, not " + splitOverhead);
+        }
         final var endpoints = Map.copyOf(inferenceServerEndpoints);
         final var enginesWithoutEndpoint = EnumSet.allOf(Engine.class).stream()
                 .filter(engine -> !endpoints.containsKey(engine))

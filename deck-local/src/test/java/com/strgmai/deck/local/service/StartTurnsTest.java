@@ -7,6 +7,7 @@ import static org.awaitility.Awaitility.await;
 
 import com.strgmai.deck.model.WorkerId;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -78,6 +79,63 @@ class StartTurnsTest {
         });
 
         assertThat(ran).isFalse();
+    }
+
+    /** A split's start holds every worker's turn while it runs: a start on one of them waits until it has ended (D415). */
+    @Test
+    void aSplitStartHoldsEveryWorkersTurnWhileItRuns() throws InterruptedException {
+        final var splitMayEnd = new CountDownLatch(1);
+        final var otherRan = new AtomicBoolean();
+        final var split = Thread.ofVirtual().start(() -> startTurns.runInTurns(List.of(BOARD_2, BOARD_1), () -> {
+            awaitQuietly(splitMayEnd);
+            return null;
+        }));
+        await().until(() -> split.getState() == Thread.State.WAITING);
+        final var other = Thread.ofVirtual().start(() -> startTurns.runInTurn(BOARD_2, () -> {
+            otherRan.set(true);
+            return null;
+        }));
+
+        Thread.sleep(A_MOMENT);
+        assertThat(otherRan).isFalse();
+        splitMayEnd.countDown();
+        await().untilTrue(otherRan);
+        split.join();
+        other.join();
+    }
+
+    /**
+     * A split takes its workers' turns in worker-id order, whatever order it names them in, so it never holds one turn
+     * while it waits for another that a start holding that one waits for. Here it names board 2 first, but waits for
+     * board 1's turn without taking board 2's, which a start on board 2 then takes at once.
+     */
+    @Test
+    void aSplitTakesItsWorkersTurnsInWorkerIdOrder() throws InterruptedException {
+        final var board1MayEnd = new CountDownLatch(1);
+        final var startOnBoard1 = Thread.ofVirtual().start(() -> startTurns.runInTurn(BOARD_1, () -> {
+            awaitQuietly(board1MayEnd);
+            return null;
+        }));
+        await().until(() -> startOnBoard1.getState() == Thread.State.WAITING);
+        final var split = Thread.ofVirtual().start(() -> startTurns.runInTurns(List.of(BOARD_2, BOARD_1), () -> null));
+        await().until(() -> split.getState() == Thread.State.WAITING);
+
+        assertThat(startTurns.runInTurn(BOARD_2, () -> "ran at once")).isEqualTo("ran at once");
+        board1MayEnd.countDown();
+        startOnBoard1.join();
+        split.join();
+    }
+
+    /** A split's start that fails gives every turn back. */
+    @Test
+    void aSplitStartThatFailsGivesEveryTurnBack() {
+        assertThatThrownBy(() -> startTurns.runInTurns(List.of(BOARD_1, BOARD_2), () -> {
+            throw new IllegalStateException("the split failed");
+        }))
+                .hasMessage("the split failed");
+
+        assertThat(startTurns.runInTurn(BOARD_1, () -> "next on board 1")).isEqualTo("next on board 1");
+        assertThat(startTurns.runInTurn(BOARD_2, () -> "next on board 2")).isEqualTo("next on board 2");
     }
 
     private static void awaitQuietly(final CountDownLatch latch) {

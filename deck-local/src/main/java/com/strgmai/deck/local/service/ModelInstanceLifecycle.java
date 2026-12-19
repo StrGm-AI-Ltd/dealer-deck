@@ -5,12 +5,15 @@ import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STARTING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPED;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
+import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.lang.Thread.currentThread;
 import static java.time.Instant.now;
+import static java.util.Comparator.comparing;
 import static java.util.Objects.requireNonNull;
 import static java.util.Optional.empty;
 
+import com.strgmai.deck.local.model.HelperServer;
 import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.model.ShortfallReason;
@@ -28,6 +31,7 @@ import com.strgmai.deck.local.service.capacity.LocalCapacity.LeaseFailed;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.LeaseMoved;
 import com.strgmai.deck.local.service.capacity.ModelInstancePlacement;
 import com.strgmai.deck.model.LeaseRecord;
+import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.Worker;
@@ -39,11 +43,13 @@ import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -121,6 +127,213 @@ final class ModelInstanceLifecycle {
                         List.of(),
                         () -> awaitRunning(instance, worker, profile)
                 ));
+    }
+
+    /** Starts {@code instance}, split over several workers and reserved for {@code lease}, on a thread of its own. */
+    void startSplitInBackground(
+            final LeaseRecord lease,
+            final LiveModelInstance instance,
+            final ModelProfile profile
+    ) {
+        log.info(
+                "Lease {} on {} gets a new instance split over {} workers",
+                lease.id(),
+                profile.id(),
+                instance.parts().size()
+        );
+        Thread.ofVirtual()
+                .name("start-" + lease.id())
+                .uncaughtExceptionHandler(ModelInstanceLifecycle::logUnexpectedEnd)
+                .start(() -> startSplit(instance, profile));
+    }
+
+    /**
+     * Starts a split instance in all its workers' turns (D415). If any part fails, at its start or while it loads, the
+     * whole instance ends (D416): its lease fails, and its parts are stopped, MAIN first (D402). A worker whose real free
+     * memory falls short fails the start too, before anything is recorded or started.
+     */
+    // TODO(#171): a worker that falls short is left out, and the split planned again without it (D411)
+    private void startSplit(final LiveModelInstance instance, final ModelProfile profile) {
+        final var workerIds = instance.parts().stream()
+                .map(ModelInstancePart::workerId)
+                .toList();
+        try {
+            startTurns.runInTurns(workerIds, () -> startSplitInTurns(instance, profile))
+                    .ifPresent(shortfall -> failSplitStart(
+                            instance,
+                            profile,
+                            null,
+                            new ModelInstanceStartFailedException(instance.id(), shortfall.value())
+                    ));
+        } catch (PartFailedException partFailure) {
+            failSplitStart(instance, profile, partFailure.worker, partFailure.cause);
+        } catch (RuntimeException exception) {
+            failSplitStart(instance, profile, null, exception);
+        }
+    }
+
+    /**
+     * In all its workers' turns (D415): checks each part against a fresh reading of its worker's real free memory, then
+     * records the instance with all its parts, starts each helper and waits for it to run, and starts the MAIN part with
+     * their addresses and waits for it to run. The MAIN part's load is what fills every part's board, so the turns are
+     * held until then. Returns why a worker can't take its part, before anything is recorded or started, if one can't.
+     */
+    private Optional<ShortfallReason> startSplitInTurns(
+            final LiveModelInstance instance,
+            final ModelProfile profile
+    ) {
+        final var shortfall = instance.parts().stream()
+                .map(part -> realMemoryShortfall(capacity.workerOf(part), instance, List.of()))
+                .flatMap(Optional::stream)
+                .findFirst();
+        if (shortfall.isPresent()) {
+            return shortfall;
+        }
+        modelInstanceRepository.plan(instance.id(), profile.id(), instance.parts(), now());
+        if (!moveRecord(instance.id(), PLANNED, STARTING)) {
+            throw new ModelInstanceStartFailedException(
+                    instance.id(),
+                    "its record isn't PLANNED any more"
+            );
+        }
+        capacity.markStarting(instance);
+        log.info(
+                "Instance {} of {} is starting, split over {} workers",
+                instance.id(),
+                profile.id(),
+                instance.parts().size()
+        );
+        final List<HelperServer> helpers = new ArrayList<>();
+        instance.parts().stream()
+                .filter(part -> part.role() == HELPER)
+                .forEach(part -> helpers.add(startHelper(instance, profile, part)));
+        final var mainPart = instance.mainPart();
+        final var mainWorker = capacity.workerOf(mainPart);
+        runOnPart(mainWorker, () -> {
+            startOnWorker(mainWorker, instance.id(), mainRequest(profile, mainPart, helpers));
+            awaitRunning(instance, mainWorker, profile);
+        });
+        return empty();
+    }
+
+    /** Starts a split's HELPER {@code part} on its worker and waits for it to run; returns where it listens, and its share. */
+    private HelperServer startHelper(
+            final LiveModelInstance instance,
+            final ModelProfile profile,
+            final ModelInstancePart part
+    ) {
+        final var worker = capacity.workerOf(part);
+        return onPart(worker, () -> {
+            startOnWorker(worker, instance.id(), helperRequest(profile, part));
+            log.info("Instance {}'s helper is starting on worker {}", instance.id(), worker.name());
+            return new HelperServer(awaitHelperRunning(worker, instance.id()), part.share());
+        });
+    }
+
+    /** Runs {@code partWork} for a split's part on {@code worker}, and returns what it returns; a failure names the worker. */
+    private static <T> T onPart(final Worker worker, final Supplier<T> partWork) {
+        try {
+            return partWork.get();
+        } catch (RuntimeException exception) {
+            throw new PartFailedException(worker, exception);
+        }
+    }
+
+    /** Runs {@code partWork} for a split's part on {@code worker}; a failure names the worker. */
+    private static void runOnPart(final Worker worker, final Runnable partWork) {
+        try {
+            partWork.run();
+        } catch (RuntimeException exception) {
+            throw new PartFailedException(worker, exception);
+        }
+    }
+
+    /** A split's part that failed on {@code worker}: the failure of a split's start names the worker it happened on. */
+    private static final class PartFailedException extends RuntimeException {
+        private final transient Worker worker;
+        private final RuntimeException cause;
+
+        PartFailedException(final Worker worker, final RuntimeException cause) {
+            super(cause);
+            this.worker = worker;
+            this.cause = cause;
+        }
+    }
+
+    /**
+     * A split instance whose start failed ends as a whole (D416): its stop is recorded first, then its lease fails, then
+     * its parts are stopped, MAIN first. A failure on one worker is logged as a start's failure there, so a worker that
+     * refused the start isn't asked to start the profile again while the server runs.
+     */
+    private void failSplitStart(
+            final LiveModelInstance instance,
+            final ModelProfile profile,
+            final @Nullable Worker failedWorker,
+            final RuntimeException exception
+    ) {
+        if (failedWorker == null) {
+            log.warn(
+                    "An instance of {} split over {} workers failed to start: {}",
+                    profile.id(),
+                    instance.parts().size(),
+                    exception.getMessage(),
+                    exception
+            );
+        } else {
+            logStartFailure(failedWorker, profile, exception);
+        }
+        // a worker may run a part unless none was asked to start one: its plan is forgotten now, or was never recorded
+        final var mayRun = recordStopping(instance.id());
+        capacity.failStart(instance, List.of(), mayRun, now())
+                .ifPresent(lease -> log.warn(
+                        "Lease {} on {} failed with its instance",
+                        lease.id(),
+                        profile.id()
+                ));
+        if (mayRun) {
+            stopFailedSplit(instance);
+        }
+    }
+
+    /**
+     * Stops every part of a split instance whose start failed, MAIN first (D402), and records its end once every worker
+     * has let its part go. One that doesn't in time leaves the instance stopping, for reconciliation.
+     */
+    private void stopFailedSplit(final LiveModelInstance instance) {
+        final boolean allGone = instance.parts().stream()
+                .sorted(comparing((ModelInstancePart part) -> part.role() != MAIN))
+                .map(part -> stopPart(instance, capacity.workerOf(part)))
+                .reduce(true, Boolean::logicalAnd);
+        if (allGone) {
+            recordGone(instance);
+            log.info("Instance {} has stopped on all its workers", instance.id());
+            return;
+        }
+        capacity.finishStart(instance);
+    }
+
+    /** Asks {@code worker} to stop its part of {@code instance}, and waits for it to go; false if it doesn't in time. */
+    private boolean stopPart(final LiveModelInstance instance, final Worker worker) {
+        try {
+            workerPrograms.stopInferenceServerInstance(worker, instance.id());
+            if (awaitGone(worker, instance.id())) {
+                return true;
+            }
+            log.warn(
+                    "Instance {}'s part on worker {} didn't stop within {}; reconciliation will ask again",
+                    instance.id(),
+                    worker.name(),
+                    localProperties.stopTimeout()
+            );
+        } catch (WorkerUnavailableException stopFailure) {
+            log.warn(
+                    "Worker {} couldn't stop its part of instance {}; reconciliation will ask again",
+                    worker.name(),
+                    instance.id(),
+                    stopFailure
+            );
+        }
+        return false;
     }
 
     /**
@@ -296,6 +509,29 @@ final class ModelInstanceLifecycle {
         );
     }
 
+    /** What a split's HELPER {@code part} is asked to start: its share of the model's layers; a helper has no context. */
+    private static InferenceServerStartRequest helperRequest(
+            final ModelProfile profile,
+            final ModelInstancePart part
+    ) {
+        return new InferenceServerStartRequest(HELPER, workerModelName(profile), null, part.share(), List.of());
+    }
+
+    /** What a split's MAIN {@code part} is asked to start: its share, its context window, and its running helpers. */
+    private static InferenceServerStartRequest mainRequest(
+            final ModelProfile profile,
+            final ModelInstancePart part,
+            final List<HelperServer> helpers
+    ) {
+        return new InferenceServerStartRequest(
+                MAIN,
+                workerModelName(profile),
+                profile.contextWindow(),
+                part.share(),
+                helpers
+        );
+    }
+
     /** The name a LOCAL profile's workers give its model, which it keeps as its upstream model name (D403). */
     private static WorkerModelName workerModelName(final ModelProfile profile) {
         return new WorkerModelName(profile.upstreamModelName().value());
@@ -359,6 +595,17 @@ final class ModelInstanceLifecycle {
                 addressOf(inferenceServer)
         ));
         return runningServer.isPresent();
+    }
+
+    /** Waits for {@code worker}'s HELPER part of {@code instanceId} to run, and returns where it listens; throws if it doesn't. */
+    private InferenceServerAddress awaitHelperRunning(final Worker worker, final ModelInstanceId instanceId) {
+        final var waitingSince = now();
+        var helper = runningInferenceServer(worker, instanceId, waitingSince);
+        while (helper.isEmpty()) {
+            pause(localProperties.readinessInterval());
+            helper = runningInferenceServer(worker, instanceId, waitingSince);
+        }
+        return addressOf(helper.get());
     }
 
     /**

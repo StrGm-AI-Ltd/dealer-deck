@@ -124,6 +124,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Map<WorkerId, AtomicInteger> silentCalls = new ConcurrentHashMap<>();
     private final List<InferenceServerStartRequest> startRequests = new CopyOnWriteArrayList<>();
     private final List<ModelInstanceId> stopped = new CopyOnWriteArrayList<>();
+    private final List<WorkerId> stopRequestWorkers = new CopyOnWriteArrayList<>();
     private final AtomicInteger nextPort = new AtomicInteger(FIRST_PORT);
     volatile int pollsToLoad = 1;
     volatile int pollsToStop = 1;
@@ -224,6 +225,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         if (refusingStops.contains(worker.id())) {
             throw new WorkerUnavailableException(worker.name(), "stop refused (simulated)");
         }
+        stopRequestWorkers.add(worker.id());
         if (ignoringStops.contains(worker.id()) || ignoredStops.contains(instanceId)) {
             return;
         }
@@ -470,5 +472,10 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     List<ModelInstanceId> stopped() {
         return new ArrayList<>(stopped);
+    }
+
+    /** The workers asked to stop an inference server, in the order they were asked, whether or not one ran there. */
+    List<WorkerId> stopRequestWorkers() {
+        return new ArrayList<>(stopRequestWorkers);
     }
 }
