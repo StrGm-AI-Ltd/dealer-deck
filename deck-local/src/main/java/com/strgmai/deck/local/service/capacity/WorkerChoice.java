@@ -2,6 +2,8 @@ package com.strgmai.deck.local.service.capacity;
 
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
+import static com.strgmai.worker.api.model.InstanceRole.HELPER;
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.lang.Math.min;
 import static java.util.Comparator.comparing;
 import static java.util.Comparator.comparingInt;
@@ -11,6 +13,7 @@ import static java.util.Optional.empty;
 import static java.util.stream.Collectors.toMap;
 
 import com.strgmai.deck.model.LocalProfileNeeds;
+import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.FreeMemoryBytes;
@@ -19,24 +22,30 @@ import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
+import com.strgmai.types.Share;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
- * The domain model's "Choosing workers for a lease" (without splits in v0.6: #171), over a snapshot of the workers, their
- * instances, their readings of their real free memory and the profiles they refused. The snapshot is immutable, so the
- * rules need no lock, and the same snapshot always gives the same choice: {@link LocalCapacity} takes one under the
- * server's lock for each decision, and acts on the choice in the same lock hold.
+ * The domain model's "Choosing workers for a lease" (splits are planned, but not yet granted: #171), over a snapshot of
+ * the workers, their instances, their readings of their real free memory and the profiles they refused. The snapshot is
+ * immutable, so the rules need no lock, and the same snapshot always gives the same choice: {@link LocalCapacity} takes
+ * one under the server's lock for each decision, and acts on the choice in the same lock hold.
  * <p>
  * A worker's memory is free, idle or taken: an idle instance (no lease, nothing under way, starting or running) is the
  * only kind that may be stopped to make room. Any other holds its memory, including one left stopping, which keeps it
  * until reconciliation finds it gone.
  */
 final class WorkerChoice {
+    /** A split has a MAIN part and at least one HELPER. */
+    private static final int MIN_SPLIT_WORKERS = 2;
     /** A running instance before one still loading: false sorts before true. */
     private static final Comparator<InstanceFacts> LOADED_FIRST =
             comparing(instance -> instance.state() != RUNNING);
@@ -183,6 +192,105 @@ final class WorkerChoice {
         return candidates.stream()
                 .flatMap(worker -> choiceMakingRoomOn(worker, needs.memoryBytes()).stream())
                 .findFirst();
+    }
+
+    /**
+     * How an instance of {@code profileId}, which needs {@code needs} and fits on no one worker, is split over several
+     * (D409): over the fewest workers whose free memory covers its memory plus {@code overheadPerExtraWorker} for each
+     * worker past the first, which are those with the most free memory. Each part's memory is in proportion to its
+     * worker's free memory, and its share of the layers in proportion to its memory; the MAIN part goes on the worker
+     * with the most free memory, first in the list. Only active workers that run its engine, haven't refused it, have a
+     * reading (D411) and aren't in {@code excludedWorkers} take a part; one with no more free memory than the overhead
+     * can't help, since it would add more to the split than it holds. None if no workers can hold it together.
+     */
+    // TODO(#171): making room for a split, by stopping idle instances on its workers
+    Optional<List<ModelInstancePart>> splitFor(
+            final ModelProfileId profileId,
+            final LocalProfileNeeds needs,
+            final MemoryBytes overheadPerExtraWorker,
+            final Set<WorkerId> excludedWorkers
+    ) {
+        final var candidates = workers.stream()
+                .filter(worker -> worker.runs(needs.engine())
+                        && !refusedProfilesOf(worker).contains(profileId)
+                        && hasReading(worker)
+                        && !excludedWorkers.contains(worker.id())
+                        && freeMemoryOn(worker) > overheadPerExtraWorker.value())
+                .sorted(comparingLong(this::freeMemoryOn)
+                        .reversed()
+                        .thenComparing(worker -> worker.id().value()))
+                .toList();
+        return IntStream.rangeClosed(MIN_SPLIT_WORKERS, candidates.size())
+                .mapToObj(workerCount -> candidates.subList(0, workerCount))
+                .filter(splitWorkers -> totalFreeMemoryOn(splitWorkers)
+                        >= splitMemory(needs, overheadPerExtraWorker, splitWorkers.size()))
+                .findFirst()
+                .map(splitWorkers -> splitParts(
+                        splitWorkers,
+                        splitMemory(needs, overheadPerExtraWorker, splitWorkers.size())
+                ));
+    }
+
+    /** The memory a split over {@code workerCount} workers needs: the model's, plus the overhead for each extra worker. */
+    private static long splitMemory(
+            final LocalProfileNeeds needs,
+            final MemoryBytes overheadPerExtraWorker,
+            final int workerCount
+    ) {
+        return needs.memoryBytes().value() + overheadPerExtraWorker.value() * (workerCount - 1);
+    }
+
+    private long totalFreeMemoryOn(final List<Worker> splitWorkers) {
+        return splitWorkers.stream()
+                .mapToLong(this::freeMemoryOn)
+                .sum();
+    }
+
+    /**
+     * The parts of a split of {@code splitMemory} over {@code splitWorkers}, the one with the most free memory first: a
+     * HELPER on each worker after the first, with memory in proportion to its free memory, and the MAIN part on the first
+     * with the rest, so the parts' memory adds up to {@code splitMemory} and their shares to 1.
+     */
+    private List<ModelInstancePart> splitParts(
+            final List<Worker> splitWorkers,
+            final long splitMemory
+    ) {
+        final long freeMemory = totalFreeMemoryOn(splitWorkers);
+        final var helpers = splitWorkers.subList(1, splitWorkers.size()).stream()
+                .map(worker -> {
+                    final long helperMemory = inProportion(splitMemory, freeMemoryOn(worker), freeMemory);
+                    return new ModelInstancePart(
+                            worker.id(),
+                            HELPER,
+                            new MemoryBytes(helperMemory),
+                            new Share((double) helperMemory / splitMemory)
+                    );
+                })
+                .toList();
+        final var main = new ModelInstancePart(
+                splitWorkers.getFirst().id(),
+                MAIN,
+                new MemoryBytes(splitMemory - helpers.stream()
+                        .mapToLong(helper -> helper.memoryBytes().value())
+                        .sum()),
+                new Share(1 - helpers.stream()
+                        .mapToDouble(helper -> helper.share().value())
+                        .sum())
+        );
+        return Stream.concat(Stream.of(main), helpers.stream())
+                .toList();
+    }
+
+    /** {@code amount} × {@code part} ÷ {@code whole}, rounded down: bytes times bytes overflows a {@code long}. */
+    private static long inProportion(
+            final long amount,
+            final long part,
+            final long whole
+    ) {
+        return BigInteger.valueOf(amount)
+                .multiply(BigInteger.valueOf(part))
+                .divide(BigInteger.valueOf(whole))
+                .longValueExact();
     }
 
     /** Whether {@code worker} gave a reading of its real free memory, without which nothing is placed on it (D411). */
