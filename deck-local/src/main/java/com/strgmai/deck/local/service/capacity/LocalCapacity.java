@@ -389,7 +389,7 @@ public final class LocalCapacity {
      * with an id chosen now; the new instance has its start under way.
      */
     // TODO(#171): the idle instances a split stops to make room, as reserve stops them for one worker
-    private LiveModelInstance reserveSplit(
+    private LiveModelInstance reserveSplitInstance(
             final List<ModelInstancePart> parts,
             final ModelProfileId profileId,
             final LeaseRecord lease,
@@ -500,7 +500,10 @@ public final class LocalCapacity {
                 .map(parts -> {
                     // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
                     final var lease = leaseStore.register(profile, sessionRef, LOADING);
-                    return new OnNewSplitInstance(lease, reserveSplit(parts, profile.id(), lease, now));
+                    return new OnNewSplitInstance(
+                            lease,
+                            reserveSplitInstance(parts, profile.id(), lease, now)
+                    );
                 });
     }
 

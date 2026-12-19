@@ -9,7 +9,6 @@ import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.lang.Thread.currentThread;
 import static java.time.Instant.now;
-import static java.util.Comparator.comparing;
 import static java.util.Objects.requireNonNull;
 import static java.util.Optional.empty;
 
@@ -130,7 +129,7 @@ final class ModelInstanceLifecycle {
     }
 
     /** Starts {@code instance}, split over several workers and reserved for {@code lease}, on a thread of its own. */
-    void startSplitInBackground(
+    void startSplitInstanceInBackground(
             final LeaseRecord lease,
             final LiveModelInstance instance,
             final ModelProfile profile
@@ -144,7 +143,7 @@ final class ModelInstanceLifecycle {
         Thread.ofVirtual()
                 .name("start-" + lease.id())
                 .uncaughtExceptionHandler(ModelInstanceLifecycle::logUnexpectedEnd)
-                .start(() -> startSplit(instance, profile));
+                .start(() -> startSplitInstance(instance, profile));
     }
 
     /**
@@ -153,22 +152,23 @@ final class ModelInstanceLifecycle {
      * memory falls short fails the start too, before anything is recorded or started.
      */
     // TODO(#171): a worker that falls short is left out, and the split planned again without it (D411)
-    private void startSplit(final LiveModelInstance instance, final ModelProfile profile) {
+    private void startSplitInstance(final LiveModelInstance instance, final ModelProfile profile) {
         final var workerIds = instance.parts().stream()
                 .map(ModelInstancePart::workerId)
                 .toList();
         try {
-            startTurns.runInTurns(workerIds, () -> startSplitInTurns(instance, profile))
-                    .ifPresent(shortfall -> failSplitStart(
+            startTurns.runInTurns(workerIds, () -> startSplitInstanceInTurns(instance, profile))
+                    .ifPresent(shortfall -> failModelInstanceStart(
                             instance,
-                            profile,
                             null,
+                            profile,
+                            List.of(),
                             new ModelInstanceStartFailedException(instance.id(), shortfall.value())
                     ));
         } catch (PartFailedException partFailure) {
-            failSplitStart(instance, profile, partFailure.worker, partFailure.cause);
+            failModelInstanceStart(instance, partFailure.worker, profile, List.of(), partFailure.cause);
         } catch (RuntimeException exception) {
-            failSplitStart(instance, profile, null, exception);
+            failModelInstanceStart(instance, null, profile, List.of(), exception);
         }
     }
 
@@ -178,7 +178,7 @@ final class ModelInstanceLifecycle {
      * their addresses and waits for it to run. The MAIN part's load is what fills every part's board, so the turns are
      * held until then. Returns why a worker can't take its part, before anything is recorded or started, if one can't.
      */
-    private Optional<ShortfallReason> startSplitInTurns(
+    private Optional<ShortfallReason> startSplitInstanceInTurns(
             final LiveModelInstance instance,
             final ModelProfile profile
     ) {
@@ -260,58 +260,6 @@ final class ModelInstanceLifecycle {
         }
     }
 
-    /**
-     * A split instance whose start failed ends as a whole (D416): its stop is recorded first, then its lease fails, then
-     * its parts are stopped, MAIN first. A failure on one worker is logged as a start's failure there, so a worker that
-     * refused the start isn't asked to start the profile again while the server runs.
-     */
-    private void failSplitStart(
-            final LiveModelInstance instance,
-            final ModelProfile profile,
-            final @Nullable Worker failedWorker,
-            final RuntimeException exception
-    ) {
-        if (failedWorker == null) {
-            log.warn(
-                    "An instance of {} split over {} workers failed to start: {}",
-                    profile.id(),
-                    instance.parts().size(),
-                    exception.getMessage(),
-                    exception
-            );
-        } else {
-            logStartFailure(failedWorker, profile, exception);
-        }
-        // a worker may run a part unless none was asked to start one: its plan is forgotten now, or was never recorded
-        final var mayRun = recordStopping(instance.id());
-        capacity.failStart(instance, List.of(), mayRun, now())
-                .ifPresent(lease -> log.warn(
-                        "Lease {} on {} failed with its instance",
-                        lease.id(),
-                        profile.id()
-                ));
-        if (mayRun) {
-            stopFailedSplit(instance);
-        }
-    }
-
-    /**
-     * Stops every part of a split instance whose start failed, MAIN first (D402), and records its end once every worker
-     * has let its part go. One that doesn't in time leaves the instance stopping, for reconciliation.
-     */
-    private void stopFailedSplit(final LiveModelInstance instance) {
-        final boolean allGone = instance.parts().stream()
-                .sorted(comparing((ModelInstancePart part) -> part.role() != MAIN))
-                .map(part -> stopPart(instance, capacity.workerOf(part)))
-                .reduce(true, Boolean::logicalAnd);
-        if (allGone) {
-            recordGone(instance);
-            log.info("Instance {} has stopped on all its workers", instance.id());
-            return;
-        }
-        capacity.finishStart(instance);
-    }
-
     /** Asks {@code worker} to stop its part of {@code instance}, and waits for it to go; false if it doesn't in time. */
     private boolean stopPart(final LiveModelInstance instance, final Worker worker) {
         try {
@@ -320,14 +268,14 @@ final class ModelInstanceLifecycle {
                 return true;
             }
             log.warn(
-                    "Instance {}'s part on worker {} didn't stop within {}; reconciliation will ask again",
+                    "Instance {} on worker {} didn't stop within {}; reconciliation will ask again",
                     instance.id(),
                     worker.name(),
                     localProperties.stopTimeout()
             );
         } catch (WorkerUnavailableException stopFailure) {
             log.warn(
-                    "Worker {} couldn't stop its part of instance {}; reconciliation will ask again",
+                    "Worker {} couldn't stop instance {}; reconciliation will ask again",
                     worker.name(),
                     instance.id(),
                     stopFailure
@@ -716,20 +664,26 @@ final class ModelInstanceLifecycle {
                 .isPresent();
     }
 
-    /** Stops an idle instance on {@code worker} and waits for its memory to be free. */
+    /**
+     * Stops an idle instance to make room on {@code worker}, and waits for its memory to be free: every part, MAIN first
+     * (D402), as its parts come, since a split instance can't lose one part and go on (D416).
+     */
     private void stopToMakeRoom(final LiveModelInstance victim, final Worker worker) {
         recordStopping(victim.id());
-        log.info("Stopping idle instance {} on worker {} to make room", victim.id(), worker.name());
-        workerPrograms.stopInferenceServerInstance(worker, victim.id());
-        if (!awaitGone(worker, victim.id())) {
-            throw new ModelInstanceStopFailedException(
-                    victim.id(),
-                    "worker %s didn't let it go within %s"
-                            .formatted(worker.name(), localProperties.stopTimeout())
-            );
-        }
+        log.info("Stopping idle instance {} to make room on worker {}", victim.id(), worker.name());
+        victim.parts().forEach(part -> {
+            final var partWorker = capacity.workerOf(part);
+            workerPrograms.stopInferenceServerInstance(partWorker, victim.id());
+            if (!awaitGone(partWorker, victim.id())) {
+                throw new ModelInstanceStopFailedException(
+                        victim.id(),
+                        "worker %s didn't let it go within %s"
+                                .formatted(partWorker.name(), localProperties.stopTimeout())
+                );
+            }
+        });
         recordGone(victim);
-        log.info("Instance {} on worker {} has stopped", victim.id(), worker.name());
+        log.info("Instance {} has stopped", victim.id());
     }
 
     /**
@@ -846,19 +800,32 @@ final class ModelInstanceLifecycle {
     }
 
     /**
-     * A start, or a wait for one, that failed. Its stop is recorded first, then its lease fails, so a lease seen failed
-     * never has its instance recorded as starting (#399). Its memory stays taken until its worker has let it go: one that
-     * doesn't say so in time leaves it stopping, for reconciliation. Its victims are left to reconciliation too.
+     * A start, or a wait for one, that failed; a split instance ends as a whole (D416). Its stop is recorded first, then
+     * its lease fails, so a lease seen failed never has its instance recorded as starting (#399), then its parts are
+     * stopped, MAIN first. Its memory stays taken until its workers have let it go: one that doesn't say so in time leaves
+     * it stopping, for reconciliation. Its victims are left to reconciliation too. A failure on {@code failedWorker} is
+     * logged as a start's failure there, so a worker that refused the start isn't asked to start the profile again while
+     * the server runs; one that names no worker, say a record that can't be written, is logged as it is.
      */
     private void failModelInstanceStart(
             final LiveModelInstance instance,
-            final Worker worker,
+            final @Nullable Worker failedWorker,
             final ModelProfile profile,
             final List<LiveModelInstance> victims,
             final RuntimeException exception
     ) {
-        logStartFailure(worker, profile, exception);
-        // a worker may run it unless none was asked to start it: its plan is forgotten now, or was never recorded
+        if (failedWorker == null) {
+            log.warn(
+                    "An instance of {} on {} workers failed to start: {}",
+                    profile.id(),
+                    instance.parts().size(),
+                    exception.getMessage(),
+                    exception
+            );
+        } else {
+            logStartFailure(failedWorker, profile, exception);
+        }
+        // a worker may run a part unless none was asked to start one: its plan is forgotten now, or was never recorded
         final var mayRun = recordStopping(instance.id());
         capacity.failStart(instance, victims, mayRun, now())
                 .ifPresent(lease -> log.warn(
@@ -867,7 +834,7 @@ final class ModelInstanceLifecycle {
                         profile.id()
                 ));
         if (mayRun) {
-            stopFailedInstance(instance, worker);
+            stopFailedInstance(instance);
         }
     }
 
@@ -914,41 +881,31 @@ final class ModelInstanceLifecycle {
     }
 
     /**
-     * Asks {@code worker} to stop a failed instance, and waits for it to be gone, to record its end and give back its
-     * memory. If the worker can't be asked, or doesn't let it go in time, the instance is left stopping, with its memory
-     * still taken: reconciliation asks again, and records its end once it has gone.
+     * Stops every part of an instance whose start failed, MAIN first (D402), as its parts come, and records its end once
+     * every worker has let its part go, which frees its memory. If a worker can't be asked, or doesn't let its part go in
+     * time, the instance is left stopping, with its memory still taken: reconciliation asks again, and records its end once
+     * it has gone.
      */
-    private void stopFailedInstance(final LiveModelInstance instance, final Worker worker) {
-        try {
-            workerPrograms.stopInferenceServerInstance(worker, instance.id());
-            if (awaitGone(worker, instance.id())) {
-                recordGone(instance);
-                log.info("Instance {} on worker {} has stopped", instance.id(), worker.name());
-                return;
-            }
-            log.warn(
-                    "Instance {} on worker {} didn't stop within {}; reconciliation will ask again",
-                    instance.id(),
-                    worker.name(),
-                    localProperties.stopTimeout()
-            );
-        } catch (WorkerUnavailableException stopFailure) {
-            log.warn(
-                    "Worker {} couldn't stop instance {}; reconciliation will ask again",
-                    worker.name(),
-                    instance.id(),
-                    stopFailure
-            );
+    private void stopFailedInstance(final LiveModelInstance instance) {
+        final boolean allGone = instance.parts().stream()
+                .map(part -> stopPart(instance, capacity.workerOf(part)))
+                .reduce(true, Boolean::logicalAnd);
+        if (allGone) {
+            recordGone(instance);
+            log.info("Instance {} has stopped", instance.id());
+            return;
         }
         capacity.finishStart(instance);
     }
 
-    /** Stops an instance on a disabled worker: reconciliation records its end once the worker has let it go. */
+    /**
+     * Stops an instance on a disabled worker, every part, MAIN first (D402), as its parts come: a split instance with a part
+     * there ends as a whole (D416). Reconciliation records its end once its workers have let it go.
+     */
     void stopOnDisabledWorker(final LiveModelInstance instance) {
-        final var worker = capacity.mainWorkerOf(instance);
-        log.info("Stopping instance {}: its worker {} is disabled", instance.id(), worker.name());
+        log.info("Stopping instance {}: a worker it's on is disabled", instance.id());
         if (recordStopping(instance.id())) {
-            stopAtNextChance(worker, instance.id());
+            instance.parts().forEach(part -> stopAtNextChance(capacity.workerOf(part), instance.id()));
         } else {
             capacity.remove(instance);
         }

@@ -5,6 +5,7 @@ import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STARTING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPED;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
+import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.time.Instant.now;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toMap;
@@ -14,6 +15,7 @@ import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.service.capacity.LocalCapacity;
 import com.strgmai.deck.model.ModelInstance;
+import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
@@ -23,6 +25,7 @@ import com.strgmai.types.ModelInstanceId;
 import com.strgmai.worker.api.model.InstanceState;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -79,9 +82,11 @@ final class Reconciler {
                 .filter(worker -> worker.inferenceKeyFiles().isEmpty())
                 .forEach(this::warnOnceOfNoEngine);
         final var records = modelInstanceRepository.liveModelInstances();
+        final Map<WorkerId, Worker> workersById = workers.stream()
+                .collect(toMap(Worker::id, Function.identity()));
         final var answeredWorkers = new AtomicInteger();
         workers.forEach(worker -> {
-            if (reconcileWith(worker, records)) {
+            if (reconcileWith(worker, records, workersById)) {
                 answeredWorkers.incrementAndGet();
             }
         });
@@ -117,7 +122,11 @@ final class Reconciler {
      * Reconciles {@code worker}'s inference servers with DECK's records; false if it couldn't answer. A worker that stops
      * answering is logged once, with the reason, and once again when it answers, never at every reconciliation.
      */
-    private boolean reconcileWith(final Worker worker, final List<ModelInstance> records) {
+    private boolean reconcileWith(
+            final Worker worker,
+            final List<ModelInstance> records,
+            final Map<WorkerId, Worker> workersById
+    ) {
         final List<InferenceServer> inferenceServers;
         try {
             inferenceServers = workerPrograms.inferenceServerInstances(worker);
@@ -155,7 +164,8 @@ final class Reconciler {
                 .forEach(inferenceServer -> settleOrLeaveForNextTime(
                         worker,
                         inferenceServer,
-                        recordsOnWorker.get(inferenceServer.instanceId())
+                        recordsOnWorker.get(inferenceServer.instanceId()),
+                        workersById
                 ));
         final var listedIds = inferenceServers.stream()
                 .map(InferenceServer::instanceId)
@@ -163,7 +173,7 @@ final class Reconciler {
         recordsOnWorker.values().stream()
                 .filter(record -> !listedIds.contains(record.id())
                         && !idsWithOperationUnderWay.contains(record.id()))
-                .forEach(record -> recordGoneFrom(worker, record));
+                .forEach(record -> recordGoneFrom(worker, record, workersById));
         return true;
     }
 
@@ -175,10 +185,11 @@ final class Reconciler {
     private void settleOrLeaveForNextTime(
             final Worker worker,
             final InferenceServer inferenceServer,
-            final @Nullable ModelInstance record
+            final @Nullable ModelInstance record,
+            final Map<WorkerId, Worker> workersById
     ) {
         try {
-            settleInferenceServer(worker, inferenceServer, record);
+            settleInferenceServer(worker, inferenceServer, record, workersById);
         } catch (RuntimeException exception) {
             log.warn(
                     "Inference server {} on worker {} couldn't be settled; the next reconciliation tries again: {}",
@@ -191,13 +202,19 @@ final class Reconciler {
     }
 
     /**
-     * Records the end of an instance {@code worker} no longer runs. One whose end can't be recorded is left for the next
+     * Records the end of an instance {@code worker} no longer runs; a split instance that loses a part ends as a whole, so
+     * its other parts are stopped, MAIN first (D416). One whose end can't be recorded is left for the next
      * reconciliation, as {@link #settleOrLeaveForNextTime} leaves an inference server.
      */
-    private void recordGoneFrom(final Worker worker, final ModelInstance record) {
+    private void recordGoneFrom(
+            final Worker worker,
+            final ModelInstance record,
+            final Map<WorkerId, Worker> workersById
+    ) {
         log.warn("Instance {} has gone from worker {}", record.id(), worker.name());
         try {
             recordEnd(record);
+            stopParts(record, worker.id(), workersById);
         } catch (RuntimeException exception) {
             log.warn(
                     "Instance {}'s end couldn't be recorded; the next reconciliation tries again",
@@ -207,11 +224,16 @@ final class Reconciler {
         }
     }
 
-    /** Brings a record in line with the inference server {@code worker} runs for it, or stops one DECK doesn't know. */
+    /**
+     * Brings a record in line with the inference server {@code worker} runs for it, or stops one DECK doesn't know. Only
+     * the MAIN part running makes the instance run, at its address; a HELPER running means it has started. A part that
+     * fails ends the whole instance (D416): every part is stopped, MAIN first.
+     */
     private void settleInferenceServer(
             final Worker worker,
             final InferenceServer inferenceServer,
-            final @Nullable ModelInstance record
+            final @Nullable ModelInstance record,
+            final Map<WorkerId, Worker> workersById
     ) {
         final var instanceId = inferenceServer.instanceId();
         if (record == null) {
@@ -250,13 +272,15 @@ final class Reconciler {
                         inferenceServer.failure()
                 );
                 recordEnd(record);
-                // the worker lists a failed instance until it's stopped
-                lifecycle.stopAtNextChance(worker, instanceId);
+                // the worker lists a failed part until it's stopped, and the parts left can't go on without it
+                stopParts(record, null, workersById);
             }
             case RUNNING -> {
                 if (record.state() != RUNNING) {
                     recordStarted(record);
-                    recordRunning(worker, inferenceServer);
+                    if (inferenceServer.role() == MAIN) {
+                        recordRunning(worker, inferenceServer);
+                    }
                 }
             }
             case STARTING -> recordStarted(record);
@@ -316,6 +340,22 @@ final class Reconciler {
                     record.id()
             );
         }
+    }
+
+    /**
+     * Asks the worker of each of {@code record}'s parts, but {@code exceptOn}'s, to stop it, MAIN first (D402), as a
+     * record's parts come. A worker DECK no longer has is left out: its part is the next reconciliation's.
+     */
+    private void stopParts(
+            final ModelInstance record,
+            final @Nullable WorkerId exceptOn,
+            final Map<WorkerId, Worker> workersById
+    ) {
+        record.parts().stream()
+                .map(ModelInstancePart::workerId)
+                .filter(workerId -> !workerId.equals(exceptOn))
+                .flatMap(workerId -> Optional.ofNullable(workersById.get(workerId)).stream())
+                .forEach(partWorker -> lifecycle.stopAtNextChance(partWorker, record.id()));
     }
 
     /** Whether {@code record} has a part on {@code worker}. */

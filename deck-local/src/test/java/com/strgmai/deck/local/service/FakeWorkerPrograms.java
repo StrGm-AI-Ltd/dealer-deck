@@ -26,6 +26,7 @@ import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
+import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.api.model.InstanceState;
 import java.time.Duration;
 import java.time.Instant;
@@ -345,12 +346,22 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             final ModelInstanceId instanceId,
             final InstanceState state
     ) {
+        runs(workerId, instanceId, state, MAIN);
+    }
+
+    /** {@code workerId} runs a part of {@code instanceId} in {@code role}, in {@code state}. */
+    synchronized void runs(
+            final WorkerId workerId,
+            final ModelInstanceId instanceId,
+            final InstanceState state,
+            final InstanceRole role
+    ) {
         final var server = new FakeServer(
                 instanceId,
                 new InferenceServerStartRequest(
-                        MAIN,
+                        role,
                         new WorkerModelName("qwen3-8b"),
-                        32768,
+                        role == MAIN ? 32768 : null,
                         Share.WHOLE,
                         List.of()
                 ),
@@ -472,6 +483,11 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     List<ModelInstanceId> stopped() {
         return new ArrayList<>(stopped);
+    }
+
+    /** Where {@code workerId}'s inference server for {@code instanceId} listens. */
+    synchronized InferenceServerAddress addressOf(final WorkerId workerId, final ModelInstanceId instanceId) {
+        return requireNonNull(serversOn(workerId).get(instanceId), "a test asks only about a server it made").address;
     }
 
     /** The workers asked to stop an inference server, in the order they were asked, whether or not one ran there. */
