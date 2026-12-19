@@ -14,6 +14,7 @@ import static com.strgmai.deck.model.ModelInstanceState.STARTING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPED;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static com.strgmai.util.Nulls.mapNullable;
+import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static com.strgmai.worker.api.model.InstanceState.FAILED;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -1590,6 +1591,88 @@ class LocalServerTest {
         assertThat(reconciliation.join(WAIT)).isTrue();
     }
 
+    /**
+     * Reconciliation counts a split instance running only once its MAIN part runs: a HELPER running means it has started,
+     * and the helper's address isn't where the instance answers.
+     */
+    @Test
+    void reconciliationRecordsASplitInstanceRunningOnlyOnceItsMainPartRuns() {
+        final var instanceId = recordSplitInstance(STARTING);
+        workers.runs(BOARD_1, instanceId, InstanceState.STARTING, MAIN);
+        workers.runs(BOARD_2, instanceId, InstanceState.RUNNING, HELPER);
+
+        server.reconcile();
+
+        assertThat(stateOf(instanceId)).isEqualTo(STARTING);
+        workers.runs(BOARD_1, instanceId, InstanceState.RUNNING, MAIN);
+        server.reconcile();
+        assertThat(modelInstanceRepository.modelInstance(instanceId)).hasValueSatisfying(record -> {
+            assertThat(record.state()).isEqualTo(RUNNING);
+            assertThat(record.address()).isEqualTo(workers.addressOf(BOARD_1, instanceId));
+        });
+    }
+
+    /** A split instance whose helper has gone from its worker ends as a whole (D416): its MAIN part is stopped. */
+    @Test
+    void aSplitInstanceThatLosesAPartEndsAsAWhole() {
+        final var instanceId = recordRunningSplitInstance();
+        workers.runs(BOARD_1, instanceId, InstanceState.RUNNING, MAIN);
+
+        server.reconcile();
+
+        assertThat(stateOf(instanceId)).isEqualTo(STOPPED);
+        assertThat(workers.stopRequestWorkers()).containsExactly(BOARD_1);
+    }
+
+    /** A split instance whose helper failed ends as a whole too: every part is stopped, MAIN first (D402). */
+    @Test
+    void aSplitInstanceWhosePartFailedHasEveryPartStoppedMainFirst() {
+        final var instanceId = recordRunningSplitInstance();
+        workers.runs(BOARD_1, instanceId, InstanceState.RUNNING, MAIN);
+        workers.runs(BOARD_2, instanceId, FAILED, HELPER);
+
+        server.reconcile();
+
+        assertThat(stateOf(instanceId)).isEqualTo(STOPPED);
+        assertThat(workers.stopRequestWorkers()).containsExactly(BOARD_1, BOARD_2);
+    }
+
+    /**
+     * A split instance with its helper on a board that's disabled is stopped on every board at once, MAIN first, in the
+     * reconciliation that finds the board disabled, not only the MAIN part with the helper left to the next one.
+     */
+    @Test
+    void aSplitInstanceWithAPartOnADisabledBoardIsStoppedOnEveryBoardAtOnce() {
+        final var instanceId = recordRunningSplitInstance();
+        workers.runs(BOARD_1, instanceId, InstanceState.RUNNING, MAIN);
+        workers.runs(BOARD_2, instanceId, InstanceState.RUNNING, HELPER);
+        server.reconcile();
+        workerRepository.disable(BOARD_2);
+
+        server.reconcile();
+
+        assertThat(stateOf(instanceId)).isEqualTo(STOPPING);
+        assertThat(workers.stopRequestWorkers()).containsExactly(BOARD_1, BOARD_2);
+    }
+
+    /**
+     * An idle split instance stopped to make room on one board is stopped on every board, MAIN first: 11 GiB on board 1 and
+     * 9 on board 2 leave neither 14 GiB board room for a 6 GiB instance until it goes.
+     */
+    @Test
+    void anIdleSplitInstanceStoppedToMakeRoomIsStoppedOnEveryBoard() {
+        final var instanceId = recordRunningSplitInstance();
+        workers.runs(BOARD_1, instanceId, InstanceState.RUNNING, MAIN);
+        workers.runs(BOARD_2, instanceId, InstanceState.RUNNING, HELPER);
+        server.reconcile();
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(workers.stopRequestWorkers()).containsExactly(BOARD_1, BOARD_2);
+        assertThat(stateOf(instanceId)).isEqualTo(STOPPED);
+    }
+
     @Test
     void onlyProfilesWithTheirNeedsAreOfferedHere() {
         assertThat(server.modelProfiles().profiles())
@@ -1949,6 +2032,31 @@ class LocalServerTest {
                 List.of(onBoard1()),
                 now()
         ).id();
+    }
+
+    /** A split instance of the huge profile, its MAIN part on board 1 and a HELPER on board 2, recorded as in {@code state}. */
+    private ModelInstanceId recordSplitInstance(final ModelInstanceState state) {
+        final var instanceId = modelInstanceRepository.plan(
+                newInstanceId(),
+                HUGE,
+                List.of(
+                        new ModelInstancePart(BOARD_1, MAIN, gib(11), new Share(0.55)),
+                        new ModelInstancePart(BOARD_2, HELPER, gib(9), new Share(0.45))
+                ),
+                now()
+        ).id();
+        modelInstanceRepository.changeModelInstanceState(instanceId, PLANNED, state, now());
+        return instanceId;
+    }
+
+    /** A split instance recorded running, as {@link #recordSplitInstance} plans it, answering at its MAIN part's address. */
+    private ModelInstanceId recordRunningSplitInstance() {
+        final var instanceId = recordSplitInstance(STARTING);
+        modelInstanceRepository.markModelInstanceRunning(
+                instanceId,
+                InferenceServerAddress.of(new IpAddress("192.0.2.11"), 20100)
+        );
+        return instanceId;
     }
 
     /** An instance of the small profile on board 1, recorded as in {@code state}, starting or later. */
