@@ -17,7 +17,8 @@ class WorkerModelFilesTest {
     void aModelWithItsFilesPresentIsAConfiguredOne() {
         assertThatThrownBy(() -> new WorkerModelFiles(Set.of(QWEN_3_6), Set.of(QWEN_4)))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThat(new WorkerModelFiles(Set.of(QWEN_3_6, QWEN_4), Set.of(QWEN_4)).modelNamesWithFilesPresent())
-                .containsExactly(QWEN_4);
+        final var modelFiles = new WorkerModelFiles(Set.of(QWEN_3_6, QWEN_4), Set.of(QWEN_4));
+
+        assertThat(modelFiles.modelNamesWithFilesPresent()).containsExactly(QWEN_4);
     }
 }

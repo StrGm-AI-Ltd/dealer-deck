@@ -79,7 +79,10 @@ public final class WorkerClient {
     private static final JsonMapper JSON_MAPPER = JsonMapper.builder()
             .changeDefaultPropertyInclusion(inclusion -> inclusion.withValueInclusion(NON_NULL))
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-            .addModule(new SimpleModule().addDeserializer(ModelFileState.class, new ModelFileStateDeserializer()))
+            .addModule(new SimpleModule().addDeserializer(
+                    ModelFileState.class,
+                    new ModelFileStateReader()
+            ))
             .build();
 
     private final WorkerEndpoint endpoint;
@@ -151,7 +154,9 @@ public final class WorkerClient {
     /** {@code value}, which worker.yaml requires; throws, naming {@code field}, if the worker left it out. */
     private static <T> T requireField(final @Nullable T value, final String field) {
         if (value == null) {
-            throw new IllegalArgumentException("The worker's answer has no %s, which worker.yaml requires".formatted(field));
+            throw new IllegalArgumentException(
+                    "The worker's answer has no %s, which worker.yaml requires".formatted(field)
+            );
         }
         return value;
     }
@@ -160,9 +165,12 @@ public final class WorkerClient {
      * Reads a model's file state, and one this DECK doesn't know as missing (worker.yaml's {@code ModelFileState}): a
      * newer worker may add states, such as a copy under way (#465), which mustn't make the whole report unreadable.
      */
-    private static final class ModelFileStateDeserializer extends ValueDeserializer<ModelFileState> {
+    private static final class ModelFileStateReader extends ValueDeserializer<ModelFileState> {
         @Override
-        public ModelFileState deserialize(final JsonParser parser, final DeserializationContext context) {
+        public ModelFileState deserialize(
+                final JsonParser parser,
+                final DeserializationContext context
+        ) {
             final var fileState = parser.getValueAsString();
             return Arrays.stream(ModelFileState.values())
                     .filter(knownState -> knownState.getValue().equals(fileState))

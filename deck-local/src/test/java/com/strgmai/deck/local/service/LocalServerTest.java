@@ -661,7 +661,8 @@ class LocalServerTest {
         awaitReady(next.id());
         assertThat(boardsRunning(SMALL)).containsExactly(BOARD_1);
         assertThat(output.getOut())
-                .contains("Worker board-1 doesn't hold the files of qwen3-8b, so an instance of boards/qwen3-8b couldn't start there")
+                .contains("Worker board-1 doesn't hold the files of qwen3-8b, "
+                        + "so an instance of boards/qwen3-8b couldn't start there")
                 .doesNotContain("refused to start");
     }
 

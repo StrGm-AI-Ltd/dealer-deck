@@ -5,7 +5,11 @@ package com.strgmai.deck.local.client.exception;
  * {@code model_files_missing}): unlike its other rejections, one that a copy of the files lifts.
  */
 public class ModelFilesMissingResponseException extends WorkerRequestRejectedException {
-    public ModelFilesMissingResponseException(final int status, final String body, final String reason) {
+    public ModelFilesMissingResponseException(
+            final int status,
+            final String body,
+            final String reason
+    ) {
         super(status, body, reason);
     }
 }

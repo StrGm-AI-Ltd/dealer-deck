@@ -9,6 +9,9 @@ import java.nio.file.Path;
  */
 public class ModelFilesMissingException extends RuntimeException {
     public ModelFilesMissingException(final WorkerModelName modelName, final Path missingFile) {
-        super("Model %s's file isn't on this worker: %s is missing".formatted(modelName, missingFile));
+        super("Model %s's file isn't on this worker: %s is missing".formatted(
+                modelName,
+                missingFile
+        ));
     }
 }

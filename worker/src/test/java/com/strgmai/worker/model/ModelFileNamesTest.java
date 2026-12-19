@@ -11,7 +11,9 @@ class ModelFileNamesTest {
     /** A first shard names every shard of the model. */
     @Test
     void aFirstShardNamesEveryShard() {
-        assertThat(ModelFileNames.filesOf(Path.of("/models/m-00001-of-00003.gguf"))).containsExactly(
+        final var firstShard = Path.of("/models/m-00001-of-00003.gguf");
+
+        assertThat(ModelFileNames.filesOf(firstShard)).containsExactly(
                 Path.of("/models/m-00001-of-00003.gguf"),
                 Path.of("/models/m-00002-of-00003.gguf"),
                 Path.of("/models/m-00003-of-00003.gguf")

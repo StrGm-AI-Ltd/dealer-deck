@@ -312,11 +312,19 @@ class WorkerRegistryTest {
         assertThatThrownBy(() -> registry.startInferenceServerInstance(
                 worker,
                 INSTANCE_ID,
-                new InferenceServerStartRequest(MAIN, new WorkerModelName("qwen4-35b-a3b"), 32768, Share.WHOLE, List.of())
+                new InferenceServerStartRequest(
+                        MAIN,
+                        new WorkerModelName("qwen4-35b-a3b"),
+                        32768,
+                        Share.WHOLE,
+                        List.of()
+                )
         ))
                 .isExactlyInstanceOf(ModelFilesMissingException.class)
                 .extracting(exception -> ((ModelFilesMissingException) exception).reason())
-                .isEqualTo("Model qwen4-35b-a3b's file isn't on this worker: /models/qwen4.gguf is missing");
+                .isEqualTo(
+                        "Model qwen4-35b-a3b's file isn't on this worker: /models/qwen4.gguf is missing"
+                );
     }
 
     /** A worker's free memory is the GPU memory its status reports no instance using (D408). */

@@ -38,12 +38,14 @@ class WorkerPropertiesTest {
     /** A model split into shards is named by its first shard, which llama.cpp loads it from: any other stops the start. */
     @Test
     void aShardedModelIsNamedByItsFirstShard() {
-        assertThatThrownBy(() -> new WorkerModel(Path.of("/models/m-00002-of-00002.gguf"), 32768, List.of(), List.of()))
+        final var secondShard = Path.of("/models/m-00002-of-00002.gguf");
+        final var firstShard = Path.of("/models/m-00001-of-00002.gguf");
+        assertThatThrownBy(() -> new WorkerModel(secondShard, 32768, List.of(), List.of()))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("A model split into shards is named by its first shard, which llama.cpp loads it from, "
-                        + "not by /models/m-00002-of-00002.gguf");
-        assertThat(new WorkerModel(Path.of("/models/m-00001-of-00002.gguf"), 32768, List.of(), List.of()).file())
-                .isEqualTo(Path.of("/models/m-00001-of-00002.gguf"));
+                .hasMessage("A model split into shards is named by its first shard, "
+                        + "which llama.cpp loads it from, not by /models/m-00002-of-00002.gguf");
+        final var configuredByItsFirstShard = new WorkerModel(firstShard, 32768, List.of(), List.of());
+        assertThat(configuredByItsFirstShard.file()).isEqualTo(firstShard);
     }
 
     @Test

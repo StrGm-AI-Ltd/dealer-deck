@@ -131,27 +131,29 @@ public class WorkerRegistry implements WorkerPrograms {
 
     @Override
     public FreeMemoryBytes freeMemory(final Worker worker) {
-        try {
-            return call(worker, WorkerClient::workerResources).freeMemory();
-        } catch (UnknownInferenceServerException exception) {
-            // a 404 means an unknown instance only for a call that names one: here, the worker has no status
-            throw new WorkerUnavailableException(
-                    worker.name(),
-                    "its program has no status",
-                    exception
-            );
-        }
+        return callNamingNoInstance(worker, WorkerClient::workerResources, "status").freeMemory();
     }
 
     @Override
     public WorkerModelFiles modelFiles(final Worker worker) {
+        return callNamingNoInstance(worker, WorkerClient::workerModelFiles, "list of models");
+    }
+
+    /**
+     * Calls {@code worker}'s program for something that names no instance: a 404 means an unknown instance only for a
+     * call that names one, so here the program has no such {@code resource}, and the worker is unavailable.
+     */
+    private <T> T callNamingNoInstance(
+            final Worker worker,
+            final Function<WorkerClient, T> request,
+            final String resource
+    ) {
         try {
-            return call(worker, WorkerClient::workerModelFiles);
+            return call(worker, request);
         } catch (UnknownInferenceServerException exception) {
-            // a 404 means an unknown instance only for a call that names one: here, the worker has no list of models
             throw new WorkerUnavailableException(
                     worker.name(),
-                    "its program has no list of models",
+                    "its program has no %s".formatted(resource),
                     exception
             );
         }

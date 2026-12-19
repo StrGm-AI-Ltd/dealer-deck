@@ -62,7 +62,9 @@ public final class WorkerApiMapper {
                 .toList());
     }
 
-    public static ConfiguredModels configuredModels(final List<ConfiguredModelFiles> allModelFiles) {
+    public static ConfiguredModels configuredModels(
+            final List<ConfiguredModelFiles> allModelFiles
+    ) {
         return new ConfiguredModels(allModelFiles.stream()
                 .map(modelFiles -> new ConfiguredModel(
                         modelFiles.modelName(),

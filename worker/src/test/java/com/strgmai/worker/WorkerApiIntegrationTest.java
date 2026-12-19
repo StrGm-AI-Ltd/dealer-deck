@@ -278,7 +278,8 @@ class WorkerApiIntegrationTest {
                 .startsWith("Model qwen3.8-27b's file isn't on this worker: ")
                 .endsWith("qwen3.8-27b.gguf is missing");
         assertThat(noFile.json().path("error").path("param").asString()).isEqualTo("model");
-        assertThat(noFile.json().path("error").path("code").asString()).isEqualTo("model_files_missing");
+        assertThat(noFile.json().path("error").path("code").asString())
+                .isEqualTo("model_files_missing");
     }
 
     /** The models say whether their files are on the worker's disk: Qwen3.8-27B is in the configuration, its file isn't. */
@@ -288,9 +289,16 @@ class WorkerApiIntegrationTest {
 
         assertThat(models.status()).isEqualTo(200);
         assertThat(models.json().path("models").valueStream()
-                .map(model -> model.path("name").asString() + " " + model.path("fileState").asString())
+                .map(model -> "%s %s".formatted(
+                        model.path("name").asString(),
+                        model.path("fileState").asString()
+                ))
                 .toList())
-                .containsExactly("qwen3-8b present", "qwen3.8-27b missing", "qwen4-35b-a3b present");
+                .containsExactly(
+                        "qwen3-8b present",
+                        "qwen3.8-27b missing",
+                        "qwen4-35b-a3b present"
+                );
     }
 
     @Test

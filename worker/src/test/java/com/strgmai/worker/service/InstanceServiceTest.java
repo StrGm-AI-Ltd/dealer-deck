@@ -18,6 +18,7 @@ import static org.awaitility.Awaitility.await;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.WorkerModelName;
+import com.strgmai.worker.FakeModelFileStore;
 import com.strgmai.worker.WorkerFixtures;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.api.model.InstanceState;
@@ -33,7 +34,6 @@ import com.strgmai.worker.model.StoredInstance;
 import com.strgmai.worker.model.ProcessExit;
 import com.strgmai.worker.repository.JsonFileInstanceStore;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -90,6 +90,7 @@ class InstanceServiceTest {
     private Path directory;
 
     private final FakeLauncher launcher = new FakeLauncher();
+    private FakeModelFileStore modelFileStore = new FakeModelFileStore();
     private final AtomicBoolean ready = new AtomicBoolean();
     private final ReadinessProbe readinessProbe = (role, host, port) -> ready.get();
     private WorkerProperties properties;
@@ -98,7 +99,7 @@ class InstanceServiceTest {
     @BeforeEach
     void startTheWorker() {
         properties = WorkerFixtures.properties(directory);
-        WorkerFixtures.putModelFiles(directory);
+        modelFileStore = WorkerFixtures.modelFileStoreHoldingThem(directory);
         service = restartedService();
     }
 
@@ -108,7 +109,7 @@ class InstanceServiceTest {
                 launcher,
                 readinessProbe,
                 new JsonFileInstanceStore(properties, JSON),
-                new ModelFileService(properties)
+                new ModelFileService(properties, modelFileStore)
         );
     }
 
@@ -217,16 +218,18 @@ class InstanceServiceTest {
         assertThat(launcher.started).isEmpty();
     }
 
-    /** llama.cpp's fit never shrinks a context it's given, so more than the model's configured maximum is refused. */
     /** A main instance reads the model's file: one whose second shard isn't on the disk is refused, naming the shard. */
     @Test
-    void aMainInstanceOfAModelWithAShardMissingIsRefused() throws IOException {
+    void aMainInstanceOfAModelWithAShardMissingIsRefused() {
         final var secondShard = directory.resolve("models/qwen4-35b-a3b-00002-of-00002.gguf");
-        Files.delete(secondShard);
+        modelFileStore.lose(secondShard);
 
-        assertThatThrownBy(() -> service.start(FIRST, new InstanceRequest(MAIN, QWEN_35B, 65536, 1.0, List.of())))
+        final var request = new InstanceRequest(MAIN, QWEN_35B, 65536, 1.0, List.of());
+        assertThatThrownBy(() -> service.start(FIRST, request))
                 .isInstanceOf(ModelFilesMissingException.class)
-                .hasMessage("Model qwen4-35b-a3b's file isn't on this worker: %s is missing".formatted(secondShard));
+                .hasMessage("Model qwen4-35b-a3b's file isn't on this worker: %s is missing".formatted(
+                        secondShard
+                ));
         assertThat(launcher.started).isEmpty();
     }
 
@@ -235,10 +238,10 @@ class InstanceServiceTest {
      * llama.cpp has it open, and the refusal is only for a new instance.
      */
     @Test
-    void aRepeatedStartReturnsTheRunningInstanceThoughItsFileHasGone() throws IOException {
+    void aRepeatedStartReturnsTheRunningInstanceThoughItsFileHasGone() {
         final var request = new InstanceRequest(MAIN, QWEN_8B, 32768, 1.0, List.of());
         service.start(FIRST, request);
-        Files.delete(directory.resolve("models/qwen3-8b.gguf"));
+        modelFileStore.lose(directory.resolve("models/qwen3-8b.gguf"));
 
         final var repeated = service.start(FIRST, request);
 
@@ -248,15 +251,15 @@ class InstanceServiceTest {
 
     /** A helper gets its share of the model over the link, so it starts without any of the model's files. */
     @Test
-    void aHelperStartsWithoutTheModelsFiles() throws IOException {
-        Files.delete(directory.resolve("models/qwen4-35b-a3b-00001-of-00002.gguf"));
-        Files.delete(directory.resolve("models/qwen4-35b-a3b-00002-of-00002.gguf"));
+    void aHelperStartsWithoutTheModelsFiles() {
+        WorkerFixtures.modelFiles(directory).forEach(modelFileStore::lose);
 
         service.start(FIRST, HELPER);
 
         assertThat(launcher.started).hasSize(1);
     }
 
+    /** llama.cpp's fit never shrinks a context it's given, so more than the model's configured maximum is refused. */
     @Test
     void aMainInstanceMayHoldAtMostItsModelsMaximumContext() {
         final var tooMuch = QWEN_8B_MAX_CONTEXT + 1;

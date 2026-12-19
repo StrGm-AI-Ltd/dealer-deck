@@ -88,7 +88,10 @@ public final class WorkerTestServer {
         properties.put("worker.log-directory", directory.resolve("logs").toString());
         properties.put("worker.readiness-interval", "100ms");
         properties.put("worker.stop-grace", "2s");
-        properties.put("worker.models.qwen3-8b.file", directory.resolve("models/qwen3-8b.gguf").toString());
+        properties.put(
+                "worker.models.qwen3-8b.file",
+                directory.resolve("models/qwen3-8b.gguf").toString()
+        );
         properties.put("worker.models.qwen3-8b.max-context-window", "32768");
         properties.put(
                 "worker.models.qwen4-35b-a3b.file",
@@ -96,7 +99,10 @@ public final class WorkerTestServer {
         );
         properties.put("worker.models.qwen4-35b-a3b.max-context-window", "65536");
         // in the configuration, but its file isn't on the disk: only a helper of it can start
-        properties.put("worker.models.[qwen3.8-27b].file", directory.resolve("models/qwen3.8-27b.gguf").toString());
+        properties.put(
+                "worker.models.[qwen3.8-27b].file",
+                directory.resolve("models/qwen3.8-27b.gguf").toString()
+        );
         properties.put("worker.models.[qwen3.8-27b].max-context-window", "65536");
         return properties;
     }

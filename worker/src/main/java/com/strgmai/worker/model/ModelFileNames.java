@@ -14,7 +14,9 @@ import java.util.stream.IntStream;
  */
 public final class ModelFileNames {
     /** A shard's file name: the model's name, then the shard's number and the count, five digits each. */
-    private static final Pattern SHARD_FILE_NAME = Pattern.compile("^(.+)-(\\d{5})-of-(\\d{5})\\.gguf$");
+    private static final Pattern SHARD_FILE_NAME = Pattern.compile(
+            "^(.+)-(\\d{5})-of-(\\d{5})\\.gguf$"
+    );
 
     private ModelFileNames() {}
 

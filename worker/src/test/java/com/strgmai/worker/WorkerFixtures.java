@@ -34,20 +34,32 @@ public final class WorkerFixtures {
 
     private WorkerFixtures() {}
 
-    /** Puts the models' files where {@link #properties} says they are, under {@code directory}: Qwen4's as its two shards. */
+    /** The models' files, where {@link #properties} says they are, under {@code directory}: Qwen4's as its two shards. */
+    public static List<Path> modelFiles(final Path directory) {
+        return List.of(
+                directory.resolve("models/qwen3-8b.gguf"),
+                directory.resolve("models/qwen4-35b-a3b-00001-of-00002.gguf"),
+                directory.resolve("models/qwen4-35b-a3b-00002-of-00002.gguf")
+        );
+    }
+
+    /** Puts the models' files on the disk, where {@link #properties} says they are, under {@code directory}. */
     public static void putModelFiles(final Path directory) {
         try {
             Files.createDirectories(directory.resolve("models"));
-            for (final var modelFile : List.of(
-                    "qwen3-8b.gguf",
-                    "qwen4-35b-a3b-00001-of-00002.gguf",
-                    "qwen4-35b-a3b-00002-of-00002.gguf"
-            )) {
-                Files.writeString(directory.resolve("models").resolve(modelFile), "GGUF");
+            for (final var modelFile : modelFiles(directory)) {
+                Files.writeString(modelFile, "GGUF");
             }
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
+    }
+
+    /** A disk for the core's tests that holds the models' files, as {@link #putModelFiles} would put them. */
+    public static FakeModelFileStore modelFileStoreHoldingThem(final Path directory) {
+        final var modelFileStore = new FakeModelFileStore();
+        modelFiles(directory).forEach(modelFileStore::put);
+        return modelFileStore;
     }
 
     public static WorkerProperties properties(final Path directory) {

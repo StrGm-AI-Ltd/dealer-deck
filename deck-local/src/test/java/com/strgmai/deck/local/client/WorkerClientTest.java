@@ -151,7 +151,10 @@ class WorkerClientTest {
                 {"models": [{"name": "qwen3.6-35b-a3b", "fileState": "present"}, {"name": "qwen4-35b-a3b", "fileState": "missing"}]}""")));
 
         assertThat(workerClient.workerModelFiles()).isEqualTo(new WorkerModelFiles(
-                Set.of(new WorkerModelName("qwen3.6-35b-a3b"), new WorkerModelName("qwen4-35b-a3b")),
+                Set.of(
+                        new WorkerModelName("qwen3.6-35b-a3b"),
+                        new WorkerModelName("qwen4-35b-a3b")
+                ),
                 Set.of(new WorkerModelName("qwen3.6-35b-a3b"))
         ));
         WORKER.verify(
@@ -168,7 +171,10 @@ class WorkerClientTest {
                 {"models": [{"name": "qwen4-35b-a3b", "fileState": "copying"}]}""")));
 
         assertThat(workerClient.workerModelFiles())
-                .isEqualTo(new WorkerModelFiles(Set.of(new WorkerModelName("qwen4-35b-a3b")), Set.of()));
+                .isEqualTo(new WorkerModelFiles(
+                        Set.of(new WorkerModelName("qwen4-35b-a3b")),
+                        Set.of()
+                ));
     }
 
     /** A model's required field left out is an answer outside worker.yaml, not a raw error. */
@@ -181,7 +187,9 @@ class WorkerClientTest {
         assertThatThrownBy(() -> workerClient.workerModelFiles())
                 .isExactlyInstanceOf(WorkerContractException.class)
                 .rootCause()
-                .hasMessage("The worker's answer has no fileState for a model, which worker.yaml requires");
+                .hasMessage(
+                        "The worker's answer has no fileState for a model, which worker.yaml requires"
+                );
     }
 
     @Test
