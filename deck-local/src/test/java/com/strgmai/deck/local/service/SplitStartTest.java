@@ -115,7 +115,7 @@ class SplitStartTest {
         final var mainPart = split.instance().parts().getFirst();
         final var helperPart = split.instance().parts().getLast();
 
-        lifecycle.startSplitInBackground(split.lease(), split.instance(), QWEN4);
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), QWEN4);
 
         awaitLeaseState(split, READY);
         final var requests = workers.startRequests();
@@ -144,7 +144,7 @@ class SplitStartTest {
         workers.failNextLoad(BOARD_1.id());
         final var split = grantSplit();
 
-        lifecycle.startSplitInBackground(split.lease(), split.instance(), QWEN4);
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), QWEN4);
 
         awaitLeaseState(split, EVICTED);
         await().atMost(WAIT).until(() -> records.liveModelInstances().isEmpty());
@@ -163,7 +163,7 @@ class SplitStartTest {
         workers.refuseStarts(BOARD_2.id());
         final var split = grantSplit();
 
-        lifecycle.startSplitInBackground(split.lease(), split.instance(), QWEN4);
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), QWEN4);
 
         awaitLeaseState(split, EVICTED);
         await().atMost(WAIT).until(() -> records.liveModelInstances().isEmpty());
@@ -182,7 +182,7 @@ class SplitStartTest {
         final var split = grantSplit();
         workers.reportFreeMemory(BOARD_1.id(), free(2));
 
-        lifecycle.startSplitInBackground(split.lease(), split.instance(), QWEN4);
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), QWEN4);
 
         awaitLeaseState(split, EVICTED);
         assertThat(workers.startRequests()).isEmpty();
@@ -195,7 +195,7 @@ class SplitStartTest {
         records.refuseStarts();
         final var split = grantSplit();
 
-        lifecycle.startSplitInBackground(split.lease(), split.instance(), QWEN4);
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), QWEN4);
 
         awaitLeaseState(split, EVICTED);
         assertThat(workers.startRequests()).isEmpty();
@@ -211,7 +211,7 @@ class SplitStartTest {
         workers.ignoreStops(BOARD_1.id());
         final var split = grantSplit();
 
-        lifecycle.startSplitInBackground(split.lease(), split.instance(), QWEN4);
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), QWEN4);
 
         awaitLeaseState(split, EVICTED);
         awaitRecordState(split, STOPPING);
@@ -227,7 +227,7 @@ class SplitStartTest {
         workers.refuseStops(BOARD_1.id());
         final var split = grantSplit();
 
-        lifecycle.startSplitInBackground(split.lease(), split.instance(), QWEN4);
+        lifecycle.startSplitInstanceInBackground(split.lease(), split.instance(), QWEN4);
 
         awaitLeaseState(split, EVICTED);
         awaitRecordState(split, STOPPING);

@@ -130,7 +130,7 @@ final class ModelInstanceLifecycle {
     }
 
     /** Starts {@code instance}, split over several workers and reserved for {@code lease}, on a thread of its own. */
-    void startSplitInBackground(
+    void startSplitInstanceInBackground(
             final LeaseRecord lease,
             final LiveModelInstance instance,
             final ModelProfile profile
@@ -144,7 +144,7 @@ final class ModelInstanceLifecycle {
         Thread.ofVirtual()
                 .name("start-" + lease.id())
                 .uncaughtExceptionHandler(ModelInstanceLifecycle::logUnexpectedEnd)
-                .start(() -> startSplit(instance, profile));
+                .start(() -> startSplitInstance(instance, profile));
     }
 
     /**
@@ -153,12 +153,12 @@ final class ModelInstanceLifecycle {
      * memory falls short fails the start too, before anything is recorded or started.
      */
     // TODO(#171): a worker that falls short is left out, and the split planned again without it (D411)
-    private void startSplit(final LiveModelInstance instance, final ModelProfile profile) {
+    private void startSplitInstance(final LiveModelInstance instance, final ModelProfile profile) {
         final var workerIds = instance.parts().stream()
                 .map(ModelInstancePart::workerId)
                 .toList();
         try {
-            startTurns.runInTurns(workerIds, () -> startSplitInTurns(instance, profile))
+            startTurns.runInTurns(workerIds, () -> startSplitInstanceInTurns(instance, profile))
                     .ifPresent(shortfall -> failSplitStart(
                             instance,
                             profile,
@@ -178,7 +178,7 @@ final class ModelInstanceLifecycle {
      * their addresses and waits for it to run. The MAIN part's load is what fills every part's board, so the turns are
      * held until then. Returns why a worker can't take its part, before anything is recorded or started, if one can't.
      */
-    private Optional<ShortfallReason> startSplitInTurns(
+    private Optional<ShortfallReason> startSplitInstanceInTurns(
             final LiveModelInstance instance,
             final ModelProfile profile
     ) {

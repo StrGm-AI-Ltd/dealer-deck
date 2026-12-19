@@ -272,7 +272,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
             }
             // TODO(#171): reached once a profile that needs several workers is offered
             case OnNewSplitInstance(var lease, var instance) -> {
-                lifecycle.startSplitInBackground(lease, instance, profile);
+                lifecycle.startSplitInstanceInBackground(lease, instance, profile);
                 yield lease;
             }
             case Refused(var blockers) -> throw refusal(profile, sessionRef, blockers);
