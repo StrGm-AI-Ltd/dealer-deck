@@ -79,6 +79,17 @@ public final class ApiContract {
         }
     }
 
+    /** An operation a document has: its method, and its path as a template, such as {@code /instances/{instanceId}}. */
+    public record Operation(String method, String pathTemplate) {}
+
+    /** Every operation the document has, in its order. */
+    public List<Operation> operations() {
+        return api.getPaths().entrySet().stream()
+                .flatMap(path -> path.getValue().readOperationsMap().keySet().stream()
+                        .map(method -> new Operation(method.name(), path.getKey())))
+                .toList();
+    }
+
     /** Fails when the document doesn't allow the request. */
     public void assertRequest(
             final String method,

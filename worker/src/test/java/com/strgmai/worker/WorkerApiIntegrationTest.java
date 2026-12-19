@@ -11,6 +11,7 @@ import com.strgmai.api.contract.ApiContract;
 import com.strgmai.util.AuthorizationHeaders;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -109,6 +110,30 @@ class WorkerApiIntegrationTest {
         assertThat(otherKey.status()).isEqualTo(401);
         assertThat(otherKey.json().path("error").path("type").asString())
                 .isEqualTo("authentication_error");
+    }
+
+    /** Every operation in worker.yaml needs the worker's key, so one added later can't be left open by mistake. */
+    @Test
+    void everyDocumentedOperationNeedsTheWorkersKey() {
+        assertThat(ApiContract.WORKER.operations()).isNotEmpty().allSatisfy(operation -> {
+            final var path = operation.pathTemplate().replace("{instanceId}", "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10");
+            final var withoutKey = send(port, operation.method(), path, Map.of("Content-Type", "application/json"), "{}");
+            assertThat(withoutKey.status()).as(operation.toString()).isEqualTo(401);
+        });
+    }
+
+    /**
+     * A path dressed up as one under the documents' folder, which needs no key, reaches no endpoint without it: neither
+     * {@code ..} nor a path parameter ({@code ;}) carries a request past the key check.
+     */
+    @Test
+    void aPathDressedUpAsADocumentReachesNoEndpointWithoutTheKey() {
+        assertThat(List.of("/openapi/..;/models", "/openapi/../models", "/openapi/%2e%2e/models", "/openapi/;/../models"))
+                .allSatisfy(path -> {
+                    final var response = send(port, "GET", path, Map.of(), null);
+                    assertThat(response.status()).as(path).isNotEqualTo(200);
+                    assertThat(response.body()).as(path).doesNotContain("fileState");
+                });
     }
 
     @Test
