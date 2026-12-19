@@ -25,6 +25,7 @@ import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
 import com.strgmai.worker.exception.InstanceConflictException;
 import com.strgmai.worker.exception.InvalidInstanceStartException;
+import com.strgmai.worker.exception.ModelFilesMissingException;
 import com.strgmai.worker.exception.UnknownInstanceException;
 import com.strgmai.worker.model.HelperRef;
 import com.strgmai.worker.model.InstanceRequest;
@@ -224,10 +225,7 @@ class InstanceServiceTest {
         Files.delete(secondShard);
 
         assertThatThrownBy(() -> service.start(FIRST, new InstanceRequest(MAIN, QWEN_35B, 65536, 1.0, List.of())))
-                .isInstanceOfSatisfying(
-                        InvalidInstanceStartException.class,
-                        refusal -> assertThat(refusal.param()).isEqualTo("model")
-                )
+                .isInstanceOf(ModelFilesMissingException.class)
                 .hasMessage("Model qwen4-35b-a3b's file isn't on this worker: %s is missing".formatted(secondShard));
         assertThat(launcher.started).isEmpty();
     }

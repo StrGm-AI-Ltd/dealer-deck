@@ -18,6 +18,7 @@ import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.model.ShortfallReason;
 import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
+import com.strgmai.deck.local.exception.ModelFilesMissingException;
 import com.strgmai.deck.local.exception.ModelInstanceStartFailedException;
 import com.strgmai.deck.local.exception.ModelInstanceStopFailedException;
 import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
@@ -939,6 +940,15 @@ final class ModelInstanceLifecycle {
                         refusal
                 );
             }
+            case ModelFilesMissingException missingFiles -> log.warn(
+                    "Worker {} doesn't hold the files of {}, so an instance of {} couldn't start there: {}. "
+                            + "DECK places it there again once the files are on the worker",
+                    worker.name(),
+                    profile.upstreamModelName(),
+                    profile.id(),
+                    missingFiles.reason(),
+                    missingFiles
+            );
             case WorkerKeyRefusedException keyRefusal -> log.error(
                     "Worker {} refused DECK's key, so an instance of {} couldn't start: "
                             + "check its key file {} against the worker's key",

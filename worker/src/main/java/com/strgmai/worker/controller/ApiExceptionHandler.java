@@ -8,6 +8,7 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 import com.strgmai.worker.exception.InstanceConflictException;
 import com.strgmai.worker.exception.InvalidInstanceStartException;
+import com.strgmai.worker.exception.ModelFilesMissingException;
 import com.strgmai.worker.exception.UnknownInstanceException;
 import com.strgmai.worker.mapper.WorkerApiMapper;
 import org.jspecify.annotations.Nullable;
@@ -37,6 +38,8 @@ import tools.jackson.core.exc.StreamReadException;
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
     private static final String INVALID_REQUEST = "invalid_request_error";
+    /** The code of a refused start that a copy of the model's files can lift. */
+    private static final String MODEL_FILES_MISSING = "model_files_missing";
 
     private static ResponseEntity<Object> errorResponse(
             final HttpStatusCode status,
@@ -47,6 +50,20 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(status)
                 .contentType(APPLICATION_JSON)
                 .body(WorkerApiMapper.errorResponse(message, type, param));
+    }
+
+    /** A main instance whose model files aren't on the disk: a 400 with a code of its own, since a copy can lift it. */
+    @ExceptionHandler(ModelFilesMissingException.class)
+    public ResponseEntity<Object> handle(final ModelFilesMissingException exception) {
+        log.warn("Refused a start request: {}", exception.getMessage());
+        return ResponseEntity.status(BAD_REQUEST)
+                .contentType(APPLICATION_JSON)
+                .body(WorkerApiMapper.errorResponse(
+                        String.valueOf(exception.getMessage()),
+                        INVALID_REQUEST,
+                        "model",
+                        MODEL_FILES_MISSING
+                ));
     }
 
     @ExceptionHandler(InvalidInstanceStartException.class)

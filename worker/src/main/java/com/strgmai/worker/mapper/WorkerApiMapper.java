@@ -80,6 +80,15 @@ public final class WorkerApiMapper {
             final String type,
             final @Nullable String param
     ) {
-        return new ErrorResponse(new ErrorBody(message, type).param(param));
+        return errorResponse(message, type, param, null);
+    }
+
+    public static ErrorResponse errorResponse(
+            final String message,
+            final String type,
+            final @Nullable String param,
+            final @Nullable String code
+    ) {
+        return new ErrorResponse(new ErrorBody(message, type).param(param).code(code));
     }
 }

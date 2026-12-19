@@ -179,7 +179,8 @@ paths:
             The id isn't a UUID, or the body isn't valid JSON, lacks a field its role needs, has a value of the wrong
             type, names a model this worker isn't configured to run, asks a main instance for more context than the
             model's maximum in the worker's configuration, or asks for a main instance of a model whose file isn't on
-            this worker's disk; `param` names the field
+            this worker's disk; `param` names the field. That last refusal has `code` `model_files_missing`, since a
+            copy of the files can lift it; every other refusal has none, and the same request would be refused again
           content:
             application/json:
               schema:
@@ -369,7 +370,7 @@ components:
     ModelFileMissing:
       summary: A main instance of a model whose file isn't on this worker's disk
       value:
-        error: {message: "Model qwen4-35b-a3b's file isn't on this worker: /models/qwen4-35b-a3b-00002-of-00002.gguf is missing", type: invalid_request_error, code: null, param: model}
+        error: {message: "Model qwen4-35b-a3b's file isn't on this worker: /models/qwen4-35b-a3b-00002-of-00002.gguf is missing", type: invalid_request_error, code: model_files_missing, param: model}
     BoardModels:
       summary: A board with one model's file, and another model only a helper can run here
       value:

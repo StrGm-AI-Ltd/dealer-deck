@@ -642,6 +642,29 @@ class LocalServerTest {
         awaitNoLiveInstances();
     }
 
+    /**
+     * A worker without a model's files fails that start's lease, but isn't refused the profile (#460): it stays offered,
+     * and once the files are back, the next lease starts on the same worker.
+     */
+    @Test
+    void aWorkerWithoutAModelsFilesFailsThatStartButKeepsTheProfile(final CapturedOutput output) {
+        disable(BOARD_2);
+        workers.loseModelFiles(BOARD_1);
+        final var failed = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitState(failed.id(), EVICTED);
+        awaitNoLiveInstances();
+        assertThat(offered(SMALL).id()).isEqualTo(SMALL);
+        workers.restoreModelFiles(BOARD_1);
+
+        final var next = server.acquireLease(SMALL, SESSION_B).lease();
+
+        awaitReady(next.id());
+        assertThat(boardsRunning(SMALL)).containsExactly(BOARD_1);
+        assertThat(output.getOut())
+                .contains("Worker board-1 doesn't hold the files of qwen3-8b, so an instance of boards/qwen3-8b couldn't start there")
+                .doesNotContain("refused to start");
+    }
+
     @Test
     void anInstanceThatDoesntLoadInTimeFailsItsLease() {
         workers.pollsToLoad = Integer.MAX_VALUE;

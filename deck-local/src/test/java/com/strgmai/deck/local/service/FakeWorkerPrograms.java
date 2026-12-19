@@ -14,6 +14,7 @@ import static java.util.Objects.requireNonNull;
 import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
+import com.strgmai.deck.local.exception.ModelFilesMissingException;
 import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.exception.WorkerUnreachableException;
@@ -100,6 +101,8 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Map<WorkerId, Map<ModelInstanceId, FakeServer>> serversByWorker = new ConcurrentHashMap<>();
     private final Set<WorkerId> unreachable = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingStarts = ConcurrentHashMap.newKeySet();
+    /** The workers whose disks lack the files of every model they're asked to start. */
+    private final Set<WorkerId> missingModelFiles = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> failingNextLoad = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> unreachableAtNextStart = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingKeyAtStarts = ConcurrentHashMap.newKeySet();
@@ -197,6 +200,13 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         if (refusingKeyAtStarts.contains(worker.id())) {
             refusedStarts.incrementAndGet();
             throw new WorkerKeyRefusedException(worker.name(), SIMULATED_FAULT);
+        }
+        if (missingModelFiles.contains(worker.id())) {
+            throw new ModelFilesMissingException(
+                    worker.name(),
+                    "the files of " + startRequest.model() + " aren't on it (simulated)",
+                    SIMULATED_FAULT
+            );
         }
         if (refusingStarts.contains(worker.id())) {
             refusedStarts.incrementAndGet();
@@ -473,6 +483,16 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     void allowStarts(final WorkerId workerId) {
         refusingStarts.remove(workerId);
+    }
+
+    /** {@code worker}'s disk lacks the files of every model it's asked to start, so it refuses each start for them. */
+    void loseModelFiles(final WorkerId workerId) {
+        missingModelFiles.add(workerId);
+    }
+
+    /** The files are back on {@code worker}'s disk. */
+    void restoreModelFiles(final WorkerId workerId) {
+        missingModelFiles.remove(workerId);
     }
 
     /** How many starts the workers have refused, as invalid or for DECK's key. */

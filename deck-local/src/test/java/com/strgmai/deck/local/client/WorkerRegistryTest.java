@@ -21,6 +21,7 @@ import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
+import com.strgmai.deck.local.exception.ModelFilesMissingException;
 import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.exception.WorkerUnreachableException;
@@ -294,6 +295,28 @@ class WorkerRegistryTest {
                         + "Model qwen3-8b takes at most 16384 tokens of context, not 32768")
                 .extracting(exception -> ((InferenceServerStartRefusedException) exception).reason())
                 .isEqualTo("Model qwen3-8b takes at most 16384 tokens of context, not 32768");
+    }
+
+    /**
+     * A main start the worker rejects because the model's files aren't on its disk isn't a refusal (#460): a copy of the
+     * files lifts it, so it's an exception of its own, with the worker's reason.
+     */
+    @Test
+    void aMainStartWithoutTheModelsFilesIsntARefusal() {
+        WORKER.stubFor(put(INSTANCE_PATH).willReturn(aResponse().withStatus(400)
+                .withHeader("Content-Type", "application/json")
+                .withBody("""
+                        {"error": {"message": "Model qwen4-35b-a3b's file isn't on this worker: /models/qwen4.gguf is missing",
+                         "type": "invalid_request_error", "code": "model_files_missing", "param": "model"}}""")));
+
+        assertThatThrownBy(() -> registry.startInferenceServerInstance(
+                worker,
+                INSTANCE_ID,
+                new InferenceServerStartRequest(MAIN, new WorkerModelName("qwen4-35b-a3b"), 32768, Share.WHOLE, List.of())
+        ))
+                .isExactlyInstanceOf(ModelFilesMissingException.class)
+                .extracting(exception -> ((ModelFilesMissingException) exception).reason())
+                .isEqualTo("Model qwen4-35b-a3b's file isn't on this worker: /models/qwen4.gguf is missing");
     }
 
     /** A worker's free memory is the GPU memory its status reports no instance using (D408). */

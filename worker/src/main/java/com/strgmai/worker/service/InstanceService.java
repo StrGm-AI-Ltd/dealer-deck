@@ -15,6 +15,7 @@ import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
 import com.strgmai.worker.exception.InstanceConflictException;
 import com.strgmai.worker.exception.InvalidInstanceStartException;
+import com.strgmai.worker.exception.ModelFilesMissingException;
 import com.strgmai.worker.exception.UnknownInstanceException;
 import com.strgmai.worker.model.InstanceRequest;
 import com.strgmai.worker.model.InstanceSnapshot;
@@ -177,10 +178,7 @@ public class InstanceService {
             }
             // a main instance reads the model's file; a helper gets its share over the link
             modelFileService.missingFile(model.file()).ifPresent(missingFile -> {
-                throw new InvalidInstanceStartException(
-                        "Model %s's file isn't on this worker: %s is missing".formatted(request.model(), missingFile),
-                        "model"
-                );
+                throw new ModelFilesMissingException(request.model(), missingFile);
             });
         }
         lock.lock();

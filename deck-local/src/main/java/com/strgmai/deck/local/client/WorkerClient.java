@@ -10,6 +10,7 @@ import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 import com.strgmai.deck.local.client.config.WorkerEndpoint;
 import com.strgmai.deck.local.client.config.WorkerTimeouts;
+import com.strgmai.deck.local.client.exception.ModelFilesMissingResponseException;
 import com.strgmai.deck.local.client.exception.UnknownInferenceServerException;
 import com.strgmai.deck.local.client.exception.WorkerConnectionException;
 import com.strgmai.deck.local.client.exception.WorkerContractException;
@@ -62,6 +63,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class WorkerClient {
     private static final Logger log = LoggerFactory.getLogger(WorkerClient.class);
+    /** worker.yaml's code for a main start refused because the model's files aren't on the worker's disk. */
+    private static final String MODEL_FILES_MISSING = "model_files_missing";
     /**
      * Leaves a field without a value out, as worker.yaml expects: a helper has no context window, and a model on one
      * worker has no helpers, and neither may be null. A field a newer worker adds is ignored.
@@ -247,12 +250,23 @@ public final class WorkerClient {
             return new InferenceServerConflictException(status, body);
         }
         if (status == BAD_REQUEST.value()) {
-            return new WorkerRequestRejectedException(status, body, errorMessage(body));
+            return MODEL_FILES_MISSING.equals(errorCode(body))
+                    ? new ModelFilesMissingResponseException(status, body, errorMessage(body))
+                    : new WorkerRequestRejectedException(status, body, errorMessage(body));
         }
         if (status == UNAUTHORIZED.value()) {
             return new WorkerKeyRejectedException(status, body);
         }
         return new WorkerResponseException(status, body);
+    }
+
+    /** The code of worker.yaml's error body; blank if it has none, or isn't one. */
+    private static String errorCode(final String body) {
+        try {
+            return JsonFields.text(JSON_MAPPER.readTree(body).path("error").path("code"));
+        } catch (JacksonException exception) {
+            return "";
+        }
     }
 
     /** The message of worker.yaml's error body; the body as it came, if it isn't one. */

@@ -4,6 +4,7 @@ import static java.util.Optional.empty;
 
 import com.strgmai.deck.local.client.config.WorkerEndpoint;
 import com.strgmai.deck.local.client.config.WorkerTimeouts;
+import com.strgmai.deck.local.client.exception.ModelFilesMissingResponseException;
 import com.strgmai.deck.local.client.exception.UnknownInferenceServerException;
 import com.strgmai.deck.local.client.exception.WorkerConnectionException;
 import com.strgmai.deck.local.client.exception.WorkerContractException;
@@ -14,6 +15,7 @@ import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
+import com.strgmai.deck.local.exception.ModelFilesMissingException;
 import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.exception.WorkerUnreachableException;
@@ -105,6 +107,8 @@ public class WorkerRegistry implements WorkerPrograms {
         return call(worker, workerClient -> {
             try {
                 return workerClient.startInferenceServerInstance(instanceId, startRequest);
+            } catch (ModelFilesMissingResponseException exception) {
+                throw new ModelFilesMissingException(worker.name(), exception.reason(), exception);
             } catch (WorkerRequestRejectedException exception) {
                 throw new InferenceServerStartRefusedException(worker.name(), exception.reason(), exception);
             }
