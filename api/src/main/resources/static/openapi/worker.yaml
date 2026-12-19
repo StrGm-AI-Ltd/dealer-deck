@@ -176,11 +176,10 @@ paths:
                   $ref: '#/components/examples/StartingMain'
         '400':
           description: >-
-            The id isn't a UUID, or the body isn't valid JSON, lacks a field its role needs, has a value of the wrong
-            type, names a model this worker isn't configured to run, asks a main instance for more context than the
-            model's maximum in the worker's configuration, or asks for a main instance of a model whose file isn't on
-            this worker's disk; `param` names the field. That last refusal has `code` `model_files_missing`, since a
-            copy of the files can lift it; every other refusal has none, and the same request would be refused again
+            The id isn't a UUID, or the body isn't valid JSON, lacks a field its role needs, or has a value of the wrong
+            type; or a main instance names a model this worker isn't configured to run, or asks for more context than
+            the model's maximum in the worker's configuration. `param` names the field. The same request would be
+            refused again
           content:
             application/json:
               schema:
@@ -192,12 +191,13 @@ paths:
                   $ref: '#/components/examples/MissingContextWindow'
                 contextTooLarge:
                   $ref: '#/components/examples/ContextWindowTooLarge'
-                fileMissing:
-                  $ref: '#/components/examples/ModelFileMissing'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
-          description: An instance with this id exists, but was started differently
+          description: >-
+            An instance with this id exists, but was started differently; or a main instance's model files aren't on
+            this worker's disk, with `code` `model_files_missing`, and `param` `model`. The worker's state, not the
+            request, is what conflicts: a copy of the files lifts the second, so DECK doesn't treat it as a refusal
           content:
             application/json:
               schema:
@@ -205,6 +205,8 @@ paths:
               examples:
                 startedDifferently:
                   $ref: '#/components/examples/StartedDifferently'
+                fileMissing:
+                  $ref: '#/components/examples/ModelFileMissing'
         '500':
           $ref: '#/components/responses/InternalError'
     delete:

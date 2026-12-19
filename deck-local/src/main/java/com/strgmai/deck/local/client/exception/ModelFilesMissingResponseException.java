@@ -1,15 +1,22 @@
 package com.strgmai.deck.local.client.exception;
 
 /**
- * The worker's program refused a main instance because the model's files aren't on its disk ({@code 400}, code
- * {@code model_files_missing}): unlike its other rejections, one that a copy of the files lifts.
+ * The worker's program refused a main instance because the model's files aren't on its disk ({@code 409}, code
+ * {@code model_files_missing}): the worker's state conflicts, not the request, and a copy of the files lifts it.
  */
-public class ModelFilesMissingResponseException extends WorkerRequestRejectedException {
+public class ModelFilesMissingResponseException extends WorkerResponseException {
+    private final String reason;
+
     public ModelFilesMissingResponseException(
             final int status,
             final String body,
             final String reason
     ) {
-        super(status, body, reason);
+        super(status, body);
+        this.reason = reason;
+    }
+
+    public String reason() {
+        return reason;
     }
 }

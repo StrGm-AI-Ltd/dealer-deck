@@ -52,11 +52,15 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 .body(WorkerApiMapper.errorResponse(message, type, param));
     }
 
-    /** A main instance whose model files aren't on the disk: a 400 with a code of its own, since a copy can lift it. */
+    /**
+     * A main instance whose model files aren't on the disk: a 409 with a code of its own, since it's the worker's state
+     * that conflicts, and a copy of the files lifts it. A DECK that doesn't know the code fails the start without
+     * refusing the worker, as it does for any 409.
+     */
     @ExceptionHandler(ModelFilesMissingException.class)
     public ResponseEntity<Object> handle(final ModelFilesMissingException exception) {
         log.warn("Refused a start request: {}", exception.getMessage());
-        return ResponseEntity.status(BAD_REQUEST)
+        return ResponseEntity.status(CONFLICT)
                 .contentType(APPLICATION_JSON)
                 .body(WorkerApiMapper.errorResponse(
                         String.valueOf(exception.getMessage()),

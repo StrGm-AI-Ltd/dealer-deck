@@ -303,7 +303,7 @@ class WorkerRegistryTest {
      */
     @Test
     void aMainStartWithoutTheModelsFilesIsntARefusal() {
-        WORKER.stubFor(put(INSTANCE_PATH).willReturn(aResponse().withStatus(400)
+        WORKER.stubFor(put(INSTANCE_PATH).willReturn(aResponse().withStatus(409)
                 .withHeader("Content-Type", "application/json")
                 .withBody("""
                         {"error": {"message": "Model qwen4-35b-a3b's file isn't on this worker: /models/qwen4.gguf is missing",

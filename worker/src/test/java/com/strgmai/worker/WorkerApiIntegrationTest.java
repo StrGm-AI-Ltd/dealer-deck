@@ -308,7 +308,7 @@ class WorkerApiIntegrationTest {
                 path,
                 "{\"role\": \"main\", \"model\": \"qwen3.8-27b\", \"contextWindow\": 32768}"
         );
-        assertThat(noFile.status()).isEqualTo(400);
+        assertThat(noFile.status()).isEqualTo(409);
         assertThat(noFile.json().path("error").path("message").asString())
                 .startsWith("Model qwen3.8-27b's file isn't on this worker: ")
                 .endsWith("qwen3.8-27b.gguf is missing");

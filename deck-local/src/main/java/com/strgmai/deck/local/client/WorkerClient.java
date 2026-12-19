@@ -290,12 +290,12 @@ public final class WorkerClient {
             return new UnknownInferenceServerException(status, body);
         }
         if (status == CONFLICT.value()) {
-            return new InferenceServerConflictException(status, body);
-        }
-        if (status == BAD_REQUEST.value()) {
             return MODEL_FILES_MISSING.equals(errorCode(body))
                     ? new ModelFilesMissingResponseException(status, body, errorMessage(body))
-                    : new WorkerRequestRejectedException(status, body, errorMessage(body));
+                    : new InferenceServerConflictException(status, body);
+        }
+        if (status == BAD_REQUEST.value()) {
+            return new WorkerRequestRejectedException(status, body, errorMessage(body));
         }
         if (status == UNAUTHORIZED.value()) {
             return new WorkerKeyRejectedException(status, body);
