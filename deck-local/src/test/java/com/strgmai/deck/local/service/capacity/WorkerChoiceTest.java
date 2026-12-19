@@ -282,6 +282,21 @@ class WorkerChoiceTest {
         assertThat(splitChoiceOf(choice, gib(20)).victimIds()).containsExactly(idleSplit.id());
     }
 
+    /**
+     * A board with no more free memory than the overhead each extra board adds to a split gives the split nothing, so it
+     * takes no part, even of a model that small; a byte more, and it can.
+     */
+    @Test
+    void aBoardWithNoMoreFreeThanTheOverheadTakesNoPartOfASplit() {
+        final var needs = new LocalProfileNeeds(LLAMA_CPP, gib(1));
+        final var aByteMore = new MemoryBytes(gib(1).value() + 1);
+        final var justTheOverhead = choiceWith(Map.of(board(1), gib(1), board(2), gib(1)), List.of());
+        final var aByteMoreThanTheOverhead = choiceWith(Map.of(board(1), aByteMore, board(2), aByteMore), List.of());
+
+        assertThat(justTheOverhead.splitFor(LARGE, needs, gib(1), Set.of())).isEmpty();
+        assertThat(aByteMoreThanTheOverhead.splitFor(LARGE, needs, gib(1), Set.of())).isPresent();
+    }
+
     /** A snapshot of {@code freeMemory}'s boards, each with that much free by its last reading, and {@code instances}. */
     private static WorkerChoice choiceWith(
             final Map<Worker, MemoryBytes> freeMemory,
