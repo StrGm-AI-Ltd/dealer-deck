@@ -21,6 +21,7 @@ import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.local.service.capacity.LocalCapacity;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.OnFreeInstance;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.OnNewInstance;
+import com.strgmai.deck.local.service.capacity.LocalCapacity.OnNewSplitInstance;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.Refused;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.RunningLease;
 import com.strgmai.deck.model.LeaseRecord;
@@ -39,6 +40,7 @@ import com.strgmai.deck.service.ChatStream;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.LeaseId;
+import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
@@ -84,7 +86,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     private final ModelInstanceRepository modelInstanceRepository;
     private final InferenceServerChats inferenceServerChats;
     /** The workers and their instances, guarded by {@link #lock}, as the leases are: it takes the lock itself. */
-    private final LocalCapacity capacity = new LocalCapacity(lock, leaseStore);
+    private final LocalCapacity capacity;
     private final ModelInstanceLifecycle lifecycle;
     private final Reconciler reconciler;
     /** The profiles already warned about for lacking their engine and memory: DEALER reads the offer every few seconds. */
@@ -107,6 +109,11 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         this.modelProfileRepository = modelProfileRepository;
         this.modelInstanceRepository = modelInstanceRepository;
         this.inferenceServerChats = inferenceServerChats;
+        this.capacity = new LocalCapacity(
+                lock,
+                leaseStore,
+                new MemoryBytes(localProperties.splitOverhead().toBytes())
+        );
         final var freeMemoryReadings = new FreeMemoryReadings(capacity, workerPrograms);
         this.lifecycle = new ModelInstanceLifecycle(
                 capacity,
@@ -261,6 +268,11 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                         placement.victims().size()
                 );
                 lifecycle.startInBackground(lease, instance, placement, profile);
+                yield lease;
+            }
+            // TODO(#171): reached once a profile that needs several workers is offered
+            case OnNewSplitInstance(var lease, var instance) -> {
+                lifecycle.startSplitInBackground(lease, instance, profile);
                 yield lease;
             }
             case Refused(var blockers) -> throw refusal(profile, sessionRef, blockers);

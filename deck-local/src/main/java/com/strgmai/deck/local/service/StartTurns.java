@@ -1,8 +1,11 @@
 package com.strgmai.deck.local.service;
 
 import static java.lang.Thread.currentThread;
+import static java.util.Comparator.comparing;
 
 import com.strgmai.deck.model.WorkerId;
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
@@ -35,5 +38,31 @@ final class StartTurns {
         } finally {
             turn.release();
         }
+    }
+
+    /**
+     * Runs {@code start} in the turns of all of {@code workerIds}, as a split's start does (D415): it takes them one by
+     * one, always in worker-id order, so two starts that need some of the same workers can't each hold a turn the other
+     * waits for, and holds them all while {@code start} runs. A start on one worker takes one turn, so it can't deadlock
+     * with these either.
+     */
+    <T> T runInTurns(final Collection<WorkerId> workerIds, final Supplier<T> start) {
+        return runInTurnsInOrder(
+                workerIds.stream()
+                        .distinct()
+                        .sorted(comparing(WorkerId::value))
+                        .toList(),
+                start
+        );
+    }
+
+    private <T> T runInTurnsInOrder(final List<WorkerId> workerIdsInOrder, final Supplier<T> start) {
+        if (workerIdsInOrder.isEmpty()) {
+            return start.get();
+        }
+        return runInTurn(
+                workerIdsInOrder.getFirst(),
+                () -> runInTurnsInOrder(workerIdsInOrder.subList(1, workerIdsInOrder.size()), start)
+        );
     }
 }

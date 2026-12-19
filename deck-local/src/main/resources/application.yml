@@ -25,6 +25,9 @@ deck:
     chat-idle-timeout: 5m
     chat-max-duration: 60m
     reconcile-interval: 30s
+    # The memory a model split over several boards needs on top of its own, for each board past the first (D409): an
+    # estimate, to measure on the boards.
+    split-overhead: 1GB
     # Where each engine's inference servers answer chats: {address} becomes the address a worker reports for an
     # instance. The scheme and the path are the deployment's: llama.cpp's server answers OpenAI's chat API under /v1.
     inference-server-endpoints:

@@ -44,6 +44,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.util.unit.DataSize;
 
 /** The LOCAL server's adapter to its workers' programs, against a stand-in worker: its key, its answers and its failures. */
 class WorkerRegistryTest {
@@ -78,6 +79,7 @@ class WorkerRegistryTest {
             Duration.ofSeconds(5),
             Duration.ofMinutes(1),
             Duration.ofMinutes(10),
+            DataSize.ofGigabytes(1),
             Map.of(LLAMA_CPP, "http://{address}/v1")
     ));
     private Worker worker;
