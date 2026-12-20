@@ -12,12 +12,38 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.context.properties.bind.BindException;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 /** What the configuration refuses at startup. */
 class WorkerPropertiesTest {
+    /** The worker's configuration as it starts: its application.yml, and what a test adds. */
+    private final ApplicationContextRunner workerConfiguration = new ApplicationContextRunner()
+            .withInitializer(new ConfigDataApplicationContextInitializer())
+            .withUserConfiguration(WorkerConfiguration.class);
+
+    @EnableConfigurationProperties(WorkerProperties.class)
+    static class WorkerConfiguration {}
+
+    /** A key the worker doesn't bind stops it, such as a model's helper-args from before D421; application.yml binds. */
+    @Test
+    void aKeyTheWorkerDoesntBindStopsItsStart() {
+        final var qwen = "worker.models.[qwen3-8b].";
+        final var model = new String[] {qwen + "file=/models/qwen3-8b.gguf", qwen + "max-context-window=32768"};
+
+        workerConfiguration.withPropertyValues(model)
+                .run(context -> assertThat(context).hasNotFailed());
+        workerConfiguration.withPropertyValues(model)
+                .withPropertyValues(qwen + "helper-args[0]=-c")
+                .run(context -> assertThat(context)
+                        .getFailure()
+                        .rootCause()
+                        .hasMessage("The elements [worker.models[qwen3-8b].helper-args[0]] were left unbound."));
+    }
     @Test
     void theGpusFreeMemoryNeedsTheFilesThatSayWhatsInUse() {
         assertThatThrownBy(() -> new Gpu(1, 1, 1.0, List.of(), null))

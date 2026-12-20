@@ -35,6 +35,7 @@ worker:
     rpc-server: /usr/local/llama-rpc/bin/rpc-server
     library-path: /usr/local/llama-rpc/bin
     launch-prefix: []
+    helper-args: []
   main-ports: {first: 8100, last: 8199}
   # not 50052, where the boards' own rpc-server listens
   helper-ports: {first: 50100, last: 50199}
