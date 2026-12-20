@@ -666,6 +666,29 @@ class LocalServerTest {
                 .doesNotContain("refused to start");
     }
 
+    /**
+     * A split whose MAIN worker lacks the model's files fails that lease, but refuses no worker: the HELPER's worker never
+     * needed the files, the profile stays offered, and once the files are back the same split starts over both boards.
+     */
+    @Test
+    void aSplitWhoseMainWorkerLacksTheFilesRefusesNoWorker() {
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        workers.loseModelFiles(BOARD_1);
+        final var failed = server.acquireLease(HUGE, SESSION_A).lease();
+        awaitState(failed.id(), EVICTED);
+        awaitNoLiveInstances();
+        assertThat(offered(HUGE).id()).isEqualTo(HUGE);
+        workers.restoreModelFiles(BOARD_1);
+
+        final var next = server.acquireLease(HUGE, SESSION_B).lease();
+
+        awaitReady(next.id());
+        assertThat(modelInstanceRepository.liveModelInstances()).singleElement()
+                .satisfies(instance -> assertThat(instance.parts())
+                        .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                        .containsExactly(tuple(BOARD_1, MAIN), tuple(BOARD_2, HELPER)));
+    }
+
     @Test
     void anInstanceThatDoesntLoadInTimeFailsItsLease() {
         workers.pollsToLoad = Integer.MAX_VALUE;

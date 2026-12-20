@@ -34,6 +34,7 @@ import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceState;
+import com.strgmai.worker.api.model.ModelFileState;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -344,10 +345,8 @@ class WorkerRegistryTest {
         WORKER.stubFor(get("/models").willReturn(okJson("""
                 {"models": [{"name": "qwen4-35b-a3b", "fileState": "present"}]}""")));
 
-        assertThat(registry.modelFiles(worker)).isEqualTo(new WorkerModelFiles(
-                Set.of(new WorkerModelName("qwen4-35b-a3b")),
-                Set.of(new WorkerModelName("qwen4-35b-a3b"))
-        ));
+        assertThat(registry.modelFiles(worker))
+                .isEqualTo(new WorkerModelFiles(Map.of(new WorkerModelName("qwen4-35b-a3b"), ModelFileState.PRESENT)));
     }
 
     @Test

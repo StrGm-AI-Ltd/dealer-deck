@@ -1,5 +1,7 @@
 package com.strgmai.worker.service;
 
+import static com.strgmai.worker.api.model.ModelFileState.MISSING;
+import static com.strgmai.worker.api.model.ModelFileState.PRESENT;
 import static java.util.Comparator.comparing;
 
 import com.strgmai.worker.config.WorkerProperties;
@@ -44,7 +46,7 @@ public class ModelFileService {
                 .sorted(comparing(configuredModel -> configuredModel.getKey().value()))
                 .map(configuredModel -> new ConfiguredModelFiles(
                         configuredModel.getKey(),
-                        missingFile(configuredModel.getValue().file()).isEmpty()
+                        missingFile(configuredModel.getValue().file()).isEmpty() ? PRESENT : MISSING
                 ))
                 .toList();
         log.debug("Model files: {}", allModelFiles);

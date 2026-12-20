@@ -2,6 +2,8 @@ package com.strgmai.worker.service;
 
 import static com.strgmai.worker.WorkerFixtures.QWEN_35B;
 import static com.strgmai.worker.WorkerFixtures.QWEN_8B;
+import static com.strgmai.worker.api.model.ModelFileState.MISSING;
+import static com.strgmai.worker.api.model.ModelFileState.PRESENT;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.strgmai.worker.FakeModelFileStore;
@@ -26,15 +28,15 @@ class ModelFileServiceTest {
                 modelFileStore
         );
         assertThat(service.modelFiles()).containsExactly(
-                new ConfiguredModelFiles(QWEN_8B, false),
-                new ConfiguredModelFiles(QWEN_35B, false)
+                new ConfiguredModelFiles(QWEN_8B, MISSING),
+                new ConfiguredModelFiles(QWEN_35B, MISSING)
         );
 
         WorkerFixtures.modelFiles(directory).forEach(modelFileStore::put);
 
         assertThat(service.modelFiles()).containsExactly(
-                new ConfiguredModelFiles(QWEN_8B, true),
-                new ConfiguredModelFiles(QWEN_35B, true)
+                new ConfiguredModelFiles(QWEN_8B, PRESENT),
+                new ConfiguredModelFiles(QWEN_35B, PRESENT)
         );
     }
 
@@ -52,8 +54,8 @@ class ModelFileServiceTest {
 
         assertThat(service.missingFile(firstShard)).contains(secondShard);
         assertThat(service.modelFiles()).containsExactly(
-                new ConfiguredModelFiles(QWEN_8B, true),
-                new ConfiguredModelFiles(QWEN_35B, false)
+                new ConfiguredModelFiles(QWEN_8B, PRESENT),
+                new ConfiguredModelFiles(QWEN_35B, MISSING)
         );
     }
 }

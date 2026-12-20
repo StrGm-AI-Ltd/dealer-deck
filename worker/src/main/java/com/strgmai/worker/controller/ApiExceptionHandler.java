@@ -6,6 +6,7 @@ import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
+import com.strgmai.worker.api.model.WorkerErrorCode;
 import com.strgmai.worker.exception.InstanceConflictException;
 import com.strgmai.worker.exception.InvalidInstanceStartException;
 import com.strgmai.worker.exception.ModelFilesMissingException;
@@ -38,8 +39,6 @@ import tools.jackson.core.exc.StreamReadException;
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
     private static final String INVALID_REQUEST = "invalid_request_error";
-    /** The code of a refused start that a copy of the model's files can lift. */
-    private static final String MODEL_FILES_MISSING = "model_files_missing";
 
     private static ResponseEntity<Object> errorResponse(
             final HttpStatusCode status,
@@ -66,7 +65,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                         String.valueOf(exception.getMessage()),
                         INVALID_REQUEST,
                         "model",
-                        MODEL_FILES_MISSING
+                        WorkerErrorCode.MODEL_FILES_MISSING.getValue()
                 ));
     }
 

@@ -1,7 +1,7 @@
 package com.strgmai.deck.local.client;
 
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
-import static java.util.stream.Collectors.toSet;
+import static java.util.stream.Collectors.toMap;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.CONFLICT;
@@ -36,6 +36,7 @@ import com.strgmai.worker.api.model.Instance;
 import com.strgmai.worker.api.model.InstanceHelper;
 import com.strgmai.worker.api.model.InstanceStart;
 import com.strgmai.worker.api.model.ModelFileState;
+import com.strgmai.worker.api.model.WorkerErrorCode;
 import com.strgmai.worker.api.model.WorkerStatus;
 import java.time.Instant;
 import java.util.Arrays;
@@ -70,8 +71,6 @@ import tools.jackson.databind.module.SimpleModule;
  */
 public final class WorkerClient {
     private static final Logger log = LoggerFactory.getLogger(WorkerClient.class);
-    /** worker.yaml's code for a main start refused because the model's files aren't on the worker's disk. */
-    private static final String MODEL_FILES_MISSING = "model_files_missing";
     /**
      * Leaves a field without a value out, as worker.yaml expects: a helper has no context window, and a model on one
      * worker has no helpers, and neither may be null. A field a newer worker adds is ignored.
@@ -141,14 +140,14 @@ public final class WorkerClient {
             requireField(configuredModel.getName(), "name for a model");
             requireField(configuredModel.getFileState(), "fileState for a model");
         });
-        final var configuredModelNames = configuredModelList.stream()
-                .map(ConfiguredModel::getName)
-                .collect(toSet());
-        final var modelNamesWithFilesPresent = configuredModelList.stream()
-                .filter(configuredModel -> configuredModel.getFileState() == ModelFileState.PRESENT)
-                .map(ConfiguredModel::getName)
-                .collect(toSet());
-        return new WorkerModelFiles(configuredModelNames, modelNamesWithFilesPresent);
+        return new WorkerModelFiles(configuredModelList.stream()
+                .collect(toMap(
+                        ConfiguredModel::getName,
+                        ConfiguredModel::getFileState,
+                        (firstState, secondState) -> {
+                            throw new IllegalArgumentException("The worker's answer names a model twice");
+                        }
+                )));
     }
 
     /** {@code value}, which worker.yaml requires; throws, naming {@code field}, if the worker left it out. */
@@ -290,7 +289,7 @@ public final class WorkerClient {
             return new UnknownInferenceServerException(status, body);
         }
         if (status == CONFLICT.value()) {
-            return MODEL_FILES_MISSING.equals(errorCode(body))
+            return WorkerErrorCode.MODEL_FILES_MISSING.getValue().equals(errorCode(body))
                     ? new ModelFilesMissingResponseException(status, body, errorMessage(body))
                     : new InferenceServerConflictException(status, body);
         }

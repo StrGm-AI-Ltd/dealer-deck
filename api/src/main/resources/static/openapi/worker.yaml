@@ -527,6 +527,13 @@ components:
           $ref: '#/components/schemas/WorkerModelName'
         fileState:
           $ref: '#/components/schemas/ModelFileState'
+    WorkerErrorCode:
+      type: string
+      enum: [model_files_missing]
+      description: >-
+        The `code` of a worker's error that a client acts on, in the shared error body. `model_files_missing`: a main
+        instance's model files aren't on this worker's disk (409); a copy of the files lifts it.
+      example: model_files_missing
     ModelFileState:
       type: string
       enum: [present, missing]

@@ -43,10 +43,12 @@ import com.strgmai.types.IpAddress;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceState;
+import com.strgmai.worker.api.model.ModelFileState;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -150,13 +152,10 @@ class WorkerClientTest {
         WORKER.stubFor(get("/models").willReturn(okJson("""
                 {"models": [{"name": "qwen3.6-35b-a3b", "fileState": "present"}, {"name": "qwen4-35b-a3b", "fileState": "missing"}]}""")));
 
-        assertThat(workerClient.workerModelFiles()).isEqualTo(new WorkerModelFiles(
-                Set.of(
-                        new WorkerModelName("qwen3.6-35b-a3b"),
-                        new WorkerModelName("qwen4-35b-a3b")
-                ),
-                Set.of(new WorkerModelName("qwen3.6-35b-a3b"))
-        ));
+        assertThat(workerClient.workerModelFiles()).isEqualTo(new WorkerModelFiles(Map.of(
+                new WorkerModelName("qwen3.6-35b-a3b"), ModelFileState.PRESENT,
+                new WorkerModelName("qwen4-35b-a3b"), ModelFileState.MISSING
+        )));
         WORKER.verify(
                 getRequestedFor(urlEqualTo("/models"))
                         .withHeader("Authorization", equalTo("Bearer " + WORKER_KEY))
@@ -171,10 +170,7 @@ class WorkerClientTest {
                 {"models": [{"name": "qwen4-35b-a3b", "fileState": "copying"}]}""")));
 
         assertThat(workerClient.workerModelFiles())
-                .isEqualTo(new WorkerModelFiles(
-                        Set.of(new WorkerModelName("qwen4-35b-a3b")),
-                        Set.of()
-                ));
+                .isEqualTo(new WorkerModelFiles(Map.of(new WorkerModelName("qwen4-35b-a3b"), ModelFileState.MISSING)));
     }
 
     /** A model's required field left out is an answer outside worker.yaml, not a raw error. */

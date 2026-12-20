@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 public class DiskModelFileStore implements ModelFileStore {
     @Override
     public boolean holds(final Path modelFile) {
-        return Files.isRegularFile(modelFile);
+        // llama-server runs as the worker's user, so a file it can't read is as good as missing
+        return Files.isRegularFile(modelFile) && Files.isReadable(modelFile);
     }
 }

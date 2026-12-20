@@ -101,7 +101,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Map<WorkerId, Map<ModelInstanceId, FakeServer>> serversByWorker = new ConcurrentHashMap<>();
     private final Set<WorkerId> unreachable = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingStarts = ConcurrentHashMap.newKeySet();
-    /** The workers whose disks lack the files of every model they're asked to start. */
+    /** The workers whose disks lack the files of every model, which refuse every main start. */
     private final Set<WorkerId> missingModelFiles = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> failingNextLoad = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> unreachableAtNextStart = ConcurrentHashMap.newKeySet();
@@ -201,7 +201,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             refusedStarts.incrementAndGet();
             throw new WorkerKeyRefusedException(worker.name(), SIMULATED_FAULT);
         }
-        if (missingModelFiles.contains(worker.id())) {
+        if (startRequest.role() == MAIN && missingModelFiles.contains(worker.id())) {
             throw new ModelFilesMissingException(
                     worker.name(),
                     "the files of " + startRequest.model() + " aren't on it (simulated)",
@@ -265,7 +265,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     /** Every worker reports no models: nothing places by them before #460's second part. */
     @Override
     public WorkerModelFiles modelFiles(final Worker worker) {
-        return new WorkerModelFiles(Set.of(), Set.of());
+        return new WorkerModelFiles(Map.of());
     }
 
     /** Waits, outside the fake's lock, until a test that held the workers' status replies releases them. */
@@ -486,7 +486,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         refusingStarts.remove(workerId);
     }
 
-    /** {@code worker}'s disk lacks the files of every model it's asked to start, so it refuses each start for them. */
+    /** {@code worker}'s disk lacks the files of every model, so it refuses each main start; a helper needs none (D421). */
     void loseModelFiles(final WorkerId workerId) {
         missingModelFiles.add(workerId);
     }
