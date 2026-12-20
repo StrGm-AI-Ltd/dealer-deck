@@ -6,8 +6,9 @@ info:
     The program on each worker, such as a BC-250 board, that runs models when its DECK server asks. Only that server
     calls it, with the worker's own key.
 
-    DECK decides which models run on which workers. A request names a model from the worker's own configuration, which
-    holds the command that runs it, so nobody can run anything else through this API.
+    DECK decides which models run on which workers. A request names a model, never a command: a main instance's model
+    comes from the worker's own configuration, which holds the command that runs it, and a helper is the same program
+    whatever the model (D421). So nobody can run anything else through this API.
 
     Each worker reports its GPU, the link it uses for inference and its storage, so DECK can choose which workers run a model, and how to
     split it.
@@ -432,8 +433,9 @@ components:
     InstanceStart:
       type: object
       description: >-
-        What to start. A main instance names a model in the worker's configuration. A helper names the model it serves,
-        which the worker records but doesn't look up: a helper is the same program whatever the model (D421).
+        What to start. A main instance names a model in the worker's configuration. A helper names the model of the main
+        instance it lends its memory to, which the worker records but doesn't look up: a helper is the same program
+        whatever the model (D421).
       required: [role, model]
       properties:
         role:
