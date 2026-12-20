@@ -20,11 +20,10 @@ import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.exception.WorkerUnreachableException;
 import com.strgmai.deck.local.model.WorkerModelFiles;
+import com.strgmai.deck.local.model.WorkerReading;
 import com.strgmai.deck.local.service.WorkerPrograms;
-import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
-import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import java.io.IOException;
 import java.net.URI;
@@ -32,7 +31,6 @@ import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import org.slf4j.Logger;
@@ -127,13 +125,9 @@ public class WorkerRegistry implements WorkerPrograms {
     }
 
     @Override
-    public FreeMemoryBytes freeMemory(final Worker worker) {
-        return call(worker, WorkerClient::workerResources).freeMemory();
-    }
-
-    @Override
-    public Set<Engine> engines(final Worker worker) {
-        return call(worker, WorkerClient::workerResources).engines();
+    public WorkerReading reading(final Worker worker) {
+        final var resources = call(worker, WorkerClient::workerResources);
+        return new WorkerReading(resources.freeMemory(), resources.engines());
     }
 
     @Override

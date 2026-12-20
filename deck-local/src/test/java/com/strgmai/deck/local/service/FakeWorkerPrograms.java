@@ -1,5 +1,6 @@
 package com.strgmai.deck.local.service;
 
+import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static com.strgmai.worker.api.model.InstanceState.FAILED;
 import static com.strgmai.worker.api.model.InstanceState.RUNNING;
@@ -19,7 +20,7 @@ import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.exception.WorkerUnreachableException;
 import com.strgmai.deck.local.model.WorkerModelFiles;
-import com.strgmai.deck.model.Engine;
+import com.strgmai.deck.local.model.WorkerReading;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.InferenceServerAddress;
@@ -211,7 +212,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
                     SIMULATED_FAULT
             );
         }
-        if (refusingStarts.contains(worker.id())) {
+        if (startRequest.role() == MAIN && refusingStarts.contains(worker.id())) {
             refusedStarts.incrementAndGet();
             throw new InferenceServerStartRefusedException(
                     worker.name(),
@@ -255,19 +256,14 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     }
 
     /**
-     * The free memory {@code worker} reports: what its simulated memory has left, or what the test set, or plenty. Reading
-     * it isn't a question about a server, so it doesn't move a stopping server along.
+     * What {@code worker} reports: the free memory its simulated memory has left, or what the test set, or plenty; and
+     * llama.cpp, since nothing places by the engines before #460's third part. Reading it isn't a question about a
+     * server, so it doesn't move a stopping server along.
      */
     @Override
-    public FreeMemoryBytes freeMemory(final Worker worker) {
+    public WorkerReading reading(final Worker worker) {
         awaitStatusRelease();
-        return currentFreeMemory(worker);
-    }
-
-    /** Every worker runs llama.cpp: nothing places by its report of its engines before #460's third part. */
-    @Override
-    public Set<Engine> engines(final Worker worker) {
-        return Set.of(Engine.LLAMA_CPP);
+        return new WorkerReading(currentFreeMemory(worker), Set.of(LLAMA_CPP));
     }
 
     /** Every worker reports no models: nothing places by them before #460's third part. */
@@ -497,7 +493,10 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         unreachable.remove(workerId);
     }
 
-    /** {@code worker} refuses every start as invalid, as one whose configuration has no such model does. */
+    /**
+     * {@code worker} refuses every MAIN start as invalid, as one whose configuration has no such model does; a helper
+     * needs no entry there, so it still starts (D421).
+     */
     void refuseStarts(final WorkerId workerId) {
         refusingStarts.add(workerId);
     }

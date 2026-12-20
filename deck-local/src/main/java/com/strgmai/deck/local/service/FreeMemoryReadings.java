@@ -37,7 +37,7 @@ final class FreeMemoryReadings {
      */
     Optional<FreeMemoryBytes> read(final Worker worker) {
         try {
-            final var freeMemory = workerPrograms.freeMemory(worker);
+            final var freeMemory = workerPrograms.reading(worker).freeMemory();
             capacity.reportFreeMemory(worker.id(), freeMemory);
             if (workersWithoutReading.remove(worker.id())) {
                 log.info("Worker {} gives a reading of its free memory again", worker.name());

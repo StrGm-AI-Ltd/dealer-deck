@@ -4,13 +4,11 @@ import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.model.WorkerModelFiles;
-import com.strgmai.deck.model.Engine;
+import com.strgmai.deck.local.model.WorkerReading;
 import com.strgmai.deck.model.Worker;
-import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * What the LOCAL server asks of its workers' programs. Each method throws {@link WorkerUnavailableException} when the
@@ -33,11 +31,12 @@ public interface WorkerPrograms {
     /** Stops {@code worker}'s inference server for model instance {@code instanceId}, if it runs one, without waiting. */
     void stopInferenceServerInstance(Worker worker, ModelInstanceId instanceId);
 
-    /** The GPU memory no instance on {@code worker} uses now, as its program measures it: none on a full board. */
-    FreeMemoryBytes freeMemory(Worker worker);
-
-    /** The engines {@code worker}'s program runs, as its status reports them (D421). */
-    Set<Engine> engines(Worker worker);
+    /**
+     * What {@code worker}'s program reports of itself now: its free memory, and the inference engines it runs, which
+     * only narrow what the deployment authorizes on it (D421). A worker from before the engines were reported runs
+     * none.
+     */
+    WorkerReading reading(Worker worker);
 
     /** The models in {@code worker}'s configuration, and those whose files are present on its disk now (#460). */
     WorkerModelFiles modelFiles(Worker worker);

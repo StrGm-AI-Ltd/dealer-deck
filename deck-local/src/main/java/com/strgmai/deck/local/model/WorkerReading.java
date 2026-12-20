@@ -1,0 +1,18 @@
+package com.strgmai.deck.local.model;
+
+import com.strgmai.deck.model.Engine;
+import com.strgmai.types.FreeMemoryBytes;
+import java.util.Set;
+
+/**
+ * What a worker's program reports of itself at one moment, from one answer.
+ *
+ * @param freeMemory the GPU memory no instance on it uses, as its program measures it: none on a full board (D408)
+ * @param engines the inference engines its program runs. They only narrow what the deployment authorizes on the worker,
+ *        and never authorize an engine themselves (D421)
+ */
+public record WorkerReading(FreeMemoryBytes freeMemory, Set<Engine> engines) {
+    public WorkerReading {
+        engines = Set.copyOf(engines);
+    }
+}

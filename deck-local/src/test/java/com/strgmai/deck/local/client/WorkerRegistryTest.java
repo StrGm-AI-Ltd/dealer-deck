@@ -27,7 +27,7 @@ import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.exception.WorkerUnreachableException;
 import com.strgmai.deck.local.model.WorkerModelFiles;
-import com.strgmai.deck.model.Engine;
+import com.strgmai.deck.local.model.WorkerReading;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
@@ -330,28 +330,21 @@ class WorkerRegistryTest {
                 );
     }
 
-    /** A worker's free memory is the GPU memory its status reports no instance using (D408). */
+    /**
+     * A worker's reading is what its status reports, from one answer: the GPU memory no instance uses (D408), and the
+     * engines it runs (D421).
+     */
     @Test
-    void aWorkersFreeMemoryIsWhatItsStatusReports() {
+    void aWorkersReadingIsWhatItsStatusReports() {
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
                  "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000},
                  "storage": {"readBytesPerSecond": 1500000000},
                  "engines": ["llama_cpp"]}""")));
 
-        assertThat(registry.freeMemory(worker)).isEqualTo(new FreeMemoryBytes(15728640000L));
-    }
-
-    /** A worker's engines are what its status reports (D421). */
-    @Test
-    void aWorkersEnginesAreWhatItsStatusReports() {
-        WORKER.stubFor(get("/status").willReturn(okJson("""
-                {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
-                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000},
-                 "storage": {"readBytesPerSecond": 1500000000},
-                 "engines": ["llama_cpp"]}""")));
-
-        assertThat(registry.engines(worker)).containsExactly(Engine.LLAMA_CPP);
+        assertThat(registry.reading(worker))
+                .isEqualTo(new WorkerReading(new FreeMemoryBytes(15728640000L), Set.of(LLAMA_CPP)));
+        WORKER.verify(1, getRequestedFor(urlEqualTo("/status")));
     }
 
     /** A worker's models are what its program reports: the configured ones, and those whose files it has (#460). */
@@ -380,7 +373,7 @@ class WorkerRegistryTest {
     void aWorkerWithoutAStatusIsUnavailable() {
         WORKER.stubFor(get("/status").willReturn(unknownPath("/status")));
 
-        assertThatThrownBy(() -> registry.freeMemory(worker))
+        assertThatThrownBy(() -> registry.reading(worker))
                 .isInstanceOf(WorkerUnavailableException.class)
                 .hasMessage("Worker board-1 is unavailable: its program answered 404 Not Found: Unknown path: /status");
     }
