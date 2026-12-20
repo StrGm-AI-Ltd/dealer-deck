@@ -6,7 +6,7 @@ import static java.util.Comparator.comparing;
 
 import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.model.ConfiguredModelFiles;
-import com.strgmai.worker.model.ModelFileNames;
+import com.strgmai.worker.model.ModelFile;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -16,7 +16,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * The files of the models in the worker's configuration, as they are on its disk now: a model's file, or every shard of a
- * GGUF split into shards ({@link ModelFileNames}). Read on each call, so a file copied or deleted since shows at once.
+ * GGUF split into shards ({@link ModelFile}). Read on each call, so a file copied or deleted since shows at once.
  */
 @Service
 public class ModelFileService {
@@ -53,10 +53,10 @@ public class ModelFileService {
         return allModelFiles;
     }
 
-    /** The first file of the model whose configured file is {@code file} that isn't on the disk; none if all are. */
-    public Optional<Path> missingFile(final Path file) {
-        return ModelFileNames.filesOf(file).stream()
-                .filter(modelFile -> !modelFileStore.holds(modelFile))
+    /** The first of {@code modelFile}'s files that isn't on the disk; none if all are. */
+    public Optional<Path> missingFile(final ModelFile modelFile) {
+        return modelFile.files().stream()
+                .filter(file -> !modelFileStore.holds(file))
                 .findFirst();
     }
 }

@@ -2,7 +2,7 @@ package com.strgmai.worker.config;
 
 import com.strgmai.types.IpAddress;
 import com.strgmai.types.WorkerModelName;
-import com.strgmai.worker.model.ModelFileNames;
+import com.strgmai.worker.model.ModelFile;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -112,14 +112,12 @@ public record WorkerProperties(
      */
     // TODO(#204): a model's arguments for each engine it runs on
     public record WorkerModel(
-            Path file,
+            ModelFile file,
             int maxContextWindow,
             @DefaultValue List<String> mainArgs,
             @DefaultValue List<String> helperArgs
     ) {
         public WorkerModel {
-            // a shard other than the first, which llama.cpp couldn't load the model from, stops the worker starting
-            ModelFileNames.filesOf(file);
             if (maxContextWindow < 1) {
                 throw new IllegalArgumentException(
                         "A model needs its max-context-window, the most tokens of context DECK may ask "

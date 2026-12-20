@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.strgmai.worker.FakeModelFileStore;
 import com.strgmai.worker.WorkerFixtures;
 import com.strgmai.worker.model.ConfiguredModelFiles;
+import com.strgmai.worker.model.ModelFile;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -52,7 +53,7 @@ class ModelFileServiceTest {
                 modelFileStore
         );
 
-        assertThat(service.missingFile(firstShard)).contains(secondShard);
+        assertThat(service.missingFile(new ModelFile(firstShard))).contains(secondShard);
         assertThat(service.modelFiles()).containsExactly(
                 new ConfiguredModelFiles(QWEN_8B, PRESENT),
                 new ConfiguredModelFiles(QWEN_35B, MISSING)

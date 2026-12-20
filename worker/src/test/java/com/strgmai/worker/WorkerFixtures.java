@@ -8,6 +8,7 @@ import com.strgmai.worker.config.WorkerProperties.Link;
 import com.strgmai.worker.config.WorkerProperties.LlamaCpp;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
 import com.strgmai.worker.config.WorkerProperties.WorkerModel;
+import com.strgmai.worker.model.ModelFile;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -89,14 +90,14 @@ public final class WorkerFixtures {
                 Map.of(
                         QWEN_8B,
                         new WorkerModel(
-                                directory.resolve("models/qwen3-8b.gguf"),
+                                new ModelFile(directory.resolve("models/qwen3-8b.gguf")),
                                 QWEN_8B_MAX_CONTEXT,
                                 List.of("--jinja"),
                                 List.of()
                         ),
                         QWEN_35B,
                         new WorkerModel(
-                                directory.resolve("models/qwen4-35b-a3b-00001-of-00002.gguf"),
+                                new ModelFile(directory.resolve("models/qwen4-35b-a3b-00001-of-00002.gguf")),
                                 65536,
                                 List.of("--jinja"),
                                 List.of("--cache")
