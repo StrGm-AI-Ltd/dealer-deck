@@ -373,7 +373,7 @@ components:
       value:
         error: {message: "Model qwen4-35b-a3b's file isn't on this worker: /models/qwen4-35b-a3b-00002-of-00002.gguf is missing", type: invalid_request_error, code: model_files_missing, param: model}
     BoardModels:
-      summary: A board with one model's files, and another model whose files aren't on it yet
+      summary: A board that holds one configured model's files, but not all of another's
       value:
         models:
           - {name: qwen3.6-35b-a3b, fileState: present}
