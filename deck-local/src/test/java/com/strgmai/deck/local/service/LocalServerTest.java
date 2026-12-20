@@ -364,7 +364,10 @@ class LocalServerTest {
         );
     }
 
-    /** A lease that ends while its start waits for its board's turn leaves nothing to place when the board falls short. */
+    /**
+     * A lease that ends while its start waits for its board's turn leaves nothing to place when the board falls short. Each
+     * start runs on a thread of its own, so the test waits for the first to hold the turn before the second asks (#481).
+     */
     @Test
     void aLeaseThatEndsBeforeItsBoardsTurnStartsNothing(final CapturedOutput output) {
         disable(BOARD_2);
@@ -374,6 +377,7 @@ class LocalServerTest {
         // both leases are placed by the reading of 20 GiB before either start reads the board afresh
         workers.holdStatusReplies();
         final var first = server.acquireLease(SMALL, SESSION_A).lease();
+        await().atMost(WAIT).until(() -> workers.heldStatusReads() == 1);
         final var waiting = server.acquireLease(SMALL, SESSION_B).lease();
 
         server.releaseLease(waiting.id());

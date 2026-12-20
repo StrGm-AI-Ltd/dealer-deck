@@ -110,6 +110,8 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Map<WorkerId, AtomicInteger> statusReadsBeforeBreaking = new ConcurrentHashMap<>();
     /** Open unless a test holds the workers' status replies back. */
     private volatile CountDownLatch statusHold = new CountDownLatch(0);
+    /** The status reads waiting for a test to release the replies. */
+    private final AtomicInteger heldStatusReads = new AtomicInteger();
 
     /** A worker's memory, simulated: every server takes {@code perServer} once running or stopping, half while starting. */
     private record SimulatedMemory(long totalBytes, long perServerBytes) {
@@ -252,6 +254,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     /** Waits, outside the fake's lock, until a test that held the workers' status replies releases them. */
     private void awaitStatusRelease() {
+        heldStatusReads.incrementAndGet();
         try {
             if (!statusHold.await(STATUS_HOLD_LIMIT.toMillis(), MILLISECONDS)) {
                 throw new IllegalStateException("The test never released the workers' status replies");
@@ -259,6 +262,8 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         } catch (InterruptedException exception) {
             currentThread().interrupt();
             throw new IllegalStateException("Interrupted while the workers' status replies were held", exception);
+        } finally {
+            heldStatusReads.decrementAndGet();
         }
     }
 
@@ -328,6 +333,11 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     void releaseStatusReplies() {
         statusHold.countDown();
+    }
+
+    /** How many status reads wait for {@link #releaseStatusReplies()}: a start that reads its board in its turn holds the turn. */
+    int heldStatusReads() {
+        return heldStatusReads.get();
     }
 
     /** {@code worker} gives its status {@code reads} more times, then reading it throws as a bug would, unexpectedly. */
