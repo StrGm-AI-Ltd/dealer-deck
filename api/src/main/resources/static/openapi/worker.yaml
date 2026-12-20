@@ -396,7 +396,11 @@ components:
       example: 019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10
     WorkerModelName:
       type: string
-      description: The name a worker's configuration gives a model. Not blank.
+      pattern: '^[A-Za-z0-9._-]{1,128}$'
+      maxLength: 128
+      description: >-
+        A model's name as DECK and its workers use it: a LOCAL profile's upstream model name (D403), which a worker's
+        configuration gives each model it runs itself. Letters, digits, dots, underscores and hyphens, at most 128.
       example: qwen4-35b-a3b
     InferenceServerAddress:
       type: string

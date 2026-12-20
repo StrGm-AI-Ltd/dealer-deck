@@ -45,6 +45,30 @@ class WorkerApiIntegrationTest {
         WORKER.killItsServers();
     }
 
+    /** A helper's model name is held to worker.yaml's pattern, since no configuration bounds it any more (D421). */
+    @Test
+    void aHelperWithAModelNameOutsideThePatternIsRefusedAndNothingIsRecorded() {
+        final var path = instancePath(6);
+        final var headers = Map.of(
+                "Authorization",
+                AuthorizationHeaders.forApiKey(WORKER_KEY),
+                "Content-Type",
+                "application/json"
+        );
+        // outside worker.yaml on purpose, so sent without the contract check
+        final var forgedLine = send(
+                port,
+                "PUT",
+                path,
+                headers,
+                "{\"role\": \"helper\", \"model\": \"qwen3-8b\\nforged\", \"share\": 0.45}"
+        );
+
+        assertThat(forgedLine.status()).isEqualTo(400);
+        assertThat(forgedLine.json().path("error").path("param").asString()).isEqualTo("model");
+        assertThat(call(port, "GET", path, null).status()).isEqualTo(404);
+    }
+
     private static String instancePath(final int number) {
         return String.format(
                 Locale.ROOT,
