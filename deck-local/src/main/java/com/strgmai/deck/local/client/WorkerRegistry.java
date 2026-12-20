@@ -5,11 +5,11 @@ import static java.util.Optional.empty;
 import com.strgmai.deck.local.client.config.WorkerEndpoint;
 import com.strgmai.deck.local.client.config.WorkerTimeouts;
 import com.strgmai.deck.local.client.exception.ModelFilesMissingResponseException;
-import com.strgmai.deck.local.client.exception.UnknownInferenceServerException;
 import com.strgmai.deck.local.client.exception.WorkerConnectionException;
 import com.strgmai.deck.local.client.exception.WorkerContractException;
 import com.strgmai.deck.local.client.exception.WorkerKeyRejectedException;
 import com.strgmai.deck.local.client.exception.WorkerRequestRejectedException;
+import com.strgmai.deck.local.client.exception.WorkerResourceNotFoundException;
 import com.strgmai.deck.local.client.exception.WorkerResponseException;
 import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
@@ -40,7 +40,8 @@ import org.springframework.stereotype.Component;
 /**
  * The LOCAL server's adapter to its workers' programs: one {@link WorkerClient} per worker, with the worker's key read
  * from its key file, and the client's failures turned into {@link WorkerUnavailableException}, or the kind of it that
- * says why. A worker whose address or key changes gets a new client.
+ * says why. A worker whose address or key changes gets a new client. A {@code 404} makes the worker unavailable, except
+ * for the calls that name a model instance, where worker.yaml gives it for an instance the worker doesn't run.
  */
 @Component
 public class WorkerRegistry implements WorkerPrograms {
@@ -71,11 +72,7 @@ public class WorkerRegistry implements WorkerPrograms {
 
     @Override
     public List<InferenceServer> inferenceServerInstances(final Worker worker) {
-        return callNamingNoInstance(
-                worker,
-                WorkerClient::inferenceServerInstances,
-                "list of inference servers"
-        );
+        return call(worker, WorkerClient::inferenceServerInstances);
     }
 
     @Override
@@ -83,14 +80,14 @@ public class WorkerRegistry implements WorkerPrograms {
             final Worker worker,
             final ModelInstanceId instanceId
     ) {
-        try {
-            return Optional.of(
-                    call(worker, workerClient -> workerClient.inferenceServerInstance(instanceId))
-            );
-        } catch (UnknownInferenceServerException exception) {
-            // the expected answer for an instance the worker doesn't run, or no longer runs
-            return empty();
-        }
+        return call(worker, workerClient -> {
+            try {
+                return Optional.of(workerClient.inferenceServerInstance(instanceId));
+            } catch (WorkerResourceNotFoundException exception) {
+                // the expected answer for an instance the worker doesn't run, or no longer runs
+                return empty();
+            }
+        });
     }
 
     @Override
@@ -112,58 +109,47 @@ public class WorkerRegistry implements WorkerPrograms {
 
     @Override
     public void stopInferenceServerInstance(final Worker worker, final ModelInstanceId instanceId) {
-        try {
-            call(worker, workerClient -> workerClient.stopInferenceServerInstance(instanceId));
-        } catch (UnknownInferenceServerException exception) {
-            // already gone: what a stop asks for
-            log.debug(
-                    "Worker {} runs no inference server for instance {} any more",
-                    worker.name(),
-                    instanceId
-            );
-        }
+        call(worker, workerClient -> {
+            try {
+                return Optional.of(workerClient.stopInferenceServerInstance(instanceId));
+            } catch (WorkerResourceNotFoundException exception) {
+                // already gone: what a stop asks for
+                log.debug(
+                        "Worker {} runs no inference server for instance {} any more",
+                        worker.name(),
+                        instanceId
+                );
+                return empty();
+            }
+        });
     }
 
     @Override
     public FreeMemoryBytes freeMemory(final Worker worker) {
-        return callNamingNoInstance(worker, WorkerClient::workerResources, "status").freeMemory();
+        return call(worker, WorkerClient::workerResources).freeMemory();
     }
 
     @Override
     public WorkerModelFiles modelFiles(final Worker worker) {
-        return callNamingNoInstance(worker, WorkerClient::workerModelFiles, "list of models");
+        return call(worker, WorkerClient::workerModelFiles);
     }
 
     /**
-     * Calls {@code worker}'s program for something that names no instance: a 404 means an unknown instance only for a
-     * call that names one, so here the program has no such {@code resource}, and the worker is unavailable.
-     */
-    private <T> T callNamingNoInstance(
-            final Worker worker,
-            final Function<WorkerClient, T> request,
-            final String resource
-    ) {
-        try {
-            return call(worker, request);
-        } catch (UnknownInferenceServerException exception) {
-            throw new WorkerUnavailableException(
-                    worker.name(),
-                    "its program has no %s".formatted(resource),
-                    exception
-            );
-        }
-    }
-
-    /**
-     * Calls {@code worker}'s program, and turns its failures, other than an unknown inference server, into this layer's: a
-     * worker that couldn't be reached, or didn't answer in time, may answer if asked again; one that refused DECK's key,
-     * refused the call or answered outside worker.yaml won't.
+     * Calls {@code worker}'s program, and turns its failures into this layer's: a worker that couldn't be reached, or
+     * didn't answer in time, may answer if asked again; one that refused DECK's key, refused the call, had nothing at the
+     * call's path, or answered outside worker.yaml won't. A {@code request} that expects a {@code 404}, as for an instance
+     * the worker doesn't run, catches it itself.
      */
     private <T> T call(final Worker worker, final Function<WorkerClient, T> request) {
         try {
             return request.apply(clientOf(worker));
-        } catch (UnknownInferenceServerException exception) {
-            throw exception;
+        } catch (WorkerResourceNotFoundException exception) {
+            // a program without the call's endpoint, such as one older than DECK, or another program at its address
+            throw new WorkerUnavailableException(
+                    worker.name(),
+                    "its program answered 404 Not Found: %s".formatted(exception.reason()),
+                    exception
+            );
         } catch (WorkerConnectionException exception) {
             throw new WorkerUnreachableException(
                     worker.name(),

@@ -12,12 +12,12 @@ import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 import com.strgmai.deck.local.client.config.WorkerEndpoint;
 import com.strgmai.deck.local.client.config.WorkerTimeouts;
 import com.strgmai.deck.local.client.exception.ModelFilesMissingResponseException;
-import com.strgmai.deck.local.client.exception.UnknownInferenceServerException;
 import com.strgmai.deck.local.client.exception.WorkerConnectionException;
 import com.strgmai.deck.local.client.exception.WorkerContractException;
 import com.strgmai.deck.local.client.exception.WorkerKeyRejectedException;
 import com.strgmai.deck.local.client.exception.WorkerRequestRejectedException;
 import com.strgmai.deck.local.client.exception.InferenceServerConflictException;
+import com.strgmai.deck.local.client.exception.WorkerResourceNotFoundException;
 import com.strgmai.deck.local.client.exception.WorkerResponseException;
 import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
@@ -69,7 +69,8 @@ import tools.jackson.databind.module.SimpleModule;
  * DECK's client of one worker's program (worker.yaml), which starts, lists and stops inference servers on its board,
  * with the worker's own key. Each worker gets its own, with its own HTTP client. Its failures are its own exceptions:
  * {@link WorkerConnectionException}, {@link WorkerContractException} for an answer outside worker.yaml, and
- * {@link WorkerResponseException} with its subclasses for an unknown inference server and a conflicting start.
+ * {@link WorkerResponseException} with its subclasses, such as {@link WorkerResourceNotFoundException} for a {@code 404},
+ * whose meaning its caller decides.
  */
 public final class WorkerClient {
     private static final Logger log = LoggerFactory.getLogger(WorkerClient.class);
@@ -207,7 +208,7 @@ public final class WorkerClient {
 
     /**
      * The inference server the worker runs for model instance {@code instanceId}. Throws
-     * {@link UnknownInferenceServerException} if it runs none.
+     * {@link WorkerResourceNotFoundException} if it runs none.
      */
     public InferenceServer inferenceServerInstance(final ModelInstanceId instanceId) {
         return call(() -> instancesApi.getInstance(instanceId), WorkerClient::inferenceServer);
@@ -241,8 +242,8 @@ public final class WorkerClient {
 
     /**
      * Stops the inference server for model instance {@code instanceId}, whatever its state, without waiting: it's
-     * stopping until its memory is free, then it's gone. Throws {@link UnknownInferenceServerException} if the worker runs
-     * none. After a
+     * stopping until its memory is free, then it's gone. Throws {@link WorkerResourceNotFoundException} if the worker
+     * runs none. After a
      * {@link WorkerConnectionException}, whether it's stopping is unknown: repeat the stop, which changes nothing the
      * second time.
      */
@@ -309,7 +310,7 @@ public final class WorkerClient {
 
     private static WorkerResponseException responseException(final int status, final String body) {
         if (status == NOT_FOUND.value()) {
-            return new UnknownInferenceServerException(status, body);
+            return new WorkerResourceNotFoundException(status, body, errorMessage(body));
         }
         if (status == CONFLICT.value()) {
             return WorkerErrorCode.MODEL_FILES_MISSING.getValue().equals(errorCode(body))

@@ -24,12 +24,12 @@ import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.strgmai.api.contract.ApiContract;
 import com.strgmai.deck.local.client.config.WorkerEndpoint;
 import com.strgmai.deck.local.client.config.WorkerTimeouts;
-import com.strgmai.deck.local.client.exception.UnknownInferenceServerException;
 import com.strgmai.deck.local.client.exception.WorkerConnectionException;
 import com.strgmai.deck.local.client.exception.WorkerContractException;
 import com.strgmai.deck.local.client.exception.WorkerKeyRejectedException;
 import com.strgmai.deck.local.client.exception.WorkerRequestRejectedException;
 import com.strgmai.deck.local.client.exception.InferenceServerConflictException;
+import com.strgmai.deck.local.client.exception.WorkerResourceNotFoundException;
 import com.strgmai.deck.local.client.exception.WorkerResponseException;
 import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.HelperServer;
@@ -249,9 +249,12 @@ class WorkerClientTest {
                 "{\"error\": {\"message\": \"Unknown instance: " + INSTANCE_ID + "\", \"type\": \"not_found\", \"code\": null, \"param\": null}}")));
 
         assertThatThrownBy(() -> workerClient.inferenceServerInstance(INSTANCE_ID))
-                .isInstanceOf(UnknownInferenceServerException.class)
-                .extracting(exception -> ((WorkerResponseException) exception).status())
-                .isEqualTo(404);
+                .isInstanceOf(WorkerResourceNotFoundException.class)
+                .extracting(
+                        exception -> ((WorkerResponseException) exception).status(),
+                        exception -> ((WorkerResourceNotFoundException) exception).reason()
+                )
+                .containsExactly(404, "Unknown instance: " + INSTANCE_ID);
     }
 
     @Test
@@ -378,7 +381,7 @@ class WorkerClientTest {
                 "{\"error\": {\"message\": \"Unknown instance: " + INSTANCE_ID + "\", \"type\": \"not_found\", \"code\": null, \"param\": null}}")));
 
         assertThatThrownBy(() -> workerClient.stopInferenceServerInstance(INSTANCE_ID))
-                .isInstanceOf(UnknownInferenceServerException.class);
+                .isInstanceOf(WorkerResourceNotFoundException.class);
     }
 
     @Test
