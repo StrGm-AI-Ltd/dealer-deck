@@ -1,6 +1,7 @@
 package com.strgmai.deck.local.client;
 
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
+import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.worker.api.model.ModelFileState.MISSING;
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
@@ -36,6 +37,7 @@ import com.strgmai.worker.api.client.ModelsApi;
 import com.strgmai.worker.api.client.StatusApi;
 import com.strgmai.worker.api.model.ConfiguredModel;
 import com.strgmai.worker.api.model.ConfiguredModels;
+import com.strgmai.worker.api.model.InferenceEngine;
 import com.strgmai.worker.api.model.Instance;
 import com.strgmai.worker.api.model.InstanceHelper;
 import com.strgmai.worker.api.model.InstanceStart;
@@ -43,7 +45,6 @@ import com.strgmai.worker.api.model.ModelFileState;
 import com.strgmai.worker.api.model.WorkerErrorCode;
 import com.strgmai.worker.api.model.WorkerStatus;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.Objects;
@@ -62,10 +63,7 @@ import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.support.RestClientAdapter;
 import org.springframework.web.service.invoker.HttpServiceProxyFactory;
 import tools.jackson.core.JacksonException;
-import tools.jackson.core.JsonParser;
-import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.ValueDeserializer;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.module.SimpleModule;
 
@@ -86,8 +84,14 @@ public final class WorkerClient {
             .changeDefaultPropertyInclusion(inclusion -> inclusion.withValueInclusion(NON_NULL))
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .addModule(new SimpleModule()
-                    .addDeserializer(ModelFileState.class, new ModelFileStateReader())
-                    .addDeserializer(com.strgmai.worker.api.model.Engine.class, new EngineReader()))
+                    .addDeserializer(
+                            ModelFileState.class,
+                            new LenientEnumReader<>(ModelFileState.values(), ModelFileState::getValue, MISSING)
+                    )
+                    .addDeserializer(
+                            InferenceEngine.class,
+                            new LenientEnumReader<>(InferenceEngine.values(), InferenceEngine::getValue, null)
+                    ))
             .build();
 
     private final WorkerEndpoint endpoint;
@@ -115,7 +119,10 @@ public final class WorkerClient {
         this.modelsApi = apis.createClient(ModelsApi.class);
     }
 
-    /** What the worker has for models: its GPU memory and how much is free, its link to the other boards, and its storage. */
+    /**
+     * What the worker has for models: its GPU memory and how much is free, its link to the other boards, its storage, and
+     * the inference engines it runs.
+     */
     public WorkerResources workerResources() {
         return call(statusApi::getWorkerStatus, WorkerClient::workerResources);
     }
@@ -142,18 +149,21 @@ public final class WorkerClient {
     }
 
     /**
-     * The engines a worker runs. A worker from before worker.yaml 0.4.0 doesn't say, and runs only llama.cpp, so DECK and
-     * its workers can be upgraded in either order. An engine this DECK doesn't know reads as null, and is left out.
+     * The inference engines a worker runs. A worker from before worker.yaml 0.4.0 doesn't say, and reads as running
+     * none, so DECK uses none of its engines until it's upgraded (D421: only an engine its report and the deployment
+     * both name). An engine this DECK doesn't know reads as null, and is left out.
      */
     private static Set<Engine> enginesOf(final WorkerStatus workerStatus) {
+        // null when the worker leaves the field out, although the generated field starts as an empty list
+        // (WorkerClientTest's aWorkerThatDoesntReportItsEnginesRunsNone)
         final var engines = workerStatus.getEngines();
         if (engines == null) {
-            return Set.of(Engine.LLAMA_CPP);
+            return Set.of();
         }
         return engines.stream()
                 .filter(Objects::nonNull)
                 .map(engine -> switch (engine) {
-                    case LLAMA_CPP -> Engine.LLAMA_CPP;
+                    case LLAMA_CPP -> LLAMA_CPP;
                 })
                 .collect(toSet());
     }
@@ -197,42 +207,6 @@ public final class WorkerClient {
             );
         }
         return value;
-    }
-
-    /**
-     * Reads an engine, and one this DECK doesn't know as null, which the status's mapping leaves out (worker.yaml's
-     * {@code Engine}): a newer worker may run engines this DECK can't use, which mustn't make its status unreadable.
-     */
-    private static final class EngineReader extends ValueDeserializer<com.strgmai.worker.api.model.@Nullable Engine> {
-        @Override
-        public com.strgmai.worker.api.model.@Nullable Engine deserialize(
-                final JsonParser parser,
-                final DeserializationContext context
-        ) {
-            final var engine = parser.getValueAsString();
-            return Arrays.stream(com.strgmai.worker.api.model.Engine.values())
-                    .filter(knownEngine -> knownEngine.getValue().equals(engine))
-                    .findFirst()
-                    .orElse(null);
-        }
-    }
-
-    /**
-     * Reads a model's file state, and one this DECK doesn't know as missing (worker.yaml's {@code ModelFileState}): a
-     * newer worker may add states, such as a copy under way (#465), which mustn't make the whole report unreadable.
-     */
-    private static final class ModelFileStateReader extends ValueDeserializer<ModelFileState> {
-        @Override
-        public ModelFileState deserialize(
-                final JsonParser parser,
-                final DeserializationContext context
-        ) {
-            final var fileState = parser.getValueAsString();
-            return Arrays.stream(ModelFileState.values())
-                    .filter(knownState -> knownState.getValue().equals(fileState))
-                    .findFirst()
-                    .orElse(MISSING);
-        }
     }
 
     /** Every inference server the worker runs, starting or stopping, each with the id of the model instance it's a part of. */

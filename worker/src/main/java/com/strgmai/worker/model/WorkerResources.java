@@ -1,7 +1,8 @@
 package com.strgmai.worker.model;
 
 import com.strgmai.types.IpAddress;
-import java.util.List;
+import com.strgmai.worker.api.model.InferenceEngine;
+import java.util.Set;
 
 /**
  * What the worker has to offer now: its GPU's memory, free memory, bandwidth and performance, its inference link,
@@ -15,9 +16,9 @@ public record WorkerResources(
         IpAddress linkAddress,
         long linkBytesPerSecond,
         long storageReadBytesPerSecond,
-        List<Engine> engines
+        Set<InferenceEngine> engines
 ) {
     public WorkerResources {
-        engines = List.copyOf(engines);
+        engines = Set.copyOf(engines);
     }
 }

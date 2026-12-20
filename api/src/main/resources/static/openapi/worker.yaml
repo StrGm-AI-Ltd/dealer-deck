@@ -559,12 +559,12 @@ components:
         engines:
           type: array
           description: >-
-            The engines this worker runs. DECK uses an engine on a worker only where its deployment authorizes it too
-            (D421). A reader ignores an engine it doesn't know. A worker before 0.4.0 doesn't report them, and runs only
-            llama.cpp.
+            The inference engines this worker runs, each once. DECK uses an engine on a worker only where its
+            deployment authorizes it too (D421), and ignores one it doesn't know. A worker before 0.4.0 doesn't report
+            them, and DECK uses none of its engines until it's upgraded.
           items:
-            $ref: '#/components/schemas/Engine'
-    Engine:
+            $ref: '#/components/schemas/InferenceEngine'
+    InferenceEngine:
       type: string
       enum: [llama_cpp]
       description: >-

@@ -1,19 +1,20 @@
 package com.strgmai.worker.service;
 
 import static com.strgmai.worker.WorkerFixtures.GPU_MEMORY_BYTES;
+import static com.strgmai.worker.api.model.InferenceEngine.LLAMA_CPP;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.strgmai.types.IpAddress;
 import com.strgmai.worker.WorkerFixtures;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
-import com.strgmai.worker.model.Engine;
 import com.strgmai.worker.model.WorkerResources;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,7 +63,7 @@ class WorkerStatusServiceTest {
                                 new IpAddress("10.0.0.1"),
                                 662_500_000L,
                                 1_500_000_000L,
-                                List.of(Engine.LLAMA_CPP)
+                                Set.of(LLAMA_CPP)
                         )
                 );
     }

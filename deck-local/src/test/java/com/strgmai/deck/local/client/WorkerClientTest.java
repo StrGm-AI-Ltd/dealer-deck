@@ -11,6 +11,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static com.strgmai.worker.api.model.InstanceState.FAILED;
@@ -36,7 +37,6 @@ import com.strgmai.deck.local.model.HelperServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
 import com.strgmai.deck.local.model.WorkerModelFiles;
-import com.strgmai.deck.model.Engine;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
@@ -140,7 +140,7 @@ class WorkerClientTest {
                                 new IpAddress("192.0.2.11"),
                                 662500000L,
                                 1500000000L,
-                                Set.of(Engine.LLAMA_CPP)
+                                Set.of(LLAMA_CPP)
                         )
                 );
         WORKER.verify(
@@ -158,21 +158,42 @@ class WorkerClientTest {
                  "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
                  "engines": ["quarkstar", "llama_cpp"]}""")));
 
-        assertThat(workerClient.workerResources().engines()).containsExactly(Engine.LLAMA_CPP);
+        assertThat(workerClient.workerResources().engines()).containsExactly(LLAMA_CPP);
     }
 
     /**
-     * A worker from before worker.yaml 0.4.0 doesn't report its engines, and runs only llama.cpp: DECK and its workers
-     * can be upgraded in either order.
+     * A worker from before worker.yaml 0.4.0 doesn't report its engines, and reads as running none: DECK uses none of its
+     * engines until it's upgraded, though its status, free memory and all, stays readable (D421).
      */
     @Test
-    void aWorkerThatDoesntReportItsEnginesRunsLlamaCpp() {
+    void aWorkerThatDoesntReportItsEnginesRunsNone() {
         responsesFollowTheContract = false;
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
                  "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}""")));
 
-        assertThat(workerClient.workerResources().engines()).containsExactly(Engine.LLAMA_CPP);
+        final var resources = workerClient.workerResources();
+        assertThat(resources.engines()).isEmpty();
+        assertThat(resources.freeMemory()).isEqualTo(new FreeMemoryBytes(15728640000L));
+    }
+
+    /**
+     * A value outside worker.yaml that isn't a string is skipped whole: neither an object's fields nor an array's items are
+     * read as engines or file states.
+     */
+    @Test
+    void aValueThatIsntAStringIsSkippedWhole() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get("/status").willReturn(okJson("""
+                {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
+                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
+                 "engines": [{"engine": "llama_cpp"}, ["llama_cpp"]]}""")));
+        WORKER.stubFor(get("/models").willReturn(okJson("""
+                {"models": [{"name": "qwen4-35b-a3b", "fileState": {"state": "present"}}]}""")));
+
+        assertThat(workerClient.workerResources().engines()).isEmpty();
+        assertThat(workerClient.workerModelFiles())
+                .isEqualTo(new WorkerModelFiles(Map.of(new WorkerModelName("qwen4-35b-a3b"), ModelFileState.MISSING)));
     }
 
     /** The models the worker's configuration has, and those whose files are present on its disk, read with its key. */
