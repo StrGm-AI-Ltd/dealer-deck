@@ -261,12 +261,15 @@ class InstanceServiceTest {
     /** D421: a helper is the same program whatever the model, so it starts for one the configuration doesn't name. */
     @Test
     void aHelperStartsForAModelTheWorkerIsntConfiguredToRun() {
-        final var unconfigured = new WorkerModelName("qwen5");
+        final var unconfiguredModelName = new WorkerModelName("qwen5");
 
-        service.start(FIRST, new InstanceRequest(InstanceRole.HELPER, unconfigured, null, 0.45, List.of()));
+        service.start(
+                FIRST,
+                new InstanceRequest(InstanceRole.HELPER, unconfiguredModelName, null, 0.45, List.of())
+        );
 
         assertThat(launcher.started).hasSize(1);
-        assertThat(service.instance(FIRST).request().model()).isEqualTo(unconfigured);
+        assertThat(service.instance(FIRST).request().model()).isEqualTo(unconfiguredModelName);
     }
 
     /** llama.cpp's fit never shrinks a context it's given, so more than the model's configured maximum is refused. */

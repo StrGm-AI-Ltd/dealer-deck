@@ -39,8 +39,8 @@ public record Worker(
     }
 
     /**
-     * Whether it may take new instances of a profile that needs {@code engine}: it's active, and the deployment authorizes
-     * the engine on it. Whether its program runs that engine is the program's own report (D421).
+     * Whether the deployment lets it take new instances of a profile that needs {@code engine}: it's active, and the
+     * deployment authorizes the engine on it. Whether its program runs that engine is the program's own report (D421).
      */
     public boolean mayRun(final Engine engine) {
         return state == ACTIVE && inferenceKeyFiles.containsKey(engine);

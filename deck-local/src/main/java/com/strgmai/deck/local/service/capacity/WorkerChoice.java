@@ -151,9 +151,9 @@ final class WorkerChoice {
     }
 
     /**
-     * Whether the workers that run its engine, other than those that refused {@code profileId}, could ever hold a split of
-     * an instance that needs {@code needs}, by their size alone (D409): such a profile is offered, though no one worker
-     * could hold it.
+     * Whether the workers that may run its engine, other than those that refused {@code profileId}, could ever hold a
+     * split of an instance that needs {@code needs}, by their size alone (D409): such a profile is offered, though no
+     * one worker could hold it.
      */
     boolean couldSplit(
             final ModelProfileId profileId,
@@ -169,27 +169,33 @@ final class WorkerChoice {
         );
     }
 
-    /** Whether the workers that run its engine could ever hold a split of an instance that needs {@code needs}, by size. */
+    /**
+     * Whether the workers that may run its engine could ever hold a split of an instance that needs {@code needs}, by
+     * size.
+     */
     boolean fitsSplit(final LocalProfileNeeds needs, final MemoryBytes overheadPerExtraWorker) {
         return splitsBySize(workers, needs, overheadPerExtraWorker);
     }
 
-    /** Whether those of {@code someWorkers} that run its engine could ever hold a split, by their memory, not their free memory. */
+    /**
+     * Whether those of {@code someWorkers} that may run its engine could ever hold a split, by their memory, not their
+     * free one.
+     */
     private boolean splitsBySize(
             final List<Worker> someWorkers,
             final LocalProfileNeeds needs,
             final MemoryBytes overheadPerExtraWorker
     ) {
-        final var runningItsEngine = someWorkers.stream()
+        final var mayRunItsEngine = someWorkers.stream()
                 .filter(worker -> worker.mayRun(needs.engine()))
                 .toList();
-        return splitOver(runningItsEngine, needs, overheadPerExtraWorker, worker -> worker.memoryBytes().value())
+        return splitOver(mayRunItsEngine, needs, overheadPerExtraWorker, worker -> worker.memoryBytes().value())
                 .isPresent();
     }
 
     /**
-     * The workers that could ever hold an instance of {@code profileId}, which needs {@code needs}: active, running its
-     * engine, large enough, and not one that refused to start it.
+     * The workers that could ever hold an instance of {@code profileId}, which needs {@code needs}: active, authorized
+     * for its engine, large enough, and not one that refused to start it.
      */
     private List<Worker> candidatesFor(
             final ModelProfileId profileId,
@@ -233,14 +239,15 @@ final class WorkerChoice {
 
     /**
      * How an instance of {@code profileId}, which needs {@code needs} and fits on no one worker, is split over several
-     * (D409), and the idle instances to stop first, if room must be made. A split over workers with room comes before one
-     * where room must be made, as on one worker: first over the fewest workers whose free memory covers its memory plus
-     * {@code overheadPerExtraWorker} for each worker past the first, which are those with the most free memory; if none,
-     * over the fewest whose free memory and idle instances together cover it. Each part's memory is in proportion to its
-     * worker's memory counted so (free, or free and idle), and its share of the layers in proportion to its memory; the
-     * MAIN part goes on the worker with the most, first in the list. Only active workers that run its engine, haven't
-     * refused it, have a reading (D411) and aren't in {@code excludedWorkers} take a part; one with no more memory than
-     * the overhead can't help, since it would add more to the split than it holds. None if no workers can hold it.
+     * (D409), and the idle instances to stop first, if room must be made. A split over workers with room comes before
+     * one where room must be made, as on one worker: first over the fewest workers whose free memory covers its memory
+     * plus {@code overheadPerExtraWorker} for each worker past the first, which are those with the most free memory; if
+     * none, over the fewest whose free memory and idle instances together cover it. Each part's memory is in proportion
+     * to its worker's memory counted so (free, or free and idle), and its share of the layers in proportion to its
+     * memory; the MAIN part goes on the worker with the most, first in the list. Only active workers that may run its
+     * engine, haven't refused it, have a reading (D411) and aren't in {@code excludedWorkers} take a part; one with no
+     * more memory than the overhead can't help, since it would add more to the split than it holds. None if no workers
+     * can hold it.
      */
     Optional<SplitChoice> splitFor(
             final ModelProfileId profileId,

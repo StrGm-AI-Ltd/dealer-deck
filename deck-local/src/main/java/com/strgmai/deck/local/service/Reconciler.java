@@ -107,11 +107,14 @@ final class Reconciler {
         return new Reconciliation(answeredWorkers.get(), workers.size(), refreshedRecords.size());
     }
 
-    /** Warns, the first time, of a worker that runs no engine, which is never used: an operator learns why (#414). */
+    /**
+     * Warns, the first time, of a worker the deployment authorizes no engine on, which is never used: an operator
+     * learns why (#414).
+     */
     private void warnOnceOfNoEngine(final Worker worker) {
         if (workersWarnedWithoutEngine.add(worker.id())) {
             log.warn(
-                    "Worker {} runs no engine, so DECK places no instance on it: "
+                    "The deployment authorizes no engine on worker {}, so DECK places no instance on it: "
                             + "add its engines to worker_engine with a deployment migration",
                     worker.name()
             );

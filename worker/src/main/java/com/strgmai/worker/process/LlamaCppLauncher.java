@@ -24,7 +24,7 @@ import org.springframework.stereotype.Component;
  * outlives the worker, which finds it again after it restarts: by its id, and only while its command line still names
  * the instance's server and port, so a process that took the id after the server ended is never taken for it.
  */
-// TODO(#204): a launcher for each engine the worker runs, chosen by the model's engine
+// TODO(#204): a launcher for each engine the worker runs, chosen by the engine the start names (D421)
 @Component
 public class LlamaCppLauncher implements InferenceServerLauncher {
     private static final Logger log = LoggerFactory.getLogger(LlamaCppLauncher.class);
@@ -34,7 +34,7 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
 
     private final WorkerProperties properties;
 
-    /** Checks the models' arguments against llama.cpp's rules: a model that breaks them stops the worker at startup. */
+    /** Checks the models' arguments and the helpers' against llama.cpp's rules: any that break them stop the worker. */
     public LlamaCppLauncher(final WorkerProperties properties) {
         LlamaCppArguments.check(properties.models(), properties.llamaCpp().helperArgs());
         this.properties = properties;

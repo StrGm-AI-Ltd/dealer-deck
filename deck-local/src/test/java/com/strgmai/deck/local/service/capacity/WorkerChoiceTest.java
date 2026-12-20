@@ -163,9 +163,9 @@ class WorkerChoiceTest {
     }
 
     /**
-     * Only a board that could take a part takes one: of seven boards, one refused the profile, one gave no reading, one is
-     * excluded, one has no more free memory than the overhead, one is disabled and one runs no engine. The split goes
-     * over the board with 10 GiB free and the one with 6 GiB, although the others have more.
+     * Only a board that could take a part takes one: of seven boards, one refused the profile, one gave no reading, one
+     * is excluded, one has no more free memory than the overhead, one is disabled and one is authorized for no engine.
+     * The split goes over the board with 10 GiB free and the one with 6 GiB, although the others have more.
      */
     @Test
     void onlyBoardsThatCouldTakeAPartAreUsedForASplit() {
@@ -360,7 +360,9 @@ class WorkerChoiceTest {
         return board(number, ACTIVE, LLAMA_CPP_KEYS);
     }
 
-    /** A 16 GiB board, number {@code number}, in {@code state}, that runs the engines of {@code inferenceKeyFiles}. */
+    /**
+     * A 16 GiB board, number {@code number}, in {@code state}, authorized for the engines of {@code inferenceKeyFiles}.
+     */
     private static Worker board(
             final int number,
             final LifecycleState state,

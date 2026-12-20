@@ -13,6 +13,7 @@ import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.IpAddress;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.config.WorkerProperties;
+import com.strgmai.worker.config.WorkerProperties.WorkerModel;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
 import com.strgmai.worker.exception.InstanceConflictException;
 import com.strgmai.worker.exception.InvalidInstanceStartException;
@@ -157,7 +158,7 @@ public class InstanceService {
         // Its files are read before the lock, but missing ones refuse only a new instance: a repeat of a running one
         // returns it unchanged
         final Optional<Path> missingFile = request.role() == MAIN
-                ? checkedMainStart(request)
+                ? modelFileService.missingFile(configuredMainModel(request).file())
                 : empty();
         lock.lock();
         try {
@@ -184,10 +185,10 @@ public class InstanceService {
     }
 
     /**
-     * Checks a main instance's request against the worker's configuration, and returns the first of its model's files that
-     * isn't on the disk, if any: a main instance reads the model's file.
+     * The configured model a main instance's request names; throws if the configuration doesn't name it, or the request
+     * has no context window or more than the model's maximum.
      */
-    private Optional<Path> checkedMainStart(final InstanceRequest request) {
+    private WorkerModel configuredMainModel(final InstanceRequest request) {
         final var model = properties.models().get(request.model());
         if (model == null) {
             throw new InvalidInstanceStartException(
@@ -213,7 +214,7 @@ public class InstanceService {
                     "contextWindow"
             );
         }
-        return modelFileService.missingFile(model.file());
+        return model;
     }
 
     /**

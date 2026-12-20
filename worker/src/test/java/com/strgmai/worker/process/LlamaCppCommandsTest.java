@@ -76,10 +76,16 @@ class LlamaCppCommandsTest {
     @Test
     void aHelperIsTheSameProgramWhateverTheModel() {
         final var properties = WorkerFixtures.properties(DIRECTORY);
-        final var forAConfiguredModel = new InstanceRequest(HELPER, QWEN_35B, null, 0.45, List.of());
-        final var forAnotherModel = new InstanceRequest(HELPER, new WorkerModelName("qwen5"), null, 0.45, List.of());
+        final var helperForAConfiguredModel = new InstanceRequest(HELPER, QWEN_35B, null, 0.45, List.of());
+        final var helperForAnotherModel = new InstanceRequest(
+                HELPER,
+                new WorkerModelName("qwen5"),
+                null,
+                0.45,
+                List.of()
+        );
 
-        assertThat(LlamaCppCommands.command(properties, forAnotherModel, 50052))
-                .isEqualTo(LlamaCppCommands.command(properties, forAConfiguredModel, 50052));
+        assertThat(LlamaCppCommands.command(properties, helperForAnotherModel, 50052))
+                .isEqualTo(LlamaCppCommands.command(properties, helperForAConfiguredModel, 50052));
     }
 }

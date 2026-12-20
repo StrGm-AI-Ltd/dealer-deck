@@ -338,7 +338,7 @@ class LocalCapacityTest {
     }
 
     @Test
-    void aNewInstanceGoesOnAnActiveBoardRunningItsEngineWithRoom() {
+    void aNewInstanceGoesOnAnActiveBoardThatMayRunItsEngineWithRoom() {
         refresh(
                 List.of(
                         worker(BOARD_1, "board-1", DISABLED, true),
@@ -826,9 +826,9 @@ class LocalCapacityTest {
         assertThat(capacity.couldEverHold(twentySevenGib)).isTrue();
     }
 
-    /** A board that doesn't run the profile's engine, or is disabled, takes no part of a split. */
+    /** A board not authorized for the profile's engine, or disabled, takes no part of a split. */
     @Test
-    void onlyActiveBoardsRunningItsEngineCountForASplit() {
+    void onlyActiveBoardsThatMayRunItsEngineCountForASplit() {
         final var twentyGib = new LocalProfileNeeds(LLAMA_CPP, gib(20));
         refresh(List.of(board1(), worker(BOARD_2, "board-2", ACTIVE, false)), List.of());
 
