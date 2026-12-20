@@ -24,10 +24,10 @@ class WorkerTest {
     );
 
     @Test
-    void onlyAnActiveWorkerWithTheEngineTakesNewInstances() {
-        assertThat(worker(ACTIVE, LLAMA_CPP_KEY).runs(LLAMA_CPP)).isTrue();
-        assertThat(worker(DISABLED, LLAMA_CPP_KEY).runs(LLAMA_CPP)).isFalse();
-        assertThat(worker(ACTIVE, Map.of()).runs(LLAMA_CPP)).isFalse();
+    void onlyAnActiveWorkerAuthorizedForTheEngineMayRunIt() {
+        assertThat(worker(ACTIVE, LLAMA_CPP_KEY).mayRun(LLAMA_CPP)).isTrue();
+        assertThat(worker(DISABLED, LLAMA_CPP_KEY).mayRun(LLAMA_CPP)).isFalse();
+        assertThat(worker(ACTIVE, Map.of()).mayRun(LLAMA_CPP)).isFalse();
     }
 
     @Test

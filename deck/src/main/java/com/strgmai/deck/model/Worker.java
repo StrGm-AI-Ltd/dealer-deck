@@ -14,7 +14,8 @@ import java.util.Map;
  * @param keyFile the file the program's key is read from
  * @param memoryBytes the memory its models can use in all, which the deployment sets; its free memory, which changes,
  *        is this less every instance's part on it, an idle instance's included, which stopping that instance frees
- * @param inferenceKeyFiles for each engine it runs, the file its inference servers' key is read from
+ * @param inferenceKeyFiles for each engine the deployment authorizes on it, the file its inference servers' key is read
+ *        from
  */
 public record Worker(
         WorkerId id,
@@ -34,11 +35,14 @@ public record Worker(
      * has that much memory in all.
      */
     public boolean couldHold(final LocalProfileNeeds needs) {
-        return runs(needs.engine()) && memoryBytes.value() >= needs.memoryBytes().value();
+        return mayRun(needs.engine()) && memoryBytes.value() >= needs.memoryBytes().value();
     }
 
-    /** Whether it may take new instances of a profile that needs {@code engine}. */
-    public boolean runs(final Engine engine) {
+    /**
+     * Whether it may take new instances of a profile that needs {@code engine}: it's active, and the deployment authorizes
+     * the engine on it. Whether its program runs that engine is the program's own report (D421).
+     */
+    public boolean mayRun(final Engine engine) {
         return state == ACTIVE && inferenceKeyFiles.containsKey(engine);
     }
 }

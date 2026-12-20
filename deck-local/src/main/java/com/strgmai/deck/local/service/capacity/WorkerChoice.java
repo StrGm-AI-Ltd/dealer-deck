@@ -181,7 +181,7 @@ final class WorkerChoice {
             final MemoryBytes overheadPerExtraWorker
     ) {
         final var runningItsEngine = someWorkers.stream()
-                .filter(worker -> worker.runs(needs.engine()))
+                .filter(worker -> worker.mayRun(needs.engine()))
                 .toList();
         return splitOver(runningItsEngine, needs, overheadPerExtraWorker, worker -> worker.memoryBytes().value())
                 .isPresent();
@@ -249,7 +249,7 @@ final class WorkerChoice {
             final Set<WorkerId> excludedWorkers
     ) {
         final var candidates = workers.stream()
-                .filter(worker -> worker.runs(needs.engine())
+                .filter(worker -> worker.mayRun(needs.engine())
                         && !refusedProfilesOf(worker).contains(profileId)
                         && hasReading(worker)
                         && !excludedWorkers.contains(worker.id()))
