@@ -7,6 +7,7 @@ import com.strgmai.types.IpAddress;
 import com.strgmai.worker.config.WorkerProperties.Gpu;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
 import com.strgmai.worker.config.WorkerProperties.WorkerModel;
+import com.strgmai.worker.model.ModelFile;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +28,7 @@ class WorkerPropertiesTest {
     /** A model without a maximum context binds as 0, and stops the worker's start. */
     @Test
     void everyModelNeedsAMaximumContext() {
-        final var modelFile = Path.of("/models/qwen3-8b.gguf");
+        final var modelFile = new ModelFile(Path.of("/models/qwen3-8b.gguf"));
         assertThatThrownBy(() -> new WorkerModel(modelFile, 0, List.of(), List.of()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("max-context-window");

@@ -7,6 +7,7 @@ import static com.strgmai.worker.api.model.InstanceState.STARTING;
 import static com.strgmai.worker.api.model.InstanceState.STOPPING;
 import static java.lang.Thread.currentThread;
 import static java.time.Instant.now;
+import static java.util.Optional.empty;
 
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.IpAddress;
@@ -15,6 +16,7 @@ import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
 import com.strgmai.worker.exception.InstanceConflictException;
 import com.strgmai.worker.exception.InvalidInstanceStartException;
+import com.strgmai.worker.exception.ModelFilesMissingException;
 import com.strgmai.worker.exception.UnknownInstanceException;
 import com.strgmai.worker.model.InstanceRequest;
 import com.strgmai.worker.model.InstanceSnapshot;
@@ -22,10 +24,12 @@ import com.strgmai.worker.model.StartedInstance;
 import com.strgmai.worker.model.StoredInstance;
 import com.strgmai.worker.model.ProcessExit;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.IntStream;
 import org.slf4j.Logger;
@@ -51,6 +55,7 @@ public class InstanceService {
     private static final String STOPPED_WHILE_AWAY = "The inference server stopped while the worker wasn't running";
 
     private final WorkerProperties properties;
+    private final ModelFileService modelFileService;
     private final InferenceServerLauncher launcher;
     private final ReadinessProbe readinessProbe;
     private final InstanceStore store;
@@ -62,9 +67,11 @@ public class InstanceService {
             final WorkerProperties properties,
             final InferenceServerLauncher launcher,
             final ReadinessProbe readinessProbe,
-            final InstanceStore store
+            final InstanceStore store,
+            final ModelFileService modelFileService
     ) {
         this.properties = properties;
+        this.modelFileService = modelFileService;
         this.launcher = launcher;
         this.readinessProbe = readinessProbe;
         this.store = store;
@@ -173,6 +180,11 @@ public class InstanceService {
                 );
             }
         }
+        // a main instance reads the model's file; a helper gets its share over the link. The disk is read before the
+        // lock, but the refusal is only for a new instance: a repeat of a running one returns it unchanged
+        final Optional<Path> missingFile = request.role() == MAIN
+                ? modelFileService.missingFile(model.file())
+                : empty();
         lock.lock();
         try {
             final var existing = instances.get(instanceId);
@@ -186,6 +198,9 @@ public class InstanceService {
                 );
                 return new StartedInstance(snapshot(existing), false);
             }
+            missingFile.ifPresent(file -> {
+                throw new ModelFilesMissingException(request.model(), file);
+            });
             final var instanceRecord = launch(instanceId, request, freePort(request.role()));
             save();
             return new StartedInstance(snapshot(instanceRecord), true);

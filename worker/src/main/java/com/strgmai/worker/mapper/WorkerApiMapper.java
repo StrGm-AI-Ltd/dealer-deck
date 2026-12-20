@@ -2,6 +2,8 @@ package com.strgmai.worker.mapper;
 
 import static java.util.Objects.requireNonNullElse;
 
+import com.strgmai.worker.api.model.ConfiguredModel;
+import com.strgmai.worker.api.model.ConfiguredModels;
 import com.strgmai.worker.api.model.ErrorBody;
 import com.strgmai.worker.api.model.ErrorResponse;
 import com.strgmai.worker.api.model.GpuStatus;
@@ -12,6 +14,7 @@ import com.strgmai.worker.api.model.Instances;
 import com.strgmai.worker.api.model.NetworkLink;
 import com.strgmai.worker.api.model.StorageStatus;
 import com.strgmai.worker.api.model.WorkerStatus;
+import com.strgmai.worker.model.ConfiguredModelFiles;
 import com.strgmai.worker.model.HelperRef;
 import com.strgmai.worker.model.InstanceRequest;
 import com.strgmai.worker.model.InstanceSnapshot;
@@ -58,6 +61,17 @@ public final class WorkerApiMapper {
                 .toList());
     }
 
+    public static ConfiguredModels configuredModels(
+            final List<ConfiguredModelFiles> allModelFiles
+    ) {
+        return new ConfiguredModels(allModelFiles.stream()
+                .map(modelFiles -> new ConfiguredModel(
+                        modelFiles.modelName(),
+                        modelFiles.fileState()
+                ))
+                .toList());
+    }
+
     public static WorkerStatus workerStatus(final WorkerResources resources) {
         return new WorkerStatus(
                 new GpuStatus(resources.memoryBytes(), resources.freeMemoryBytes(), resources.memoryBandwidthBytesPerSecond(),
@@ -71,6 +85,15 @@ public final class WorkerApiMapper {
             final String type,
             final @Nullable String param
     ) {
-        return new ErrorResponse(new ErrorBody(message, type).param(param));
+        return errorResponse(message, type, param, null);
+    }
+
+    public static ErrorResponse errorResponse(
+            final String message,
+            final String type,
+            final @Nullable String param,
+            final @Nullable String code
+    ) {
+        return new ErrorResponse(new ErrorBody(message, type).param(param).code(code));
     }
 }

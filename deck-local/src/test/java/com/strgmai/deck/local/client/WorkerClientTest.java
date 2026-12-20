@@ -24,17 +24,18 @@ import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.strgmai.api.contract.ApiContract;
 import com.strgmai.deck.local.client.config.WorkerEndpoint;
 import com.strgmai.deck.local.client.config.WorkerTimeouts;
-import com.strgmai.deck.local.client.exception.UnknownInferenceServerException;
 import com.strgmai.deck.local.client.exception.WorkerConnectionException;
 import com.strgmai.deck.local.client.exception.WorkerContractException;
 import com.strgmai.deck.local.client.exception.WorkerKeyRejectedException;
 import com.strgmai.deck.local.client.exception.WorkerRequestRejectedException;
 import com.strgmai.deck.local.client.exception.InferenceServerConflictException;
+import com.strgmai.deck.local.client.exception.WorkerResourceNotFoundException;
 import com.strgmai.deck.local.client.exception.WorkerResponseException;
 import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.HelperServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
+import com.strgmai.deck.local.model.WorkerModelFiles;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
@@ -42,10 +43,13 @@ import com.strgmai.types.IpAddress;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceState;
+import com.strgmai.worker.api.model.ModelFileState;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -142,6 +146,73 @@ class WorkerClientTest {
         );
     }
 
+    /** The models the worker's configuration has, and those whose files are present on its disk, read with its key. */
+    @Test
+    void theModelsAndTheirFilesAreReadWithTheWorkersKey() {
+        WORKER.stubFor(get("/models").willReturn(okJson("""
+                {"models": [{"name": "qwen3.6-35b-a3b", "fileState": "present"}, {"name": "qwen4-35b-a3b", "fileState": "missing"}]}""")));
+
+        assertThat(workerClient.workerModelFiles()).isEqualTo(new WorkerModelFiles(Map.of(
+                new WorkerModelName("qwen3.6-35b-a3b"), ModelFileState.PRESENT,
+                new WorkerModelName("qwen4-35b-a3b"), ModelFileState.MISSING
+        )));
+        WORKER.verify(
+                getRequestedFor(urlEqualTo("/models"))
+                        .withHeader("Authorization", equalTo("Bearer " + WORKER_KEY))
+        );
+    }
+
+    /** A file state this DECK doesn't know, such as a later worker's copy under way, reads as missing, not as a broken answer. */
+    @Test
+    void aFileStateThisDeckDoesntKnowReadsAsMissing() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get("/models").willReturn(okJson("""
+                {"models": [{"name": "qwen4-35b-a3b", "fileState": "copying"}]}""")));
+
+        assertThat(workerClient.workerModelFiles())
+                .isEqualTo(new WorkerModelFiles(Map.of(
+                        new WorkerModelName("qwen4-35b-a3b"),
+                        ModelFileState.MISSING
+                )));
+    }
+
+    /** A model's required field left out is an answer outside worker.yaml, not a raw error. */
+    @Test
+    void aModelWithoutItsFileStateBreaksTheContract() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get("/models").willReturn(okJson("""
+                {"models": [{"name": "qwen4-35b-a3b"}]}""")));
+
+        assertThatThrownBy(() -> workerClient.workerModelFiles())
+                .isExactlyInstanceOf(WorkerContractException.class)
+                .rootCause()
+                .hasMessage(
+                        "The worker's answer has no fileState for a model, which worker.yaml requires"
+                );
+    }
+
+    /** A status or an instance with a required field left out is an answer outside worker.yaml, not a raw error. */
+    @Test
+    void aStatusOrAnInstanceWithoutARequiredFieldBreaksTheContract() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get("/status").willReturn(okJson("""
+                {"link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}""")));
+        WORKER.stubFor(get("/instances").willReturn(okJson("""
+                {"instances": [{"id": "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10", "role": "main", "model": "qwen4-35b-a3b",
+                 "share": 0.55, "state": "running", "address": null, "failure": null}]}""")));
+
+        assertThatThrownBy(() -> workerClient.workerResources())
+                .isExactlyInstanceOf(WorkerContractException.class)
+                .rootCause()
+                .hasMessage("The worker's answer has no gpu, which worker.yaml requires");
+        assertThatThrownBy(() -> workerClient.inferenceServerInstances())
+                .isExactlyInstanceOf(WorkerContractException.class)
+                .rootCause()
+                .hasMessage(
+                        "The worker's answer has no createdAtMs for an instance, which worker.yaml requires"
+                );
+    }
+
     @Test
     void theInferenceServersAreListed() {
         WORKER.stubFor(get("/instances").willReturn(okJson("{\"instances\": [" + RUNNING + "]}")));
@@ -178,9 +249,12 @@ class WorkerClientTest {
                 "{\"error\": {\"message\": \"Unknown instance: " + INSTANCE_ID + "\", \"type\": \"not_found\", \"code\": null, \"param\": null}}")));
 
         assertThatThrownBy(() -> workerClient.inferenceServerInstance(INSTANCE_ID))
-                .isInstanceOf(UnknownInferenceServerException.class)
-                .extracting(exception -> ((WorkerResponseException) exception).status())
-                .isEqualTo(404);
+                .isInstanceOf(WorkerResourceNotFoundException.class)
+                .extracting(
+                        exception -> ((WorkerResponseException) exception).status(),
+                        exception -> ((WorkerResourceNotFoundException) exception).reason()
+                )
+                .containsExactly(404, "Unknown instance: " + INSTANCE_ID);
     }
 
     @Test
@@ -307,7 +381,7 @@ class WorkerClientTest {
                 "{\"error\": {\"message\": \"Unknown instance: " + INSTANCE_ID + "\", \"type\": \"not_found\", \"code\": null, \"param\": null}}")));
 
         assertThatThrownBy(() -> workerClient.stopInferenceServerInstance(INSTANCE_ID))
-                .isInstanceOf(UnknownInferenceServerException.class);
+                .isInstanceOf(WorkerResourceNotFoundException.class);
     }
 
     @Test

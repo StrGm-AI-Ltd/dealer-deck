@@ -2,6 +2,7 @@ package com.strgmai.worker.config;
 
 import com.strgmai.types.IpAddress;
 import com.strgmai.types.WorkerModelName;
+import com.strgmai.worker.model.ModelFile;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -111,7 +112,7 @@ public record WorkerProperties(
      */
     // TODO(#204): a model's arguments for each engine it runs on
     public record WorkerModel(
-            Path file,
+            ModelFile file,
             int maxContextWindow,
             @DefaultValue List<String> mainArgs,
             @DefaultValue List<String> helperArgs

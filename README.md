@@ -66,8 +66,9 @@ Both APIs are defined in OpenAPI 3.0 before any code, in one place: the `api` mo
 - The build validates the documents and generates the Spring server interfaces and models that DEALER
   and DECK implement, plus the Spring HTTP-interface clients that DEALER (to call DECK) and the DEALER
   UI (to read metrics) use. Nothing is hand-written twice.
-- Each service shows its document in Swagger UI: DEALER at <http://localhost:8080/swagger-ui.html>, the
-  DECK servers at `:8081` and `:8082`.
+- DEALER and the DECK servers show their documents in Swagger UI: DEALER at <http://localhost:8080/swagger-ui.html>,
+  the DECK servers at `:8081` and `:8082`. The worker serves only its document, at `/openapi/worker.yaml`, to stay
+  light on the boards.
 - One exception: the streaming chat endpoints are fully described in the documents, but the code that
   streams server-sent events is hand-written (over the generated models), because the generated Spring
   interfaces return a single object.

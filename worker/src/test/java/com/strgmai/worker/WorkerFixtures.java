@@ -8,13 +8,20 @@ import com.strgmai.worker.config.WorkerProperties.Link;
 import com.strgmai.worker.config.WorkerProperties.LlamaCpp;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
 import com.strgmai.worker.config.WorkerProperties.WorkerModel;
+import com.strgmai.worker.model.ModelFile;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
-/** A worker's configuration for the tests: two models, ports from 8100 and from 50052, and its files under {@code directory}. */
+/**
+ * A worker's configuration for the tests: two models, ports from 8100 and from 50052, and its files under {@code directory},
+ * Qwen4's as a GGUF split into two shards. {@link #putModelFiles} puts the models' files there.
+ */
 public final class WorkerFixtures {
     public static final WorkerModelName QWEN_8B = new WorkerModelName("qwen3-8b");
     /** The most context the worker's configuration lets a main instance of Qwen3-8B hold. */
@@ -27,6 +34,27 @@ public final class WorkerFixtures {
     public static final long GPU_MEMORY_BYTES = 16_294_871_040L;
 
     private WorkerFixtures() {}
+
+    /** The models' files, where {@link #properties} says they are, under {@code directory}: Qwen4's as its two shards. */
+    public static List<Path> modelFiles(final Path directory) {
+        return List.of(
+                directory.resolve("models/qwen3-8b.gguf"),
+                directory.resolve("models/qwen4-35b-a3b-00001-of-00002.gguf"),
+                directory.resolve("models/qwen4-35b-a3b-00002-of-00002.gguf")
+        );
+    }
+
+    /** Puts the models' files on the disk, where {@link #properties} says they are, under {@code directory}. */
+    public static void putModelFiles(final Path directory) {
+        try {
+            Files.createDirectories(directory.resolve("models"));
+            for (final var modelFile : modelFiles(directory)) {
+                Files.writeString(modelFile, "GGUF");
+            }
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+    }
 
     public static WorkerProperties properties(final Path directory) {
         return properties(
@@ -55,14 +83,16 @@ public final class WorkerFixtures {
                 Map.of(
                         QWEN_8B,
                         new WorkerModel(
-                                Path.of("/models/qwen3-8b.gguf"),
+                                new ModelFile(directory.resolve("models/qwen3-8b.gguf")),
                                 QWEN_8B_MAX_CONTEXT,
                                 List.of("--jinja"),
                                 List.of()
                         ),
                         QWEN_35B,
                         new WorkerModel(
-                                Path.of("/models/qwen4-35b-a3b.gguf"),
+                                new ModelFile(
+                                        directory.resolve("models/qwen4-35b-a3b-00001-of-00002.gguf")
+                                ),
                                 65536,
                                 List.of("--jinja"),
                                 List.of("--cache")

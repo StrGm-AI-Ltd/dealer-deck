@@ -18,6 +18,7 @@ import static org.awaitility.Awaitility.await;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.WorkerModelName;
+import com.strgmai.worker.FakeModelFileStore;
 import com.strgmai.worker.WorkerFixtures;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.api.model.InstanceState;
@@ -25,6 +26,7 @@ import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
 import com.strgmai.worker.exception.InstanceConflictException;
 import com.strgmai.worker.exception.InvalidInstanceStartException;
+import com.strgmai.worker.exception.ModelFilesMissingException;
 import com.strgmai.worker.exception.UnknownInstanceException;
 import com.strgmai.worker.model.HelperRef;
 import com.strgmai.worker.model.InstanceRequest;
@@ -88,6 +90,7 @@ class InstanceServiceTest {
     private Path directory;
 
     private final FakeLauncher launcher = new FakeLauncher();
+    private final FakeModelFileStore modelFileStore = new FakeModelFileStore();
     private final AtomicBoolean ready = new AtomicBoolean();
     private final ReadinessProbe readinessProbe = (role, host, port) -> ready.get();
     private WorkerProperties properties;
@@ -96,6 +99,7 @@ class InstanceServiceTest {
     @BeforeEach
     void startTheWorker() {
         properties = WorkerFixtures.properties(directory);
+        WorkerFixtures.modelFiles(directory).forEach(modelFileStore::put);
         service = restartedService();
     }
 
@@ -104,7 +108,8 @@ class InstanceServiceTest {
                 properties,
                 launcher,
                 readinessProbe,
-                new JsonFileInstanceStore(properties, JSON)
+                new JsonFileInstanceStore(properties, JSON),
+                new ModelFileService(properties, modelFileStore)
         );
     }
 
@@ -211,6 +216,46 @@ class InstanceServiceTest {
                         refusal -> assertThat(refusal.param()).isEqualTo("contextWindow")
                 );
         assertThat(launcher.started).isEmpty();
+    }
+
+    /** A main instance reads the model's file: one whose second shard isn't on the disk is refused, naming the shard. */
+    @Test
+    void aMainInstanceOfAModelWithAShardMissingIsRefused() {
+        final var secondShard = directory.resolve("models/qwen4-35b-a3b-00002-of-00002.gguf");
+        modelFileStore.lose(secondShard);
+
+        final var request = new InstanceRequest(MAIN, QWEN_35B, 65536, 1.0, List.of());
+        assertThatThrownBy(() -> service.start(FIRST, request))
+                .isInstanceOf(ModelFilesMissingException.class)
+                .hasMessage("Model qwen4-35b-a3b's file isn't on this worker: %s is missing"
+                        .formatted(secondShard));
+        assertThat(launcher.started).isEmpty();
+    }
+
+    /**
+     * A repeat of a start whose answer was lost returns the running instance unchanged, even if its file has gone since:
+     * llama.cpp has it open, and the refusal is only for a new instance.
+     */
+    @Test
+    void aRepeatedStartReturnsTheRunningInstanceThoughItsFileHasGone() {
+        final var request = new InstanceRequest(MAIN, QWEN_8B, 32768, 1.0, List.of());
+        service.start(FIRST, request);
+        modelFileStore.lose(directory.resolve("models/qwen3-8b.gguf"));
+
+        final var repeated = service.start(FIRST, request);
+
+        assertThat(repeated.created()).isFalse();
+        assertThat(launcher.started).hasSize(1);
+    }
+
+    /** A helper gets its share of the model over the link, so it starts without any of the model's files. */
+    @Test
+    void aHelperStartsWithoutTheModelsFiles() {
+        WorkerFixtures.modelFiles(directory).forEach(modelFileStore::lose);
+
+        service.start(FIRST, HELPER);
+
+        assertThat(launcher.started).hasSize(1);
     }
 
     /** llama.cpp's fit never shrinks a context it's given, so more than the model's configured maximum is refused. */

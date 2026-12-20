@@ -11,6 +11,7 @@ import com.strgmai.api.contract.ApiContract;
 import com.strgmai.util.AuthorizationHeaders;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -109,6 +110,48 @@ class WorkerApiIntegrationTest {
         assertThat(otherKey.status()).isEqualTo(401);
         assertThat(otherKey.json().path("error").path("type").asString())
                 .isEqualTo("authentication_error");
+    }
+
+    /** Every operation in worker.yaml needs the worker's key, so one added later can't be left open by mistake. */
+    @Test
+    void everyDocumentedOperationNeedsTheWorkersKey() {
+        assertThat(ApiContract.WORKER.operations()).isNotEmpty().allSatisfy(operation -> {
+            final var path = operation.pathTemplate()
+                    .replace("/instances/{instanceId}", instancePath(1));
+            final var withoutKey = send(
+                    port,
+                    operation.method().name(),
+                    path,
+                    Map.of("Content-Type", "application/json"),
+                    "{}"
+            );
+            assertThat(withoutKey.status()).as(operation.toString()).isEqualTo(401);
+        });
+    }
+
+    /**
+     * Only worker.yaml, and the schemas it refers to, need no key. A path dressed up as one under the documents' folder is
+     * refused by the key check itself, as is any other document: neither {@code ..}, a path parameter ({@code ;}) nor an
+     * encoded character carries a request past it.
+     */
+    @Test
+    void onlyTheWorkersOwnDocumentsNeedNoKey() {
+        final var sharedSchemas = send(port, "GET", "/openapi/common.yaml", Map.of(), null);
+        assertThat(sharedSchemas.status()).isEqualTo(200);
+        assertThat(List.of(
+                "/openapi/..;/models",
+                "/openapi/../models",
+                "/openapi/%2e%2e/models",
+                "/openapi/;/../models",
+                "/openapi/worker.yaml;/../../models",
+                "/openapi/dealer.yaml"
+        )).allSatisfy(path -> {
+            final var response = send(port, "GET", path, Map.of(), null);
+            assertThat(response.status()).as(path).isEqualTo(401);
+            assertThat(response.json().path("error").path("type").asString())
+                    .as(path)
+                    .isEqualTo("authentication_error");
+        });
     }
 
     @Test
@@ -267,6 +310,38 @@ class WorkerApiIntegrationTest {
                 .isEqualTo("Model qwen3-8b takes at most 32768 tokens of context, not 65536");
         assertThat(tooMuchContext.json().path("error").path("param").asString())
                 .isEqualTo("contextWindow");
+        final var noFile = call(
+                port,
+                "PUT",
+                path,
+                "{\"role\": \"main\", \"model\": \"qwen3.8-27b\", \"contextWindow\": 32768}"
+        );
+        assertThat(noFile.status()).isEqualTo(409);
+        assertThat(noFile.json().path("error").path("message").asString())
+                .startsWith("Model qwen3.8-27b's file isn't on this worker: ")
+                .endsWith("qwen3.8-27b.gguf is missing");
+        assertThat(noFile.json().path("error").path("param").asString()).isEqualTo("model");
+        assertThat(noFile.json().path("error").path("code").asString())
+                .isEqualTo("model_files_missing");
+    }
+
+    /** The models say whether their files are on the worker's disk: Qwen3.8-27B is in the configuration, its file isn't. */
+    @Test
+    void theModelsSayWhetherTheirFilesAreOnTheDisk() {
+        final var models = call(port, "GET", "/models", null);
+
+        assertThat(models.status()).isEqualTo(200);
+        assertThat(models.json().path("models").valueStream()
+                .map(model -> "%s %s".formatted(
+                        model.path("name").asString(),
+                        model.path("fileState").asString()
+                ))
+                .toList())
+                .containsExactly(
+                        "qwen3-8b present",
+                        "qwen3.8-27b missing",
+                        "qwen4-35b-a3b present"
+                );
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.WorkerFixtures;
 import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.config.WorkerProperties.WorkerModel;
+import com.strgmai.worker.model.ModelFile;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -86,6 +87,6 @@ class LlamaCppArgumentsTest {
             final List<String> mainArgs,
             final List<String> helperArgs
     ) {
-        return new WorkerModel(MODEL_FILE, 32768, mainArgs, helperArgs);
+        return new WorkerModel(new ModelFile(MODEL_FILE), 32768, mainArgs, helperArgs);
     }
 }

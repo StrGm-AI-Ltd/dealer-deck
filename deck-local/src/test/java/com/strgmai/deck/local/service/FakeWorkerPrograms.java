@@ -14,9 +14,11 @@ import static java.util.Objects.requireNonNull;
 import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
+import com.strgmai.deck.local.exception.ModelFilesMissingException;
 import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.exception.WorkerUnreachableException;
+import com.strgmai.deck.local.model.WorkerModelFiles;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.InferenceServerAddress;
@@ -99,6 +101,8 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Map<WorkerId, Map<ModelInstanceId, FakeServer>> serversByWorker = new ConcurrentHashMap<>();
     private final Set<WorkerId> unreachable = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingStarts = ConcurrentHashMap.newKeySet();
+    /** The workers whose disks lack the files of every model, which refuse every main start. */
+    private final Set<WorkerId> missingModelFiles = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> failingNextLoad = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> unreachableAtNextStart = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingKeyAtStarts = ConcurrentHashMap.newKeySet();
@@ -199,6 +203,13 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             refusedStarts.incrementAndGet();
             throw new WorkerKeyRefusedException(worker.name(), SIMULATED_FAULT);
         }
+        if (startRequest.role() == MAIN && missingModelFiles.contains(worker.id())) {
+            throw new ModelFilesMissingException(
+                    worker.name(),
+                    "the files of " + startRequest.model() + " aren't on it (simulated)",
+                    SIMULATED_FAULT
+            );
+        }
         if (refusingStarts.contains(worker.id())) {
             refusedStarts.incrementAndGet();
             throw new InferenceServerStartRefusedException(
@@ -250,6 +261,12 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     public FreeMemoryBytes freeMemory(final Worker worker) {
         awaitStatusRelease();
         return currentFreeMemory(worker);
+    }
+
+    /** Every worker reports no models: nothing places by them before #460's third part. */
+    @Override
+    public WorkerModelFiles modelFiles(final Worker worker) {
+        return new WorkerModelFiles(Map.of());
     }
 
     /** Waits, outside the fake's lock, until a test that held the workers' status replies releases them. */
@@ -480,6 +497,16 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     void allowStarts(final WorkerId workerId) {
         refusingStarts.remove(workerId);
+    }
+
+    /** {@code worker}'s disk lacks the files of every model, so it refuses each main start; a helper needs none (D421). */
+    void loseModelFiles(final WorkerId workerId) {
+        missingModelFiles.add(workerId);
+    }
+
+    /** The files are back on {@code worker}'s disk. */
+    void restoreModelFiles(final WorkerId workerId) {
+        missingModelFiles.remove(workerId);
     }
 
     /** How many starts the workers have refused, as invalid or for DECK's key. */

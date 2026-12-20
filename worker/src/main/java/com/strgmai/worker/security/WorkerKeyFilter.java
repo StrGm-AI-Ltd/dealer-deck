@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.security.MessageDigest;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -24,12 +25,18 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * Every worker endpoint requires the worker's own key, which only its DECK server has, except the API document. The
- * key is read from its file once, at startup, and compared in constant time.
+ * key is read from its file once, at startup, and compared in constant time. The exemption matches the raw path whole,
+ * so a {@code ..}, a {@code ;} or an encoded character can't make another request look like the document.
  */
 @Component
 public class WorkerKeyFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(WorkerKeyFilter.class);
     private static final String BEARER = "Bearer";
+    /** What anyone may read without the key: worker.yaml, and the shared schemas it refers to. */
+    private static final Set<String> DOCUMENTS = Set.of(
+            "/openapi/worker.yaml",
+            "/openapi/common.yaml"
+    );
 
     private final byte[] workerKey;
     private final String unauthorizedBody;
@@ -59,8 +66,10 @@ public class WorkerKeyFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(final HttpServletRequest request) {
-        final var path = request.getRequestURI();
-        return path.startsWith("/openapi/") || path.equals("/error");
+        // an error dispatch is already skipped by OncePerRequestFilter, so /error needs no exemption of its own
+        final var method = request.getMethod();
+        final var reads = "GET".equals(method) || "HEAD".equals(method);
+        return reads && DOCUMENTS.contains(request.getRequestURI());
     }
 
     @Override

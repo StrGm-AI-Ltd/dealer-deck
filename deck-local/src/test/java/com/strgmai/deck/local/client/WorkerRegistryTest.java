@@ -17,13 +17,16 @@ import static com.strgmai.worker.api.model.InstanceState.STARTING;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
+import com.strgmai.deck.local.exception.ModelFilesMissingException;
 import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.exception.WorkerUnreachableException;
+import com.strgmai.deck.local.model.WorkerModelFiles;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
@@ -32,6 +35,7 @@ import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceState;
+import com.strgmai.worker.api.model.ModelFileState;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -39,6 +43,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -294,6 +299,36 @@ class WorkerRegistryTest {
                 .isEqualTo("Model qwen3-8b takes at most 16384 tokens of context, not 32768");
     }
 
+    /**
+     * A main start the worker rejects because the model's files aren't on its disk isn't a refusal (#460): a copy of the
+     * files lifts it, so it's an exception of its own, with the worker's reason.
+     */
+    @Test
+    void aMainStartWithoutTheModelsFilesIsntARefusal() {
+        WORKER.stubFor(put(INSTANCE_PATH).willReturn(aResponse().withStatus(409)
+                .withHeader("Content-Type", "application/json")
+                .withBody("""
+                        {"error": {"message": "Model qwen4-35b-a3b's file isn't on this worker: /models/qwen4.gguf is missing",
+                         "type": "invalid_request_error", "code": "model_files_missing", "param": "model"}}""")));
+
+        assertThatThrownBy(() -> registry.startInferenceServerInstance(
+                worker,
+                INSTANCE_ID,
+                new InferenceServerStartRequest(
+                        MAIN,
+                        new WorkerModelName("qwen4-35b-a3b"),
+                        32768,
+                        Share.WHOLE,
+                        List.of()
+                )
+        ))
+                .isExactlyInstanceOf(ModelFilesMissingException.class)
+                .extracting(exception -> ((ModelFilesMissingException) exception).reason())
+                .isEqualTo(
+                        "Model qwen4-35b-a3b's file isn't on this worker: /models/qwen4.gguf is missing"
+                );
+    }
+
     /** A worker's free memory is the GPU memory its status reports no instance using (D408). */
     @Test
     void aWorkersFreeMemoryIsWhatItsStatusReports() {
@@ -305,38 +340,61 @@ class WorkerRegistryTest {
         assertThat(registry.freeMemory(worker)).isEqualTo(new FreeMemoryBytes(15728640000L));
     }
 
+    /** A worker's models are what its program reports: the configured ones, and those whose files it has (#460). */
+    @Test
+    void aWorkersModelsAreWhatItsProgramReports() {
+        WORKER.stubFor(get("/models").willReturn(okJson("""
+                {"models": [{"name": "qwen4-35b-a3b", "fileState": "present"}]}""")));
+
+        assertThat(registry.modelFiles(worker))
+                .isEqualTo(new WorkerModelFiles(Map.of(
+                        new WorkerModelName("qwen4-35b-a3b"),
+                        ModelFileState.PRESENT
+                )));
+    }
+
+    @Test
+    void aWorkerWithoutAListOfModelsIsUnavailable() {
+        WORKER.stubFor(get("/models").willReturn(unknownPath("/models")));
+
+        assertThatThrownBy(() -> registry.modelFiles(worker))
+                .isInstanceOf(WorkerUnavailableException.class)
+                .hasMessage("Worker board-1 is unavailable: its program answered 404 Not Found: Unknown path: /models");
+    }
+
     @Test
     void aWorkerWithoutAStatusIsUnavailable() {
-        WORKER.stubFor(
-                get("/status")
-                        .willReturn(
-                                aResponse()
-                                        .withStatus(404)
-                                        .withHeader("Content-Type", "application/json")
-                                        .withBody(UNKNOWN)
-                        )
-        );
+        WORKER.stubFor(get("/status").willReturn(unknownPath("/status")));
 
         assertThatThrownBy(() -> registry.freeMemory(worker))
                 .isInstanceOf(WorkerUnavailableException.class)
-                .hasMessage("Worker board-1 is unavailable: its program has no status");
+                .hasMessage("Worker board-1 is unavailable: its program answered 404 Not Found: Unknown path: /status");
     }
 
     @Test
     void aWorkerWithoutAListIsUnavailable() {
-        WORKER.stubFor(
-                get("/instances")
-                        .willReturn(
-                                aResponse()
-                                        .withStatus(404)
-                                        .withHeader("Content-Type", "application/json")
-                                        .withBody(UNKNOWN)
-                        )
-        );
+        WORKER.stubFor(get("/instances").willReturn(unknownPath("/instances")));
 
         assertThatThrownBy(() -> registry.inferenceServerInstances(worker))
                 .isInstanceOf(WorkerUnavailableException.class)
-                .hasMessage("Worker board-1 is unavailable: its program has no list of inference servers");
+                .hasMessage("Worker board-1 is unavailable: its program answered 404 Not Found: Unknown path: /instances");
+    }
+
+    /**
+     * A start answered with a 404, which worker.yaml never gives a start, leaves the worker unavailable: another program
+     * answers at its address. Its answer, not worker.yaml's error body, is the reason as it came.
+     */
+    @Test
+    void aStartAnsweredWithNotFoundLeavesTheWorkerUnavailable() {
+        WORKER.stubFor(put(INSTANCE_PATH).willReturn(aResponse().withStatus(404).withBody("Not Found")));
+
+        assertThatThrownBy(() -> registry.startInferenceServerInstance(
+                worker,
+                INSTANCE_ID,
+                new InferenceServerStartRequest(MAIN, new WorkerModelName("qwen3-8b"), 32768, Share.WHOLE, List.of())
+        ))
+                .isExactlyInstanceOf(WorkerUnavailableException.class)
+                .hasMessage("Worker board-1 is unavailable: its program answered 404 Not Found: Not Found");
     }
 
     @Test
@@ -351,5 +409,15 @@ class WorkerRegistryTest {
                 .isInstanceOf(WorkerUnavailableException.class)
                 .hasMessageContaining("is empty")
                 .hasNoCause();
+    }
+
+    /** A worker program's answer at a path it has no endpoint for, in worker.yaml's error body. */
+    private static ResponseDefinitionBuilder unknownPath(final String path) {
+        return aResponse()
+                .withStatus(404)
+                .withHeader("Content-Type", "application/json")
+                .withBody("""
+                        {"error": {"message": "Unknown path: %s", "type": "not_found", "code": null, "param": null}}"""
+                        .formatted(path));
     }
 }

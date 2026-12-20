@@ -648,6 +648,53 @@ class LocalServerTest {
         awaitNoLiveInstances();
     }
 
+    /**
+     * A worker without a model's files fails that start's lease, but isn't kept out of the profile (D422): once the files
+     * are back, the next lease starts on the same worker.
+     */
+    @Test
+    void aWorkerWithoutAModelsFilesFailsThatStartButKeepsTheProfile(final CapturedOutput output) {
+        disable(BOARD_2);
+        workers.loseModelFiles(BOARD_1);
+        final var failed = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitState(failed.id(), EVICTED);
+        awaitNoLiveInstances();
+        assertThat(offered(SMALL).id()).isEqualTo(SMALL);
+        workers.restoreModelFiles(BOARD_1);
+
+        final var next = server.acquireLease(SMALL, SESSION_B).lease();
+
+        awaitReady(next.id());
+        assertThat(boardsRunning(SMALL)).containsExactly(BOARD_1);
+        assertThat(output.getOut())
+                .contains("Worker board-1 doesn't hold the files of qwen3-8b, "
+                        + "so an instance of boards/qwen3-8b couldn't start there")
+                .doesNotContain("refused to start");
+    }
+
+    /**
+     * A split whose MAIN worker lacks the model's files fails that lease, but refuses no worker: the HELPER's worker never
+     * needed the files, the profile stays offered, and once the files are back the same split starts over both boards.
+     */
+    @Test
+    void aSplitWhoseMainWorkerLacksTheFilesRefusesNoWorker() {
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        workers.loseModelFiles(BOARD_1);
+        final var failed = server.acquireLease(HUGE, SESSION_A).lease();
+        awaitState(failed.id(), EVICTED);
+        awaitNoLiveInstances();
+        assertThat(offered(HUGE).id()).isEqualTo(HUGE);
+        workers.restoreModelFiles(BOARD_1);
+
+        final var next = server.acquireLease(HUGE, SESSION_B).lease();
+
+        awaitReady(next.id());
+        assertThat(modelInstanceRepository.liveModelInstances()).singleElement()
+                .satisfies(instance -> assertThat(instance.parts())
+                        .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                        .containsExactly(tuple(BOARD_1, MAIN), tuple(BOARD_2, HELPER)));
+    }
+
     @Test
     void anInstanceThatDoesntLoadInTimeFailsItsLease() {
         workers.pollsToLoad = Integer.MAX_VALUE;

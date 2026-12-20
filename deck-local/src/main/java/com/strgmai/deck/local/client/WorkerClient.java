@@ -1,6 +1,8 @@
 package com.strgmai.deck.local.client;
 
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
+import static com.strgmai.worker.api.model.ModelFileState.MISSING;
+import static java.util.stream.Collectors.toMap;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.CONFLICT;
@@ -9,31 +11,41 @@ import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 import com.strgmai.deck.local.client.config.WorkerEndpoint;
 import com.strgmai.deck.local.client.config.WorkerTimeouts;
-import com.strgmai.deck.local.client.exception.UnknownInferenceServerException;
+import com.strgmai.deck.local.client.exception.ModelFilesMissingResponseException;
 import com.strgmai.deck.local.client.exception.WorkerConnectionException;
 import com.strgmai.deck.local.client.exception.WorkerContractException;
 import com.strgmai.deck.local.client.exception.WorkerKeyRejectedException;
 import com.strgmai.deck.local.client.exception.WorkerRequestRejectedException;
 import com.strgmai.deck.local.client.exception.InferenceServerConflictException;
+import com.strgmai.deck.local.client.exception.WorkerResourceNotFoundException;
 import com.strgmai.deck.local.client.exception.WorkerResponseException;
 import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
+import com.strgmai.deck.local.model.WorkerModelFiles;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.ModelInstanceId;
+import com.strgmai.types.WorkerModelName;
 import com.strgmai.types.Share;
 import com.strgmai.util.AuthorizationHeaders;
 import com.strgmai.util.JsonFields;
 import com.strgmai.worker.api.client.InstancesApi;
+import com.strgmai.worker.api.client.ModelsApi;
 import com.strgmai.worker.api.client.StatusApi;
+import com.strgmai.worker.api.model.ConfiguredModel;
+import com.strgmai.worker.api.model.ConfiguredModels;
 import com.strgmai.worker.api.model.Instance;
 import com.strgmai.worker.api.model.InstanceHelper;
 import com.strgmai.worker.api.model.InstanceStart;
+import com.strgmai.worker.api.model.ModelFileState;
+import com.strgmai.worker.api.model.WorkerErrorCode;
 import com.strgmai.worker.api.model.WorkerStatus;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
@@ -46,14 +58,19 @@ import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.support.RestClientAdapter;
 import org.springframework.web.service.invoker.HttpServiceProxyFactory;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ValueDeserializer;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
 
 /**
  * DECK's client of one worker's program (worker.yaml), which starts, lists and stops inference servers on its board,
  * with the worker's own key. Each worker gets its own, with its own HTTP client. Its failures are its own exceptions:
  * {@link WorkerConnectionException}, {@link WorkerContractException} for an answer outside worker.yaml, and
- * {@link WorkerResponseException} with its subclasses for an unknown inference server and a conflicting start.
+ * {@link WorkerResponseException} with its subclasses, such as {@link WorkerResourceNotFoundException} for a {@code 404},
+ * whose meaning its caller decides.
  */
 public final class WorkerClient {
     private static final Logger log = LoggerFactory.getLogger(WorkerClient.class);
@@ -64,11 +81,16 @@ public final class WorkerClient {
     private static final JsonMapper JSON_MAPPER = JsonMapper.builder()
             .changeDefaultPropertyInclusion(inclusion -> inclusion.withValueInclusion(NON_NULL))
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .addModule(new SimpleModule().addDeserializer(
+                    ModelFileState.class,
+                    new ModelFileStateReader()
+            ))
             .build();
 
     private final WorkerEndpoint endpoint;
     private final InstancesApi instancesApi;
     private final StatusApi statusApi;
+    private final ModelsApi modelsApi;
 
     public WorkerClient(final WorkerEndpoint endpoint, final WorkerTimeouts timeouts) {
         this.endpoint = endpoint;
@@ -87,6 +109,7 @@ public final class WorkerClient {
                 .build();
         this.instancesApi = apis.createClient(InstancesApi.class);
         this.statusApi = apis.createClient(StatusApi.class);
+        this.modelsApi = apis.createClient(ModelsApi.class);
     }
 
     /** What the worker has for models: its GPU memory and how much is free, its link to the other boards, and its storage. */
@@ -95,29 +118,97 @@ public final class WorkerClient {
     }
 
     private static WorkerResources workerResources(final WorkerStatus workerStatus) {
-        final var gpu = workerStatus.getGpu();
+        // a required field left out, or a value below none, is outside worker.yaml: IllegalArgumentException, which
+        // call() reports as a broken contract
+        final var gpu = requireField(workerStatus.getGpu(), "gpu");
+        final var link = requireField(workerStatus.getLink(), "link");
+        final var storage = requireField(workerStatus.getStorage(), "storage");
         return new WorkerResources(
-                gpu.getMemoryBytes(),
-                // a value below none is outside worker.yaml: the microtype throws, and call() reports a broken contract
-                new FreeMemoryBytes(gpu.getFreeMemoryBytes()),
-                gpu.getMemoryBandwidthBytesPerSecond(),
-                gpu.getFp16Teraflops(),
-                workerStatus.getLink().getAddress(),
-                workerStatus.getLink().getBytesPerSecond(),
-                workerStatus.getStorage().getReadBytesPerSecond()
+                requireField(gpu.getMemoryBytes(), "gpu.memoryBytes"),
+                new FreeMemoryBytes(requireField(gpu.getFreeMemoryBytes(), "gpu.freeMemoryBytes")),
+                requireField(
+                        gpu.getMemoryBandwidthBytesPerSecond(),
+                        "gpu.memoryBandwidthBytesPerSecond"
+                ),
+                requireField(gpu.getFp16Teraflops(), "gpu.fp16Teraflops"),
+                requireField(link.getAddress(), "link.address"),
+                requireField(link.getBytesPerSecond(), "link.bytesPerSecond"),
+                requireField(storage.getReadBytesPerSecond(), "storage.readBytesPerSecond")
         );
+    }
+
+    /** The models in the worker's configuration, and those whose files are present on its disk now. */
+    public WorkerModelFiles workerModelFiles() {
+        return call(modelsApi::listModels, WorkerClient::workerModelFiles);
+    }
+
+    private static WorkerModelFiles workerModelFiles(final ConfiguredModels configuredModels) {
+        // a required field left out is outside worker.yaml: IllegalArgumentException, which call() reports as a broken contract
+        return new WorkerModelFiles(requireField(configuredModels.getModels(), "models").stream()
+                .collect(toMap(
+                        WorkerClient::modelNameOf,
+                        WorkerClient::fileStateOf,
+                        WorkerClient::aModelNamedTwice
+                )));
+    }
+
+    private static WorkerModelName modelNameOf(final ConfiguredModel configuredModel) {
+        return requireField(configuredModel.getName(), "name for a model");
+    }
+
+    private static ModelFileState fileStateOf(final ConfiguredModel configuredModel) {
+        return requireField(configuredModel.getFileState(), "fileState for a model");
+    }
+
+    /** Throws: a worker's answer that names a model twice is outside worker.yaml. */
+    private static ModelFileState aModelNamedTwice(
+            final ModelFileState firstState,
+            final ModelFileState secondState
+    ) {
+        throw new IllegalArgumentException("The worker's answer names a model twice");
+    }
+
+    /** {@code value}, which worker.yaml requires; throws, naming {@code field}, if the worker left it out. */
+    private static <T> T requireField(final @Nullable T value, final String field) {
+        if (value == null) {
+            throw new IllegalArgumentException(
+                    "The worker's answer has no %s, which worker.yaml requires".formatted(field)
+            );
+        }
+        return value;
+    }
+
+    /**
+     * Reads a model's file state, and one this DECK doesn't know as missing (worker.yaml's {@code ModelFileState}): a
+     * newer worker may add states, such as a copy under way (#465), which mustn't make the whole report unreadable.
+     */
+    private static final class ModelFileStateReader extends ValueDeserializer<ModelFileState> {
+        @Override
+        public ModelFileState deserialize(
+                final JsonParser parser,
+                final DeserializationContext context
+        ) {
+            final var fileState = parser.getValueAsString();
+            return Arrays.stream(ModelFileState.values())
+                    .filter(knownState -> knownState.getValue().equals(fileState))
+                    .findFirst()
+                    .orElse(MISSING);
+        }
     }
 
     /** Every inference server the worker runs, starting or stopping, each with the id of the model instance it's a part of. */
     public List<InferenceServer> inferenceServerInstances() {
-        return call(instancesApi::listInstances, instances -> instances.getInstances().stream()
-                .map(WorkerClient::inferenceServer)
-                .toList());
+        return call(
+                instancesApi::listInstances,
+                instances -> requireField(instances.getInstances(), "instances").stream()
+                        .map(WorkerClient::inferenceServer)
+                        .toList()
+        );
     }
 
     /**
      * The inference server the worker runs for model instance {@code instanceId}. Throws
-     * {@link UnknownInferenceServerException} if it runs none.
+     * {@link WorkerResourceNotFoundException} if it runs none.
      */
     public InferenceServer inferenceServerInstance(final ModelInstanceId instanceId) {
         return call(() -> instancesApi.getInstance(instanceId), WorkerClient::inferenceServer);
@@ -151,8 +242,8 @@ public final class WorkerClient {
 
     /**
      * Stops the inference server for model instance {@code instanceId}, whatever its state, without waiting: it's
-     * stopping until its memory is free, then it's gone. Throws {@link UnknownInferenceServerException} if the worker runs
-     * none. After a
+     * stopping until its memory is free, then it's gone. Throws {@link WorkerResourceNotFoundException} if the worker
+     * runs none. After a
      * {@link WorkerConnectionException}, whether it's stopping is unknown: repeat the stop, which changes nothing the
      * second time.
      */
@@ -178,14 +269,17 @@ public final class WorkerClient {
 
     private static InferenceServer inferenceServer(final Instance instance) {
         return new InferenceServer(
-                instance.getId(),
-                instance.getRole(),
-                instance.getModel(),
-                new Share(instance.getShare()),
-                instance.getState(),
+                requireField(instance.getId(), "id for an instance"),
+                requireField(instance.getRole(), "role for an instance"),
+                requireField(instance.getModel(), "model for an instance"),
+                new Share(requireField(instance.getShare(), "share for an instance")),
+                requireField(instance.getState(), "state for an instance"),
                 instance.getAddress(),
                 instance.getFailure(),
-                Instant.ofEpochMilli(instance.getCreatedAtMs())
+                Instant.ofEpochMilli(requireField(
+                        instance.getCreatedAtMs(),
+                        "createdAtMs for an instance"
+                ))
         );
     }
 
@@ -216,10 +310,12 @@ public final class WorkerClient {
 
     private static WorkerResponseException responseException(final int status, final String body) {
         if (status == NOT_FOUND.value()) {
-            return new UnknownInferenceServerException(status, body);
+            return new WorkerResourceNotFoundException(status, body, errorMessage(body));
         }
         if (status == CONFLICT.value()) {
-            return new InferenceServerConflictException(status, body);
+            return WorkerErrorCode.MODEL_FILES_MISSING.getValue().equals(errorCode(body))
+                    ? new ModelFilesMissingResponseException(status, body, errorMessage(body))
+                    : new InferenceServerConflictException(status, body);
         }
         if (status == BAD_REQUEST.value()) {
             return new WorkerRequestRejectedException(status, body, errorMessage(body));
@@ -228,6 +324,15 @@ public final class WorkerClient {
             return new WorkerKeyRejectedException(status, body);
         }
         return new WorkerResponseException(status, body);
+    }
+
+    /** The code of worker.yaml's error body; blank if it has none, or isn't one. */
+    private static String errorCode(final String body) {
+        try {
+            return JsonFields.text(JSON_MAPPER.readTree(body).path("error").path("code"));
+        } catch (JacksonException exception) {
+            return "";
+        }
     }
 
     /** The message of worker.yaml's error body; the body as it came, if it isn't one. */

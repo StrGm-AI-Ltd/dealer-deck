@@ -6,8 +6,10 @@ import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
+import com.strgmai.worker.api.model.WorkerErrorCode;
 import com.strgmai.worker.exception.InstanceConflictException;
 import com.strgmai.worker.exception.InvalidInstanceStartException;
+import com.strgmai.worker.exception.ModelFilesMissingException;
 import com.strgmai.worker.exception.UnknownInstanceException;
 import com.strgmai.worker.mapper.WorkerApiMapper;
 import org.jspecify.annotations.Nullable;
@@ -44,9 +46,36 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             final String message,
             final @Nullable String param
     ) {
+        return errorResponse(status, type, message, param, null);
+    }
+
+    private static ResponseEntity<Object> errorResponse(
+            final HttpStatusCode status,
+            final String type,
+            final String message,
+            final @Nullable String param,
+            final @Nullable String code
+    ) {
         return ResponseEntity.status(status)
                 .contentType(APPLICATION_JSON)
-                .body(WorkerApiMapper.errorResponse(message, type, param));
+                .body(WorkerApiMapper.errorResponse(message, type, param, code));
+    }
+
+    /**
+     * A main instance whose model files aren't on the disk: a 409 with a code of its own, since it's the worker's state
+     * that conflicts, and a copy of the files lifts it. A DECK that doesn't know the code fails the start without
+     * refusing the worker, as it does for any 409.
+     */
+    @ExceptionHandler(ModelFilesMissingException.class)
+    public ResponseEntity<Object> handle(final ModelFilesMissingException exception) {
+        log.warn("Refused a start request: {}", exception.getMessage());
+        return errorResponse(
+                CONFLICT,
+                INVALID_REQUEST,
+                String.valueOf(exception.getMessage()),
+                "model",
+                WorkerErrorCode.MODEL_FILES_MISSING.getValue()
+        );
     }
 
     @ExceptionHandler(InvalidInstanceStartException.class)

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: DECK worker API
-  version: 0.2.2
+  version: 0.3.0
   description: >-
     The program on each worker, such as a BC-250 board, that runs models when its DECK server asks. Only that server
     calls it, with the worker's own key.
@@ -25,6 +25,8 @@ security:
 tags:
   - name: Status
     description: What this worker has to offer
+  - name: Models
+    description: The models this worker can run, and whether it holds their files
   - name: Instances
     description: The models running on this worker
 paths:
@@ -46,6 +48,29 @@ paths:
               examples:
                 board:
                   $ref: '#/components/examples/BoardStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /models:
+    get:
+      tags: [Models]
+      operationId: listModels
+      summary: The models in this worker's configuration, and whether their files are on its disk
+      description: >-
+        Each model the worker's configuration has, by name, and the state of its files on the worker's disk: the GGUF
+        file, or each shard of one split into shards. A main instance reads the model's file, so it starts only where
+        the files are present. Read when DECK asks, so a file copied or deleted since shows at once.
+      responses:
+        '200':
+          description: The models
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfiguredModels'
+              examples:
+                board:
+                  $ref: '#/components/examples/BoardModels'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -150,9 +175,10 @@ paths:
                   $ref: '#/components/examples/StartingMain'
         '400':
           description: >-
-            The id isn't a UUID, or the body isn't valid JSON, lacks a field its role needs, has a value of the wrong
-            type, names a model this worker isn't configured to run, or asks a main instance for more context than the
-            model's maximum in the worker's configuration; `param` names the field
+            The id isn't a UUID, or the body isn't valid JSON, lacks a field its role needs, or has a value of the wrong
+            type; or a main instance names a model this worker isn't configured to run, or asks for more context than
+            the model's maximum in the worker's configuration. `param` names the field. The same request would be
+            refused again
           content:
             application/json:
               schema:
@@ -167,7 +193,10 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
-          description: An instance with this id exists, but was started differently
+          description: >-
+            An instance with this id exists, but was started differently; or a main instance's model files aren't on
+            this worker's disk, with `code` `model_files_missing`, and `param` `model`. The worker's state, not the
+            request, is what conflicts: a copy of the files lifts the second, so DECK doesn't treat it as a refusal
           content:
             application/json:
               schema:
@@ -175,6 +204,8 @@ paths:
               examples:
                 startedDifferently:
                   $ref: '#/components/examples/StartedDifferently'
+                fileMissing:
+                  $ref: '#/components/examples/ModelFileMissing'
         '500':
           $ref: '#/components/responses/InternalError'
     delete:
@@ -337,6 +368,16 @@ components:
       summary: More context than the model's maximum in the worker's configuration
       value:
         error: {message: 'Model qwen3-8b takes at most 32768 tokens of context, not 65536', type: invalid_request_error, code: null, param: contextWindow}
+    ModelFileMissing:
+      summary: A main instance of a model whose file isn't on this worker's disk
+      value:
+        error: {message: "Model qwen4-35b-a3b's file isn't on this worker: /models/qwen4-35b-a3b-00002-of-00002.gguf is missing", type: invalid_request_error, code: model_files_missing, param: model}
+    BoardModels:
+      summary: A board that holds one configured model's files, but not all of another's
+      value:
+        models:
+          - {name: qwen3.6-35b-a3b, fileState: present}
+          - {name: qwen4-35b-a3b, fileState: missing}
     MissingContextWindow:
       summary: A main instance without a context window
       value:
@@ -467,6 +508,40 @@ components:
           maximum: 1
           description: The helper's planned share of the model
           example: 0.45
+    ConfiguredModels:
+      type: object
+      description: The models in this worker's configuration, by name
+      required: [models]
+      properties:
+        models:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfiguredModel'
+    ConfiguredModel:
+      type: object
+      description: A model in this worker's configuration
+      required: [name, fileState]
+      properties:
+        name:
+          $ref: '#/components/schemas/WorkerModelName'
+        fileState:
+          $ref: '#/components/schemas/ModelFileState'
+    WorkerErrorCode:
+      type: string
+      enum: [model_files_missing]
+      description: >-
+        The `code` of a worker's error that a client acts on, in the shared error body. `model_files_missing`: a main
+        instance's model files aren't on this worker's disk (409); a copy of the files lifts it.
+      example: model_files_missing
+    ModelFileState:
+      type: string
+      enum: [present, missing]
+      description: >-
+        Whether a model's files are on this worker's disk, the GGUF file or every shard of one split into shards.
+        `present`: all of them are, so a main instance of it can start here. `missing`: at least one isn't, so no main
+        instance of it can start here until its files are on the disk. A later version may add states, such as a copy
+        under way (dealer#465): a reader treats a state it doesn't know as `missing`.
+      example: present
     WorkerStatus:
       type: object
       description: What this worker has to offer
