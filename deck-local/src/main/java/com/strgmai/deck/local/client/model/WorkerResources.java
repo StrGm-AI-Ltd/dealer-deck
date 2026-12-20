@@ -1,7 +1,9 @@
 package com.strgmai.deck.local.client.model;
 
+import com.strgmai.deck.model.Engine;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.IpAddress;
+import java.util.Set;
 
 /**
  * What a worker has for models, as its program reports it.
@@ -11,6 +13,8 @@ import com.strgmai.types.IpAddress;
  * @param linkAddress its address on the link between the boards, where its helpers listen
  * @param linkBytesPerSecond the link's speed, measured beforehand
  * @param storageReadBytesPerSecond how fast its models' drive reads, measured beforehand
+ * @param engines the engines it runs, which DECK uses only where the deployment authorizes them too (D421); one this DECK
+ *        doesn't know is left out
  */
 public record WorkerResources(
         long memoryBytes,
@@ -19,5 +23,10 @@ public record WorkerResources(
         double fp16Teraflops,
         IpAddress linkAddress,
         long linkBytesPerSecond,
-        long storageReadBytesPerSecond
-) {}
+        long storageReadBytesPerSecond,
+        Set<Engine> engines
+) {
+    public WorkerResources {
+        engines = Set.copyOf(engines);
+    }
+}

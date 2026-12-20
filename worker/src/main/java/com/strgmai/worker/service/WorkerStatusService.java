@@ -5,11 +5,13 @@ import static java.lang.Math.max;
 import static java.lang.Math.min;
 
 import com.strgmai.worker.config.WorkerProperties;
+import com.strgmai.worker.model.Engine;
 import com.strgmai.worker.model.WorkerResources;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -52,7 +54,9 @@ public class WorkerStatusService {
                 gpu.fp16Teraflops(),
                 properties.link().address(),
                 properties.link().bytesPerSecond(),
-                properties.storageReadBytesPerSecond()
+                properties.storageReadBytesPerSecond(),
+                // llama.cpp, the engine every worker's configuration has; each model's engine comes with #204 (v0.7)
+                List.of(Engine.LLAMA_CPP)
         );
     }
 

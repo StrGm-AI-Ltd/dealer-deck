@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.strgmai.types.IpAddress;
 import com.strgmai.worker.WorkerFixtures;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
+import com.strgmai.worker.model.Engine;
 import com.strgmai.worker.model.WorkerResources;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -60,7 +61,8 @@ class WorkerStatusServiceTest {
                                 14.0,
                                 new IpAddress("10.0.0.1"),
                                 662_500_000L,
-                                1_500_000_000L
+                                1_500_000_000L,
+                                List.of(Engine.LLAMA_CPP)
                         )
                 );
     }

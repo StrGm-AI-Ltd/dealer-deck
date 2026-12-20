@@ -19,6 +19,7 @@ import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.exception.WorkerUnreachableException;
 import com.strgmai.deck.local.model.WorkerModelFiles;
+import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.InferenceServerAddress;
@@ -261,6 +262,12 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     public FreeMemoryBytes freeMemory(final Worker worker) {
         awaitStatusRelease();
         return currentFreeMemory(worker);
+    }
+
+    /** Every worker runs llama.cpp: nothing places by its report of its engines before #460's third part. */
+    @Override
+    public Set<Engine> engines(final Worker worker) {
+        return Set.of(Engine.LLAMA_CPP);
     }
 
     /** Every worker reports no models: nothing places by them before #460's third part. */

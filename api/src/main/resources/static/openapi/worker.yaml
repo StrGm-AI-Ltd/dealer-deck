@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: DECK worker API
-  version: 0.3.0
+  version: 0.4.0
   description: >-
     The program on each worker, such as a BC-250 board, that runs models when its DECK server asks. Only that server
     calls it, with the worker's own key.
@@ -357,6 +357,7 @@ components:
         gpu: {memoryBytes: 16294871040, freeMemoryBytes: 15728640000, memoryBandwidthBytesPerSecond: 448000000000, fp16Teraflops: 14.0}
         link: {address: 192.0.2.11, bytesPerSecond: 662500000}
         storage: {readBytesPerSecond: 1500000000}
+        engines: [llama_cpp]
     NoInstances:
       summary: Nothing runs
       value: {instances: []}
@@ -545,7 +546,7 @@ components:
     WorkerStatus:
       type: object
       description: What this worker has to offer
-      required: [gpu, link, storage]
+      required: [gpu, link, storage, engines]
       properties:
         gpu:
           $ref: '#/components/schemas/GpuStatus'
@@ -553,6 +554,20 @@ components:
           $ref: '#/components/schemas/NetworkLink'
         storage:
           $ref: '#/components/schemas/StorageStatus'
+        engines:
+          type: array
+          description: >-
+            The engines this worker runs. DECK uses an engine on a worker only where its deployment authorizes it too
+            (D421). A reader ignores an engine it doesn't know.
+          items:
+            $ref: '#/components/schemas/Engine'
+    Engine:
+      type: string
+      enum: [llama_cpp]
+      description: >-
+        An inference engine. `llama_cpp`: llama.cpp, with `llama-server` for a main instance and `rpc-server` for a
+        helper.
+      example: llama_cpp
     GpuStatus:
       type: object
       required: [memoryBytes, freeMemoryBytes, memoryBandwidthBytesPerSecond, fp16Teraflops]

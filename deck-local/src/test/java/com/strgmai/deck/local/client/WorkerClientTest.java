@@ -36,6 +36,7 @@ import com.strgmai.deck.local.model.HelperServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
 import com.strgmai.deck.local.model.WorkerModelFiles;
+import com.strgmai.deck.model.Engine;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
@@ -126,7 +127,8 @@ class WorkerClientTest {
     void theResourcesAreReadWithTheWorkersKey() {
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
-                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}""")));
+                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
+                 "engines": ["llama_cpp"]}""")));
 
         assertThat(workerClient.workerResources())
                 .isEqualTo(
@@ -137,13 +139,40 @@ class WorkerClientTest {
                                 14.0,
                                 new IpAddress("192.0.2.11"),
                                 662500000L,
-                                1500000000L
+                                1500000000L,
+                                Set.of(Engine.LLAMA_CPP)
                         )
                 );
         WORKER.verify(
                 getRequestedFor(urlEqualTo("/status"))
                         .withHeader("Authorization", equalTo("Bearer " + WORKER_KEY))
         );
+    }
+
+    /** An engine this DECK doesn't know, such as a later worker's, is left out, not a broken answer (D421). */
+    @Test
+    void anEngineThisDeckDoesntKnowIsLeftOut() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get("/status").willReturn(okJson("""
+                {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
+                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
+                 "engines": ["quarkstar", "llama_cpp"]}""")));
+
+        assertThat(workerClient.workerResources().engines()).containsExactly(Engine.LLAMA_CPP);
+    }
+
+    /** A status without its engines is an answer outside worker.yaml: DECK can't tell an old worker from one with none. */
+    @Test
+    void aStatusWithoutItsEnginesBreaksTheContract() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get("/status").willReturn(okJson("""
+                {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
+                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}""")));
+
+        assertThatThrownBy(() -> workerClient.workerResources())
+                .isExactlyInstanceOf(WorkerContractException.class)
+                .rootCause()
+                .hasMessage("The worker's answer has no engines, which worker.yaml requires");
     }
 
     /** The models the worker's configuration has, and those whose files are present on its disk, read with its key. */
@@ -196,7 +225,8 @@ class WorkerClientTest {
     void aStatusOrAnInstanceWithoutARequiredFieldBreaksTheContract() {
         responsesFollowTheContract = false;
         WORKER.stubFor(get("/status").willReturn(okJson("""
-                {"link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}""")));
+                {"link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
+                 "engines": ["llama_cpp"]}""")));
         WORKER.stubFor(get("/instances").willReturn(okJson("""
                 {"instances": [{"id": "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10", "role": "main", "model": "qwen4-35b-a3b",
                  "share": 0.55, "state": "running", "address": null, "failure": null}]}""")));
@@ -445,13 +475,15 @@ class WorkerClientTest {
     void aFullBoardHasNoFreeMemoryAndLessThanNoneIsOutsideTheContract() {
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 0, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
-                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}""")));
+                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
+                 "engines": ["llama_cpp"]}""")));
         assertThat(workerClient.workerResources().freeMemory()).isEqualTo(new FreeMemoryBytes(0L));
 
         responsesFollowTheContract = false;
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": -1, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
-                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}""")));
+                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
+                 "engines": ["llama_cpp"]}""")));
         assertThatThrownBy(workerClient::workerResources)
                 .isInstanceOf(WorkerContractException.class);
     }

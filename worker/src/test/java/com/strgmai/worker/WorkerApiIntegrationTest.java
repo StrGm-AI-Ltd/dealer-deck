@@ -19,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
 
 /**
  * The worker, whole, over HTTP, on fake llama.cpp servers: DECK starts, lists and stops inference servers with the
@@ -81,6 +82,8 @@ class WorkerApiIntegrationTest {
         final var status = call(port, "GET", "/status", null);
         assertThat(status.status()).isEqualTo(200);
         assertThat(status.json().path("link").path("address").asString()).isEqualTo("127.0.0.1");
+        assertThat(status.json().path("engines").valueStream().map(JsonNode::asString))
+                .containsExactly("llama_cpp");
 
         assertThat(send(port, "GET", "/openapi/worker.yaml", Map.of(), null).status())
                 .isEqualTo(200);

@@ -3,6 +3,7 @@ package com.strgmai.deck.local.client;
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
 import static com.strgmai.worker.api.model.ModelFileState.MISSING;
 import static java.util.stream.Collectors.toMap;
+import static java.util.stream.Collectors.toSet;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.CONFLICT;
@@ -23,6 +24,7 @@ import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
 import com.strgmai.deck.local.model.WorkerModelFiles;
+import com.strgmai.deck.model.Engine;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.WorkerModelName;
@@ -43,6 +45,7 @@ import com.strgmai.worker.api.model.WorkerStatus;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
@@ -81,10 +84,9 @@ public final class WorkerClient {
     private static final JsonMapper JSON_MAPPER = JsonMapper.builder()
             .changeDefaultPropertyInclusion(inclusion -> inclusion.withValueInclusion(NON_NULL))
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-            .addModule(new SimpleModule().addDeserializer(
-                    ModelFileState.class,
-                    new ModelFileStateReader()
-            ))
+            .addModule(new SimpleModule()
+                    .addDeserializer(ModelFileState.class, new ModelFileStateReader())
+                    .addDeserializer(com.strgmai.worker.api.model.Engine.class, new EngineReader()))
             .build();
 
     private final WorkerEndpoint endpoint;
@@ -133,7 +135,14 @@ public final class WorkerClient {
                 requireField(gpu.getFp16Teraflops(), "gpu.fp16Teraflops"),
                 requireField(link.getAddress(), "link.address"),
                 requireField(link.getBytesPerSecond(), "link.bytesPerSecond"),
-                requireField(storage.getReadBytesPerSecond(), "storage.readBytesPerSecond")
+                requireField(storage.getReadBytesPerSecond(), "storage.readBytesPerSecond"),
+                requireField(workerStatus.getEngines(), "engines").stream()
+                        // an engine this DECK doesn't know reads as null, and is left out
+                        .filter(Objects::nonNull)
+                        .map(engine -> switch (engine) {
+                            case LLAMA_CPP -> Engine.LLAMA_CPP;
+                        })
+                        .collect(toSet())
         );
     }
 
@@ -176,6 +185,24 @@ public final class WorkerClient {
             );
         }
         return value;
+    }
+
+    /**
+     * Reads an engine, and one this DECK doesn't know as null, which the status's mapping leaves out (worker.yaml's
+     * {@code Engine}): a newer worker may run engines this DECK can't use, which mustn't make its status unreadable.
+     */
+    private static final class EngineReader extends ValueDeserializer<com.strgmai.worker.api.model.@Nullable Engine> {
+        @Override
+        public com.strgmai.worker.api.model.@Nullable Engine deserialize(
+                final JsonParser parser,
+                final DeserializationContext context
+        ) {
+            final var engine = parser.getValueAsString();
+            return Arrays.stream(com.strgmai.worker.api.model.Engine.values())
+                    .filter(knownEngine -> knownEngine.getValue().equals(engine))
+                    .findFirst()
+                    .orElse(null);
+        }
     }
 
     /**

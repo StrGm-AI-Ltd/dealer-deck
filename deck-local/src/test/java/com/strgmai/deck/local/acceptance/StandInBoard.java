@@ -64,7 +64,8 @@ final class StandInBoard {
     void readsFreeMemory(final long freeMemoryBytes) {
         server.stubFor(get(urlEqualTo("/status")).willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": %s, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
-                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}"""
+                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
+                 "engines": ["llama_cpp"]}"""
                 .formatted(freeMemoryBytes))));
     }
 

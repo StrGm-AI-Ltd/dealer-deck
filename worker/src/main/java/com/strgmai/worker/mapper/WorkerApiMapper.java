@@ -77,7 +77,12 @@ public final class WorkerApiMapper {
                 new GpuStatus(resources.memoryBytes(), resources.freeMemoryBytes(), resources.memoryBandwidthBytesPerSecond(),
                         resources.fp16Teraflops()),
                 new NetworkLink(resources.linkAddress(), resources.linkBytesPerSecond()),
-                new StorageStatus(resources.storageReadBytesPerSecond()));
+                new StorageStatus(resources.storageReadBytesPerSecond()),
+                resources.engines().stream()
+                        .map(engine -> switch (engine) {
+                            case LLAMA_CPP -> com.strgmai.worker.api.model.Engine.LLAMA_CPP;
+                        })
+                        .toList());
     }
 
     public static ErrorResponse errorResponse(
