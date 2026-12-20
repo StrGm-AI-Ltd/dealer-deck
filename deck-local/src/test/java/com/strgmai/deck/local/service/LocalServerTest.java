@@ -643,8 +643,8 @@ class LocalServerTest {
     }
 
     /**
-     * A worker without a model's files fails that start's lease, but isn't refused the profile (#460): it stays offered,
-     * and once the files are back, the next lease starts on the same worker.
+     * A worker without a model's files fails that start's lease, but isn't kept out of the profile (D422): once the files
+     * are back, the next lease starts on the same worker.
      */
     @Test
     void aWorkerWithoutAModelsFilesFailsThatStartButKeepsTheProfile(final CapturedOutput output) {

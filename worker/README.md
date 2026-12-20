@@ -8,8 +8,10 @@ worker's own key, to start, list and stop inference servers. Its API is `api/src
 - **A helper** is llama.cpp's `rpc-server`. It lends a board's GPU to a split model's main instance on another board.
   llama.cpp calls it insecure, so it listens only on the link between the boards (`worker.link.address`).
 - **A main instance needs its model's file on this board; a helper doesn't,** since it gets its share of the model over
-  the link. `GET /models` lists the configured models, and whether each one's files are on the disk: every shard, for a
-  GGUF split into shards. The worker refuses a main instance whose file is missing, with a 400 naming `model`.
+  the link. `GET /models` lists the configured models, each with the state of its files: `present` when every file is
+  on the disk (every shard, for a GGUF split into shards, named by its first shard), `missing` otherwise. The worker
+  refuses a main instance whose file is missing with a 409, `code` `model_files_missing`, which a copy of the files
+  lifts, and warns at its start of each configured model whose files are missing.
 - **DECK names a model** from the worker's configuration, never a command, so a leaked key can't run anything else.
 - **The worker never sets how a model's layers are placed** (D398). It refuses a model whose arguments would, however
   they're spelt (`-ngl`, `--tensor-split`, `--n-cpu-moe`, `-sm` and the like), and keeps llama.cpp's `LLAMA_ARG_*`
