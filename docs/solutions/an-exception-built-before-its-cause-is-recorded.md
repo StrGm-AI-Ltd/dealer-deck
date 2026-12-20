@@ -11,10 +11,18 @@ code (#471).
 **Root cause:** two threads touch the stream when it goes silent. The watchdog sets `timedOut`, closes the stream
 underneath, and records `closeFailure` only once that close has thrown. But the close wakes the read blocked on the
 stream before it throws, and the read builds its `IdleTimeoutException` at once, from a `closeFailure` that's still
-null. The test passed only because the watchdog usually wins; PIT's instrumentation slowed both threads enough to lose.
+null. The test passed only because the watchdog usually wins. Most likely (not verified) PIT's instrumentation slowed
+both threads enough for it to lose.
 
-**Fix:** the watchdog counts down a latch once its close has returned or failed, and a read that reports the timeout
-waits for it, at most one idle timeout, so a close that hangs can't hang the read (#472).
+**Effect in production:** none today, as far as the code shows. The JDK HTTP client's body stream wakes the read only in
+its close's `finally`, after the last step that could fail (JDK 26 `ResponseSubscribers.java:551-570`). The test's
+stream, which fails after waking the read, is still a legitimate `InputStream`, and the class promises to report the
+close's failure for any stream.
+
+**Fix:** the watchdog completes a `CompletableFuture` with how its close ended, its failure or null, and a read that
+reports the timeout waits for it, at most the idle timeout or 5 s, whichever is shorter. A close that hasn't ended by
+then is noted on the exception instead, and 5 s keeps DECK's report well inside the minute between its idle timeout and
+DEALER's (D406) (#472).
 
 **Prevention:**
 - When one thread's action wakes another (closing a stream, completing a future, signalling a condition), everything the
