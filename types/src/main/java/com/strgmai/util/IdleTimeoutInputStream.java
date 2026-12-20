@@ -7,6 +7,7 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -34,6 +35,11 @@ public final class IdleTimeoutInputStream extends FilterInputStream {
     private volatile boolean closed;
     /** Why closing the stream failed when the watchdog closed it, for the next read to report. */
     private volatile @Nullable IOException closeFailure;
+    /**
+     * Counted down once the watchdog's close of the stream underneath has returned or failed. Closing the stream wakes
+     * a read waiting on it, which waits for this before it reports the timeout, so it reports the close's failure too.
+     */
+    private final CountDownLatch watchdogClose = new CountDownLatch(1);
     private volatile ScheduledFuture<?> nextCheck;
 
     private static ThreadFactory watchdogThreads() {
@@ -102,6 +108,7 @@ public final class IdleTimeoutInputStream extends FilterInputStream {
     }
 
     private IdleTimeoutException idleTimeoutException(final @Nullable IOException readFailure) {
+        awaitTheWatchdogsClose();
         final var exception = new IdleTimeoutException(idleTimeout);
         if (readFailure != null) {
             exception.initCause(readFailure);
@@ -111,6 +118,18 @@ public final class IdleTimeoutInputStream extends FilterInputStream {
             exception.addSuppressed(failedClose);
         }
         return exception;
+    }
+
+    /**
+     * Waits until the watchdog's close of the stream underneath has returned, at most the idle timeout: a close that
+     * takes longer is reported without its outcome.
+     */
+    private void awaitTheWatchdogsClose() {
+        try {
+            watchdogClose.await(idleTimeout.toNanos(), NANOSECONDS);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**
@@ -133,6 +152,8 @@ public final class IdleTimeoutInputStream extends FilterInputStream {
         } catch (IOException exception) {
             // the next read reports it, with the timeout
             closeFailure = exception;
+        } finally {
+            watchdogClose.countDown();
         }
     }
 

@@ -74,12 +74,14 @@ class IdleTimeoutInputStreamTest {
         }
     }
 
+    /** The read that closing the stream wakes reports the close's failure, even when the close fails after it. */
     @Test
     void aFailureToCloseTheStreamIsReportedWithTheTimeout() throws IOException {
         final var server = new ChunkedStream();
         server.endOnClose = true;
         final var closeFailure = new IOException("can't close");
         server.closeFailure = closeFailure;
+        server.closeFailureDelayMillis = 100;
 
         try (var stream = new IdleTimeoutInputStream(server, IDLE_TIMEOUT)) {
             assertThatThrownBy(stream::read)
@@ -87,6 +89,21 @@ class IdleTimeoutInputStreamTest {
                     .satisfies(timeout -> assertThat(timeout.getSuppressed()).containsExactly(closeFailure));
             // closing the stream when the test ends shouldn't fail again
             server.closeFailure = null;
+        }
+    }
+
+    /** A read on an interrupted thread doesn't wait for the watchdog's close, reports the timeout, and stays interrupted. */
+    @Test
+    void anInterruptedReadReportsTheTimeoutAndKeepsTheInterrupt() throws IOException {
+        final var server = new ChunkedStream();
+        server.endOnClose = true;
+
+        try (var stream = new IdleTimeoutInputStream(server, IDLE_TIMEOUT)) {
+            assertThatThrownBy(stream::read).isInstanceOf(IdleTimeoutException.class);
+            Thread.currentThread().interrupt();
+
+            assertThatThrownBy(stream::read).isInstanceOf(IdleTimeoutException.class);
+            assertThat(Thread.interrupted()).isTrue();
         }
     }
 
@@ -170,6 +187,8 @@ class IdleTimeoutInputStreamTest {
         /** Whether a read that closing wakes reports the stream's end, rather than failing. */
         volatile boolean endOnClose;
         volatile @Nullable IOException closeFailure;
+        /** How long closing waits, once it has woken a read, before it fails with {@link #closeFailure}. */
+        volatile long closeFailureDelayMillis;
 
         void send(final String text) {
             chunks.add(text.getBytes(UTF_8));
@@ -222,6 +241,8 @@ class IdleTimeoutInputStreamTest {
         public void close() throws IOException {
             closed = true;
             chunks.add(END);
+            // a close that wakes the read before it fails, as a slow one does
+            pause(closeFailureDelayMillis);
             final var failure = closeFailure;
             if (failure != null) {
                 throw failure;
