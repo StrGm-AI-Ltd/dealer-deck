@@ -161,18 +161,18 @@ class WorkerClientTest {
         assertThat(workerClient.workerResources().engines()).containsExactly(Engine.LLAMA_CPP);
     }
 
-    /** A status without its engines is an answer outside worker.yaml: DECK can't tell an old worker from one with none. */
+    /**
+     * A worker from before worker.yaml 0.4.0 doesn't report its engines, and runs only llama.cpp: DECK and its workers
+     * can be upgraded in either order.
+     */
     @Test
-    void aStatusWithoutItsEnginesBreaksTheContract() {
+    void aWorkerThatDoesntReportItsEnginesRunsLlamaCpp() {
         responsesFollowTheContract = false;
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
                  "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}""")));
 
-        assertThatThrownBy(() -> workerClient.workerResources())
-                .isExactlyInstanceOf(WorkerContractException.class)
-                .rootCause()
-                .hasMessage("The worker's answer has no engines, which worker.yaml requires");
+        assertThat(workerClient.workerResources().engines()).containsExactly(Engine.LLAMA_CPP);
     }
 
     /** The models the worker's configuration has, and those whose files are present on its disk, read with its key. */

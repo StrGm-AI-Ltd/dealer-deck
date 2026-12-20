@@ -45,6 +45,7 @@ import com.strgmai.worker.api.model.WorkerStatus;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -136,14 +137,25 @@ public final class WorkerClient {
                 requireField(link.getAddress(), "link.address"),
                 requireField(link.getBytesPerSecond(), "link.bytesPerSecond"),
                 requireField(storage.getReadBytesPerSecond(), "storage.readBytesPerSecond"),
-                requireField(workerStatus.getEngines(), "engines").stream()
-                        // an engine this DECK doesn't know reads as null, and is left out
-                        .filter(Objects::nonNull)
-                        .map(engine -> switch (engine) {
-                            case LLAMA_CPP -> Engine.LLAMA_CPP;
-                        })
-                        .collect(toSet())
+                enginesOf(workerStatus)
         );
+    }
+
+    /**
+     * The engines a worker runs. A worker from before worker.yaml 0.4.0 doesn't say, and runs only llama.cpp, so DECK and
+     * its workers can be upgraded in either order. An engine this DECK doesn't know reads as null, and is left out.
+     */
+    private static Set<Engine> enginesOf(final WorkerStatus workerStatus) {
+        final var engines = workerStatus.getEngines();
+        if (engines == null) {
+            return Set.of(Engine.LLAMA_CPP);
+        }
+        return engines.stream()
+                .filter(Objects::nonNull)
+                .map(engine -> switch (engine) {
+                    case LLAMA_CPP -> Engine.LLAMA_CPP;
+                })
+                .collect(toSet());
     }
 
     /** The models in the worker's configuration, and those whose files are present on its disk now. */
