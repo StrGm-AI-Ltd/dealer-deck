@@ -1,5 +1,6 @@
 package com.strgmai.util;
 
+import static java.lang.Thread.currentThread;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -9,6 +10,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -18,6 +20,11 @@ class IdleTimeoutInputStreamTest {
     private static final Duration IDLE_TIMEOUT = Duration.ofMillis(300);
     /** Shorter than the idle timeout: the gap between chunks of a server that keeps sending. */
     private static final long SHORT_GAP_MILLIS = 100;
+    /**
+     * How long a failing close waits, once it has woken the read, before it throws: long enough for the read to win the
+     * race without the fix, and shorter than the read's wait for the close, the idle timeout here.
+     */
+    private static final Duration CLOSE_FAILURE_DELAY = Duration.ofMillis(100);
 
     @Test
     void aStreamThatKeepsSendingOutlastsTheIdleTimeout() throws Exception {
@@ -74,12 +81,14 @@ class IdleTimeoutInputStreamTest {
         }
     }
 
+    /** The read that closing the stream wakes reports the close's failure, even when the close fails after it. */
     @Test
     void aFailureToCloseTheStreamIsReportedWithTheTimeout() throws IOException {
         final var server = new ChunkedStream();
         server.endOnClose = true;
         final var closeFailure = new IOException("can't close");
         server.closeFailure = closeFailure;
+        server.closeFailureDelay = CLOSE_FAILURE_DELAY;
 
         try (var stream = new IdleTimeoutInputStream(server, IDLE_TIMEOUT)) {
             assertThatThrownBy(stream::read)
@@ -88,6 +97,86 @@ class IdleTimeoutInputStreamTest {
             // closing the stream when the test ends shouldn't fail again
             server.closeFailure = null;
         }
+    }
+
+    /**
+     * A read on an interrupted thread doesn't wait for a close that hasn't ended: it reports the timeout without the
+     * note a wait would add, and stays interrupted.
+     */
+    @Test
+    void anInterruptedReadDoesntWaitForTheCloseAndStaysInterrupted() throws IOException {
+        final var server = new ChunkedStream();
+        server.endOnClose = true;
+        final var closeHeld = new CountDownLatch(1);
+        server.closeHeldUntil = closeHeld;
+
+        final var stream = new IdleTimeoutInputStream(server, IDLE_TIMEOUT);
+        try {
+            assertThatThrownBy(stream::read).isInstanceOf(IdleTimeoutException.class);
+            currentThread().interrupt();
+
+            assertThatThrownBy(stream::read)
+                    .isInstanceOf(IdleTimeoutException.class)
+                    .satisfies(timeout -> assertThat(timeout.getSuppressed()).isEmpty());
+            assertThat(currentThread().isInterrupted()).isTrue();
+        } finally {
+            // the next test mustn't start interrupted, and the watchdog is one thread for every stream
+            Thread.interrupted();
+            closeHeld.countDown();
+            stream.close();
+        }
+    }
+
+    /**
+     * A close that hasn't ended holds the read only up to its wait, and the timeout notes it instead of the close's
+     * failure.
+     */
+    @Test
+    void aCloseThatHasntEndedIsNotedAndHoldsTheReadOnlyUpToItsWait() throws IOException {
+        final var server = new ChunkedStream();
+        server.endOnClose = true;
+        final var closeHeld = new CountDownLatch(1);
+        server.closeHeldUntil = closeHeld;
+
+        final var stream = new IdleTimeoutInputStream(server, IDLE_TIMEOUT);
+        try {
+            assertTimeoutPreemptively(
+                    IDLE_TIMEOUT.multipliedBy(5),
+                    () -> assertThatThrownBy(stream::read)
+                            .isInstanceOf(IdleTimeoutException.class)
+                            .satisfies(timeout -> assertThat(timeout.getSuppressed())
+                                    .singleElement()
+                                    .satisfies(note -> assertThat(note)
+                                            .hasMessage("Closing the stream underneath hadn't ended after PT0.3S")))
+            );
+        } finally {
+            // the watchdog is one thread for every stream: never leave it held
+            closeHeld.countDown();
+            stream.close();
+        }
+    }
+
+    /** A read that fails before the stream goes silent fails with its own exception, not a timeout. */
+    @Test
+    void aReadThatFailsBeforeTheTimeoutFailsWithItsOwnException() throws IOException {
+        final var server = new ChunkedStream();
+        server.closed = true;
+
+        try (var stream = new IdleTimeoutInputStream(server, IDLE_TIMEOUT)) {
+            assertThatThrownBy(stream::read)
+                    .isExactlyInstanceOf(IOException.class)
+                    .hasMessage("closed");
+            assertThatThrownBy(() -> stream.read(new byte[4], 0, 4))
+                    .isExactlyInstanceOf(IOException.class)
+                    .hasMessage("closed");
+        }
+    }
+
+    /** A read waits for the close at most 5 s, however long the idle timeout: inside D406's minute between the hops. */
+    @Test
+    void theWaitForTheCloseIsTheIdleTimeoutOrFiveSecondsWhicheverIsShorter() {
+        assertThat(IdleTimeoutInputStream.closeWaitFor(IDLE_TIMEOUT)).isEqualTo(IDLE_TIMEOUT);
+        assertThat(IdleTimeoutInputStream.closeWaitFor(Duration.ofMinutes(5))).isEqualTo(Duration.ofSeconds(5));
     }
 
     @Test
@@ -117,7 +206,8 @@ class IdleTimeoutInputStreamTest {
             // the stream underneath would now wait for data that never comes
             server.closed = false;
 
-            assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
+            // less than the idle timeout, which a read would wait if the watchdog's close hadn't ended
+            assertTimeoutPreemptively(IDLE_TIMEOUT.minusMillis(50), () -> {
                 assertThatThrownBy(stream::read).isInstanceOf(IdleTimeoutException.class);
                 assertThatThrownBy(() -> stream.read(new byte[4], 0, 4)).isInstanceOf(IdleTimeoutException.class);
             });
@@ -152,7 +242,7 @@ class IdleTimeoutInputStreamTest {
         try {
             Thread.sleep(millis);
         } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
+            currentThread().interrupt();
         }
     }
 
@@ -170,6 +260,10 @@ class IdleTimeoutInputStreamTest {
         /** Whether a read that closing wakes reports the stream's end, rather than failing. */
         volatile boolean endOnClose;
         volatile @Nullable IOException closeFailure;
+        /** How long a failing close waits, once it has woken a read, before it throws {@link #closeFailure}. */
+        volatile Duration closeFailureDelay = Duration.ZERO;
+        /** A close that has woken a read waits for this before it ends, if set: a close that hasn't ended yet. */
+        volatile @Nullable CountDownLatch closeHeldUntil;
 
         void send(final String text) {
             chunks.add(text.getBytes(UTF_8));
@@ -201,7 +295,7 @@ class IdleTimeoutInputStreamTest {
                 try {
                     chunk = chunks.take();
                 } catch (InterruptedException exception) {
-                    Thread.currentThread().interrupt();
+                    currentThread().interrupt();
                     throw new IOException("interrupted", exception);
                 }
                 chunkPosition = 0;
@@ -222,8 +316,19 @@ class IdleTimeoutInputStreamTest {
         public void close() throws IOException {
             closed = true;
             chunks.add(END);
+            final var heldUntil = closeHeldUntil;
+            if (heldUntil != null) {
+                try {
+                    heldUntil.await();
+                } catch (InterruptedException exception) {
+                    currentThread().interrupt();
+                    throw new IOException("interrupted", exception);
+                }
+            }
             final var failure = closeFailure;
             if (failure != null) {
+                // a close that wakes the read before it fails, as a slow one does
+                pause(closeFailureDelay.toMillis());
                 throw failure;
             }
         }
