@@ -5,6 +5,7 @@ package com.strgmai.deck.local.client.exception;
  * {@code model_files_missing}): the worker's state conflicts, not the request, and a copy of the files lifts it.
  */
 public class ModelFilesMissingResponseException extends WorkerResponseException {
+    // TODO(#447): a type of its own for the reason
     private final String reason;
 
     public ModelFilesMissingResponseException(

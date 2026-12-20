@@ -901,6 +901,7 @@ final class ModelInstanceLifecycle {
                     exception
             );
         } else {
+            refuseIfTheSameStartWouldFailAgain(failedWorker, profile, exception);
             logStartFailure(failedWorker, profile, exception);
         }
         // a worker may run a part unless none was asked to start one: its plan is forgotten now, or was never recorded
@@ -917,9 +918,24 @@ final class ModelInstanceLifecycle {
     }
 
     /**
+     * Keeps {@code worker} out of {@code profile} while the server runs when it refused the start for a reason the same
+     * start would meet again, such as a model its configuration doesn't name (#410): the profile goes to other workers,
+     * or is hidden if none is left. A refusal for missing model files isn't one, since a copy of the files lifts it (D422).
+     */
+    private void refuseIfTheSameStartWouldFailAgain(
+            final Worker worker,
+            final ModelProfile profile,
+            final RuntimeException exception
+    ) {
+        if (exception instanceof InferenceServerStartRefusedException) {
+            capacity.refuse(worker.id(), profile.id());
+        }
+    }
+
+    /**
      * Logs why an instance of {@code profile} failed to start on {@code worker}. A worker that refused the start, or DECK's
-     * key, needs an operator: the same start would fail again. One that refused the start isn't asked to start
-     * {@code profile} again while the server runs, so the profile goes to other workers, or is hidden if none is left.
+     * key, needs an operator: the same start would fail again. One without the model's files needs them put on it; until
+     * then a start there fails the same way.
      */
     private void logStartFailure(
             final Worker worker,
@@ -927,22 +943,19 @@ final class ModelInstanceLifecycle {
             final RuntimeException exception
     ) {
         switch (exception) {
-            case InferenceServerStartRefusedException refusal -> {
-                capacity.refuse(worker.id(), profile.id());
-                log.error(
-                        "Worker {} refused to start {} for {}: {}. DECK places {} on its other workers only until it "
-                                + "restarts: fix the worker's configuration or the profile, then restart DECK",
-                        worker.name(),
-                        profile.upstreamModelName(),
-                        profile.id(),
-                        refusal.reason(),
-                        profile.id(),
-                        refusal
-                );
-            }
+            case InferenceServerStartRefusedException refusal -> log.error(
+                    "Worker {} refused to start {} for {}: {}. DECK places {} on its other workers only until it "
+                            + "restarts: fix the worker's configuration or the profile, then restart DECK",
+                    worker.name(),
+                    profile.upstreamModelName(),
+                    profile.id(),
+                    refusal.reason(),
+                    profile.id(),
+                    refusal
+            );
             case ModelFilesMissingException missingFiles -> log.warn(
                     "Worker {} doesn't hold the files of {}, so an instance of {} couldn't start there: {}. "
-                            + "DECK places it there again once the files are on the worker",
+                            + "DECK may place it there again, and it starts once the files are on the worker",
                     worker.name(),
                     profile.upstreamModelName(),
                     profile.id(),

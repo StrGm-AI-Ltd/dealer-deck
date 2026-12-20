@@ -3,11 +3,12 @@ package com.strgmai.deck.local.exception;
 import com.strgmai.deck.model.WorkerName;
 
 /**
- * A worker's program refused a main part, or a model on one worker, because the model's files aren't on its disk (#460),
- * for {@code reason}. Unlike {@link InferenceServerStartRefusedException}, the worker isn't refused the profile: once the
- * files are there, the same start succeeds.
+ * A worker's program refused a MAIN part because the model's files aren't on its disk (#460), for {@code reason}. The
+ * worker answered, so it isn't unavailable; and unlike {@link InferenceServerStartRefusedException}, it isn't refused
+ * the profile: once the files are there, the same start succeeds (D422).
  */
-public class ModelFilesMissingException extends WorkerUnavailableException {
+public class ModelFilesMissingException extends RuntimeException {
+    // TODO(#447): a type of its own for the reason
     private final String reason;
 
     public ModelFilesMissingException(
@@ -15,7 +16,7 @@ public class ModelFilesMissingException extends WorkerUnavailableException {
             final String reason,
             final Throwable cause
     ) {
-        super(workerName, "it doesn't hold the model's files: " + reason, cause);
+        super("Worker %s doesn't hold the model's files: %s".formatted(workerName, reason), cause);
         this.reason = reason;
     }
 
