@@ -116,8 +116,15 @@ class WorkerApiIntegrationTest {
     @Test
     void everyDocumentedOperationNeedsTheWorkersKey() {
         assertThat(ApiContract.WORKER.operations()).isNotEmpty().allSatisfy(operation -> {
-            final var path = operation.pathTemplate().replace("{instanceId}", "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10");
-            final var withoutKey = send(port, operation.method(), path, Map.of("Content-Type", "application/json"), "{}");
+            final var path = operation.pathTemplate()
+                    .replace("/instances/{instanceId}", instancePath(1));
+            final var withoutKey = send(
+                    port,
+                    operation.method().name(),
+                    path,
+                    Map.of("Content-Type", "application/json"),
+                    "{}"
+            );
             assertThat(withoutKey.status()).as(operation.toString()).isEqualTo(401);
         });
     }
@@ -129,7 +136,8 @@ class WorkerApiIntegrationTest {
      */
     @Test
     void onlyTheWorkersOwnDocumentsNeedNoKey() {
-        assertThat(send(port, "GET", "/openapi/common.yaml", Map.of(), null).status()).isEqualTo(200);
+        final var sharedSchemas = send(port, "GET", "/openapi/common.yaml", Map.of(), null);
+        assertThat(sharedSchemas.status()).isEqualTo(200);
         assertThat(List.of(
                 "/openapi/..;/models",
                 "/openapi/../models",

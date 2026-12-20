@@ -7,6 +7,7 @@ import static com.strgmai.worker.api.model.InstanceState.STARTING;
 import static com.strgmai.worker.api.model.InstanceState.STOPPING;
 import static java.lang.Thread.currentThread;
 import static java.time.Instant.now;
+import static java.util.Optional.empty;
 
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.IpAddress;
@@ -183,7 +184,7 @@ public class InstanceService {
         // lock, but the refusal is only for a new instance: a repeat of a running one returns it unchanged
         final Optional<Path> missingFile = request.role() == MAIN
                 ? modelFileService.missingFile(model.file())
-                : Optional.empty();
+                : empty();
         lock.lock();
         try {
             final var existing = instances.get(instanceId);

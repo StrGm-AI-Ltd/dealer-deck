@@ -1,6 +1,7 @@
 package com.strgmai.deck.local.client;
 
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
+import static com.strgmai.worker.api.model.ModelFileState.MISSING;
 import static java.util.stream.Collectors.toMap;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
@@ -24,6 +25,7 @@ import com.strgmai.deck.local.client.model.WorkerResources;
 import com.strgmai.deck.local.model.WorkerModelFiles;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.ModelInstanceId;
+import com.strgmai.types.WorkerModelName;
 import com.strgmai.types.Share;
 import com.strgmai.util.AuthorizationHeaders;
 import com.strgmai.util.JsonFields;
@@ -115,16 +117,22 @@ public final class WorkerClient {
     }
 
     private static WorkerResources workerResources(final WorkerStatus workerStatus) {
-        final var gpu = workerStatus.getGpu();
+        // a required field left out, or a value below none, is outside worker.yaml: IllegalArgumentException, which
+        // call() reports as a broken contract
+        final var gpu = requireField(workerStatus.getGpu(), "gpu");
+        final var link = requireField(workerStatus.getLink(), "link");
+        final var storage = requireField(workerStatus.getStorage(), "storage");
         return new WorkerResources(
-                gpu.getMemoryBytes(),
-                // a value below none is outside worker.yaml: the microtype throws, and call() reports a broken contract
-                new FreeMemoryBytes(gpu.getFreeMemoryBytes()),
-                gpu.getMemoryBandwidthBytesPerSecond(),
-                gpu.getFp16Teraflops(),
-                workerStatus.getLink().getAddress(),
-                workerStatus.getLink().getBytesPerSecond(),
-                workerStatus.getStorage().getReadBytesPerSecond()
+                requireField(gpu.getMemoryBytes(), "gpu.memoryBytes"),
+                new FreeMemoryBytes(requireField(gpu.getFreeMemoryBytes(), "gpu.freeMemoryBytes")),
+                requireField(
+                        gpu.getMemoryBandwidthBytesPerSecond(),
+                        "gpu.memoryBandwidthBytesPerSecond"
+                ),
+                requireField(gpu.getFp16Teraflops(), "gpu.fp16Teraflops"),
+                requireField(link.getAddress(), "link.address"),
+                requireField(link.getBytesPerSecond(), "link.bytesPerSecond"),
+                requireField(storage.getReadBytesPerSecond(), "storage.readBytesPerSecond")
         );
     }
 
@@ -135,19 +143,28 @@ public final class WorkerClient {
 
     private static WorkerModelFiles workerModelFiles(final ConfiguredModels configuredModels) {
         // a required field left out is outside worker.yaml: IllegalArgumentException, which call() reports as a broken contract
-        final var configuredModelList = requireField(configuredModels.getModels(), "models");
-        configuredModelList.forEach(configuredModel -> {
-            requireField(configuredModel.getName(), "name for a model");
-            requireField(configuredModel.getFileState(), "fileState for a model");
-        });
-        return new WorkerModelFiles(configuredModelList.stream()
+        return new WorkerModelFiles(requireField(configuredModels.getModels(), "models").stream()
                 .collect(toMap(
-                        ConfiguredModel::getName,
-                        ConfiguredModel::getFileState,
-                        (firstState, secondState) -> {
-                            throw new IllegalArgumentException("The worker's answer names a model twice");
-                        }
+                        WorkerClient::modelNameOf,
+                        WorkerClient::fileStateOf,
+                        WorkerClient::aModelNamedTwice
                 )));
+    }
+
+    private static WorkerModelName modelNameOf(final ConfiguredModel configuredModel) {
+        return requireField(configuredModel.getName(), "name for a model");
+    }
+
+    private static ModelFileState fileStateOf(final ConfiguredModel configuredModel) {
+        return requireField(configuredModel.getFileState(), "fileState for a model");
+    }
+
+    /** Throws: a worker's answer that names a model twice is outside worker.yaml. */
+    private static ModelFileState aModelNamedTwice(
+            final ModelFileState firstState,
+            final ModelFileState secondState
+    ) {
+        throw new IllegalArgumentException("The worker's answer names a model twice");
     }
 
     /** {@code value}, which worker.yaml requires; throws, naming {@code field}, if the worker left it out. */
@@ -174,15 +191,18 @@ public final class WorkerClient {
             return Arrays.stream(ModelFileState.values())
                     .filter(knownState -> knownState.getValue().equals(fileState))
                     .findFirst()
-                    .orElse(ModelFileState.MISSING);
+                    .orElse(MISSING);
         }
     }
 
     /** Every inference server the worker runs, starting or stopping, each with the id of the model instance it's a part of. */
     public List<InferenceServer> inferenceServerInstances() {
-        return call(instancesApi::listInstances, instances -> instances.getInstances().stream()
-                .map(WorkerClient::inferenceServer)
-                .toList());
+        return call(
+                instancesApi::listInstances,
+                instances -> requireField(instances.getInstances(), "instances").stream()
+                        .map(WorkerClient::inferenceServer)
+                        .toList()
+        );
     }
 
     /**
@@ -248,14 +268,17 @@ public final class WorkerClient {
 
     private static InferenceServer inferenceServer(final Instance instance) {
         return new InferenceServer(
-                instance.getId(),
-                instance.getRole(),
-                instance.getModel(),
-                new Share(instance.getShare()),
-                instance.getState(),
+                requireField(instance.getId(), "id for an instance"),
+                requireField(instance.getRole(), "role for an instance"),
+                requireField(instance.getModel(), "model for an instance"),
+                new Share(requireField(instance.getShare(), "share for an instance")),
+                requireField(instance.getState(), "state for an instance"),
                 instance.getAddress(),
                 instance.getFailure(),
-                Instant.ofEpochMilli(instance.getCreatedAtMs())
+                Instant.ofEpochMilli(requireField(
+                        instance.getCreatedAtMs(),
+                        "createdAtMs for an instance"
+                ))
         );
     }
 

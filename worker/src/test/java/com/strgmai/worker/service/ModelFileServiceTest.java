@@ -12,9 +12,13 @@ import com.strgmai.worker.model.ConfiguredModelFiles;
 import com.strgmai.worker.model.ModelFile;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /** Which of the configured models' files are on the worker's disk, read again on each call. */
+@ExtendWith(OutputCaptureExtension.class)
 class ModelFileServiceTest {
     @TempDir
     private Path directory;
@@ -39,6 +43,23 @@ class ModelFileServiceTest {
                 new ConfiguredModelFiles(QWEN_8B, PRESENT),
                 new ConfiguredModelFiles(QWEN_35B, PRESENT)
         );
+    }
+
+    /** At its start, the worker warns of each configured model whose files aren't all on the disk, naming the missing one. */
+    @Test
+    void theWorkerWarnsAtItsStartOfEachModelMissingAFile(final CapturedOutput output) {
+        WorkerFixtures.modelFiles(directory).forEach(modelFileStore::put);
+        new ModelFileService(WorkerFixtures.properties(directory), modelFileStore);
+        assertThat(output.getOut()).doesNotContain("files aren't all on this worker");
+
+        modelFileStore.lose(directory.resolve("models/qwen4-35b-a3b-00002-of-00002.gguf"));
+        new ModelFileService(WorkerFixtures.properties(directory), modelFileStore);
+
+        assertThat(output.getOut())
+                .contains("WARN")
+                .contains("Model qwen4-35b-a3b's files aren't all on this worker, "
+                        + "so it can't run a main instance of it: %s is missing"
+                        .formatted(directory.resolve("models/qwen4-35b-a3b-00002-of-00002.gguf")));
     }
 
     /** A GGUF split into shards is there only when every shard is: the missing second shard is the one named. */

@@ -346,7 +346,10 @@ class WorkerRegistryTest {
                 {"models": [{"name": "qwen4-35b-a3b", "fileState": "present"}]}""")));
 
         assertThat(registry.modelFiles(worker))
-                .isEqualTo(new WorkerModelFiles(Map.of(new WorkerModelName("qwen4-35b-a3b"), ModelFileState.PRESENT)));
+                .isEqualTo(new WorkerModelFiles(Map.of(
+                        new WorkerModelName("qwen4-35b-a3b"),
+                        ModelFileState.PRESENT
+                )));
     }
 
     @Test

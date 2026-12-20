@@ -46,9 +46,19 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             final String message,
             final @Nullable String param
     ) {
+        return errorResponse(status, type, message, param, null);
+    }
+
+    private static ResponseEntity<Object> errorResponse(
+            final HttpStatusCode status,
+            final String type,
+            final String message,
+            final @Nullable String param,
+            final @Nullable String code
+    ) {
         return ResponseEntity.status(status)
                 .contentType(APPLICATION_JSON)
-                .body(WorkerApiMapper.errorResponse(message, type, param));
+                .body(WorkerApiMapper.errorResponse(message, type, param, code));
     }
 
     /**
@@ -59,14 +69,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ModelFilesMissingException.class)
     public ResponseEntity<Object> handle(final ModelFilesMissingException exception) {
         log.warn("Refused a start request: {}", exception.getMessage());
-        return ResponseEntity.status(CONFLICT)
-                .contentType(APPLICATION_JSON)
-                .body(WorkerApiMapper.errorResponse(
-                        String.valueOf(exception.getMessage()),
-                        INVALID_REQUEST,
-                        "model",
-                        WorkerErrorCode.MODEL_FILES_MISSING.getValue()
-                ));
+        return errorResponse(
+                CONFLICT,
+                INVALID_REQUEST,
+                String.valueOf(exception.getMessage()),
+                "model",
+                WorkerErrorCode.MODEL_FILES_MISSING.getValue()
+        );
     }
 
     @ExceptionHandler(InvalidInstanceStartException.class)

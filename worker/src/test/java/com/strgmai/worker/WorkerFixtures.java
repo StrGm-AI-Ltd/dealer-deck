@@ -56,13 +56,6 @@ public final class WorkerFixtures {
         }
     }
 
-    /** A disk for the core's tests that holds the models' files, as {@link #putModelFiles} would put them. */
-    public static FakeModelFileStore modelFileStoreHoldingThem(final Path directory) {
-        final var modelFileStore = new FakeModelFileStore();
-        modelFiles(directory).forEach(modelFileStore::put);
-        return modelFileStore;
-    }
-
     public static WorkerProperties properties(final Path directory) {
         return properties(
                 directory,
@@ -97,7 +90,9 @@ public final class WorkerFixtures {
                         ),
                         QWEN_35B,
                         new WorkerModel(
-                                new ModelFile(directory.resolve("models/qwen4-35b-a3b-00001-of-00002.gguf")),
+                                new ModelFile(
+                                        directory.resolve("models/qwen4-35b-a3b-00001-of-00002.gguf")
+                                ),
                                 65536,
                                 List.of("--jinja"),
                                 List.of("--cache")

@@ -33,7 +33,10 @@ public class WorkerKeyFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(WorkerKeyFilter.class);
     private static final String BEARER = "Bearer";
     /** What anyone may read without the key: worker.yaml, and the shared schemas it refers to. */
-    private static final Set<String> DOCUMENTS = Set.of("/openapi/worker.yaml", "/openapi/common.yaml");
+    private static final Set<String> DOCUMENTS = Set.of(
+            "/openapi/worker.yaml",
+            "/openapi/common.yaml"
+    );
 
     private final byte[] workerKey;
     private final String unauthorizedBody;
@@ -65,7 +68,8 @@ public class WorkerKeyFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(final HttpServletRequest request) {
         // an error dispatch is already skipped by OncePerRequestFilter, so /error needs no exemption of its own
         final var method = request.getMethod();
-        return ("GET".equals(method) || "HEAD".equals(method)) && DOCUMENTS.contains(request.getRequestURI());
+        final var reads = "GET".equals(method) || "HEAD".equals(method);
+        return reads && DOCUMENTS.contains(request.getRequestURI());
     }
 
     @Override

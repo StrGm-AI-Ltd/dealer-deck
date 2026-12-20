@@ -7,6 +7,7 @@ import com.strgmai.types.MicroType;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
@@ -23,13 +24,16 @@ public record ModelFile(Path value) implements MicroType<Path> {
     public ModelFile {
         requireNonNull(value, "value");
         final var shardMatch = SHARD_FILE_NAME.matcher(value.getFileName().toString());
-        if (shardMatch.matches()
-                && (parseInt(shardMatch.group("shardNumber")) != 1 || parseInt(shardMatch.group("shardCount")) < 1)) {
+        if (shardMatch.matches() && !isAFirstShardOfAtLeastOne(shardMatch)) {
             throw new IllegalArgumentException(
                     "A model split into shards is named by its first shard, which llama.cpp loads it from, not by %s"
                             .formatted(value)
             );
         }
+    }
+
+    private static boolean isAFirstShardOfAtLeastOne(final Matcher shardMatch) {
+        return parseInt(shardMatch.group("shardNumber")) == 1 && parseInt(shardMatch.group("shardCount")) >= 1;
     }
 
     /** The configured path, as Spring binds a configuration value: from its text. */

@@ -255,14 +255,13 @@ final class FakeWorkerPrograms implements WorkerPrograms {
      * The free memory {@code worker} reports: what its simulated memory has left, or what the test set, or plenty. Reading
      * it isn't a question about a server, so it doesn't move a stopping server along.
      */
-
     @Override
     public FreeMemoryBytes freeMemory(final Worker worker) {
         awaitStatusRelease();
         return currentFreeMemory(worker);
     }
 
-    /** Every worker reports no models: nothing places by them before #460's second part. */
+    /** Every worker reports no models: nothing places by them before #460's third part. */
     @Override
     public WorkerModelFiles modelFiles(final Worker worker) {
         return new WorkerModelFiles(Map.of());

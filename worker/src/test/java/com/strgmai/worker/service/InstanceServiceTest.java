@@ -90,7 +90,7 @@ class InstanceServiceTest {
     private Path directory;
 
     private final FakeLauncher launcher = new FakeLauncher();
-    private FakeModelFileStore modelFileStore = new FakeModelFileStore();
+    private final FakeModelFileStore modelFileStore = new FakeModelFileStore();
     private final AtomicBoolean ready = new AtomicBoolean();
     private final ReadinessProbe readinessProbe = (role, host, port) -> ready.get();
     private WorkerProperties properties;
@@ -99,7 +99,7 @@ class InstanceServiceTest {
     @BeforeEach
     void startTheWorker() {
         properties = WorkerFixtures.properties(directory);
-        modelFileStore = WorkerFixtures.modelFileStoreHoldingThem(directory);
+        WorkerFixtures.modelFiles(directory).forEach(modelFileStore::put);
         service = restartedService();
     }
 
@@ -227,9 +227,8 @@ class InstanceServiceTest {
         final var request = new InstanceRequest(MAIN, QWEN_35B, 65536, 1.0, List.of());
         assertThatThrownBy(() -> service.start(FIRST, request))
                 .isInstanceOf(ModelFilesMissingException.class)
-                .hasMessage("Model qwen4-35b-a3b's file isn't on this worker: %s is missing".formatted(
-                        secondShard
-                ));
+                .hasMessage("Model qwen4-35b-a3b's file isn't on this worker: %s is missing"
+                        .formatted(secondShard));
         assertThat(launcher.started).isEmpty();
     }
 

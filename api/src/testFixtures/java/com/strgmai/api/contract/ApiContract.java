@@ -13,6 +13,7 @@ import com.atlassian.oai.validator.report.ValidationReport;
 import com.atlassian.oai.validator.schema.SchemaValidator;
 import com.atlassian.oai.validator.util.OpenApiLoader;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.PathItem.HttpMethod;
 import io.swagger.v3.parser.core.models.ParseOptions;
 import java.io.IOException;
@@ -23,6 +24,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -80,14 +82,19 @@ public final class ApiContract {
     }
 
     /** An operation a document has: its method, and its path as a template, such as {@code /instances/{instanceId}}. */
-    public record Operation(String method, String pathTemplate) {}
+    public record Operation(HttpMethod method, String pathTemplate) {}
 
     /** Every operation the document has, in its order. */
     public List<Operation> operations() {
         return api.getPaths().entrySet().stream()
-                .flatMap(path -> path.getValue().readOperationsMap().keySet().stream()
-                        .map(method -> new Operation(method.name(), path.getKey())))
+                .flatMap(ApiContract::operationsOf)
                 .toList();
+    }
+
+    /** The operations on one path of the document: {@code pathEntry} is its template and its item. */
+    private static Stream<Operation> operationsOf(final Map.Entry<String, PathItem> pathEntry) {
+        return pathEntry.getValue().readOperationsMap().keySet().stream()
+                .map(method -> new Operation(method, pathEntry.getKey()));
     }
 
     /** Fails when the document doesn't allow the request. */

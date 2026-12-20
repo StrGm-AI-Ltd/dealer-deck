@@ -71,16 +71,11 @@ public class WorkerRegistry implements WorkerPrograms {
 
     @Override
     public List<InferenceServer> inferenceServerInstances(final Worker worker) {
-        try {
-            return call(worker, WorkerClient::inferenceServerInstances);
-        } catch (UnknownInferenceServerException exception) {
-            // a 404 means an unknown instance only for a call that names one: for the list, the worker isn't working
-            throw new WorkerUnavailableException(
-                    worker.name(),
-                    "its program has no list of inference servers",
-                    exception
-            );
-        }
+        return callNamingNoInstance(
+                worker,
+                WorkerClient::inferenceServerInstances,
+                "list of inference servers"
+        );
     }
 
     @Override

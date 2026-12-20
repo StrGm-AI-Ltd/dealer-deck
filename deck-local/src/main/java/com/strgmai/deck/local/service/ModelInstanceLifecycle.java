@@ -944,8 +944,9 @@ final class ModelInstanceLifecycle {
     ) {
         switch (exception) {
             case InferenceServerStartRefusedException refusal -> log.error(
-                    "Worker {} refused to start {} for {}: {}. DECK places {} on its other workers only until it "
-                            + "restarts: fix the worker's configuration or the profile, then restart DECK",
+                    "Worker {} refused to start {} for {}: {}. DECK places {} on its other workers "
+                            + "only until it restarts: fix the worker's configuration or the profile, "
+                            + "then restart DECK",
                     worker.name(),
                     profile.upstreamModelName(),
                     profile.id(),
@@ -955,7 +956,8 @@ final class ModelInstanceLifecycle {
             );
             case ModelFilesMissingException missingFiles -> log.warn(
                     "Worker {} doesn't hold the files of {}, so an instance of {} couldn't start there: {}. "
-                            + "DECK may place it there again, and it starts once the files are on the worker",
+                            + "DECK may place it there again, "
+                            + "and it starts once the files are on the worker",
                     worker.name(),
                     profile.upstreamModelName(),
                     profile.id(),
