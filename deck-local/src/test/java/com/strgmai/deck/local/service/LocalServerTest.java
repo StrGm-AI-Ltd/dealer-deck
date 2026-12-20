@@ -365,7 +365,7 @@ class LocalServerTest {
     }
 
     /**
-     * A lease that ends while its start waits for its board's turn leaves nothing to place when the board falls short. Each
+     * A lease that ends before its start takes its board's turn leaves nothing to place when the board falls short. Each
      * start runs on a thread of its own, so the test waits for the first to hold the turn before the second asks (#481).
      */
     @Test
@@ -374,9 +374,11 @@ class LocalServerTest {
         workers.simulateMemory(BOARD_1, gib(20), gib(6));
         server.reconcile();
         workers.simulateMemory(BOARD_1, gib(10), gib(6));
-        // both leases are placed by the reading of 20 GiB before either start reads the board afresh
+        // both leases are placed by the reading of 20 GiB: each start's fresh reading is held until the test releases it
         workers.holdStatusReplies();
         final var first = server.acquireLease(SMALL, SESSION_A).lease();
+        // a start reads its board only in its turn, and nothing else reads it here: once the first start's reading is
+        // held, that start holds board 1's turn
         await().atMost(WAIT).until(() -> workers.heldStatusReads() == 1);
         final var waiting = server.acquireLease(SMALL, SESSION_B).lease();
 
