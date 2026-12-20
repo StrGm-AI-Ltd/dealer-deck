@@ -156,6 +156,29 @@ class IdleTimeoutInputStreamTest {
         }
     }
 
+    /** A read that fails before the stream goes silent fails with its own exception, not a timeout. */
+    @Test
+    void aReadThatFailsBeforeTheTimeoutFailsWithItsOwnException() throws IOException {
+        final var server = new ChunkedStream();
+        server.closed = true;
+
+        try (var stream = new IdleTimeoutInputStream(server, IDLE_TIMEOUT)) {
+            assertThatThrownBy(stream::read)
+                    .isExactlyInstanceOf(IOException.class)
+                    .hasMessage("closed");
+            assertThatThrownBy(() -> stream.read(new byte[4], 0, 4))
+                    .isExactlyInstanceOf(IOException.class)
+                    .hasMessage("closed");
+        }
+    }
+
+    /** A read waits for the close at most 5 s, however long the idle timeout: inside D406's minute between the hops. */
+    @Test
+    void theWaitForTheCloseIsTheIdleTimeoutOrFiveSecondsWhicheverIsShorter() {
+        assertThat(IdleTimeoutInputStream.closeWaitFor(IDLE_TIMEOUT)).isEqualTo(IDLE_TIMEOUT);
+        assertThat(IdleTimeoutInputStream.closeWaitFor(Duration.ofMinutes(5))).isEqualTo(Duration.ofSeconds(5));
+    }
+
     @Test
     void aStreamThatEndsInTimeIsntCutOffAndClosingItStopsTheWatch() throws Exception {
         final var server = new ChunkedStream();

@@ -48,8 +48,8 @@ public final class IdleTimeoutInputStream extends FilterInputStream {
     private volatile boolean closed;
     /**
      * How the watchdog's close of the stream underneath ended: completed once it returned, or exceptionally with the
-     * {@link IOException} it threw. Closing the stream wakes a read waiting on it, which waits for this before it reports
-     * the timeout, so it reports the close's failure too.
+     * {@link IOException} it threw. Closing the stream wakes a read waiting on it, which waits for this before it
+     * reports the timeout, so it reports the close's failure too.
      */
     private final CompletableFuture<@Nullable Void> watchdogCloseOutcome = new CompletableFuture<>();
     private volatile ScheduledFuture<?> nextCheck;
@@ -67,9 +67,14 @@ public final class IdleTimeoutInputStream extends FilterInputStream {
     ) {
         super(in);
         this.idleTimeout = idleTimeout;
-        this.closeWait = idleTimeout.compareTo(MAX_CLOSE_WAIT) < 0 ? idleTimeout : MAX_CLOSE_WAIT;
+        this.closeWait = closeWaitFor(idleTimeout);
         this.lastDataNanos = nanoTime();
         this.nextCheck = WATCHDOG.schedule(this::check, idleTimeout.toNanos(), NANOSECONDS);
+    }
+
+    /** How long a read waits for the watchdog's close: {@code idleTimeout}, or {@link #MAX_CLOSE_WAIT} if shorter. */
+    static Duration closeWaitFor(final Duration idleTimeout) {
+        return idleTimeout.compareTo(MAX_CLOSE_WAIT) < 0 ? idleTimeout : MAX_CLOSE_WAIT;
     }
 
     @Override
