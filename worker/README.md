@@ -13,9 +13,10 @@ worker's own key, to start, list and stop inference servers. Its API is `api/src
   refuses a main instance whose file is missing with a 409, `code` `model_files_missing`, which a copy of the files
   lifts, and warns at its start of each configured model whose files are missing.
 - **A helper is the same program whatever the model** (D421), so the worker's configuration lists only the models it
-  runs itself, and a helper starts for any model, with llama.cpp's own `helper-args`. `GET /status` reports the
-  inference engines the worker runs (`llama_cpp`); DECK uses one only where its deployment authorizes it on the worker
-  too.
+  runs itself, and a helper starts for any model, with llama.cpp's own `helper-args`. So a configured model whose
+  files are `missing` is a mistake to fix: a file deleted, or a model configured before its files were put on the disk.
+  `GET /status` reports the inference engines the worker runs (`llama_cpp`); DECK uses one only where its deployment
+  authorizes it on the worker too.
 - **DECK names a model, never a command:** a main instance's from the worker's configuration, and a helper is the same
   program whatever the model. So a leaked key can't run anything else. A model's name is letters, digits, dots,
   underscores and hyphens, at most 128, since it reaches the logs and the state file.

@@ -61,7 +61,9 @@ paths:
       description: >-
         Each model the worker's configuration has, by name, and the state of its files on the worker's disk: the GGUF
         file, or each shard of one split into shards. A main instance reads the model's file, so it starts only where
-        the files are present. Read when DECK asks, so a file copied or deleted since shows at once.
+        the files are present. A helper doesn't need its model in the configuration, so a configured model whose files
+        are missing is a mistake to fix: a file deleted, or a model configured before its files were put on the disk.
+        Read when DECK asks, so a file copied or deleted since shows at once.
       responses:
         '200':
           description: The models
