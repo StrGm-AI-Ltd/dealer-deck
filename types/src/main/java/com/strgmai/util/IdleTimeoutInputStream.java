@@ -47,11 +47,11 @@ public final class IdleTimeoutInputStream extends FilterInputStream {
     private volatile boolean timedOut;
     private volatile boolean closed;
     /**
-     * How the watchdog's close of the stream underneath ended: with the failure it threw, or null. Closing the stream
-     * wakes a read waiting on it, which waits for this before it reports the timeout, so it reports the close's failure
-     * too.
+     * How the watchdog's close of the stream underneath ended: completed once it returned, or exceptionally with the
+     * {@link IOException} it threw. Closing the stream wakes a read waiting on it, which waits for this before it reports
+     * the timeout, so it reports the close's failure too.
      */
-    private final CompletableFuture<@Nullable IOException> watchdogCloseOutcome = new CompletableFuture<>();
+    private final CompletableFuture<@Nullable Void> watchdogCloseOutcome = new CompletableFuture<>();
     private volatile ScheduledFuture<?> nextCheck;
 
     private static ThreadFactory watchdogThreads() {
@@ -145,14 +145,16 @@ public final class IdleTimeoutInputStream extends FilterInputStream {
      */
     private @Nullable IOException watchdogCloseFailure() {
         try {
-            return watchdogCloseOutcome.get(closeWait.toNanos(), NANOSECONDS);
+            watchdogCloseOutcome.get(closeWait.toNanos(), NANOSECONDS);
+            return null;
+        } catch (ExecutionException exception) {
+            // the watchdog completes it exceptionally only with the IOException its close threw
+            return (IOException) exception.getCause();
         } catch (TimeoutException exception) {
             return new IOException("Closing the stream underneath hadn't ended after %s".formatted(closeWait));
         } catch (InterruptedException exception) {
             currentThread().interrupt();
             return null;
-        } catch (ExecutionException exception) {
-            throw new IllegalStateException("The watchdog's close outcome is never completed exceptionally", exception);
         }
     }
 
@@ -175,7 +177,7 @@ public final class IdleTimeoutInputStream extends FilterInputStream {
             in.close();
         } catch (IOException exception) {
             // the read that reports the timeout reports it too
-            watchdogCloseOutcome.complete(exception);
+            watchdogCloseOutcome.completeExceptionally(exception);
         } finally {
             // a close that returned, or threw something else, has no failure to report; a completed outcome stays
             watchdogCloseOutcome.complete(null);

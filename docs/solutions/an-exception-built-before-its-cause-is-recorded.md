@@ -19,10 +19,10 @@ its close's `finally`, after the last step that could fail (JDK 26 `ResponseSubs
 stream, which fails after waking the read, is still a legitimate `InputStream`, and the class promises to report the
 close's failure for any stream.
 
-**Fix:** the watchdog completes a `CompletableFuture` with how its close ended, its failure or null, and a read that
-reports the timeout waits for it, at most the idle timeout or 5 s, whichever is shorter. A close that hasn't ended by
-then is noted on the exception instead, and 5 s keeps DECK's report well inside the minute between its idle timeout and
-DEALER's (D406) (#472).
+**Fix:** the watchdog completes a `CompletableFuture` once its close has returned, or exceptionally with its failure.
+A read that reports the timeout waits for it, at most the idle timeout or 5 s, whichever is shorter. A close that hasn't
+ended by then is noted on the exception instead, and 5 s keeps DECK's report well inside the minute between its idle
+timeout and DEALER's (D406) (#472).
 
 **Prevention:**
 - When one thread's action wakes another (closing a stream, completing a future, signalling a condition), everything the
