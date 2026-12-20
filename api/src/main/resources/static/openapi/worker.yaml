@@ -427,7 +427,9 @@ components:
       enum: [starting, running, stopping, failed]
     InstanceStart:
       type: object
-      description: What to start
+      description: >-
+        What to start. A main instance names a model in the worker's configuration. A helper names the model it serves,
+        which the worker records but doesn't look up: a helper is the same program whatever the model (D421).
       required: [role, model]
       properties:
         role:

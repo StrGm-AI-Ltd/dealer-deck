@@ -22,13 +22,13 @@ public final class LlamaCppCommands {
             final InstanceRequest request,
             final int port
     ) {
-        final var workerModel = requireNonNull(
-                properties.models().get(request.model()),
-                "a model the worker runs"
-        );
         final var command = new ArrayList<>(properties.llamaCpp().launchPrefix());
         switch (request.role()) {
             case MAIN -> {
+                final var workerModel = requireNonNull(
+                        properties.models().get(request.model()),
+                        "a model the worker runs"
+                );
                 command.addAll(
                         List.of(
                                 properties.llamaCpp().llamaServer().toString(),
@@ -66,7 +66,7 @@ public final class LlamaCppCommands {
                                 String.valueOf(port)
                         )
                 );
-                command.addAll(workerModel.helperArgs());
+                command.addAll(properties.llamaCpp().helperArgs());
             }
         }
         return command;

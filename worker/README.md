@@ -12,6 +12,9 @@ worker's own key, to start, list and stop inference servers. Its API is `api/src
   on the disk (every shard, for a GGUF split into shards, named by its first shard), `missing` otherwise. The worker
   refuses a main instance whose file is missing with a 409, `code` `model_files_missing`, which a copy of the files
   lifts, and warns at its start of each configured model whose files are missing.
+- **A helper is the same program whatever the model** (D421), so the worker's configuration lists only the models it
+  runs itself, and a helper starts for any model, with llama.cpp's own `helper-args`. `GET /status` reports the engines
+  the worker runs (`llama_cpp`); DECK uses one only where its deployment authorizes it on the worker too.
 - **DECK names a model** from the worker's configuration, never a command, so a leaked key can't run anything else.
 - **The worker never sets how a model's layers are placed** (D398). It refuses a model whose arguments would, however
   they're spelt (`-ngl`, `--tensor-split`, `--n-cpu-moe`, `-sm` and the like), and keeps llama.cpp's `LLAMA_ARG_*`
@@ -34,11 +37,11 @@ file of its own, e.g. `/etc/deck-worker/application.yml`, passed with `--spring.
 | `worker.link.address`, `worker.link.bytes-per-second` | The worker's IP address on the link between the boards, where helpers listen (a literal), and the link's speed, measured beforehand |
 | `worker.gpu.*` | The GPU memory models can use, its bandwidth and performance, the files that say how much is in use (amdgpu's `mem_info_vram_used` and `mem_info_gtt_used`), and `/proc/meminfo`, whose `MemAvailable` caps the free memory where the CPU shares it |
 | `worker.storage-read-bytes-per-second` | How fast the models' drive reads, measured beforehand |
-| `worker.llama-cpp.*` | Where `llama-server` and `rpc-server` are, their libraries' directory, and a prefix for their commands |
+| `worker.llama-cpp.*` | Where `llama-server` and `rpc-server` are, their libraries' directory, a prefix for their commands, and every helper's extra arguments (`helper-args`) |
 | `worker.main-ports`, `worker.helper-ports` | The ports each role's instances take, lowest free first |
 | `worker.state-file`, `worker.log-directory` | Where the worker keeps its instances, and each instance's output |
 | `worker.readiness-interval`, `worker.probe-timeout`, `worker.stop-grace` | How often a starting instance is asked if it's ready, how long the question may take, and how long a stopping one gets before it's killed |
-| `worker.models.<name>.file`, `.main-args`, `.helper-args` | The models it may run, by the name DECK uses, with their extra arguments |
+| `worker.models.<name>.file`, `.max-context-window`, `.main-args` | The models it runs itself, by the name DECK uses, with the most context DECK may ask for and their main instances' extra arguments |
 
 ```yaml
 # /etc/deck-worker/application.yml on a board
@@ -53,6 +56,7 @@ worker:
     mem-info-file: /proc/meminfo   # the CPU shares the memory: cap the free memory at what's available
   llama-cpp:
     llama-server: /usr/local/llama-rpc/bin/llama-server-rpc   # the boards' build, with RPC
+    helper-args: [-c]           # rpc-server's cache, for every helper whatever the model
   models:
     qwen4-35b-a3b:
       file: /models/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf  # a GGUF split into shards: its first; all go beside it
@@ -62,7 +66,6 @@ worker:
       file: /models/Qwen3.8-27B-Q5_K_S.gguf
       max-context-window: 32768
       main-args: [-ctk, q8_0, -ctv, q8_0, -np, "1", -ctxcp, "32"]
-      helper-args: [-c]
 ```
 
 ## Installing it on a board

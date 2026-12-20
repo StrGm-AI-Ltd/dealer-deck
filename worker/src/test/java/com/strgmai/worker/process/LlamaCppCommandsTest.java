@@ -7,6 +7,7 @@ import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.strgmai.types.InferenceServerAddress;
+import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.WorkerFixtures;
 import com.strgmai.worker.model.HelperRef;
 import com.strgmai.worker.model.InstanceRequest;
@@ -69,5 +70,16 @@ class LlamaCppCommandsTest {
 
         assertThat(LlamaCppCommands.command(WorkerFixtures.properties(DIRECTORY), request, 50052))
                 .containsExactly("setsid", "/opt/llama/rpc-server", "--host", "10.0.0.1", "--port", "50052", "--cache");
+    }
+
+    /** D421: a helper takes llama.cpp's helper arguments, whatever the model, even one the configuration doesn't name. */
+    @Test
+    void aHelperIsTheSameProgramWhateverTheModel() {
+        final var properties = WorkerFixtures.properties(DIRECTORY);
+        final var forAConfiguredModel = new InstanceRequest(HELPER, QWEN_35B, null, 0.45, List.of());
+        final var forAnotherModel = new InstanceRequest(HELPER, new WorkerModelName("qwen5"), null, 0.45, List.of());
+
+        assertThat(LlamaCppCommands.command(properties, forAnotherModel, 50052))
+                .isEqualTo(LlamaCppCommands.command(properties, forAConfiguredModel, 50052));
     }
 }

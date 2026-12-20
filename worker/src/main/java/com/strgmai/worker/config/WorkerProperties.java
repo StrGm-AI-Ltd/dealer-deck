@@ -80,13 +80,15 @@ public record WorkerProperties(
     /**
      * llama.cpp's servers. {@code libraryPath} is their shared libraries' directory, if they need one;
      * {@code launchPrefix} goes before each command, e.g. {@code setsid}, so an inference server outlives a restart of
-     * the worker's own service.
+     * the worker's own service. {@code helperArgs} go to every helper: a helper is the same program whatever the model,
+     * since it gets its share of the model over the link (D421).
      */
     public record LlamaCpp(
             Path llamaServer,
             Path rpcServer,
             @Nullable Path libraryPath,
-            @DefaultValue List<String> launchPrefix
+            @DefaultValue List<String> launchPrefix,
+            @DefaultValue List<String> helperArgs
     ) {}
 
     /** A range of ports, both ends included. */
@@ -114,8 +116,7 @@ public record WorkerProperties(
     public record WorkerModel(
             ModelFile file,
             int maxContextWindow,
-            @DefaultValue List<String> mainArgs,
-            @DefaultValue List<String> helperArgs
+            @DefaultValue List<String> mainArgs
     ) {
         public WorkerModel {
             if (maxContextWindow < 1) {

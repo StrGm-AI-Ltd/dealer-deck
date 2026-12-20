@@ -153,37 +153,11 @@ public class InstanceService {
 
     /** Starts the instance, or returns it unchanged if it exists and was started the same way. */
     public StartedInstance start(final ModelInstanceId instanceId, final InstanceRequest request) {
-        final var model = properties.models().get(request.model());
-        if (model == null) {
-            throw new InvalidInstanceStartException(
-                    "This worker isn't configured to run " + request.model(),
-                    "model"
-            );
-        }
-        if (request.role() == MAIN) {
-            final var contextWindow = request.contextWindow();
-            if (contextWindow == null) {
-                throw new InvalidInstanceStartException(
-                        "A main instance needs a contextWindow",
-                        "contextWindow"
-                );
-            }
-            if (contextWindow > model.maxContextWindow()) {
-                throw new InvalidInstanceStartException(
-                        "Model %s takes at most %s tokens of context, not %s"
-                                .formatted(
-                                        request.model(),
-                                        model.maxContextWindow(),
-                                        contextWindow
-                                ),
-                        "contextWindow"
-                );
-            }
-        }
-        // a main instance reads the model's file; a helper gets its share over the link. The disk is read before the
-        // lock, but the refusal is only for a new instance: a repeat of a running one returns it unchanged
+        // a helper is the same program whatever the model, so only a main instance needs it in the configuration (D421).
+        // Its files are read before the lock, but missing ones refuse only a new instance: a repeat of a running one
+        // returns it unchanged
         final Optional<Path> missingFile = request.role() == MAIN
-                ? modelFileService.missingFile(model.file())
+                ? checkedMainStart(request)
                 : empty();
         lock.lock();
         try {
@@ -207,6 +181,39 @@ public class InstanceService {
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * Checks a main instance's request against the worker's configuration, and returns the first of its model's files that
+     * isn't on the disk, if any: a main instance reads the model's file.
+     */
+    private Optional<Path> checkedMainStart(final InstanceRequest request) {
+        final var model = properties.models().get(request.model());
+        if (model == null) {
+            throw new InvalidInstanceStartException(
+                    "This worker isn't configured to run " + request.model(),
+                    "model"
+            );
+        }
+        final var contextWindow = request.contextWindow();
+        if (contextWindow == null) {
+            throw new InvalidInstanceStartException(
+                    "A main instance needs a contextWindow",
+                    "contextWindow"
+            );
+        }
+        if (contextWindow > model.maxContextWindow()) {
+            throw new InvalidInstanceStartException(
+                    "Model %s takes at most %s tokens of context, not %s"
+                            .formatted(
+                                    request.model(),
+                                    model.maxContextWindow(),
+                                    contextWindow
+                            ),
+                    "contextWindow"
+            );
+        }
+        return modelFileService.missingFile(model.file());
     }
 
     /**

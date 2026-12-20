@@ -29,10 +29,10 @@ class WorkerPropertiesTest {
     @Test
     void everyModelNeedsAMaximumContext() {
         final var modelFile = new ModelFile(Path.of("/models/qwen3-8b.gguf"));
-        assertThatThrownBy(() -> new WorkerModel(modelFile, 0, List.of(), List.of()))
+        assertThatThrownBy(() -> new WorkerModel(modelFile, 0, List.of()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("max-context-window");
-        assertThat(new WorkerModel(modelFile, 1, List.of(), List.of()).maxContextWindow())
+        assertThat(new WorkerModel(modelFile, 1, List.of()).maxContextWindow())
                 .isEqualTo(1);
     }
 

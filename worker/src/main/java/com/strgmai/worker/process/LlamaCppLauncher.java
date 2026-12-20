@@ -36,7 +36,7 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
 
     /** Checks the models' arguments against llama.cpp's rules: a model that breaks them stops the worker at startup. */
     public LlamaCppLauncher(final WorkerProperties properties) {
-        LlamaCppArguments.check(properties.models());
+        LlamaCppArguments.check(properties.models(), properties.llamaCpp().helperArgs());
         this.properties = properties;
     }
 
