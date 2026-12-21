@@ -335,16 +335,19 @@ public final class LocalCapacity {
             final LocalProfileNeeds needs
     ) {
         synchronized (lock) {
-            return placementFor(profileId, modelName, needs, Set.of());
+            return placementFor(profileId, modelName, needs, ExcludedWorkers.NONE);
         }
     }
 
-    /** Where a new instance of {@code profileId} goes, on none of {@code excludedWorkers}: see {@link WorkerChoice#placementFor}. */
+    /**
+     * Where a new instance of {@code profileId} goes, on a worker {@code excludedWorkers} don't leave out: see
+     * {@link WorkerChoice#placementFor}.
+     */
     Optional<ModelInstancePlacement> placementFor(
             final ModelProfileId profileId,
             final WorkerModelName modelName,
             final LocalProfileNeeds needs,
-            final Set<WorkerId> excludedWorkers
+            final ExcludedWorkers excludedWorkers
     ) {
         synchronized (lock) {
             return workerChoice().placementFor(profileId, modelName, needs, excludedWorkers)
@@ -391,14 +394,6 @@ public final class LocalCapacity {
                         failedInARow
                 );
             }
-        }
-    }
-
-    /** Whether {@code workerId}'s program last reported the files of {@code modelName} present (D419). */
-    public boolean holdsModelFiles(final WorkerId workerId, final WorkerModelName modelName) {
-        synchronized (lock) {
-            final var modelFiles = reportedModelFiles.get(workerId);
-            return modelFiles != null && modelFiles.holds(modelName);
         }
     }
 
@@ -619,7 +614,13 @@ public final class LocalCapacity {
         if (workerChoice.fitsOneWorkerThatMayTakeIt(profile.id(), needs)) {
             return empty();
         }
-        return workerChoice.splitFor(profile.id(), modelName, needs, splitOverhead, Set.of())
+        return workerChoice.splitFor(
+                        profile.id(),
+                        modelName,
+                        needs,
+                        splitOverhead,
+                        ExcludedWorkers.NONE
+                )
                 .map(split -> {
                     // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
                     final var lease = leaseStore.register(profile, sessionRef, LOADING);
@@ -821,7 +822,7 @@ public final class LocalCapacity {
      * {@code placement}'s worker couldn't take {@code instance}, before anything was recorded or started there: the
      * instance leaves the view, and its victims are left as reconciliation finds them. Its lease, if it still has one, gets
      * a new instance of {@code profileId}, whose model is {@code modelName} and which needs {@code needs},
-     * reserved at {@code now} on a worker other than {@code excludedWorkers}; or fails, if none is left.
+     * reserved at {@code now} on a worker {@code excludedWorkers} don't leave out; or fails, if none is left.
      */
     public Relocation relocate(
             final LiveModelInstance instance,
@@ -829,7 +830,7 @@ public final class LocalCapacity {
             final ModelProfileId profileId,
             final WorkerModelName modelName,
             final LocalProfileNeeds needs,
-            final Set<WorkerId> excludedWorkers,
+            final ExcludedWorkers excludedWorkers,
             final Instant now
     ) {
         synchronized (lock) {
@@ -860,15 +861,12 @@ public final class LocalCapacity {
         }
     }
 
-
-
-
     /**
      * A split's worker couldn't take its part of {@code instance}, before anything was recorded or started: the
      * instance leaves the view, and its victims not yet stopped are left as reconciliation finds them. Its lease, if it
      * still has one, gets a new split instance of {@code profileId}, whose model is {@code modelName} and
-     * which needs {@code needs}, reserved at {@code now} on workers other than {@code excludedWorkers} (D411); or
-     * fails, if no split is left.
+     * which needs {@code needs}, reserved at {@code now} on workers {@code excludedWorkers} don't leave out, in the
+     * roles they don't leave them out of (D411); or fails, if no split is left.
      */
     public SplitRelocation relocateSplit(
             final LiveModelInstance instance,
@@ -876,7 +874,7 @@ public final class LocalCapacity {
             final ModelProfileId profileId,
             final WorkerModelName modelName,
             final LocalProfileNeeds needs,
-            final Set<WorkerId> excludedWorkers,
+            final ExcludedWorkers excludedWorkers,
             final Instant now
     ) {
         synchronized (lock) {
@@ -901,8 +899,6 @@ public final class LocalCapacity {
             return new SplitMoved(lease, reservation.instance(), reservation.victims());
         }
     }
-
-
 
     /** Where a lease goes once the worker first chosen couldn't take its instance. */
     public sealed interface Relocation permits LeaseEnded, LeaseFailed, LeaseMoved {}

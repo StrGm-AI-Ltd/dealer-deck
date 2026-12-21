@@ -6,7 +6,6 @@ import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.service.capacity.LocalCapacity;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
-import com.strgmai.types.FreeMemoryBytes;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -33,10 +32,10 @@ final class WorkerReadings {
 
     /**
      * Reads {@code worker}'s real free memory, the engines it runs and its models' files into the server's view, and
-     * returns its free memory (D408). A worker that gives no reading of its status or its models is forgotten, so it
-     * gets nothing placed on it until it gives one (D411, D419); that, and its return, are logged once each way.
+     * returns them (D408, D419). A worker that gives no reading of its status or its models is forgotten, so it gets
+     * nothing placed on it until it gives one (D411); that, and its return, are logged once each way.
      */
-    Optional<FreeMemoryBytes> read(final Worker worker) {
+    Optional<WorkerReport> read(final Worker worker) {
         try {
             final var reading = workerPrograms.reading(worker);
             final var modelFiles = workerPrograms.modelFiles(worker);
@@ -49,7 +48,7 @@ final class WorkerReadings {
                 );
             }
             log.debug("Worker {} has {} bytes free", worker.name(), freeMemory);
-            return Optional.of(freeMemory);
+            return Optional.of(new WorkerReport(reading, modelFiles));
         } catch (WorkerUnavailableException exception) {
             capacity.forgetReading(worker.id());
             if (workersWithoutReading.add(worker.id())) {

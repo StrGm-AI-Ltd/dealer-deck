@@ -65,7 +65,10 @@ class WorkerReadingsTest {
 
     @Test
     void aReadingIsTakenIntoTheServersView() {
-        assertThat(readings.read(BOARD)).contains(EIGHT_GIB_FREE);
+        final var report = readings.read(BOARD).orElseThrow();
+
+        assertThat(report.reading().freeMemory()).isEqualTo(EIGHT_GIB_FREE);
+        assertThat(report.modelFiles().holds(SMALL_MODEL)).isTrue();
 
         assertThat(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB)).isPresent();
     }

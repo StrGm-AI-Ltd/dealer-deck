@@ -137,7 +137,6 @@ class LocalCapacityTest {
                         () -> capacity.hasWorkerHoldingModelFiles(SMALL_MODEL, SIX_GIB)
                 ),
                 entry("refuse", () -> capacity.refuse(BOARD_1, LARGE, MAIN)),
-                entry("holdsModelFiles", () -> capacity.holdsModelFiles(BOARD_1, SMALL_MODEL)),
                 entry("placementFor", () -> capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB)),
                 entry("reportReading", () -> reportFreeMemory(BOARD_1, PLENTY_OF_MEMORY)),
                 entry("idsWithOperationUnderWay", capacity::idsWithOperationUnderWay),
@@ -156,7 +155,7 @@ class LocalCapacityTest {
                                 SMALL,
                                 SMALL_MODEL,
                                 SIX_GIB,
-                                Set.of(),
+                                ExcludedWorkers.NONE,
                                 NOW
                         )
                 ),
@@ -168,7 +167,7 @@ class LocalCapacityTest {
                                 SMALL,
                                 SMALL_MODEL,
                                 SIX_GIB,
-                                Set.of(),
+                                ExcludedWorkers.NONE,
                                 NOW
                         )
                 ),
@@ -331,7 +330,7 @@ class LocalCapacityTest {
                 SMALL,
                 SMALL_MODEL,
                 SIX_GIB,
-                Set.of(firstWorkerId),
+                ExcludedWorkers.NONE.withEveryPartOf(firstWorkerId),
                 LATER
         );
 
@@ -347,7 +346,7 @@ class LocalCapacityTest {
                 SMALL,
                 SMALL_MODEL,
                 SIX_GIB,
-                Set.of(BOARD_1, BOARD_2),
+                ExcludedWorkers.NONE.withEveryPartOf(BOARD_1).withEveryPartOf(BOARD_2),
                 LATER
         ))
                 .isEqualTo(new LeaseFailed(first.lease()));
@@ -360,7 +359,7 @@ class LocalCapacityTest {
                 SMALL,
                 SMALL_MODEL,
                 SIX_GIB,
-                Set.of(),
+                ExcludedWorkers.NONE,
                 LATER
         ))
                 .isEqualTo(new LeaseEnded());
@@ -637,7 +636,12 @@ class LocalCapacityTest {
 
         assertThat(capacity.placementFor(LARGE, LARGE_MODEL, TEN_GIB)).isEmpty();
         assertThat(placedOn(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB))).contains(BOARD_1);
-        assertThat(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB, Set.of(BOARD_1))).isEmpty();
+        assertThat(capacity.placementFor(
+                SMALL,
+                SMALL_MODEL,
+                SIX_GIB,
+                ExcludedWorkers.NONE.withEveryPartOf(BOARD_1)
+        )).isEmpty();
         assertThat(capacity.leasesInTheWay(LARGE, LARGE_MODEL, TEN_GIB)).hasSize(1);
         capacity.forgetReading(BOARD_1);
         assertThat(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB)).isEmpty();
@@ -1091,7 +1095,7 @@ class LocalCapacityTest {
                 LARGE,
                 HUGE_MODEL,
                 new LocalProfileNeeds(LLAMA_CPP, gib(16)),
-                Set.of(BOARD_1),
+                ExcludedWorkers.NONE.withEveryPartOf(BOARD_1),
                 NOW
         );
 
@@ -1157,7 +1161,7 @@ class LocalCapacityTest {
                 LARGE,
                 HUGE_MODEL,
                 new LocalProfileNeeds(LLAMA_CPP, gib(20)),
-                Set.of(BOARD_1),
+                ExcludedWorkers.NONE.withEveryPartOf(BOARD_1),
                 NOW
         );
 

@@ -16,6 +16,7 @@ import com.strgmai.deck.local.model.HelperServer;
 import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.model.ShortfallReason;
+import com.strgmai.deck.local.model.WorkerModelFiles;
 import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
 import com.strgmai.deck.local.exception.ModelFilesMissingException;
@@ -24,6 +25,7 @@ import com.strgmai.deck.local.exception.ModelInstanceStopFailedException;
 import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.exception.WorkerUnreachableException;
+import com.strgmai.deck.local.service.capacity.ExcludedWorkers;
 import com.strgmai.deck.local.service.capacity.LiveModelInstance;
 import com.strgmai.deck.local.service.capacity.LocalCapacity;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.LeaseEnded;
@@ -36,8 +38,8 @@ import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.Worker;
-import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.service.ModelInstanceRepository;
+import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
@@ -46,10 +48,8 @@ import com.strgmai.worker.api.model.InstanceRole;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -106,7 +106,12 @@ final class ModelInstanceLifecycle {
         Thread.ofVirtual()
                 .name("start-" + lease.id())
                 .uncaughtExceptionHandler(ModelInstanceLifecycle::logUnexpectedEnd)
-                .start(() -> startModelInstance(instance, placement, profile, Set.of()));
+                .start(() -> startModelInstance(
+                        instance,
+                        placement,
+                        profile,
+                        ExcludedWorkers.NONE
+                ));
     }
 
     /**
@@ -147,28 +152,34 @@ final class ModelInstanceLifecycle {
         Thread.ofVirtual()
                 .name("start-" + lease.id())
                 .uncaughtExceptionHandler(ModelInstanceLifecycle::logUnexpectedEnd)
-                .start(() -> startSplitInstance(instance, victims, profile, Set.of()));
+                .start(() -> startSplitInstance(instance, victims, profile, ExcludedWorkers.NONE));
     }
 
     /**
-     * Starts a split instance in all its workers' turns (D415), stopping {@code victims} first to make room. If any part
-     * fails, at its start or while it loads, the whole instance ends (D416): its lease fails, and its parts are stopped,
-     * MAIN first (D402). A worker whose real free memory falls short, before anything is recorded or started, is left out,
-     * with {@code triedWorkers}, and the split planned again without them; the lease fails only when no split is left
-     * (D411).
+     * Starts a split instance in all its workers' turns (D415), stopping {@code victims} first to make room. If any
+     * part fails, at its start or while it loads, the whole instance ends (D416): its lease fails, and its parts are
+     * stopped, MAIN first (D402). A worker that can't take its part, before anything is recorded or started, joins
+     * {@code excludedWorkers}, out of the parts it can't take, and the split is planned again without it there; the
+     * lease fails only when no split is left (D411).
      */
     private void startSplitInstance(
             final LiveModelInstance instance,
             final List<LiveModelInstance> victims,
             final ModelProfile profile,
-            final Set<WorkerId> triedWorkers
+            final ExcludedWorkers excludedWorkers
     ) {
         final var workerIds = instance.parts().stream()
                 .map(ModelInstancePart::workerId)
                 .toList();
         try {
             startTurns.runInTurns(workerIds, () -> startSplitInstanceInTurns(instance, victims, profile))
-                    .ifPresent(shortfall -> placeSplitElsewhere(instance, victims, profile, triedWorkers, shortfall));
+                    .ifPresent(shortfall -> placeSplitElsewhere(
+                            instance,
+                            victims,
+                            profile,
+                            excludedWorkers,
+                            shortfall
+                    ));
         } catch (PartFailedException partFailure) {
             failModelInstanceStart(
                     instance,
@@ -182,34 +193,49 @@ final class ModelInstanceLifecycle {
         }
     }
 
-    /** Why {@code worker} can't take its part of a split. */
-    private record WorkerShortfall(Worker worker, ShortfallReason reason) {}
+    /** What a worker lacks to take its part now (D411, D419). */
+    private enum UnmetNeed {
+        /** Room: real free memory, or a reading of it. The worker can't take any part of the instance. */
+        ROOM,
+        /** The model's files, which only the MAIN part reads: the worker may still take a HELPER part (D421). */
+        MODEL_FILES
+    }
+
+    /** Why {@code worker} can't take its part now: what it lacks, {@code unmetNeed}, and in words, {@code reason}. */
+    private record WorkerShortfall(Worker worker, UnmetNeed unmetNeed, ShortfallReason reason) {
+        /** {@code excludedWorkers}, and this worker, out of the parts it can't take. */
+        ExcludedWorkers addedTo(final ExcludedWorkers excludedWorkers) {
+            return unmetNeed == UnmetNeed.MODEL_FILES
+                    ? excludedWorkers.withMainPartOf(worker.id())
+                    : excludedWorkers.withEveryPartOf(worker.id());
+        }
+    }
 
     /**
-     * Plans {@code instance}'s split again without {@code shortfall}'s worker, nor {@code triedWorkers}, and starts the new
-     * split, since that worker couldn't take its part (D411). The reservation goes; the lease fails when no split is left.
-     * A lease that ended meanwhile has nothing to place.
+     * Plans {@code instance}'s split again, and starts the new split, since {@code shortfall}'s worker couldn't take
+     * its part (D411): that worker joins {@code excludedWorkers}, out of every part, or only the MAIN part if it lacks
+     * the model's files, since it may still help (D419, D421). The reservation goes; the lease fails when no split is
+     * left. A lease that ended meanwhile has nothing to place.
      */
     private void placeSplitElsewhere(
             final LiveModelInstance instance,
             final List<LiveModelInstance> victims,
             final ModelProfile profile,
-            final Set<WorkerId> triedWorkers,
+            final ExcludedWorkers excludedWorkers,
             final WorkerShortfall shortfall
     ) {
         final var needs = requireNonNull(
                 profile.localNeeds(),
                 "a profile on offer here has its needs"
         );
-        final Set<WorkerId> workersNowTried = new HashSet<>(triedWorkers);
-        workersNowTried.add(shortfall.worker().id());
+        final var excludedWorkersNow = shortfall.addedTo(excludedWorkers);
         final var relocation = capacity.relocateSplit(
                 instance,
                 victims,
                 profile.id(),
                 workerModelName(profile),
                 needs,
-                workersNowTried,
+                excludedWorkersNow,
                 now()
         );
         switch (relocation) {
@@ -219,26 +245,26 @@ final class ModelInstanceLifecycle {
                     profile.id()
             );
             case LeaseFailed(var lease) -> log.warn(
-                    "Lease {} on {} failed: no split is left with room for it; the last worker tried: {}",
+                    "Lease {} on {} failed: no split is left that its workers can take now; the last worker tried: {}",
                     lease.id(),
                     profile.id(),
                     shortfall.reason()
             );
             case SplitMoved(var lease, var nextInstance, var nextVictims) -> {
                 log.info(
-                        "Lease {} on {} gets another split, without worker {}: {}",
+                        "Lease {} on {} gets another split: {}",
                         lease.id(),
                         profile.id(),
-                        shortfall.worker().name(),
                         shortfall.reason()
                 );
-                startSplitInstance(nextInstance, nextVictims, profile, workersNowTried);
+                startSplitInstance(nextInstance, nextVictims, profile, excludedWorkersNow);
             }
         }
     }
 
     /**
-     * In all its workers' turns (D415): checks each part against a fresh reading of its worker's real free memory, then
+     * In all its workers' turns (D415): checks each part against a fresh report from its worker (its real free memory,
+     * and the MAIN part's model files), then
      * records the instance with all its parts, starts each helper and waits for it to run, and starts the MAIN part with
      * their addresses and waits for it to run. The MAIN part's load is what fills every part's board, so the turns are
      * held until then. Returns why a worker can't take its part, before anything is recorded or started, if one can't.
@@ -279,51 +305,83 @@ final class ModelInstanceLifecycle {
                 .forEach(part -> helpers.add(startHelper(instance, profile, part)));
         final var mainPart = instance.mainPart();
         final var mainWorker = capacity.workerOf(mainPart);
-        runOnPart(new FailedPart(mainWorker, MAIN), () -> {
+        runOnPart(new PartOnWorker(mainWorker, MAIN), () -> {
             startOnWorker(mainWorker, instance.id(), mainRequest(profile, mainPart, helpers));
             awaitRunning(instance, mainWorker, profile);
         });
         return empty();
     }
 
-    /**
-     * The first of {@code instance}'s workers that can't take its part now, by a fresh reading of its real free memory,
-     * crediting what stopping {@code victims} will free there (D411), and, for the MAIN part, of its models, which must
-     * still include {@code profile}'s files (D419); none if all of them can.
-     */
+    /** The first of {@code instance}'s workers that can't take its part now, and why; none if all of them can. */
     private Optional<WorkerShortfall> partShortfall(
             final LiveModelInstance instance,
             final List<LiveModelInstance> victims,
             final ModelProfile profile
     ) {
         return instance.parts().stream()
-                .flatMap(part -> {
-                    final var worker = capacity.workerOf(part);
-                    return realMemoryShortfall(worker, instance, victims)
-                            .or(() -> part.role() == MAIN
-                                    ? modelFilesShortfall(worker, profile)
-                                    : empty())
-                            .map(reason -> new WorkerShortfall(worker, reason))
-                            .stream();
-                })
+                .flatMap(part -> shortfallOf(part, instance, victims, profile).stream())
                 .findFirst();
     }
 
     /**
-     * Why {@code worker} can't take {@code profile}'s MAIN part now: its report, read afresh with its free memory, no
-     * longer has the model's files (D419); none if it has them.
+     * Why {@code part}'s worker can't take it now: see
+     * {@link #shortfallOf(Worker, InstanceRole, LiveModelInstance, List, ModelProfile)}.
      */
-    private Optional<ShortfallReason> modelFilesShortfall(
+    private Optional<WorkerShortfall> shortfallOf(
+            final ModelInstancePart part,
+            final LiveModelInstance instance,
+            final List<LiveModelInstance> victims,
+            final ModelProfile profile
+    ) {
+        return shortfallOf(capacity.workerOf(part), part.role(), instance, victims, profile);
+    }
+
+    /**
+     * Why {@code worker} can't take {@code instance}'s part in {@code role} now, by a report it gives now: its real
+     * free memory, crediting what stopping {@code victims} will free there (D411), and, for the MAIN part, its models,
+     * which must still include {@code profile}'s files (D419); none if it can. A worker that gives no report can't take
+     * any part (D408). The check uses the report itself, not the server's view, which reconciliation may change
+     * meanwhile.
+     */
+    private Optional<WorkerShortfall> shortfallOf(
             final Worker worker,
+            final InstanceRole role,
+            final LiveModelInstance instance,
+            final List<LiveModelInstance> victims,
+            final ModelProfile profile
+    ) {
+        final var report = workerReadings.read(worker);
+        if (report.isEmpty()) {
+            return Optional.of(new WorkerShortfall(worker, UnmetNeed.ROOM, new ShortfallReason(
+                    "worker " + worker.name() + " gave no reading of its free memory or its models"
+            )));
+        }
+        final var memoryShortfall = realMemoryShortfall(
+                worker,
+                report.get().reading().freeMemory(),
+                instance,
+                victims
+        );
+        if (memoryShortfall.isPresent() || role == HELPER) {
+            return memoryShortfall
+                    .map(reason -> new WorkerShortfall(worker, UnmetNeed.ROOM, reason));
+        }
+        return modelFilesShortfall(worker, report.get().modelFiles(), profile);
+    }
+
+    /** Why {@code worker} can't take {@code profile}'s MAIN part: {@code modelFiles} lack its files; none if not. */
+    private static Optional<WorkerShortfall> modelFilesShortfall(
+            final Worker worker,
+            final WorkerModelFiles modelFiles,
             final ModelProfile profile
     ) {
         final var modelName = workerModelName(profile);
-        if (capacity.holdsModelFiles(worker.id(), modelName)) {
+        if (modelFiles.holds(modelName)) {
             return empty();
         }
-        return Optional.of(new ShortfallReason(
+        return Optional.of(new WorkerShortfall(worker, UnmetNeed.MODEL_FILES, new ShortfallReason(
                 "worker %s no longer holds the files of %s".formatted(worker.name(), modelName)
-        ));
+        )));
     }
 
     /** Starts a split's HELPER {@code part} on its worker and waits for it to run; returns where it listens, and its share. */
@@ -333,40 +391,40 @@ final class ModelInstanceLifecycle {
             final ModelInstancePart part
     ) {
         final var worker = capacity.workerOf(part);
-        return onPart(new FailedPart(worker, HELPER), () -> {
+        return onPart(new PartOnWorker(worker, HELPER), () -> {
             startOnWorker(worker, instance.id(), helperRequest(profile, part));
             log.info("Instance {}'s helper is starting on worker {}", instance.id(), worker.name());
             return new HelperServer(awaitHelperRunning(worker, instance.id()), part.share());
         });
     }
 
-    /** Runs {@code partWork} for a split's {@code part}, and returns what it returns; a failure names the part. */
-    private static <T> T onPart(final FailedPart part, final Supplier<T> partWork) {
+    /** Runs {@code partWork} for a split's part, {@code partOnWorker}, and returns its result; a failure names it. */
+    private static <T> T onPart(final PartOnWorker partOnWorker, final Supplier<T> partWork) {
         try {
             return partWork.get();
         } catch (RuntimeException exception) {
-            throw new PartFailedException(part, exception);
+            throw new PartFailedException(partOnWorker, exception);
         }
     }
 
-    /** Runs {@code partWork} for a split's {@code part}; a failure names the part. */
-    private static void runOnPart(final FailedPart part, final Runnable partWork) {
+    /** Runs {@code partWork} for a split's part, {@code partOnWorker}; a failure names it. */
+    private static void runOnPart(final PartOnWorker partOnWorker, final Runnable partWork) {
         try {
             partWork.run();
         } catch (RuntimeException exception) {
-            throw new PartFailedException(part, exception);
+            throw new PartFailedException(partOnWorker, exception);
         }
     }
 
-    /** The part of an instance whose start failed: its worker, and its role there (D424). */
-    private record FailedPart(Worker worker, InstanceRole role) {}
+    /** A part of an instance as a start sees it: its worker, and its role there, which a failure names (D424). */
+    private record PartOnWorker(Worker worker, InstanceRole role) {}
 
     /** A split's part that failed: the failure of a split's start names the part it happened on. */
     private static final class PartFailedException extends RuntimeException {
-        private final transient FailedPart failedPart;
+        private final transient PartOnWorker failedPart;
         private final RuntimeException cause;
 
-        PartFailedException(final FailedPart failedPart, final RuntimeException cause) {
+        PartFailedException(final PartOnWorker failedPart, final RuntimeException cause) {
             super(cause);
             this.failedPart = failedPart;
             this.cause = cause;
@@ -399,14 +457,15 @@ final class ModelInstanceLifecycle {
 
     /**
      * Starts a new instance on its placement's worker, in the background, outside the lock. A worker whose real free
-     * memory falls short, or that gives no reading, isn't used for it: the lease goes to another worker, and fails only
-     * when none is left (D408, D411). Once it runs, the worker's reading counts what it really takes.
+     * memory falls short, that gives no reading, or whose model files have gone, isn't used for it: it joins
+     * {@code excludedWorkers}, the lease goes to another worker, and fails only when none is left (D408, D411, D419).
+     * Once it runs, the worker's reading counts what it really takes.
      */
     private void startModelInstance(
             final LiveModelInstance instance,
             final ModelInstancePlacement placement,
             final ModelProfile profile,
-            final Set<WorkerId> triedWorkers
+            final ExcludedWorkers excludedWorkers
     ) {
         final var worker = placement.worker();
         final var shortfall = attemptOrFail(
@@ -417,33 +476,38 @@ final class ModelInstanceLifecycle {
                 () -> startInTurn(instance, placement, profile)
         );
         if (shortfall.isPresent()) {
-            placeElsewhere(instance, placement, profile, triedWorkers, shortfall.get());
+            placeElsewhere(instance, placement, profile, excludedWorkers, shortfall.get());
             return;
         }
         workerReadings.read(worker);
     }
 
     /**
-     * In its worker's turn (D411), held until the instance runs or the start fails: checks the worker's real free memory,
-     * crediting what stopping the placement's victims will free, makes room, checks again, then records the instance,
-     * starts it, and waits for it to run. Returns why the worker can't take it, before anything is recorded or started
-     * there, if it can't.
+     * In its worker's turn (D411), held until the instance runs or the start fails: checks a report the worker gives
+     * now (its real free memory, crediting what stopping the placement's victims will free, and the model's files),
+     * makes room, checks again, then records the instance, starts it, and waits for it to run. Returns why the worker
+     * can't take it, before anything is recorded or started there, if it can't.
      */
-    private Optional<ShortfallReason> startInTurn(
+    private Optional<WorkerShortfall> startInTurn(
             final LiveModelInstance instance,
             final ModelInstancePlacement placement,
             final ModelProfile profile
     ) {
         final var worker = placement.worker();
         return startTurns.runInTurn(worker.id(), () -> {
-            final var shortfall = realMemoryShortfall(worker, instance, placement.victims())
-                    .or(() -> modelFilesShortfall(worker, profile));
+            final var shortfall = shortfallOf(worker, MAIN, instance, placement.victims(), profile);
             if (shortfall.isPresent()) {
                 return shortfall;
             }
             placement.victims().forEach(this::stopToMakeRoom);
             if (!placement.victims().isEmpty()) {
-                final var shortfallAfterStops = realMemoryShortfall(worker, instance, List.of());
+                final var shortfallAfterStops = shortfallOf(
+                        worker,
+                        MAIN,
+                        instance,
+                        List.of(),
+                        profile
+                );
                 if (shortfallAfterStops.isPresent()) {
                     return shortfallAfterStops;
                 }
@@ -478,60 +542,53 @@ final class ModelInstanceLifecycle {
     }
 
     /**
-     * Why {@code worker} can't take {@code instance} now, by a fresh reading of its real free memory, crediting what
-     * stopping {@code victims} will free; none if it can. A worker that gives no reading of its status or its models
-     * can't take it (D408, D411, D419).
+     * Why {@code worker}, with {@code freeMemory} really free, can't take its part of {@code instance}, crediting what
+     * stopping {@code victims} will free; none if it can (D408, D411).
      */
-    private Optional<ShortfallReason> realMemoryShortfall(
+    private static Optional<ShortfallReason> realMemoryShortfall(
             final Worker worker,
+            final FreeMemoryBytes freeMemory,
             final LiveModelInstance instance,
             final List<LiveModelInstance> victims
     ) {
-        final var freeMemory = workerReadings.read(worker);
-        if (freeMemory.isEmpty()) {
-            return Optional.of(new ShortfallReason(
-                    "worker " + worker.name() + " gave no reading of its free memory or its models"
-            ));
-        }
         final long neededMemory = instance.memoryOn(worker.id());
         final long memoryToFree = victims.stream()
                 .mapToLong(victim -> victim.memoryOn(worker.id()))
                 .sum();
-        if (freeMemory.get().value() + memoryToFree >= neededMemory) {
+        if (freeMemory.value() + memoryToFree >= neededMemory) {
             return empty();
         }
         return Optional.of(new ShortfallReason(
                 "worker %s has %s bytes really free, and %s to free by stopping idle instances, less than the %s needed"
-                        .formatted(worker.name(), freeMemory.get(), memoryToFree, neededMemory)
+                        .formatted(worker.name(), freeMemory, memoryToFree, neededMemory)
         ));
     }
 
     /**
-     * Places {@code instance}'s lease on another worker, since {@code placement}'s couldn't take it ({@code shortfall}):
-     * the reservation goes, the worker is left out of the lease's next placements, and the lease fails when no worker is
-     * left (D408, D411). The victims are left as reconciliation finds them, as after a failed start. A lease that ended
-     * meanwhile has nothing to place.
+     * Places {@code instance}'s lease on another worker, since {@code placement}'s couldn't take it
+     * ({@code shortfall}): the reservation goes, the worker joins {@code excludedWorkers} for the lease's next
+     * placements, and the lease fails when no worker is left (D408, D411). The victims are left as reconciliation finds
+     * them, as after a failed start. A lease that ended meanwhile has nothing to place.
      */
     private void placeElsewhere(
             final LiveModelInstance instance,
             final ModelInstancePlacement placement,
             final ModelProfile profile,
-            final Set<WorkerId> triedWorkers,
-            final ShortfallReason shortfall
+            final ExcludedWorkers excludedWorkers,
+            final WorkerShortfall shortfall
     ) {
         final var needs = requireNonNull(
                 profile.localNeeds(),
                 "a profile on offer here has its needs"
         );
-        final Set<WorkerId> workersNowTried = new HashSet<>(triedWorkers);
-        workersNowTried.add(placement.worker().id());
+        final var excludedWorkersNow = shortfall.addedTo(excludedWorkers);
         final var relocation = capacity.relocate(
                 instance,
                 placement,
                 profile.id(),
                 workerModelName(profile),
                 needs,
-                workersNowTried,
+                excludedWorkersNow,
                 now()
         );
         switch (relocation) {
@@ -541,10 +598,10 @@ final class ModelInstanceLifecycle {
                     profile.id()
             );
             case LeaseFailed(var lease) -> log.warn(
-                    "Lease {} on {} failed: no worker really has room for it; the last one tried: {}",
+                    "Lease {} on {} failed: no worker can take it now; the last one tried: {}",
                     lease.id(),
                     profile.id(),
-                    shortfall
+                    shortfall.reason()
             );
             case LeaseMoved(var lease, var nextInstance, var nextPlacement) -> {
                 log.info(
@@ -552,9 +609,9 @@ final class ModelInstanceLifecycle {
                         lease.id(),
                         profile.id(),
                         nextPlacement.worker().name(),
-                        shortfall
+                        shortfall.reason()
                 );
-                startModelInstance(nextInstance, nextPlacement, profile, workersNowTried);
+                startModelInstance(nextInstance, nextPlacement, profile, excludedWorkersNow);
             }
         }
     }
@@ -915,7 +972,7 @@ final class ModelInstanceLifecycle {
         } catch (RuntimeException exception) {
             failModelInstanceStart(
                     instance,
-                    new FailedPart(worker, MAIN),
+                    new PartOnWorker(worker, MAIN),
                     profile,
                     victims,
                     exception
@@ -934,7 +991,7 @@ final class ModelInstanceLifecycle {
      */
     private void failModelInstanceStart(
             final LiveModelInstance instance,
-            final @Nullable FailedPart failedPart,
+            final @Nullable PartOnWorker failedPart,
             final ModelProfile profile,
             final List<LiveModelInstance> victims,
             final RuntimeException exception
@@ -973,7 +1030,7 @@ final class ModelInstanceLifecycle {
      * model files isn't one, since a copy of the files lifts it (D422).
      */
     private void refuseIfTheSameStartWouldFailAgain(
-            final FailedPart failedPart,
+            final PartOnWorker failedPart,
             final ModelProfile profile,
             final RuntimeException exception
     ) {
@@ -988,7 +1045,7 @@ final class ModelInstanceLifecycle {
      * then a start there fails the same way.
      */
     private void logStartFailure(
-            final FailedPart failedPart,
+            final PartOnWorker failedPart,
             final ModelProfile profile,
             final RuntimeException exception
     ) {

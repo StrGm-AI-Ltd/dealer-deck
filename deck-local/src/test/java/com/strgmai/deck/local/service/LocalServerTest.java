@@ -312,7 +312,7 @@ class LocalServerTest {
 
         awaitState(lease.id(), EVICTED);
         assertThat(output.getOut()).contains(
-                "Lease " + lease.id() + " on boards/qwen3-8b failed: no worker really has room for it"
+                "Lease " + lease.id() + " on boards/qwen3-8b failed: no worker can take it now"
         );
         assertThat(workers.startRequests()).isEmpty();
         awaitNoLiveInstances();
@@ -832,34 +832,30 @@ class LocalServerTest {
                 .doesNotContain("refused to start");
     }
 
-
-
     /**
      * A split whose MAIN worker's files went missing since DECK last read its report is planned again in its turn,
-     * before anything starts (D419), and refuses no worker: with only two boards no split is left, so the lease fails;
-     * the profile stays offered with its MAIN part on the other holder, and once a reading shows the files back the
-     * same split starts over both boards.
+     * before anything starts (D419), without that worker in its MAIN part only: it still helps, since a helper gets its
+     * share over the link (D421). So on two boards the same lease runs with the roles swapped, and no worker is
+     * refused.
      */
     @Test
-    void aSplitWhoseMainWorkersFilesWentMissingRefusesNoWorker() {
+    void aSplitWhoseMainWorkersFilesWentMissingRunsWithThatWorkerHelping(
+            final CapturedOutput output
+    ) {
         offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
         server.reconcile();
         workers.loseModelFiles(BOARD_1);
-        final var failed = server.acquireLease(HUGE, SESSION_A).lease();
-        awaitState(failed.id(), EVICTED);
-        awaitNoLiveInstances();
-        assertThat(workers.startRequests()).isEmpty();
-        assertThat(offered(HUGE).id()).isEqualTo(HUGE);
-        workers.restoreModelFiles(BOARD_1);
-        server.reconcile();
 
-        final var next = server.acquireLease(HUGE, SESSION_B).lease();
+        final var lease = server.acquireLease(HUGE, SESSION_A).lease();
 
-        awaitReady(next.id());
+        awaitReady(lease.id());
         assertThat(modelInstanceRepository.liveModelInstances()).singleElement()
                 .satisfies(instance -> assertThat(instance.parts())
                         .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
-                        .containsExactly(tuple(BOARD_1, MAIN), tuple(BOARD_2, HELPER)));
+                        .containsExactly(tuple(BOARD_2, MAIN), tuple(BOARD_1, HELPER)));
+        assertThat(output.getOut())
+                .contains("worker board-1 no longer holds the files of qwen4-35b-a3b")
+                .doesNotContain("refused to start");
     }
 
     @Test

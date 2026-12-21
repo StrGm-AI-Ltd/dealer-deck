@@ -92,7 +92,7 @@ class WorkerChoiceTest {
         readings.clear();
         refusedByBoard.add(new Refusal(LARGE, MAIN));
 
-        assertThat(choice.placementFor(LARGE, LARGE_MODEL, TEN_GIB, Set.of()))
+        assertThat(choice.placementFor(LARGE, LARGE_MODEL, TEN_GIB, ExcludedWorkers.NONE))
                 .hasValueSatisfying(chosen -> assertThat(chosen.worker()).isEqualTo(BOARD));
     }
 
@@ -115,10 +115,11 @@ class WorkerChoiceTest {
         final var eightGib = new LocalProfileNeeds(LLAMA_CPP, gib(8));
         final var fourteenGib = new LocalProfileNeeds(LLAMA_CPP, gib(14));
 
-        assertThat(choice.placementFor(LARGE, LARGE_MODEL, eightGib, Set.of()))
+        assertThat(choice.placementFor(LARGE, LARGE_MODEL, eightGib, ExcludedWorkers.NONE))
                 .hasValueSatisfying(chosen -> assertThat(chosen.victimIds()).containsExactly(idle.id()));
         assertThat(choice.leasesInTheWay(LARGE, LARGE_MODEL, eightGib)).isEmpty();
-        assertThat(choice.placementFor(LARGE, LARGE_MODEL, fourteenGib, Set.of())).isEmpty();
+        assertThat(choice.placementFor(LARGE, LARGE_MODEL, fourteenGib, ExcludedWorkers.NONE))
+                .isEmpty();
         assertThat(choice.leasesInTheWay(LARGE, LARGE_MODEL, fourteenGib))
                 .containsExactly(new LeaseId("lease-held"));
         assertThat(choice.freeInstanceOf(SMALL, new SessionRef("agent-a/s-1"))).contains(idle.id());
@@ -222,7 +223,7 @@ class WorkerChoiceTest {
                         LARGE_MODEL,
                         new LocalProfileNeeds(LLAMA_CPP, gib(14)),
                         gib(1),
-                        Set.of(excluded.id())
+                        ExcludedWorkers.NONE.withEveryPartOf(excluded.id())
                 )
                 .orElseThrow()
                 .parts();
@@ -323,8 +324,20 @@ class WorkerChoiceTest {
         final var justTheOverhead = choiceWith(Map.of(board(1), gib(1), board(2), gib(1)), List.of());
         final var aByteMoreThanTheOverhead = choiceWith(Map.of(board(1), aByteMore, board(2), aByteMore), List.of());
 
-        assertThat(justTheOverhead.splitFor(LARGE, LARGE_MODEL, needs, gib(1), Set.of())).isEmpty();
-        assertThat(aByteMoreThanTheOverhead.splitFor(LARGE, LARGE_MODEL, needs, gib(1), Set.of()))
+        assertThat(justTheOverhead.splitFor(
+                LARGE,
+                LARGE_MODEL,
+                needs,
+                gib(1),
+                ExcludedWorkers.NONE
+        )).isEmpty();
+        assertThat(aByteMoreThanTheOverhead.splitFor(
+                LARGE,
+                LARGE_MODEL,
+                needs,
+                gib(1),
+                ExcludedWorkers.NONE
+        ))
                 .isPresent();
     }
 
@@ -496,7 +509,7 @@ class WorkerChoiceTest {
                         LARGE_MODEL,
                         new LocalProfileNeeds(LLAMA_CPP, memory),
                         gib(1),
-                        Set.of()
+                        ExcludedWorkers.NONE
                 )
                 .orElseThrow();
     }
@@ -533,7 +546,7 @@ class WorkerChoiceTest {
                         LARGE_MODEL,
                         new LocalProfileNeeds(LLAMA_CPP, memory),
                         gib(1),
-                        Set.of()
+                        ExcludedWorkers.NONE
                 )
                 .map(WorkerChoice.SplitChoice::parts);
     }
