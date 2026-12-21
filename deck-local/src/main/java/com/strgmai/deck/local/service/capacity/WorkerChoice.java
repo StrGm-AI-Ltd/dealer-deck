@@ -104,9 +104,9 @@ final class WorkerChoice {
     }
 
     /**
-     * A free instance of {@code profileId} for a new lease of {@code sessionRef}, on active workers only: the one the
-     * session used last, whose cache may still hold its prompt; otherwise a running one before one still loading (D270: a
-     * model already loaded first), then the one unused longest.
+     * A free instance of {@code profileId} for a new lease of {@code sessionRef}, only on active workers whose reports
+     * DECK still keeps (D419): the one the session used last, whose cache may still hold its prompt; otherwise a
+     * running one before one still loading (D270: a model already loaded first), then the one unused longest.
      */
     Optional<ModelInstanceId> freeInstanceOf(
             final ModelProfileId profileId,
@@ -115,7 +115,8 @@ final class WorkerChoice {
         final var freeInstances = instances.stream()
                 .filter(instance -> instance.profileId().equals(profileId)
                         && instance.free()
-                        && isOnActiveWorkers(instance))
+                        && isOnActiveWorkers(instance)
+                        && isOnReportingWorkers(instance))
                 .toList();
         return lastUsedBy(sessionRef, freeInstances)
                 .or(() -> loadedOrUnusedLongest(freeInstances))
@@ -156,6 +157,12 @@ final class WorkerChoice {
                 .allMatch(part -> worker(part.workerId())
                         .map(worker -> worker.state() == ACTIVE)
                         .orElse(false));
+    }
+
+    /** Whether every worker {@code instance} has a part on still has its last report kept (D419). */
+    private boolean isOnReportingWorkers(final InstanceFacts instance) {
+        return instance.parts().stream()
+                .allMatch(part -> reportedModelFiles.containsKey(part.workerId()));
     }
 
     private Optional<Worker> worker(final WorkerId workerId) {
@@ -214,14 +221,16 @@ final class WorkerChoice {
     }
 
     /**
-     * Whether an instance of {@code profileId} that can serve runs on active workers: a new lease may use it, whatever
-     * the workers report now (D423).
+     * Whether an instance of {@code profileId} that can serve runs on active workers whose reports DECK still keeps: a
+     * new lease may use it, whatever those reports say now (D423). One on a worker whose report went, as it stayed away
+     * for the report retention, can't: the worker may be off (D419).
      */
     boolean hasServingInstanceOf(final ModelProfileId profileId) {
         return instances.stream()
                 .anyMatch(instance -> instance.profileId().equals(profileId)
                         && instance.state().canServe()
-                        && isOnActiveWorkers(instance));
+                        && isOnActiveWorkers(instance)
+                        && isOnReportingWorkers(instance));
     }
 
     /**

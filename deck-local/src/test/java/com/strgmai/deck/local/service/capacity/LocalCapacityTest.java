@@ -1181,6 +1181,23 @@ class LocalCapacityTest {
         assertThat(capacity.canPlace(LARGE, HUGE_MODEL, twentyGib)).isFalse();
     }
 
+    /**
+     * An idle instance on a worker whose last report went, as its readings failed for the report retention, neither
+     * keeps its profile offered nor takes a new lease: the worker may be off (D419, D423).
+     */
+    @Test
+    void anInstanceOnAWorkerWhoseReportWentNeitherKeepsItsProfileOfferedNorTakesALease() {
+        refresh(List.of(board1()), List.of(running(record(1, SMALL, EARLIER, null))));
+        assertThat(capacity.canPlace(SMALL, SMALL_MODEL, SIX_GIB)).isTrue();
+        final var afterTheRetention = NOW.plus(REPORT_RETENTION);
+
+        capacity.forgetReading(BOARD_1, afterTheRetention);
+
+        assertThat(capacity.canPlace(SMALL, SMALL_MODEL, SIX_GIB)).isFalse();
+        assertThat(capacity.grant(profile(SMALL), SESSION, afterTheRetention))
+                .isInstanceOf(Refused.class);
+    }
+
     @Test
     void aSplitWhoseLeaseEndedHasNothingToPlaceAgain() {
         refresh(List.of(board1(), board2()), List.of());
