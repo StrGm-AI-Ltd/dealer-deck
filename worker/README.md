@@ -84,7 +84,9 @@ own (#465 counts model files, not this cache).
 1. Move each model's `helper-args` to `worker.llama-cpp.helper-args`, in the same step as the new worker: a 0.4.0
    worker refuses to start with the old key, and an older one ignores the new key.
 2. Upgrade the workers, then DECK. A DECK upgraded first starts nothing new on an older worker, which reports no
-   engines, until that worker is upgraded; instances already running carry on.
+   engines, until that worker is upgraded; instances already running carry on. Once DECK places by the workers'
+   reports (#460), it also stops offering every LOCAL profile, each with a warning, so DEALER sees none until the
+   workers are upgraded.
 3. Then remove from each worker's configuration the models whose files it doesn't hold: a helper no longer needs
    them. Removing one is undone only by adding it back, since an older worker refuses a helper of a model it doesn't
    list.
