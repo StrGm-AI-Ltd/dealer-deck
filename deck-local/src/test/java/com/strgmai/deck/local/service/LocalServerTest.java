@@ -438,17 +438,15 @@ class LocalServerTest {
         server.state();
         assertThatThrownBy(() -> server.acquireLease(SMALL, SESSION_A))
                 .isInstanceOf(UnknownProfileException.class);
-        final var warning = "Profile " + SMALL + " isn't offered: "
-                + "no active worker that runs LLAMA_CPP by its own report holds the files of qwen3-8b";
+        final var warning = "Profile " + SMALL + " isn't offered: no active worker that runs "
+                + "LLAMA_CPP, by its own report and the deployment's record, holds the files of qwen3-8b";
         assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
 
         workers.restoreModelFiles(BOARD_2);
         server.reconcile();
 
         assertThat(offered(SMALL).id()).isEqualTo(SMALL);
-        assertThat(output.getOut())
-                .contains("Profile " + SMALL + " can be offered again: "
-                        + "a worker that runs LLAMA_CPP holds the files of qwen3-8b");
+        assertThat(output.getOut()).contains("Profile " + SMALL + " is offered again");
     }
 
     /** A board whose program reports running no engine, as one older than 0.4.0 does, takes no part (D421). */
@@ -461,6 +459,62 @@ class LocalServerTest {
 
         awaitReady(lease.id());
         assertThat(boardsRunning(SMALL)).containsExactly(BOARD_2);
+    }
+
+    /**
+     * A profile with an instance running stays offered though no board reports its files any more, so a new lease
+     * reuses the loaded model (D423).
+     */
+    @Test
+    void aProfileWithARunningInstanceStaysOfferedThoughNoBoardReportsItsFiles() {
+        final var first = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitReady(first.id());
+        server.releaseLease(first.id());
+        workers.loseModelFiles(BOARD_1);
+        workers.loseModelFiles(BOARD_2);
+        server.reconcile();
+
+        final var next = server.acquireLease(SMALL, SESSION_B).lease();
+
+        awaitReady(next.id());
+        assertThat(workers.startRequests()).hasSize(1);
+    }
+
+    /** A LOCAL profile whose upstream model name can't be a worker's is hidden, and the log says why, once (D403). */
+    @Test
+    void aProfileWhoseModelNameCantBeAWorkersIsHiddenWithOneWarning(final CapturedOutput output) {
+        final var oddlyNamed = new ModelProfileId("boards/odd");
+        offerProfile(oddlyNamed, "org/model", 6 * GIB);
+
+        server.modelProfiles();
+        server.state();
+        assertThatThrownBy(() -> server.acquireLease(oddlyNamed, SESSION_A))
+                .isInstanceOf(UnknownProfileException.class);
+        final var warning = "Profile boards/odd isn't offered: its upstream model name, org/model, "
+                + "can't be a worker's model name";
+        assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
+    }
+
+    /**
+     * A profile hidden though a board holds its files, since the boards that run its engine can't hold it even split,
+     * is warned about once, and never said to be offered again while it stays hidden (D421).
+     */
+    @Test
+    void aProfileHiddenThoughABoardHoldsItsFilesIsWarnedOnceAndNotCalledOfferedAgain(
+            final CapturedOutput output
+    ) {
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        workers.reportNoEngines(BOARD_2);
+        server.reconcile();
+
+        server.modelProfiles();
+        server.modelProfiles();
+        assertThatThrownBy(() -> server.acquireLease(HUGE, SESSION_A))
+                .isInstanceOf(UnknownProfileException.class);
+        final var warning = "Profile " + HUGE + " isn't offered: "
+                + "the workers that may run LLAMA_CPP";
+        assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
+        assertThat(output.getOut()).doesNotContain("Profile " + HUGE + " is offered again");
     }
 
     /** A board that gives no reading of its free memory gets no start, logged once each way (D411). */
@@ -479,7 +533,8 @@ class LocalServerTest {
         final var noReading = "Worker board-1 gives no reading of its free memory or its models, "
                 + "so DECK starts nothing there until it does";
         assertThat(output.getOut().split(Pattern.quote(noReading), -1)).hasSize(2);
-        final var readingAgain = "Worker board-1 gives a reading of its free memory and its models again";
+        final var readingAgain =
+                "Worker board-1 gives a reading of its free memory and its models again";
         assertThat(output.getOut()).contains(readingAgain);
     }
 
@@ -728,7 +783,9 @@ class LocalServerTest {
      * the next lease starts on the same worker.
      */
     @Test
-    void aWorkerWhoseFilesWentMissingSinceItsReportFailsThatStartButKeepsTheProfile(final CapturedOutput output) {
+    void aWorkerWhoseFilesWentMissingSinceItsReportFailsThatStartWithoutBeingRefused(
+            final CapturedOutput output
+    ) {
         disable(BOARD_2);
         workers.loseModelFiles(BOARD_1);
         final var failed = server.acquireLease(SMALL, SESSION_A).lease();
@@ -1854,7 +1911,7 @@ class LocalServerTest {
     @Test
     void aProfilesLoadingTimeIsOfferedInMilliseconds() {
         final var profileId = new ModelProfileId("boards/qwen3-14b");
-        workers.configureModel("qwen3-14b");
+        workers.configureModel(new WorkerModelName("qwen3-14b"));
         profileRepository.offer(new ModelProfile(
                 profileId,
                 new ModelName("Qwen3"),
@@ -2258,8 +2315,8 @@ class LocalServerTest {
             final String upstreamModelName,
             final @Nullable Long memoryBytes
     ) {
-        if (memoryBytes != null) {
-            workers.configureModel(upstreamModelName);
+        if (memoryBytes != null && WorkerModelName.isWorkerModelName(upstreamModelName)) {
+            workers.configureModel(new WorkerModelName(upstreamModelName));
         }
         profileRepository.offer(new ModelProfile(
                 profileId,

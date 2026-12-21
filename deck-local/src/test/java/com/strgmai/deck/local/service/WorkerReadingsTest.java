@@ -13,8 +13,8 @@ import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
 import com.strgmai.types.FreeMemoryBytes;
-import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
+import com.strgmai.types.WorkerModelName;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.List;
@@ -43,12 +43,13 @@ class WorkerReadingsTest {
     );
     private static final ModelProfileId SMALL = new ModelProfileId("boards/qwen3-8b");
     /** The small profile's model, by its upstream name, which is its workers' name for it (D403). */
-    private static final ModelName SMALL_MODEL = new ModelName("qwen3-8b");
+    private static final WorkerModelName SMALL_MODEL = new WorkerModelName("qwen3-8b");
     private static final LocalProfileNeeds SIX_GIB = new LocalProfileNeeds(LLAMA_CPP, gib(6));
     private static final FreeMemoryBytes EIGHT_GIB_FREE = new FreeMemoryBytes(gib(8).value());
     private static final String NO_READING_WARNING =
             "gives no reading of its free memory or its models, so DECK starts nothing there";
-    private static final String READING_AGAIN = "gives a reading of its free memory and its models again";
+    private static final String READING_AGAIN =
+            "gives a reading of its free memory and its models again";
 
     private final Object lock = new Object();
     private final LocalCapacity capacity = new LocalCapacity(lock, new LeaseStore(lock), gib(1));
@@ -59,7 +60,7 @@ class WorkerReadingsTest {
     void findTheWorker() {
         capacity.refresh(List.of(BOARD), List.of(), capacity.lastChange(), now());
         workers.reportFreeMemory(BOARD.id(), EIGHT_GIB_FREE);
-        workers.configureModel(SMALL_MODEL.value());
+        workers.configureModel(SMALL_MODEL);
     }
 
     @Test
@@ -113,7 +114,7 @@ class WorkerReadingsTest {
 
         assertThat(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB)).isEmpty();
         assertThat(capacity.canPlace(SMALL, SMALL_MODEL, SIX_GIB)).isFalse();
-        assertThat(capacity.hasHolder(SMALL_MODEL, SIX_GIB)).isFalse();
+        assertThat(capacity.hasWorkerHoldingModelFiles(SMALL_MODEL, SIX_GIB)).isFalse();
     }
 
     /** A reading brings the engines the worker's program runs: one that reports none takes nothing (D421). */
@@ -124,6 +125,6 @@ class WorkerReadingsTest {
         readings.read(BOARD);
 
         assertThat(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB)).isEmpty();
-        assertThat(capacity.hasHolder(SMALL_MODEL, SIX_GIB)).isFalse();
+        assertThat(capacity.hasWorkerHoldingModelFiles(SMALL_MODEL, SIX_GIB)).isFalse();
     }
 }

@@ -29,4 +29,16 @@ class WorkerModelNameTest {
     void theBoardsModelNamesAreAccepted(final String name) {
         assertThat(new WorkerModelName(name).value()).isEqualTo(name);
     }
+
+    /**
+     * The check a caller can make before creating one, so a name outside the bounds is a case to handle, not a throw.
+     */
+    @Test
+    void whetherAStringCanBeANameIsCheckedWithoutCreatingOne() {
+        assertThat(WorkerModelName.isWorkerModelName("qwen3-8b")).isTrue();
+        assertThat(WorkerModelName.isWorkerModelName("Qwen/Qwen3-8B")).isFalse();
+        assertThat(WorkerModelName.isWorkerModelName("")).isFalse();
+        final var tooLong = "q".repeat(WorkerModelName.MAX_LENGTH + 1);
+        assertThat(WorkerModelName.isWorkerModelName(tooLong)).isFalse();
+    }
 }

@@ -39,6 +39,7 @@ import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
+import com.strgmai.types.WorkerModelName;
 import com.strgmai.types.TokenPrices;
 import com.strgmai.worker.api.model.InstanceState;
 import java.net.URI;
@@ -105,8 +106,8 @@ class SplitStartTest {
      */
     @BeforeEach
     void boardsWithRoomForASplitOverBoth() {
-        workers.configureModel("qwen4-35b-a3b");
-        workers.configureModel("qwen3-8b");
+        workers.configureModel(new WorkerModelName("qwen4-35b-a3b"));
+        workers.configureModel(new WorkerModelName("qwen3-8b"));
         workers.reportFreeMemory(BOARD_1.id(), free(12));
         workers.reportFreeMemory(BOARD_2.id(), free(13));
         capacity.refresh(List.of(BOARD_1, BOARD_2), List.of(), capacity.lastChange(), now());

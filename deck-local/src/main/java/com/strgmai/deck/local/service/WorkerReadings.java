@@ -41,15 +41,17 @@ final class WorkerReadings {
             final var reading = workerPrograms.reading(worker);
             final var modelFiles = workerPrograms.modelFiles(worker);
             final var freeMemory = reading.freeMemory();
-            capacity.reportEnginesAndModelFiles(worker.id(), reading.engines(), modelFiles);
-            capacity.reportFreeMemory(worker.id(), freeMemory);
+            capacity.reportReading(worker.id(), reading, modelFiles);
             if (workersWithoutReading.remove(worker.id())) {
-                log.info("Worker {} gives a reading of its free memory and its models again", worker.name());
+                log.info(
+                        "Worker {} gives a reading of its free memory and its models again",
+                        worker.name()
+                );
             }
             log.debug("Worker {} has {} bytes free", worker.name(), freeMemory);
             return Optional.of(freeMemory);
         } catch (WorkerUnavailableException exception) {
-            capacity.forgetFreeMemory(worker.id());
+            capacity.forgetReading(worker.id());
             if (workersWithoutReading.add(worker.id())) {
                 log.warn(
                         "Worker {} gives no reading of its free memory or its models, "
@@ -59,7 +61,10 @@ final class WorkerReadings {
                         exception
                 );
             } else {
-                log.debug("Worker {} still gives no reading of its free memory or its models", worker.name());
+                log.debug(
+                        "Worker {} still gives no reading of its free memory or its models",
+                        worker.name()
+                );
             }
             return empty();
         }

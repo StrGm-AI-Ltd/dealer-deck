@@ -274,7 +274,9 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     @Override
     public WorkerReading reading(final Worker worker) {
         awaitStatusRelease();
-        final var engines = reportingNoEngines.contains(worker.id()) ? Set.<Engine>of() : Set.of(LLAMA_CPP);
+        final var engines = reportingNoEngines.contains(worker.id())
+                ? Set.<Engine>of()
+                : Set.of(LLAMA_CPP);
         return new WorkerReading(currentFreeMemory(worker), engines);
     }
 
@@ -530,9 +532,9 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         missingModelFiles.add(workerId);
     }
 
-    /** Every worker's configuration has the model the profiles call {@code upstreamModelName} (D403). */
-    void configureModel(final String upstreamModelName) {
-        configuredModels.add(new WorkerModelName(upstreamModelName));
+    /** Every worker's configuration has model {@code modelName}, a profile's upstream model name (D403). */
+    void configureModel(final WorkerModelName modelName) {
+        configuredModels.add(modelName);
     }
 
     /** {@code worker}'s program reports running no engine, as one from before engines were reported does (D421). */

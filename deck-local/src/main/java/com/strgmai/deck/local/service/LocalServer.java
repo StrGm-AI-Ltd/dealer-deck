@@ -26,6 +26,7 @@ import com.strgmai.deck.local.service.capacity.LocalCapacity.Refused;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.RunningLease;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LeaseSnapshot;
+import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.OfferedProfile;
 import com.strgmai.deck.model.OfferedProfile.Prices;
@@ -44,6 +45,7 @@ import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
+import com.strgmai.types.WorkerModelName;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
@@ -93,8 +95,11 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     private final Set<ModelProfileId> profilesWarnedWithoutNeeds = ConcurrentHashMap.newKeySet();
     /** The profiles already warned about for needing more memory than any one worker has. */
     private final Set<ModelProfileId> profilesWarnedTooLarge = ConcurrentHashMap.newKeySet();
-    /** The profiles hidden now because no worker running their engine reports holding their files, each warned once. */
-    private final Set<ModelProfileId> profilesWarnedWithoutHolder = ConcurrentHashMap.newKeySet();
+    /** The profiles whose upstream model name can't be a worker's, already warned about. */
+    private final Set<ModelProfileId> profilesWarnedWithoutWorkerModelName =
+            ConcurrentHashMap.newKeySet();
+    /** The profiles hidden now by the workers' reports or refusals, each warned once until it's offered again. */
+    private final Set<ModelProfileId> profilesWarnedUnplaceable = ConcurrentHashMap.newKeySet();
 
     public LocalServer(
             final DeckProperties properties,
@@ -137,39 +142,56 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     /** A profile on offer here can be placed: see {@link #canBePlaced}. */
     @Override
     protected ModelProfile profileOnOffer(final ModelProfileId profileId) {
-        final var profile = modelProfileRepository.profileOnOffer(profileId, now());
-        profile.ifPresent(this::warnIfItCantBePlaced);
-        return profile.filter(this::canBePlaced)
+        final var profile = modelProfileRepository.profileOnOffer(profileId, now())
                 .orElseThrow(() -> new UnknownProfileException(profileId));
+        final var placeable = canBePlaced(profile);
+        warnIfItCantBePlaced(profile, placeable);
+        if (!placeable) {
+            throw new UnknownProfileException(profileId);
+        }
+        return profile;
     }
 
     /**
-     * Whether {@code profile} can be placed here: it says which engine it needs and how much memory, and one worker that
-     * hasn't refused to start it could hold it, or a split over several could (D409). One that can't is hidden. Until
-     * reconciliation has found the workers, none is hidden.
+     * Whether {@code profile} can be placed here: it says which engine it needs and how much memory, its upstream model
+     * name can be a worker's (D403), and an instance of it that can serve runs (D423), or one worker that may take a
+     * part, holds its model's files and hasn't refused it could hold it, or a split could with its MAIN part on such a
+     * worker (D409, D419, D421). One that can't is hidden. Until reconciliation has found the workers, none is hidden
+     * for want of one.
      */
     // TODO(#433): marked as needing several workers
     private boolean canBePlaced(final ModelProfile profile) {
         final var needs = profile.localNeeds();
-        if (needs == null) {
-            return false;
-        }
-        return capacity.canPlace(profile.id(), profile.upstreamModelName(), needs);
+        final var modelName = profile.workerModelName();
+        return needs != null
+                && modelName.isPresent()
+                && capacity.canPlace(profile.id(), modelName.get(), needs);
     }
 
     /**
-     * Warns about a profile that can't be placed, the first time, so an operator learns why it isn't offered. One hidden
-     * because the workers that could hold it refused to start it was logged when they refused. One hidden because no
-     * worker running its engine holds its files is logged again once one does (D419, D421).
+     * Warns about a profile that can't be placed, {@code placeable} being false, the first time, so an operator learns
+     * why it isn't offered. One hidden by the workers' reports or refusals is logged again once it's offered again
+     * (D419, D421, D423).
      */
-    private void warnIfItCantBePlaced(final ModelProfile profile) {
+    private void warnIfItCantBePlaced(final ModelProfile profile, final boolean placeable) {
         final var needs = profile.localNeeds();
+        final var modelName = profile.workerModelName();
         if (needs == null) {
             if (profilesWarnedWithoutNeeds.add(profile.id())) {
                 log.warn(
                         "Profile {} isn't offered: it doesn't say which engine it needs "
                                 + "and how much memory, so no worker can be chosen for it",
                         profile.id()
+                );
+            }
+        } else if (modelName.isEmpty()) {
+            if (profilesWarnedWithoutWorkerModelName.add(profile.id())) {
+                log.warn(
+                        "Profile {} isn't offered: its upstream model name, {}, can't be a worker's model name, "
+                                + "which has 1 to {} letters, digits, dots, underscores or hyphens",
+                        profile.id(),
+                        profile.upstreamModelName(),
+                        WorkerModelName.MAX_LENGTH
                 );
             }
         } else if (!capacity.couldEverHold(needs)) {
@@ -182,32 +204,52 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                         needs.engine()
                 );
             }
-        } else if (!canBePlaced(profile) && !capacity.hasHolder(profile.upstreamModelName(), needs)) {
-            if (profilesWarnedWithoutHolder.add(profile.id())) {
-                log.warn(
-                        "Profile {} isn't offered: no active worker that runs {} by its own report "
-                                + "holds the files of {}",
-                        profile.id(),
-                        needs.engine(),
-                        profile.upstreamModelName()
-                );
+        } else if (!placeable) {
+            if (profilesWarnedUnplaceable.add(profile.id())) {
+                warnUnplaceable(profile, modelName.get(), needs);
             }
-        } else if (profilesWarnedWithoutHolder.remove(profile.id())) {
-            log.info(
-                    "Profile {} can be offered again: a worker that runs {} holds the files of {}",
+        } else if (profilesWarnedUnplaceable.remove(profile.id())) {
+            log.info("Profile {} is offered again", profile.id());
+        }
+    }
+
+    /**
+     * Says why {@code profile}, whose model is {@code modelName}, can't be placed by the workers' reports or refusals.
+     */
+    private void warnUnplaceable(
+            final ModelProfile profile,
+            final WorkerModelName modelName,
+            final LocalProfileNeeds needs
+    ) {
+        if (capacity.hasWorkerHoldingModelFiles(modelName, needs)) {
+            log.warn(
+                    "Profile {} isn't offered: the workers that may run {}, by their own report and the deployment's "
+                            + "record, and haven't refused it can't hold it, even split with its MAIN part on one "
+                            + "holding the files of {}",
                     profile.id(),
                     needs.engine(),
-                    profile.upstreamModelName()
+                    modelName
+            );
+        } else {
+            log.warn(
+                    "Profile {} isn't offered: no active worker that runs {}, by its own report and the deployment's "
+                            + "record, holds the files of {}",
+                    profile.id(),
+                    needs.engine(),
+                    modelName
             );
         }
     }
 
     private List<OfferedProfile> offeredProfiles() {
         final var profilesOnOffer = modelProfileRepository.profilesOnOffer(now());
-        profilesOnOffer.forEach(this::warnIfItCantBePlaced);
         final var placeableProfiles = profilesOnOffer.stream()
                 .filter(this::canBePlaced)
                 .toList();
+        profilesOnOffer.forEach(profile -> warnIfItCantBePlaced(
+                profile,
+                placeableProfiles.contains(profile)
+        ));
         return placeableProfiles.stream()
                 .map(this::offeredProfile)
                 .toList();

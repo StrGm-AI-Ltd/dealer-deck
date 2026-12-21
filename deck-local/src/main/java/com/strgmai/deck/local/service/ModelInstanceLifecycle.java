@@ -200,7 +200,7 @@ final class ModelInstanceLifecycle {
                 instance,
                 victims,
                 profile.id(),
-                profile.upstreamModelName(),
+                workerModelName(profile),
                 needs,
                 workersNowTried,
                 now()
@@ -444,7 +444,8 @@ final class ModelInstanceLifecycle {
 
     /**
      * Why {@code worker} can't take {@code instance} now, by a fresh reading of its real free memory, crediting what
-     * stopping {@code victims} will free; none if it can. A worker that gives no reading can't take it (D408, D411).
+     * stopping {@code victims} will free; none if it can. A worker that gives no reading of its status or its models
+     * can't take it (D408, D411, D419).
      */
     private Optional<ShortfallReason> realMemoryShortfall(
             final Worker worker,
@@ -454,7 +455,7 @@ final class ModelInstanceLifecycle {
         final var freeMemory = workerReadings.read(worker);
         if (freeMemory.isEmpty()) {
             return Optional.of(new ShortfallReason(
-                    "worker " + worker.name() + " gave no reading of its free memory"
+                    "worker " + worker.name() + " gave no reading of its free memory or its models"
             ));
         }
         final long neededMemory = instance.memoryOn(worker.id());
@@ -493,7 +494,7 @@ final class ModelInstanceLifecycle {
                 instance,
                 placement,
                 profile.id(),
-                profile.upstreamModelName(),
+                workerModelName(profile),
                 needs,
                 workersNowTried,
                 now()
@@ -562,7 +563,10 @@ final class ModelInstanceLifecycle {
 
     /** The name a LOCAL profile's workers give its model, which it keeps as its upstream model name (D403). */
     private static WorkerModelName workerModelName(final ModelProfile profile) {
-        return new WorkerModelName(profile.upstreamModelName().value());
+        return profile.workerModelName()
+                .orElseThrow(() -> new IllegalStateException(
+                        "A profile on offer here has a worker's model name"
+                ));
     }
 
     /**

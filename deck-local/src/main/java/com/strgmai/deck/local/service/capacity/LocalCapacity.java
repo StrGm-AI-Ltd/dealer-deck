@@ -19,6 +19,7 @@ import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
 
 import com.strgmai.deck.local.model.WorkerModelFiles;
+import com.strgmai.deck.local.model.WorkerReading;
 import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LeaseSnapshot;
@@ -35,10 +36,10 @@ import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelInstanceId;
-import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
+import com.strgmai.types.WorkerModelName;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -237,28 +238,36 @@ public final class LocalCapacity {
     }
 
     /**
-     * Whether an instance of {@code profileId}, whose model {@code upstreamModelName} names and which needs
-     * {@code needs}, can be placed here: one worker that runs its engine, holds the model's files and hasn't refused to
-     * start it could hold it, or a split over workers that run its engine and haven't refused it could, with its MAIN
-     * part on one holding the files (D409, D419, D421). Until reconciliation has found the workers, any can.
+     * Whether an instance of {@code profileId}, whose model is {@code modelName} and which needs {@code needs}, can be
+     * placed here: an instance of it that can serve runs (D423); or one worker that may take a part, holds the model's
+     * files and hasn't refused to start it could hold it; or a split over workers that may take a part and haven't
+     * refused it could, with its MAIN part on one holding the files (D409, D419, D421). Until reconciliation has found
+     * the workers, any can.
      */
     public boolean canPlace(
             final ModelProfileId profileId,
-            final ModelName upstreamModelName,
+            final WorkerModelName modelName,
             final LocalProfileNeeds needs
     ) {
         synchronized (lock) {
             final var workerChoice = workerChoice();
             return workers.isEmpty()
-                    || workerChoice.hasCandidateFor(profileId, upstreamModelName, needs)
-                    || workerChoice.couldSplit(profileId, upstreamModelName, needs, splitOverhead);
+                    || workerChoice.hasServingInstanceOf(profileId)
+                    || workerChoice.fitsOneWorkerHoldingModelFiles(profileId, modelName, needs)
+                    || workerChoice.couldSplit(profileId, modelName, needs, splitOverhead);
         }
     }
 
-    /** Whether some worker that runs the engine {@code needs} name holds the files of {@code upstreamModelName}. */
-    public boolean hasHolder(final ModelName upstreamModelName, final LocalProfileNeeds needs) {
+    /**
+     * Whether some worker that may take a part needing the engine {@code needs} name holds the files of
+     * {@code modelName}.
+     */
+    public boolean hasWorkerHoldingModelFiles(
+            final WorkerModelName modelName,
+            final LocalProfileNeeds needs
+    ) {
         synchronized (lock) {
-            return workerChoice().hasHolder(upstreamModelName, needs);
+            return workerChoice().hasWorkerHoldingModelFiles(modelName, needs);
         }
     }
 
@@ -286,64 +295,61 @@ public final class LocalCapacity {
     /** Where a new instance of {@code profileId} goes: see the overload, with no worker left out. */
     public Optional<ModelInstancePlacement> placementFor(
             final ModelProfileId profileId,
-            final ModelName upstreamModelName,
+            final WorkerModelName modelName,
             final LocalProfileNeeds needs
     ) {
         synchronized (lock) {
-            return placementFor(profileId, upstreamModelName, needs, Set.of());
+            return placementFor(profileId, modelName, needs, Set.of());
         }
     }
 
     /** Where a new instance of {@code profileId} goes, on none of {@code excludedWorkers}: see {@link WorkerChoice#placementFor}. */
     Optional<ModelInstancePlacement> placementFor(
             final ModelProfileId profileId,
-            final ModelName upstreamModelName,
+            final WorkerModelName modelName,
             final LocalProfileNeeds needs,
             final Set<WorkerId> excludedWorkers
     ) {
         synchronized (lock) {
-            return workerChoice().placementFor(profileId, upstreamModelName, needs, excludedWorkers)
+            return workerChoice().placementFor(profileId, modelName, needs, excludedWorkers)
                     .map(this::placement);
         }
     }
 
-    /** {@code workerId}'s program reads {@code freeMemory} really free now (D408). */
-    public void reportFreeMemory(final WorkerId workerId, final FreeMemoryBytes freeMemory) {
+    /**
+     * {@code workerId}'s program reports {@code reading}, its real free memory and the engines it runs, and its models'
+     * files as {@code modelFiles}, all read now (D408, D419, D421).
+     */
+    public void reportReading(
+            final WorkerId workerId,
+            final WorkerReading reading,
+            final WorkerModelFiles modelFiles
+    ) {
         synchronized (lock) {
-            reportedFreeMemory.put(workerId, freeMemory);
+            reportedFreeMemory.put(workerId, reading.freeMemory());
+            reportedEngines.put(workerId, reading.engines());
+            reportedModelFiles.put(workerId, modelFiles);
         }
     }
 
     /**
-     * {@code workerId} didn't give a reading of its real free memory, or of its models: it gets no placement until it
-     * does (D411, D419). Its last report of its engines and models stays, so the profiles it holds stay offered.
+     * {@code workerId} didn't give a reading of its status or its models: it gets no placement until it does (D411,
+     * D419). Its last report of its engines and models stays, so the profiles it holds stay offered.
      */
-    public void forgetFreeMemory(final WorkerId workerId) {
+    public void forgetReading(final WorkerId workerId) {
         synchronized (lock) {
             reportedFreeMemory.remove(workerId);
-        }
-    }
-
-    /** {@code workerId}'s program reports running {@code engines}, and its models' files as {@code modelFiles}. */
-    public void reportEnginesAndModelFiles(
-            final WorkerId workerId,
-            final Set<Engine> engines,
-            final WorkerModelFiles modelFiles
-    ) {
-        synchronized (lock) {
-            reportedEngines.put(workerId, Set.copyOf(engines));
-            reportedModelFiles.put(workerId, modelFiles);
         }
     }
 
     /** The leases whose end would make room for an instance of {@code profileId}: see {@link WorkerChoice#leasesInTheWay}. */
     List<LeaseId> leasesInTheWay(
             final ModelProfileId profileId,
-            final ModelName upstreamModelName,
+            final WorkerModelName modelName,
             final LocalProfileNeeds needs
     ) {
         synchronized (lock) {
-            return workerChoice().leasesInTheWay(profileId, upstreamModelName, needs);
+            return workerChoice().leasesInTheWay(profileId, modelName, needs);
         }
     }
 
@@ -506,14 +512,22 @@ public final class LocalCapacity {
                     profile.localNeeds(),
                     "a profile on offer here has its needs"
             );
+            final var modelName = profile.workerModelName()
+                    .orElseThrow(() -> new IllegalStateException(
+                            "A profile on offer here has a worker's model name"
+                    ));
             final var freeInstance = freeInstanceOf(profile.id(), sessionRef);
             if (freeInstance.isPresent()) {
                 return grantOnFreeInstance(profile, sessionRef, freeInstance.get());
             }
-            final var placement = placementFor(profile.id(), profile.upstreamModelName(), needs);
+            final var placement = placementFor(profile.id(), modelName, needs);
             if (placement.isEmpty()) {
-                return grantOnSplitInstance(profile, sessionRef, needs, now)
-                        .orElseGet(() -> new Refused(leasesInTheWay(profile.id(), profile.upstreamModelName(), needs)));
+                return grantOnSplitInstance(profile, modelName, sessionRef, needs, now)
+                        .orElseGet(() -> new Refused(leasesInTheWay(
+                                profile.id(),
+                                modelName,
+                                needs
+                        )));
             }
             // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
             final var lease = leaseStore.register(profile, sessionRef, LOADING);
@@ -529,20 +543,23 @@ public final class LocalCapacity {
     }
 
     /**
-     * A lease on a new instance split over several workers (D409), for a profile no one worker holding its files could
-     * ever hold, if {@link WorkerChoice#splitFor} finds workers with room for it. Under the lock.
+     * A lease on a new instance split over several workers (D409), for a profile, whose model is {@code modelName},
+     * that no one worker holding its files and not refusing it could ever hold, even if a worker without the files
+     * could (D419, until DECK copies files, D420), if {@link WorkerChoice#splitFor} finds workers with room for it.
+     * Under the lock.
      */
     private Optional<Grant> grantOnSplitInstance(
             final ModelProfile profile,
+            final WorkerModelName modelName,
             final SessionRef sessionRef,
             final LocalProfileNeeds needs,
             final Instant now
     ) {
         final var workerChoice = workerChoice();
-        if (workerChoice.fitsOneHolder(profile.upstreamModelName(), needs)) {
+        if (workerChoice.fitsOneWorkerHoldingModelFiles(profile.id(), modelName, needs)) {
             return empty();
         }
-        return workerChoice.splitFor(profile.id(), profile.upstreamModelName(), needs, splitOverhead, Set.of())
+        return workerChoice.splitFor(profile.id(), modelName, needs, splitOverhead, Set.of())
                 .map(split -> {
                     // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
                     final var lease = leaseStore.register(profile, sessionRef, LOADING);
@@ -743,14 +760,14 @@ public final class LocalCapacity {
     /**
      * {@code placement}'s worker couldn't take {@code instance}, before anything was recorded or started there: the
      * instance leaves the view, and its victims are left as reconciliation finds them. Its lease, if it still has one, gets
-     * a new instance of {@code profileId}, whose model {@code upstreamModelName} names and which needs {@code needs},
+     * a new instance of {@code profileId}, whose model is {@code modelName} and which needs {@code needs},
      * reserved at {@code now} on a worker other than {@code excludedWorkers}; or fails, if none is left.
      */
     public Relocation relocate(
             final LiveModelInstance instance,
             final ModelInstancePlacement placement,
             final ModelProfileId profileId,
-            final ModelName upstreamModelName,
+            final WorkerModelName modelName,
             final LocalProfileNeeds needs,
             final Set<WorkerId> excludedWorkers,
             final Instant now
@@ -762,7 +779,12 @@ public final class LocalCapacity {
             if (lease == null) {
                 return new LeaseEnded();
             }
-            final var placementElsewhere = placementFor(profileId, upstreamModelName, needs, excludedWorkers);
+            final var placementElsewhere = placementFor(
+                    profileId,
+                    modelName,
+                    needs,
+                    excludedWorkers
+            );
             if (placementElsewhere.isEmpty()) {
                 leaseStore.fail(lease);
                 return new LeaseFailed(lease);
@@ -781,7 +803,7 @@ public final class LocalCapacity {
     /**
      * A split's worker couldn't take its part of {@code instance}, before anything was recorded or started: the
      * instance leaves the view, and its victims not yet stopped are left as reconciliation finds them. Its lease, if it
-     * still has one, gets a new split instance of {@code profileId}, whose model {@code upstreamModelName} names and
+     * still has one, gets a new split instance of {@code profileId}, whose model is {@code modelName} and
      * which needs {@code needs}, reserved at {@code now} on workers other than {@code excludedWorkers} (D411); or
      * fails, if no split is left.
      */
@@ -789,7 +811,7 @@ public final class LocalCapacity {
             final LiveModelInstance instance,
             final List<LiveModelInstance> victims,
             final ModelProfileId profileId,
-            final ModelName upstreamModelName,
+            final WorkerModelName modelName,
             final LocalProfileNeeds needs,
             final Set<WorkerId> excludedWorkers,
             final Instant now
@@ -803,7 +825,7 @@ public final class LocalCapacity {
             }
             final var splitElsewhere = workerChoice().splitFor(
                     profileId,
-                    upstreamModelName,
+                    modelName,
                     needs,
                     splitOverhead,
                     excludedWorkers
