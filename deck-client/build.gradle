@@ -1,14 +1,6 @@
-import org.springframework.boot.gradle.plugin.SpringBootPlugin
-
 plugins {
     id 'java-library'
     id 'io.spring.dependency-management'
-}
-
-dependencyManagement {
-    imports {
-        mavenBom SpringBootPlugin.BOM_COORDINATES
-    }
 }
 
 // DECK's client: one DeckClient per DECK server, with the DECK API's features as Java methods. It's built on the HTTP

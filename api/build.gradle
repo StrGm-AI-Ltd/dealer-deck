@@ -1,17 +1,10 @@
 import org.openapitools.generator.gradle.plugin.tasks.GenerateTask
-import org.springframework.boot.gradle.plugin.SpringBootPlugin
 
 plugins {
     id 'java-library'
     id 'java-test-fixtures'
     id 'io.spring.dependency-management'
     id 'org.openapi.generator'
-}
-
-dependencyManagement {
-    imports {
-        mavenBom SpringBootPlugin.BOM_COORDINATES
-    }
 }
 
 dependencies {

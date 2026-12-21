@@ -1,14 +1,6 @@
-import org.springframework.boot.gradle.plugin.SpringBootPlugin
-
 plugins {
     id 'java-library'
     id 'io.spring.dependency-management'
-}
-
-dependencyManagement {
-    imports {
-        mavenBom SpringBootPlugin.BOM_COORDINATES
-    }
 }
 
 // The hexagonal architecture's rules (the code conventions' §15.26), which every hand-written module's ArchitectureTest

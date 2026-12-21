@@ -16,7 +16,7 @@ buildscript {
 plugins {
     id 'org.springframework.boot' version '4.1.3' apply false
     id 'io.spring.dependency-management' version '1.1.7' apply false
-    id 'com.vaadin' version '25.2.14' apply false
+    id 'com.vaadin' apply false
     id 'org.openapi.generator' version '7.27.0' apply false
     id 'net.ltgt.errorprone' version '5.2.0' apply false
     id 'info.solidsoft.pitest' version '1.19.0' apply false
@@ -44,6 +44,16 @@ subprojects {
         )
     }
     ext['tomcat.version'] = '11.0.30'
+
+    // Every module that manages its dependencies takes Spring Boot's versions from the BOM of the plugin version that
+    // the plugins block names, so a new module needs nothing of its own (#493)
+    plugins.withId('io.spring.dependency-management') {
+        dependencyManagement {
+            imports {
+                mavenBom SpringBootPlugin.BOM_COORDINATES
+            }
+        }
+    }
 
     // The tests' and PIT's libraries pull in an older Guava with a known vulnerability (#186)
     configurations.configureEach {

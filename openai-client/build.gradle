@@ -1,15 +1,7 @@
-import org.springframework.boot.gradle.plugin.SpringBootPlugin
-
 plugins {
     id 'java-library'
     id 'java-test-fixtures'
     id 'io.spring.dependency-management'
-}
-
-dependencyManagement {
-    imports {
-        mavenBom SpringBootPlugin.BOM_COORDINATES
-    }
 }
 
 // A client of any OpenAI-compatible server's streamed chat completion: a provider, for deck-openai, or an inference

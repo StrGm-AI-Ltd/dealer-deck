@@ -1,16 +1,8 @@
-import org.springframework.boot.gradle.plugin.SpringBootPlugin
-
 plugins {
     id 'java-library'
     id 'java-test-fixtures'
     id 'io.spring.dependency-management'
     id 'dev.monosoul.jooq-docker'
-}
-
-dependencyManagement {
-    imports {
-        mavenBom SpringBootPlugin.BOM_COORDINATES
-    }
 }
 
 // What every DECK server shares: the DECK API's web layer, the DeckServer interface and the lease store. The

@@ -20,9 +20,9 @@ dependencies {
 
 dependencyManagement {
     imports {
-        mavenBom 'com.vaadin:vaadin-bom:25.2.14'
-        // Spring Boot's versions win where the two overlap, such as Jackson and Tomcat, so the UI gets the same
-        // security fixes as DEALER and DECK (#186)
+        mavenBom "com.vaadin:vaadin-bom:${vaadinVersion}"
+        // Spring Boot's BOM is imported again here, after Vaadin's. The last import wins, so Spring Boot's versions win
+        // where the two BOMs overlap (SLF4J today), and the UI gets the same security fixes as DEALER and DECK (#186).
         mavenBom SpringBootPlugin.BOM_COORDINATES
     }
     dependencies {
