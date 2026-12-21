@@ -150,6 +150,7 @@ class LocalServerTest {
                         Duration.ofSeconds(5),
                         Duration.ofMinutes(1),
                         RECONCILE_INTERVAL,
+                        Duration.ofSeconds(90),
                         DataSize.ofGigabytes(1),
                         Map.of(LLAMA_CPP, "http://{address}/v1")
                 ),

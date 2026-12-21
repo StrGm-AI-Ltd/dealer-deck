@@ -85,6 +85,7 @@ class WorkerRegistryTest {
             Duration.ofSeconds(5),
             Duration.ofMinutes(1),
             Duration.ofMinutes(10),
+            Duration.ofSeconds(90),
             DataSize.ofGigabytes(1),
             Map.of(LLAMA_CPP, "http://{address}/v1")
     ));

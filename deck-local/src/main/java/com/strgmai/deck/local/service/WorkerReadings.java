@@ -1,5 +1,6 @@
 package com.strgmai.deck.local.service;
 
+import static java.time.Instant.now;
 import static java.util.Optional.empty;
 
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
@@ -40,7 +41,7 @@ final class WorkerReadings {
             final var reading = workerPrograms.reading(worker);
             final var modelFiles = workerPrograms.modelFiles(worker);
             final var freeMemory = reading.freeMemory();
-            capacity.reportReading(worker.id(), reading, modelFiles);
+            capacity.reportReading(worker.id(), reading, modelFiles, now());
             if (workersWithoutReading.remove(worker.id())) {
                 log.info(
                         "Worker {} gives a reading of its free memory and its models again",
@@ -50,7 +51,7 @@ final class WorkerReadings {
             log.debug("Worker {} has {} bytes free", worker.name(), freeMemory);
             return Optional.of(new WorkerReport(reading, modelFiles));
         } catch (WorkerUnavailableException exception) {
-            capacity.forgetReading(worker.id());
+            capacity.forgetReading(worker.id(), now());
             if (workersWithoutReading.add(worker.id())) {
                 log.warn(
                         "Worker {} gives no reading of its free memory or its models, "

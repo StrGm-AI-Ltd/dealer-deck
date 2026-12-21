@@ -41,6 +41,7 @@ import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceRole;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -67,11 +68,6 @@ import org.slf4j.LoggerFactory;
  */
 public final class LocalCapacity {
     private static final Logger log = LoggerFactory.getLogger(LocalCapacity.class);
-    /**
-     * How many readings of a worker in a row may fail before its last report goes: 90 s of reconciliation by default.
-     */
-    private static final int FAILED_READINGS_BEFORE_REPORTS_GO = 3;
-
     /** A start, or a wait for one: what a running instance, or a failed start, finishes. */
     private static final Set<InstanceOperation> START_OR_WAIT = Set.of(START, WAIT_FOR_START);
     /** A stop to make room: what a victim's stop finishes, or a start that gave up its victims. */
@@ -83,6 +79,8 @@ public final class LocalCapacity {
     private final LeaseStore leaseStore;
     /** The memory a split needs on top of its model's, for each worker past the first (D409). */
     private final MemoryBytes splitOverhead;
+    /** How long a worker's last report counts for the offer once its readings fail, from its last good reading. */
+    private final Duration reportRetention;
     private final ChangeCounter changeCounter = new ChangeCounter();
     private List<Worker> workers = List.of();
     private final List<LiveModelInstance> modelInstances = new ArrayList<>();
@@ -97,25 +95,29 @@ public final class LocalCapacity {
     /** The engines each worker's program last reported running (D421), kept and dropped with its models' report. */
     private final Map<WorkerId, Set<Engine>> reportedEngines = new HashMap<>();
     /**
-     * Each worker's last report of its models' files (D419), kept for the offer while a few readings fail in a row,
-     * then dropped with its engines, so a worker that stays away stops keeping its profiles offered.
+     * Each worker's last report of its models' files (D419), kept for the offer for {@code reportRetention} after its
+     * last reading that worked, then dropped with its engines, so a worker that stays away stops keeping its profiles
+     * offered.
      */
     private final Map<WorkerId, WorkerModelFiles> reportedModelFiles = new HashMap<>();
-    /** How many of each worker's readings have failed since its last one that worked. */
-    private final Map<WorkerId, Integer> failedReadingsInARow = new HashMap<>();
+    /** When each worker's last reading that worked was taken: the time its kept report dates from. */
+    private final Map<WorkerId, Instant> reportedAt = new HashMap<>();
 
     /**
      * A view guarded by {@code lock}, the server's lock, which guards its leases, in {@code leaseStore}, too. A split adds
-     * {@code splitOverhead} for each worker past the first (D409).
+     * {@code splitOverhead} for each worker past the first (D409). A worker's last report counts for the offer for
+     * {@code reportRetention} once its readings fail (D419).
      */
     public LocalCapacity(
             final Object lock,
             final LeaseStore leaseStore,
-            final MemoryBytes splitOverhead
+            final MemoryBytes splitOverhead,
+            final Duration reportRetention
     ) {
         this.lock = lock;
         this.leaseStore = leaseStore;
         this.splitOverhead = splitOverhead;
+        this.reportRetention = reportRetention;
     }
 
     List<LiveModelInstance> modelInstances() {
@@ -357,15 +359,16 @@ public final class LocalCapacity {
 
     /**
      * {@code workerId}'s program reports {@code reading}, its real free memory and the engines it runs, and its models'
-     * files as {@code modelFiles}, all read now (D408, D419, D421).
+     * files as {@code modelFiles}, all read at {@code now} (D408, D419, D421).
      */
     public void reportReading(
             final WorkerId workerId,
             final WorkerReading reading,
-            final WorkerModelFiles modelFiles
+            final WorkerModelFiles modelFiles,
+            final Instant now
     ) {
         synchronized (lock) {
-            failedReadingsInARow.remove(workerId);
+            reportedAt.put(workerId, now);
             reportedFreeMemory.put(workerId, reading.freeMemory());
             reportedEngines.put(workerId, reading.engines());
             reportedModelFiles.put(workerId, modelFiles);
@@ -373,27 +376,30 @@ public final class LocalCapacity {
     }
 
     /**
-     * {@code workerId} didn't give a reading of its status or its models: it gets no placement until it does (D411,
-     * D419). Its last report of its engines and models stays, so the profiles it holds stay offered, until
-     * {@value #FAILED_READINGS_BEFORE_REPORTS_GO} readings in a row have failed.
+     * {@code workerId} didn't give a reading of its status or its models at {@code now}: it gets no placement until it
+     * does (D411, D419). Its last report of its engines and models stays, so the profiles it holds stay offered, until
+     * {@code reportRetention} has passed since that report; then it goes too.
      */
-    public void forgetReading(final WorkerId workerId) {
+    public void forgetReading(final WorkerId workerId, final Instant now) {
         synchronized (lock) {
             reportedFreeMemory.remove(workerId);
-            final int failedInARow = failedReadingsInARow.merge(workerId, 1, Integer::sum);
-            if (failedInARow == FAILED_READINGS_BEFORE_REPORTS_GO) {
-                reportedEngines.remove(workerId);
-                reportedModelFiles.remove(workerId);
-                log.info(
-                        "Worker {} gave no reading {} times in a row, so its last report of its engines and models "
-                                + "goes too: the profiles it held stop counting it until it reports again",
-                        worker(workerId)
-                                .map(Worker::name)
-                                .map(Object::toString)
-                                .orElse(workerId.toString()),
-                        failedInARow
-                );
+            final var lastReportedAt = reportedAt.get(workerId);
+            if (lastReportedAt == null || now.isBefore(lastReportedAt.plus(reportRetention))) {
+                return;
             }
+            reportedAt.remove(workerId);
+            reportedEngines.remove(workerId);
+            reportedModelFiles.remove(workerId);
+            log.info(
+                    "Worker {} has given no reading since {}, more than {} ago, so its last report of its engines and "
+                            + "models goes too: the profiles it held stop counting it until it reports again",
+                    worker(workerId)
+                            .map(Worker::name)
+                            .map(Object::toString)
+                            .orElse(workerId.toString()),
+                    lastReportedAt,
+                    reportRetention
+            );
         }
     }
 

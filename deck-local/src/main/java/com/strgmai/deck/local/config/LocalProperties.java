@@ -26,6 +26,9 @@ import org.springframework.util.unit.DataSize;
  *        it also bounds the wait for the answer to start
  * @param reconcileInterval how long after one reconciliation with the boards the next one starts; scheduling reads it
  *        from its key, {@code deck.local.reconcile-interval}, so it's bound here to be checked when the server starts
+ * @param reportRetention how long a worker's last report of its engines and model files keeps counting for the offer
+ *        once its readings fail, from its last reading that worked; then the profiles it holds stop counting it until
+ *        it reports again (D419)
  * @param splitOverhead the memory a model split over several workers needs on top of its own, for each worker past the
  *        first (D409): an estimate, to measure on the boards
  * @param inferenceServerEndpoints for each engine, where its inference servers' chats are: a template with
@@ -43,6 +46,7 @@ public record LocalProperties(
         Duration chatIdleTimeout,
         Duration chatMaxDuration,
         Duration reconcileInterval,
+        Duration reportRetention,
         DataSize splitOverhead,
         Map<Engine, String> inferenceServerEndpoints
 ) {
@@ -50,6 +54,11 @@ public record LocalProperties(
     public static final String ADDRESS_PLACEHOLDER = "{address}";
 
     public LocalProperties {
+        if (!reportRetention.isPositive()) {
+            throw new IllegalArgumentException(
+                    "deck.local.report-retention must be positive, not " + reportRetention
+            );
+        }
         if (splitOverhead.toBytes() <= 0) {
             throw new IllegalArgumentException("deck.local.split-overhead must be positive, not " + splitOverhead);
         }
