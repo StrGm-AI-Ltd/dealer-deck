@@ -836,32 +836,91 @@ public final class LocalCapacity {
             final var lease = instance.lease();
             remove(instance);
             placement.victims().forEach(victim -> victim.finishOperation(STOP_FOR_ROOM));
-            if (lease == null) {
-                return new LeaseEnded();
-            }
-            final var placementElsewhere = placementFor(
-                    profileId,
-                    modelName,
-                    needs,
-                    excludedWorkers
-            );
-            if (placementElsewhere.isEmpty()) {
-                leaseStore.fail(lease);
-                return new LeaseFailed(lease);
-            }
-            final var nextInstance = reserve(
-                    placementElsewhere.get(),
-                    profileId,
-                    needs.memoryBytes(),
-                    lease,
-                    now
-            );
-            return new LeaseMoved(lease, nextInstance, placementElsewhere.get());
+            return moveLease(lease, profileId, modelName, needs, excludedWorkers, now);
         }
     }
 
+    /**
+     * {@code instance}'s MAIN start was refused because its worker doesn't hold the model's files (D422), after the
+     * instance was recorded: it stops, or leaves the view if nothing may run there ({@code mayRun}), and its victims
+     * are left as reconciliation finds them. Its lease, if it still has one, gets a new one-worker instance on a worker
+     * other than {@code excludedWorkers}, or fails if none is left: a copy of the files would lift the refusal, so the
+     * lease isn't failed while another worker can take it.
+     */
+    public Relocation relocateFailedStart(
+            final LiveModelInstance instance,
+            final List<LiveModelInstance> victims,
+            final boolean mayRun,
+            final ModelProfileId profileId,
+            final WorkerModelName modelName,
+            final LocalProfileNeeds needs,
+            final Set<WorkerId> excludedWorkers,
+            final Instant now
+    ) {
+        synchronized (lock) {
+            final var lease = instance.lease();
+            endFailedStart(instance, victims, mayRun, now);
+            return moveLease(lease, profileId, modelName, needs, excludedWorkers, now);
+        }
+    }
 
+    /**
+     * {@code lease}, if any, gets a new instance on a worker other than {@code excludedWorkers}, or fails. Under the
+     * lock.
+     */
+    private Relocation moveLease(
+            final @Nullable LeaseRecord lease,
+            final ModelProfileId profileId,
+            final WorkerModelName modelName,
+            final LocalProfileNeeds needs,
+            final Set<WorkerId> excludedWorkers,
+            final Instant now
+    ) {
+        if (lease == null) {
+            return new LeaseEnded();
+        }
+        final var placementElsewhere = placementFor(
+                profileId,
+                modelName,
+                needs,
+                excludedWorkers
+        );
+        if (placementElsewhere.isEmpty()) {
+            leaseStore.fail(lease);
+            return new LeaseFailed(lease);
+        }
+        final var nextInstance = reserve(
+                placementElsewhere.get(),
+                profileId,
+                needs.memoryBytes(),
+                lease,
+                now
+        );
+        return new LeaseMoved(lease, nextInstance, placementElsewhere.get());
+    }
 
+    /**
+     * A failed start's instance, recorded already: its lease, if any, is detached but not failed; the instance is left
+     * stopping, its start over, for reconciliation, if a part may still run, or leaves the view otherwise; its victims
+     * are left to reconciliation. Under the lock.
+     */
+    private void endFailedStart(
+            final LiveModelInstance instance,
+            final List<LiveModelInstance> victims,
+            final boolean mayRun,
+            final Instant now
+    ) {
+        if (instance.lease() != null) {
+            instance.detach(now);
+        }
+        if (mayRun) {
+            instance.setState(STOPPING);
+            instance.finishOperation(START_OR_WAIT);
+        } else {
+            remove(instance);
+        }
+        victims.forEach(victim -> victim.finishOperation(STOP_FOR_ROOM));
+    }
 
     /**
      * A split's worker couldn't take its part of {@code instance}, before anything was recorded or started: the
@@ -883,26 +942,60 @@ public final class LocalCapacity {
             final var lease = instance.lease();
             remove(instance);
             victims.forEach(victim -> victim.finishOperation(STOP_FOR_ROOM));
-            if (lease == null) {
-                return new LeaseEnded();
-            }
-            final var splitElsewhere = workerChoice().splitFor(
-                    profileId,
-                    modelName,
-                    needs,
-                    splitOverhead,
-                    excludedWorkers
-            );
-            if (splitElsewhere.isEmpty()) {
-                leaseStore.fail(lease);
-                return new LeaseFailed(lease);
-            }
-            final var reservation = reserveSplitInstance(splitElsewhere.get(), profileId, lease, now);
-            return new SplitMoved(lease, reservation.instance(), reservation.victims());
+            return moveLeaseToASplit(lease, profileId, modelName, needs, excludedWorkers, now);
         }
     }
 
+    /**
+     * A split {@code instance}'s MAIN start was refused because its worker doesn't hold the model's files (D422), after
+     * the instance was recorded and its helpers started: as {@link #relocateFailedStart}, its lease gets a new split on
+     * workers other than {@code excludedWorkers}, or fails if none is left.
+     */
+    public SplitRelocation relocateFailedSplitStart(
+            final LiveModelInstance instance,
+            final List<LiveModelInstance> victims,
+            final boolean mayRun,
+            final ModelProfileId profileId,
+            final WorkerModelName modelName,
+            final LocalProfileNeeds needs,
+            final Set<WorkerId> excludedWorkers,
+            final Instant now
+    ) {
+        synchronized (lock) {
+            final var lease = instance.lease();
+            endFailedStart(instance, victims, mayRun, now);
+            return moveLeaseToASplit(lease, profileId, modelName, needs, excludedWorkers, now);
+        }
+    }
 
+    /**
+     * {@code lease}, if any, gets a new split on workers other than {@code excludedWorkers}, or fails. Under the lock.
+     */
+    private SplitRelocation moveLeaseToASplit(
+            final @Nullable LeaseRecord lease,
+            final ModelProfileId profileId,
+            final WorkerModelName modelName,
+            final LocalProfileNeeds needs,
+            final Set<WorkerId> excludedWorkers,
+            final Instant now
+    ) {
+        if (lease == null) {
+            return new LeaseEnded();
+        }
+        final var splitElsewhere = workerChoice().splitFor(
+                profileId,
+                modelName,
+                needs,
+                splitOverhead,
+                excludedWorkers
+        );
+        if (splitElsewhere.isEmpty()) {
+            leaseStore.fail(lease);
+            return new LeaseFailed(lease);
+        }
+        final var reservation = reserveSplitInstance(splitElsewhere.get(), profileId, lease, now);
+        return new SplitMoved(lease, reservation.instance(), reservation.victims());
+    }
 
     /** Where a lease goes once the worker first chosen couldn't take its instance. */
     public sealed interface Relocation permits LeaseEnded, LeaseFailed, LeaseMoved {}

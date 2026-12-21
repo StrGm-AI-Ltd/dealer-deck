@@ -832,7 +832,48 @@ class LocalServerTest {
                 .doesNotContain("refused to start");
     }
 
+    /**
+     * A worker that refuses a main start for want of the model's files, though its report had them a moment before,
+     * isn't refused: the lease goes to another worker rather than fail (D422).
+     */
+    @Test
+    void aMainStartRefusedForFilesGoneSinceTheReportMovesItsLease(final CapturedOutput output) {
+        workers.loseModelFilesSinceTheReport(BOARD_1);
 
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(boardsRunning(SMALL)).containsExactly(BOARD_2);
+        assertThat(output.getOut())
+                .contains("Worker board-1 doesn't hold the files of qwen3-8b")
+                .contains("goes to worker board-2")
+                .doesNotContain("refused to start");
+    }
+
+    /**
+     * A split whose MAIN start is refused for want of the files, though its worker's report had them, ends as a whole
+     * (D416), and its lease gets another split without that worker rather than fail (D422).
+     */
+    @Test
+    void aSplitWhoseMainStartIsRefusedForFilesGoneGetsAnotherSplit() {
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        addWorker(BOARD_3, "board-3", gib(14));
+        workers.reportFreeMemory(BOARD_1, free(14));
+        workers.reportFreeMemory(BOARD_2, free(12));
+        workers.reportFreeMemory(BOARD_3, free(12));
+        server.reconcile();
+        workers.loseModelFilesSinceTheReport(BOARD_1);
+
+        final var lease = server.acquireLease(HUGE, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(modelInstanceRepository.liveModelInstances())
+                .filteredOn(instance -> instance.state() == RUNNING)
+                .singleElement()
+                .satisfies(instance -> assertThat(instance.parts())
+                        .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                        .containsExactly(tuple(BOARD_2, MAIN), tuple(BOARD_3, HELPER)));
+    }
 
     /**
      * A split whose MAIN worker's files went missing since DECK last read its report is planned again in its turn,

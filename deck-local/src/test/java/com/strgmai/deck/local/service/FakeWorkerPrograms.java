@@ -116,6 +116,8 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Set<WorkerId> reportingNoEngines = ConcurrentHashMap.newKeySet();
     /** The workers whose list of models can't be read. */
     private final Set<WorkerId> withoutModelsList = ConcurrentHashMap.newKeySet();
+    /** The workers whose disks lost every model's files after the report DECK reads, which they still give. */
+    private final Set<WorkerId> missingModelFilesSinceTheReport = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> failingNextLoad = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> unreachableAtNextStart = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingKeyAtStarts = ConcurrentHashMap.newKeySet();
@@ -216,7 +218,9 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             refusedStarts.incrementAndGet();
             throw new WorkerKeyRefusedException(worker.name(), SIMULATED_FAULT);
         }
-        if (startRequest.role() == MAIN && missingModelFiles.contains(worker.id())) {
+        if (startRequest.role() == MAIN
+                && (missingModelFiles.contains(worker.id())
+                        || missingModelFilesSinceTheReport.contains(worker.id()))) {
             throw new ModelFilesMissingException(
                     worker.name(),
                     "the files of " + startRequest.model() + " aren't on it (simulated)",
@@ -532,6 +536,13 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         missingModelFiles.add(workerId);
     }
 
+    /**
+     * {@code worker}'s disk loses every model's files just after the report DECK reads, which still says they're there:
+     * it refuses each main start for want of them (D422).
+     */
+    void loseModelFilesSinceTheReport(final WorkerId workerId) {
+        missingModelFilesSinceTheReport.add(workerId);
+    }
 
     /** Every worker's configuration has model {@code modelName}, a profile's upstream model name (D403). */
     void configureModel(final WorkerModelName modelName) {

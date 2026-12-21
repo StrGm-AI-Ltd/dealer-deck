@@ -161,6 +161,32 @@ class LocalCapacityTest {
                         )
                 ),
                 entry(
+                        "relocateFailedStart",
+                        () -> capacity.relocateFailedStart(
+                                given,
+                                List.of(),
+                                false,
+                                SMALL,
+                                SMALL_MODEL,
+                                SIX_GIB,
+                                Set.of(),
+                                NOW
+                        )
+                ),
+                entry(
+                        "relocateFailedSplitStart",
+                        () -> capacity.relocateFailedSplitStart(
+                                given,
+                                List.of(),
+                                false,
+                                SMALL,
+                                SMALL_MODEL,
+                                SIX_GIB,
+                                Set.of(),
+                                NOW
+                        )
+                ),
+                entry(
                         "relocateSplit",
                         () -> capacity.relocateSplit(
                                 given,

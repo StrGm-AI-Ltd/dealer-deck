@@ -848,6 +848,12 @@ final class ModelInstanceLifecycle {
      * that isn't STOPPING, or can't be written, is reconciliation's to settle.
      */
     private void recordGone(final LiveModelInstance instance) {
+        recordStopped(instance);
+        capacity.remove(instance);
+    }
+
+    /** Records {@code instance} stopped, once its workers have let it go; a failure is left to reconciliation. */
+    private void recordStopped(final LiveModelInstance instance) {
         try {
             if (!moveRecord(instance.id(), STOPPING, STOPPED)) {
                 log.warn(
@@ -863,7 +869,6 @@ final class ModelInstanceLifecycle {
                     recordFailure
             );
         }
-        capacity.remove(instance);
     }
 
     /** Whether {@code worker} has let its inference server go; false if it didn't answer. */
@@ -939,6 +944,12 @@ final class ModelInstanceLifecycle {
             final List<LiveModelInstance> victims,
             final RuntimeException exception
     ) {
+        if (failedPart != null
+                && failedPart.role() == MAIN
+                && exception instanceof ModelFilesMissingException) {
+            relocateAfterMissingFiles(instance, failedPart.worker(), profile, victims, exception);
+            return;
+        }
         if (failedPart == null) {
             log.warn(
                     "An instance of {} on {} workers failed to start: {}",
@@ -964,6 +975,97 @@ final class ModelInstanceLifecycle {
         }
     }
 
+    /**
+     * A MAIN start that {@code failedWorker} refused for want of the model's files, though its report had them a moment
+     * before (D422): the instance ends, as a whole if split (D416), without refusing the worker, and its lease goes to
+     * a new instance of the same kind on other workers rather than fail; it fails only when none is left.
+     */
+    private void relocateAfterMissingFiles(
+            final LiveModelInstance instance,
+            final Worker failedWorker,
+            final ModelProfile profile,
+            final List<LiveModelInstance> victims,
+            final RuntimeException exception
+    ) {
+        logStartFailure(new FailedPart(failedWorker, MAIN), profile, exception);
+        final var needs = requireNonNull(
+                profile.localNeeds(),
+                "a profile on offer here has its needs"
+        );
+        final var excludedWorkers = Set.of(failedWorker.id());
+        // the parts go first, so the memory they held counts for the lease's next instance
+        final var mayRun = recordStopping(instance.id());
+        final var partsGone = !mayRun || stopParts(instance);
+        if (mayRun && partsGone) {
+            recordStopped(instance);
+            log.info("Instance {} has stopped", instance.id());
+        }
+        if (instance.parts().size() == 1) {
+            final var relocation = capacity.relocateFailedStart(
+                    instance,
+                    victims,
+                    !partsGone,
+                    profile.id(),
+                    workerModelName(profile),
+                    needs,
+                    excludedWorkers,
+                    now()
+            );
+            switch (relocation) {
+                case LeaseEnded() -> log.info(
+                        "Instance {} of {} ended with its lease",
+                        instance.id(),
+                        profile.id()
+                );
+                case LeaseFailed(var lease) -> log.warn(
+                        "Lease {} on {} failed: no other worker can take it",
+                        lease.id(),
+                        profile.id()
+                );
+                case LeaseMoved(var lease, var nextInstance, var nextPlacement) -> {
+                    log.info(
+                            "Lease {} on {} goes to worker {}",
+                            lease.id(),
+                            profile.id(),
+                            nextPlacement.worker().name()
+                    );
+                    startModelInstance(nextInstance, nextPlacement, profile, excludedWorkers);
+                }
+            }
+        } else {
+            final var relocation = capacity.relocateFailedSplitStart(
+                    instance,
+                    victims,
+                    !partsGone,
+                    profile.id(),
+                    workerModelName(profile),
+                    needs,
+                    excludedWorkers,
+                    now()
+            );
+            switch (relocation) {
+                case LeaseEnded() -> log.info(
+                        "Instance {} of {} ended with its lease",
+                        instance.id(),
+                        profile.id()
+                );
+                case LeaseFailed(var lease) -> log.warn(
+                        "Lease {} on {} failed: no other split is left for it",
+                        lease.id(),
+                        profile.id()
+                );
+                case SplitMoved(var lease, var nextInstance, var nextVictims) -> {
+                    log.info(
+                            "Lease {} on {} gets another split, without worker {}",
+                            lease.id(),
+                            profile.id(),
+                            failedWorker.name()
+                    );
+                    startSplitInstance(nextInstance, nextVictims, profile, excludedWorkers);
+                }
+            }
+        }
+    }
 
 
     /**
@@ -1008,8 +1110,8 @@ final class ModelInstanceLifecycle {
             );
             case ModelFilesMissingException missingFiles -> log.warn(
                     "Worker {} doesn't hold the files of {}, so an instance of {} couldn't start there: {}. "
-                            + "DECK may place it there again, "
-                            + "and it starts once the files are on the worker",
+                            + "Its lease goes to another worker if one can take it, and DECK may place it there "
+                            + "again once the files are back",
                     worker.name(),
                     profile.upstreamModelName(),
                     profile.id(),
@@ -1041,15 +1143,19 @@ final class ModelInstanceLifecycle {
      * it has gone.
      */
     private void stopFailedInstance(final LiveModelInstance instance) {
-        final boolean allGone = instance.parts().stream()
-                .map(part -> stopPart(instance, capacity.workerOf(part)))
-                .reduce(true, Boolean::logicalAnd);
-        if (allGone) {
+        if (stopParts(instance)) {
             recordGone(instance);
             log.info("Instance {} has stopped", instance.id());
             return;
         }
         capacity.finishStart(instance);
+    }
+
+    /** Asks each of {@code instance}'s workers to stop its part, MAIN first, and waits; true if all let go in time. */
+    private boolean stopParts(final LiveModelInstance instance) {
+        return instance.parts().stream()
+                .map(part -> stopPart(instance, capacity.workerOf(part)))
+                .reduce(true, Boolean::logicalAnd);
     }
 
     /**
