@@ -129,6 +129,10 @@ class LocalCapacityTest {
                 entry("canPlace", () -> capacity.canPlace(SMALL, SMALL_MODEL, SIX_GIB)),
                 entry("couldEverHold", () -> capacity.couldEverHold(SIX_GIB)),
                 entry(
+                        "waitsForACopy",
+                        () -> capacity.waitsForACopy(SMALL, SMALL_MODEL, SIX_GIB)
+                ),
+                entry(
                         "hasWorkerHoldingModelFiles",
                         () -> capacity.hasWorkerHoldingModelFiles(SMALL_MODEL, SIX_GIB)
                 ),
@@ -1093,11 +1097,11 @@ class LocalCapacityTest {
 
     /** A split whose lease ended before its worker fell short has nothing to place. */
     /**
-     * A profile that a board without its files could hold alone, but no board holding them could, is split with its
-     * MAIN part on the holder, until DECK copies files (D419, D420).
+     * A profile that a board without its files could hold alone, but no board holding them could, isn't split, nor
+     * offered: it waits for a copy of its files, from v0.7 (D420).
      */
     @Test
-    void aProfileOnlyABoardWithoutItsFilesCouldHoldAloneIsSplitWithItsMainPartOnAHolder() {
+    void aProfileOnlyABoardWithoutItsFilesCouldHoldAloneWaitsForACopy() {
         final var withoutFiles = worker(BOARD_1, "board-1", gib(14));
         final var smallHolder = worker(BOARD_2, "board-2", gib(10));
         refresh(List.of(withoutFiles, smallHolder), List.of());
@@ -1106,12 +1110,12 @@ class LocalCapacityTest {
                 new WorkerReading(PLENTY_OF_MEMORY, Set.of(LLAMA_CPP)),
                 new WorkerModelFiles(Map.of())
         );
+        final var twelveGib = new LocalProfileNeeds(LLAMA_CPP, gib(12));
 
-        final var grant = capacity.grant(profileNeeding(gib(12)), SESSION, NOW);
-
-        assertThat(((OnNewSplitInstance) grant).instance().parts())
-                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
-                .containsExactly(tuple(BOARD_2, MAIN), tuple(BOARD_1, HELPER));
+        assertThat(capacity.grant(profileNeeding(gib(12)), SESSION, NOW))
+                .isInstanceOf(Refused.class);
+        assertThat(capacity.canPlace(LARGE, HUGE_MODEL, twelveGib)).isFalse();
+        assertThat(capacity.waitsForACopy(LARGE, HUGE_MODEL, twelveGib)).isTrue();
     }
 
     @Test

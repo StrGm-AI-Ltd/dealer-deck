@@ -109,6 +109,9 @@ class LocalServerTest {
     private static final WorkerId BOARD_2 = new WorkerId(
             UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f2")
     );
+    private static final WorkerId BOARD_3 = new WorkerId(
+            UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f3")
+    );
     /** 6 GiB: two fit on one board. */
     private static final ModelProfileId SMALL = new ModelProfileId("boards/qwen3-8b");
     /** 10 GiB: one per board. */
@@ -515,6 +518,30 @@ class LocalServerTest {
                 + "the workers that may run LLAMA_CPP";
         assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
         assertThat(output.getOut()).doesNotContain("Profile " + HUGE + " is offered again");
+    }
+
+    /**
+     * A profile that only a board without its files could hold alone isn't split: it's hidden until DECK can copy the
+     * files there, and the log says why, once (D420).
+     */
+    @Test
+    void aProfileOnlyABoardWithoutItsFilesCouldHoldAloneIsHiddenWithOneWarning(
+            final CapturedOutput output
+    ) {
+        final var mediumProfile = new ModelProfileId("boards/qwen3-14b");
+        offerProfile(mediumProfile, "qwen3-14b", 10 * GIB);
+        addWorker(BOARD_3, "board-3", gib(8));
+        workers.loseModelFiles(BOARD_1);
+        workers.loseModelFiles(BOARD_2);
+        server.reconcile();
+
+        server.modelProfiles();
+        server.modelProfiles();
+        assertThatThrownBy(() -> server.acquireLease(mediumProfile, SESSION_A))
+                .isInstanceOf(UnknownProfileException.class);
+        final var warning = "Profile boards/qwen3-14b isn't offered: a worker that may run LLAMA_CPP "
+                + "could hold it alone, but none holding the files of qwen3-14b could";
+        assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
     }
 
     /** A board that gives no reading of its free memory gets no start, logged once each way (D411). */
@@ -2338,12 +2365,26 @@ class LocalServerTest {
             final String name,
             final LifecycleState state
     ) {
+        addWorker(workerId, name, gib(14), state);
+    }
+
+    /** An active board of {@code memory} in all, authorized for llama.cpp. */
+    private void addWorker(final WorkerId workerId, final String name, final MemoryBytes memory) {
+        addWorker(workerId, name, memory, ACTIVE);
+    }
+
+    private void addWorker(
+            final WorkerId workerId,
+            final String name,
+            final MemoryBytes memory,
+            final LifecycleState state
+    ) {
         workerRepository.add(new Worker(
                 workerId,
                 new WorkerName(name),
                 URI.create("http://192.0.2.11:8083"),
                 Path.of("/etc/deck/" + name + ".key"),
-                gib(14),
+                memory,
                 state,
                 Map.of(LLAMA_CPP, Path.of("/etc/deck/" + name + "-inference.key"))
         ));

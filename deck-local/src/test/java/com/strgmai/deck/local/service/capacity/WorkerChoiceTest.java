@@ -358,26 +358,18 @@ class WorkerChoiceTest {
     }
 
     /**
-     * Only a board holding the model's files, large enough and not refusing it, stops a split: a board without the
-     * files that could hold the model alone doesn't, so the model is split with its MAIN part on a holder (D419, until
-     * D420).
+     * A model one worker could hold alone isn't split, even when that worker lacks the files: a split slows every
+     * token, a copy costs once (D270, D420). A one-worker instance still goes only on a worker holding the files.
      */
     @Test
-    void onlyABoardHoldingTheFilesThatCouldHoldTheModelAloneStopsASplit() {
+    void aModelOneWorkerCouldHoldAloneIsntSplitEvenWithoutItsFiles() {
         final var big = board(1, gib(16));
         final var small = board(2, gib(10));
         final var needs = new LocalProfileNeeds(LLAMA_CPP, gib(12));
-        final var freeMemory = Map.of(big, gib(14), small, gib(8));
+        final var smallHolds = choiceOver(Map.of(big, gib(14), small, gib(8)), Set.of(small));
 
-        final var bigHolds = choiceOver(freeMemory, Set.of(big));
-        final var smallHolds = choiceOver(freeMemory, Set.of(small));
-
-        assertThat(bigHolds.fitsOneWorkerHoldingModelFiles(LARGE, LARGE_MODEL, needs)).isTrue();
+        assertThat(smallHolds.fitsOneWorkerThatMayTakeIt(LARGE, needs)).isTrue();
         assertThat(smallHolds.fitsOneWorkerHoldingModelFiles(LARGE, LARGE_MODEL, needs)).isFalse();
-        final var split = smallHolds.splitFor(LARGE, LARGE_MODEL, needs, gib(1), Set.of());
-        assertThat(split.orElseThrow().parts())
-                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
-                .containsExactly(tuple(small.id(), MAIN), tuple(big.id(), HELPER));
     }
 
     /** A holder that refused the profile doesn't stop a split over the others, which the offer counts on (D423). */
@@ -385,7 +377,7 @@ class WorkerChoiceTest {
     void aHolderThatRefusedTheProfileDoesntStopASplit() {
         final var refusing = board(1, gib(16));
         final var small = board(2, gib(10));
-        final var other = board(3, gib(16));
+        final var other = board(3, gib(10));
         final var choice = choiceOver(
                 Map.of(refusing, gib(14), small, gib(8), other, gib(14)),
                 Set.of(refusing, small),
@@ -394,7 +386,7 @@ class WorkerChoiceTest {
         );
         final var needs = new LocalProfileNeeds(LLAMA_CPP, gib(12));
 
-        assertThat(choice.fitsOneWorkerHoldingModelFiles(LARGE, LARGE_MODEL, needs)).isFalse();
+        assertThat(choice.fitsOneWorkerThatMayTakeIt(LARGE, needs)).isFalse();
         assertThat(choice.couldSplit(LARGE, LARGE_MODEL, needs, gib(1))).isTrue();
     }
 

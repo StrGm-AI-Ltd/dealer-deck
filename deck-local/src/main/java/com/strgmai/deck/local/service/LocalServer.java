@@ -221,19 +221,27 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
             final WorkerModelName modelName,
             final LocalProfileNeeds needs
     ) {
-        if (capacity.hasWorkerHoldingModelFiles(modelName, needs)) {
+        if (!capacity.hasWorkerHoldingModelFiles(modelName, needs)) {
             log.warn(
-                    "Profile {} isn't offered: the workers that may run {}, by their own report and the deployment's "
-                            + "record, and haven't refused it can't hold it, even split with its MAIN part on one "
-                            + "holding the files of {}",
+                    "Profile {} isn't offered: no active worker that runs {}, by its own report and the deployment's "
+                            + "record, holds the files of {}",
+                    profile.id(),
+                    needs.engine(),
+                    modelName
+            );
+        } else if (capacity.waitsForACopy(profile.id(), modelName, needs)) {
+            log.warn(
+                    "Profile {} isn't offered: a worker that may run {} could hold it alone, but none holding "
+                            + "the files of {} could, and DECK splits no model that one worker could hold",
                     profile.id(),
                     needs.engine(),
                     modelName
             );
         } else {
             log.warn(
-                    "Profile {} isn't offered: no active worker that runs {}, by its own report and the deployment's "
-                            + "record, holds the files of {}",
+                    "Profile {} isn't offered: the workers that may run {}, by their own report and the deployment's "
+                            + "record, and haven't refused it can't hold it, even split with its MAIN part on one "
+                            + "holding the files of {}",
                     profile.id(),
                     needs.engine(),
                     modelName

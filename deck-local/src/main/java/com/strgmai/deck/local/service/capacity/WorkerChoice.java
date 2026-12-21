@@ -172,7 +172,7 @@ final class WorkerChoice {
 
     /**
      * Whether some worker that may take a part of an instance needing {@code needs}, holds the files of
-     * {@code modelName} and hasn't refused {@code profileId} could hold one on its own: if so, the profile isn't split.
+     * {@code modelName} and hasn't refused {@code profileId} could hold one on its own: one-worker instances go there.
      */
     boolean fitsOneWorkerHoldingModelFiles(
             final ModelProfileId profileId,
@@ -180,6 +180,21 @@ final class WorkerChoice {
             final LocalProfileNeeds needs
     ) {
         return !candidatesFor(profileId, modelName, needs).isEmpty();
+    }
+
+    /**
+     * Whether some worker that may take a part of an instance needing {@code needs}, and hasn't refused
+     * {@code profileId}, could hold one on its own, whether or not it holds the model's files: if so, the profile isn't
+     * split, since a split slows every token while a copy of the files costs once (D270, D420).
+     */
+    boolean fitsOneWorkerThatMayTakeIt(
+            final ModelProfileId profileId,
+            final LocalProfileNeeds needs
+    ) {
+        return workers.stream()
+                .anyMatch(worker -> mayTakeAPart(worker, needs.engine())
+                        && worker.couldHold(needs)
+                        && !refusedProfilesOf(worker).contains(profileId));
     }
 
     /**

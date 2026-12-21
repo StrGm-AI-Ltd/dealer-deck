@@ -240,9 +240,9 @@ public final class LocalCapacity {
     /**
      * Whether an instance of {@code profileId}, whose model is {@code modelName} and which needs {@code needs}, can be
      * placed here: an instance of it that can serve runs (D423); or one worker that may take a part, holds the model's
-     * files and hasn't refused to start it could hold it; or a split over workers that may take a part and haven't
-     * refused it could, with its MAIN part on one holding the files (D409, D419, D421). Until reconciliation has found
-     * the workers, any can.
+     * files and hasn't refused to start it could hold it; or, when no worker that may take a part and hasn't refused it
+     * could hold it alone, with or without the files, a split over such workers could, with its MAIN part on one
+     * holding the files (D409, D419, D421). Until reconciliation has found the workers, any can.
      */
     public boolean canPlace(
             final ModelProfileId profileId,
@@ -254,7 +254,8 @@ public final class LocalCapacity {
             return workers.isEmpty()
                     || workerChoice.hasServingInstanceOf(profileId)
                     || workerChoice.fitsOneWorkerHoldingModelFiles(profileId, modelName, needs)
-                    || workerChoice.couldSplit(profileId, modelName, needs, splitOverhead);
+                    || !workerChoice.fitsOneWorkerThatMayTakeIt(profileId, needs)
+                    && workerChoice.couldSplit(profileId, modelName, needs, splitOverhead);
         }
     }
 
@@ -289,6 +290,22 @@ public final class LocalCapacity {
         synchronized (lock) {
             refusedProfiles.computeIfAbsent(workerId, id -> new HashSet<>())
                     .add(profileId);
+        }
+    }
+
+    /**
+     * Whether an instance of {@code profileId}, whose model is {@code modelName}, waits for a copy of its files: a
+     * worker that may take a part could hold it alone, but none holding the files could, and it isn't split (D420).
+     */
+    public boolean waitsForACopy(
+            final ModelProfileId profileId,
+            final WorkerModelName modelName,
+            final LocalProfileNeeds needs
+    ) {
+        synchronized (lock) {
+            final var workerChoice = workerChoice();
+            return workerChoice.fitsOneWorkerThatMayTakeIt(profileId, needs)
+                    && !workerChoice.fitsOneWorkerHoldingModelFiles(profileId, modelName, needs);
         }
     }
 
@@ -543,10 +560,10 @@ public final class LocalCapacity {
     }
 
     /**
-     * A lease on a new instance split over several workers (D409), for a profile, whose model is {@code modelName},
-     * that no one worker holding its files and not refusing it could ever hold, even if a worker without the files
-     * could (D419, until DECK copies files, D420), if {@link WorkerChoice#splitFor} finds workers with room for it.
-     * Under the lock.
+     * A lease on a new instance split over several workers (D409), for a profile no one worker that may take a part and
+     * hasn't refused it could ever hold, with or without the model's files: a model one worker could hold isn't split,
+     * since a split slows every token (D270, D420). Granted if {@link WorkerChoice#splitFor} finds workers with room
+     * for it. Under the lock.
      */
     private Optional<Grant> grantOnSplitInstance(
             final ModelProfile profile,
@@ -556,7 +573,7 @@ public final class LocalCapacity {
             final Instant now
     ) {
         final var workerChoice = workerChoice();
-        if (workerChoice.fitsOneWorkerHoldingModelFiles(profile.id(), modelName, needs)) {
+        if (workerChoice.fitsOneWorkerThatMayTakeIt(profile.id(), needs)) {
             return empty();
         }
         return workerChoice.splitFor(profile.id(), modelName, needs, splitOverhead, Set.of())
