@@ -49,6 +49,10 @@ final class StandInBoard {
         final var running = running("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10");
         server.stubFor(get(urlEqualTo("/instances")).willReturn(okJson("{\"instances\": []}")));
         readsFreeMemory(BOARD_FREE_MEMORY_BYTES);
+        // the profiles' model, whose files every stand-in board holds (D419)
+        server.stubFor(get(urlEqualTo("/models")).willReturn(okJson(
+                "{\"models\": [{\"name\": \"%s\", \"fileState\": \"present\"}]}".formatted(WORKERS_MODEL_NAME)
+        )));
         server.stubFor(put(urlPathMatching(INSTANCES)).willReturn(aResponse()
                 .withStatus(201)
                 .withHeader("Content-Type", "application/json")

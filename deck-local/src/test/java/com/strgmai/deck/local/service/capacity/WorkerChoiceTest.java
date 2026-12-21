@@ -8,11 +8,13 @@ import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static com.strgmai.worker.api.model.ModelFileState.PRESENT;
 import static java.util.stream.Collectors.toMap;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.within;
 
+import com.strgmai.deck.local.model.WorkerModelFiles;
 import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.LifecycleState;
 import com.strgmai.deck.model.LocalProfileNeeds;
@@ -27,6 +29,7 @@ import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
+import com.strgmai.types.WorkerModelName;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -53,6 +56,8 @@ class WorkerChoiceTest {
     );
     private static final ModelProfileId SMALL = new ModelProfileId("boards/qwen3-8b");
     private static final ModelProfileId LARGE = new ModelProfileId("boards/qwen3.8-27b");
+    /** The large profile's model, by its upstream name, which is its workers' name for it (D403). */
+    private static final WorkerModelName LARGE_MODEL = new WorkerModelName("qwen3.8-27b");
     private static final LocalProfileNeeds TEN_GIB = new LocalProfileNeeds(LLAMA_CPP, gib(10));
     private static final Map<Engine, Path> LLAMA_CPP_KEYS = Map.of(LLAMA_CPP, Path.of("/etc/deck/inference.key"));
     private static final Worker BOARD = new Worker(
@@ -74,13 +79,20 @@ class WorkerChoiceTest {
         );
         final Set<ModelProfileId> refusedByBoard = new HashSet<>();
         final Map<WorkerId, Set<ModelProfileId>> refusedProfiles = new HashMap<>(Map.of(BOARD_1, refusedByBoard));
-        final var choice = new WorkerChoice(workers, List.of(), readings, refusedProfiles);
+        final var choice = new WorkerChoice(
+                workers,
+                List.of(),
+                readings,
+                reportsOfEveryEngine(workers),
+                filesOfTheLargeModel(workers),
+                refusedProfiles
+        );
 
         workers.clear();
         readings.clear();
         refusedByBoard.add(LARGE);
 
-        assertThat(choice.placementFor(LARGE, TEN_GIB, Set.of()))
+        assertThat(choice.placementFor(LARGE, LARGE_MODEL, TEN_GIB, Set.of()))
                 .hasValueSatisfying(chosen -> assertThat(chosen.worker()).isEqualTo(BOARD));
     }
 
@@ -96,16 +108,19 @@ class WorkerChoiceTest {
                 List.of(BOARD),
                 List.of(idle, leased),
                 Map.of(BOARD_1, new FreeMemoryBytes(gib(2).value())),
+                reportsOfEveryEngine(List.of(BOARD)),
+                filesOfTheLargeModel(List.of(BOARD)),
                 Map.of()
         );
         final var eightGib = new LocalProfileNeeds(LLAMA_CPP, gib(8));
         final var fourteenGib = new LocalProfileNeeds(LLAMA_CPP, gib(14));
 
-        assertThat(choice.placementFor(LARGE, eightGib, Set.of()))
+        assertThat(choice.placementFor(LARGE, LARGE_MODEL, eightGib, Set.of()))
                 .hasValueSatisfying(chosen -> assertThat(chosen.victimIds()).containsExactly(idle.id()));
-        assertThat(choice.leasesInTheWay(LARGE, eightGib)).isEmpty();
-        assertThat(choice.placementFor(LARGE, fourteenGib, Set.of())).isEmpty();
-        assertThat(choice.leasesInTheWay(LARGE, fourteenGib)).containsExactly(new LeaseId("lease-held"));
+        assertThat(choice.leasesInTheWay(LARGE, LARGE_MODEL, eightGib)).isEmpty();
+        assertThat(choice.placementFor(LARGE, LARGE_MODEL, fourteenGib, Set.of())).isEmpty();
+        assertThat(choice.leasesInTheWay(LARGE, LARGE_MODEL, fourteenGib))
+                .containsExactly(new LeaseId("lease-held"));
         assertThat(choice.freeInstanceOf(SMALL, new SessionRef("agent-a/s-1"))).contains(idle.id());
     }
 
@@ -175,8 +190,18 @@ class WorkerChoiceTest {
         final var nearlyFull = board(5);
         final var disabled = board(7, DISABLED, LLAMA_CPP_KEYS);
         final var withoutEngine = board(8, ACTIVE, Map.of());
+        final var boards = List.of(
+                board(1),
+                refusing,
+                unread,
+                excluded,
+                nearlyFull,
+                board(6),
+                disabled,
+                withoutEngine
+        );
         final var choice = new WorkerChoice(
-                List.of(board(1), refusing, unread, excluded, nearlyFull, board(6), disabled, withoutEngine),
+                boards,
                 List.of(),
                 readingsOf(Map.ofEntries(
                         Map.entry(board(1), gib(10)),
@@ -187,11 +212,14 @@ class WorkerChoiceTest {
                         Map.entry(disabled, gib(9)),
                         Map.entry(withoutEngine, gib(9))
                 )),
+                reportsOfEveryEngine(boards),
+                filesOfTheLargeModel(boards),
                 Map.of(refusing.id(), Set.of(LARGE))
         );
 
         final var parts = choice.splitFor(
                         LARGE,
+                        LARGE_MODEL,
                         new LocalProfileNeeds(LLAMA_CPP, gib(14)),
                         gib(1),
                         Set.of(excluded.id())
@@ -238,6 +266,8 @@ class WorkerChoiceTest {
                 List.of(board(1), board(2)),
                 List.of(planned),
                 readingsOf(Map.of(board(1), gib(12), board(2), gib(10))),
+                reportsOfEveryEngine(List.of(board(1), board(2))),
+                filesOfTheLargeModel(List.of(board(1), board(2))),
                 Map.of()
         );
 
@@ -293,8 +323,117 @@ class WorkerChoiceTest {
         final var justTheOverhead = choiceWith(Map.of(board(1), gib(1), board(2), gib(1)), List.of());
         final var aByteMoreThanTheOverhead = choiceWith(Map.of(board(1), aByteMore, board(2), aByteMore), List.of());
 
-        assertThat(justTheOverhead.splitFor(LARGE, needs, gib(1), Set.of())).isEmpty();
-        assertThat(aByteMoreThanTheOverhead.splitFor(LARGE, needs, gib(1), Set.of())).isPresent();
+        assertThat(justTheOverhead.splitFor(LARGE, LARGE_MODEL, needs, gib(1), Set.of())).isEmpty();
+        assertThat(aByteMoreThanTheOverhead.splitFor(LARGE, LARGE_MODEL, needs, gib(1), Set.of()))
+                .isPresent();
+    }
+
+    /** A split's MAIN part goes on the board holding the model's files, though another has more free memory (D419). */
+    @Test
+    void aSplitsMainPartGoesOnTheHolderThoughAnotherHasMoreFreeMemory() {
+        final var choice = choiceOver(
+                Map.of(board(1), gib(12), board(2), gib(10)),
+                Set.of(board(2))
+        );
+
+        assertThat(splitOf(choice, gib(14)).orElseThrow())
+                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                .containsExactly(tuple(board(2).id(), MAIN), tuple(board(1).id(), HELPER));
+    }
+
+    /**
+     * A split takes the fewest boards that include one holding the files: the holder, however little free memory it has
+     * beyond the overhead, and the others with the most.
+     */
+    @Test
+    void aSplitTakesTheFewestBoardsThatIncludeAHolder() {
+        final var choice = choiceOver(
+                Map.of(board(1), gib(12), board(2), gib(11), board(3), gib(4)),
+                Set.of(board(3))
+        );
+
+        assertThat(splitOf(choice, gib(14)).orElseThrow())
+                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                .containsExactly(tuple(board(3).id(), MAIN), tuple(board(1).id(), HELPER));
+    }
+
+    /**
+     * A model one worker could hold alone isn't split, even when that worker lacks the files: a split slows every
+     * token, a copy costs once (D270, D420). A one-worker instance still goes only on a worker holding the files.
+     */
+    @Test
+    void aModelOneWorkerCouldHoldAloneIsntSplitEvenWithoutItsFiles() {
+        final var big = board(1, gib(16));
+        final var small = board(2, gib(10));
+        final var needs = new LocalProfileNeeds(LLAMA_CPP, gib(12));
+        final var smallHolds = choiceOver(Map.of(big, gib(14), small, gib(8)), Set.of(small));
+
+        assertThat(smallHolds.fitsOneWorkerThatMayTakeIt(LARGE, needs)).isTrue();
+        assertThat(smallHolds.fitsOneWorkerHoldingModelFiles(LARGE, LARGE_MODEL, needs)).isFalse();
+    }
+
+    /** A holder that refused the profile doesn't stop a split over the others, which the offer counts on (D423). */
+    @Test
+    void aHolderThatRefusedTheProfileDoesntStopASplit() {
+        final var refusing = board(1, gib(16));
+        final var small = board(2, gib(10));
+        final var other = board(3, gib(10));
+        final var choice = choiceOver(
+                Map.of(refusing, gib(14), small, gib(8), other, gib(14)),
+                Set.of(refusing, small),
+                Set.of(refusing, small, other),
+                Map.of(refusing.id(), Set.of(LARGE))
+        );
+        final var needs = new LocalProfileNeeds(LLAMA_CPP, gib(12));
+
+        assertThat(choice.fitsOneWorkerThatMayTakeIt(LARGE, needs)).isFalse();
+        assertThat(choice.couldSplit(LARGE, LARGE_MODEL, needs, gib(1))).isTrue();
+    }
+
+    /**
+     * A board whose program reports running no engine takes no HELPER part, though it has the most free memory (D421).
+     */
+    @Test
+    void aSplitSkipsABoardThatReportsNoEngine() {
+        final var holder = board(1);
+        final var withoutEngine = board(2);
+        final var other = board(3);
+        final var choice = choiceOver(
+                Map.of(holder, gib(10), withoutEngine, gib(14), other, gib(12)),
+                Set.of(holder),
+                Set.of(holder, other),
+                Map.of()
+        );
+
+        assertThat(splitOf(choice, gib(14)).orElseThrow())
+                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                .containsExactly(tuple(holder.id(), MAIN), tuple(other.id(), HELPER));
+    }
+
+    /**
+     * With the only other board reporting no engine, no split could ever hold the model, so it isn't offered (D421).
+     */
+    @Test
+    void noSplitCouldHoldAModelWhenTheOnlyOtherBoardReportsNoEngine() {
+        final var holder = board(1);
+        final var withoutEngine = board(2);
+        final var needs = new LocalProfileNeeds(LLAMA_CPP, gib(20));
+        final var freeMemory = Map.of(holder, gib(14), withoutEngine, gib(14));
+
+        assertThat(choiceOver(freeMemory, Set.of(holder), Set.of(holder, withoutEngine), Map.of())
+                .couldSplit(LARGE, LARGE_MODEL, needs, gib(1)))
+                .isTrue();
+        assertThat(choiceOver(freeMemory, Set.of(holder), Set.of(holder), Map.of())
+                .couldSplit(LARGE, LARGE_MODEL, needs, gib(1)))
+                .isFalse();
+    }
+
+    /** No board holds the model's files: there's no split, whatever the boards' free memory (D419). */
+    @Test
+    void thereIsNoSplitWithoutABoardHoldingTheFiles() {
+        final var choice = choiceOver(Map.of(board(1), gib(12), board(2), gib(12)), Set.of());
+
+        assertThat(splitOf(choice, gib(14))).isEmpty();
     }
 
     /** A snapshot of {@code freeMemory}'s boards, each with that much free by its last reading, and {@code instances}. */
@@ -302,12 +441,27 @@ class WorkerChoiceTest {
             final Map<Worker, MemoryBytes> freeMemory,
             final List<InstanceFacts> instances
     ) {
-        return new WorkerChoice(List.copyOf(freeMemory.keySet()), instances, readingsOf(freeMemory), Map.of());
+        final var boards = List.copyOf(freeMemory.keySet());
+        return new WorkerChoice(
+                boards,
+                instances,
+                readingsOf(freeMemory),
+                reportsOfEveryEngine(boards),
+                filesOfTheLargeModel(boards),
+                Map.of()
+        );
     }
 
     /** The split, with its victims, of the large profile needing {@code memory}, with 1 GiB of overhead per extra board. */
     private static WorkerChoice.SplitChoice splitChoiceOf(final WorkerChoice choice, final MemoryBytes memory) {
-        return choice.splitFor(LARGE, new LocalProfileNeeds(LLAMA_CPP, memory), gib(1), Set.of()).orElseThrow();
+        return choice.splitFor(
+                        LARGE,
+                        LARGE_MODEL,
+                        new LocalProfileNeeds(LLAMA_CPP, memory),
+                        gib(1),
+                        Set.of()
+                )
+                .orElseThrow();
     }
 
     /** {@code memory} on board {@code number}, as the first part listed, MAIN, or a HELPER after it. */
@@ -337,13 +491,74 @@ class WorkerChoiceTest {
 
     /** A split of the large profile, which needs {@code memory}, with 1 GiB of overhead for each extra board. */
     private static Optional<List<ModelInstancePart>> splitOf(final WorkerChoice choice, final MemoryBytes memory) {
-        return choice.splitFor(LARGE, new LocalProfileNeeds(LLAMA_CPP, memory), gib(1), Set.of())
+        return choice.splitFor(
+                        LARGE,
+                        LARGE_MODEL,
+                        new LocalProfileNeeds(LLAMA_CPP, memory),
+                        gib(1),
+                        Set.of()
+                )
                 .map(WorkerChoice.SplitChoice::parts);
     }
 
     /** A snapshot of {@code freeMemory}'s boards, each with that much free by its last reading, and nothing on them. */
     private static WorkerChoice choiceOver(final Map<Worker, MemoryBytes> freeMemory) {
-        return new WorkerChoice(List.copyOf(freeMemory.keySet()), List.of(), readingsOf(freeMemory), Map.of());
+        final var boards = List.copyOf(freeMemory.keySet());
+        return new WorkerChoice(
+                boards,
+                List.of(),
+                readingsOf(freeMemory),
+                reportsOfEveryEngine(boards),
+                filesOfTheLargeModel(boards),
+                Map.of()
+        );
+    }
+
+    /**
+     * A snapshot of {@code freeMemory}'s boards, each with that much free by its last reading and running llama.cpp,
+     * with the large profile's model's files only on {@code holders}.
+     */
+    private static WorkerChoice choiceOver(
+            final Map<Worker, MemoryBytes> freeMemory,
+            final Set<Worker> holders
+    ) {
+        return choiceOver(freeMemory, holders, freeMemory.keySet(), Map.of());
+    }
+
+    /**
+     * A snapshot of {@code freeMemory}'s boards, each with that much free by its last reading, where only
+     * {@code reportingLlamaCpp} report running llama.cpp, only {@code holders} hold the large profile's model's files,
+     * and the boards in {@code refusedProfiles} refused those profiles.
+     */
+    private static WorkerChoice choiceOver(
+            final Map<Worker, MemoryBytes> freeMemory,
+            final Set<Worker> holders,
+            final Set<Worker> reportingLlamaCpp,
+            final Map<WorkerId, Set<ModelProfileId>> refusedProfiles
+    ) {
+        return new WorkerChoice(
+                List.copyOf(freeMemory.keySet()),
+                List.of(),
+                readingsOf(freeMemory),
+                reportsOfEveryEngine(List.copyOf(reportingLlamaCpp)),
+                filesOfTheLargeModel(List.copyOf(holders)),
+                refusedProfiles
+        );
+    }
+
+    /** Each of {@code boards}' programs reports running llama.cpp. */
+    private static Map<WorkerId, Set<Engine>> reportsOfEveryEngine(final List<Worker> boards) {
+        return boards.stream()
+                .collect(toMap(Worker::id, board -> Set.of(LLAMA_CPP)));
+    }
+
+    /** Each of {@code boards} reports the large profile's model's files present. */
+    private static Map<WorkerId, WorkerModelFiles> filesOfTheLargeModel(final List<Worker> boards) {
+        return boards.stream()
+                .collect(toMap(
+                        Worker::id,
+                        board -> new WorkerModelFiles(Map.of(LARGE_MODEL, PRESENT))
+                ));
     }
 
     /** Each board's last reading of its real free memory: {@code freeMemory}'s. */
@@ -368,12 +583,26 @@ class WorkerChoiceTest {
             final LifecycleState state,
             final Map<Engine, Path> inferenceKeyFiles
     ) {
+        return board(number, gib(16), state, inferenceKeyFiles);
+    }
+
+    /** An active board of {@code memory} in all, number {@code number}, that runs llama.cpp. */
+    private static Worker board(final int number, final MemoryBytes memory) {
+        return board(number, memory, ACTIVE, LLAMA_CPP_KEYS);
+    }
+
+    private static Worker board(
+            final int number,
+            final MemoryBytes memory,
+            final LifecycleState state,
+            final Map<Engine, Path> inferenceKeyFiles
+    ) {
         return new Worker(
                 new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e60" + number)),
                 new WorkerName("board-" + number),
                 URI.create("http://192.0.2.2" + number + ":8083"),
                 Path.of("/etc/deck/board-" + number + ".key"),
-                gib(16),
+                memory,
                 state,
                 inferenceKeyFiles
         );

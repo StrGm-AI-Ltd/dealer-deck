@@ -77,7 +77,7 @@ final class ModelInstanceLifecycle {
     private final LocalProperties localProperties;
     private final ModelInstanceRepository modelInstanceRepository;
     private final WorkerPrograms workerPrograms;
-    private final FreeMemoryReadings freeMemoryReadings;
+    private final WorkerReadings workerReadings;
     /** One start at a time on each worker (D411). */
     private final StartTurns startTurns = new StartTurns();
 
@@ -86,13 +86,13 @@ final class ModelInstanceLifecycle {
             final LocalProperties localProperties,
             final ModelInstanceRepository modelInstanceRepository,
             final WorkerPrograms workerPrograms,
-            final FreeMemoryReadings freeMemoryReadings
+            final WorkerReadings workerReadings
     ) {
         this.capacity = capacity;
         this.localProperties = localProperties;
         this.modelInstanceRepository = modelInstanceRepository;
         this.workerPrograms = workerPrograms;
-        this.freeMemoryReadings = freeMemoryReadings;
+        this.workerReadings = workerReadings;
     }
 
     /** Starts {@code instance}, reserved for {@code lease} at {@code placement}, on a thread of its own. */
@@ -200,6 +200,7 @@ final class ModelInstanceLifecycle {
                 instance,
                 victims,
                 profile.id(),
+                workerModelName(profile),
                 needs,
                 workersNowTried,
                 now()
@@ -385,7 +386,7 @@ final class ModelInstanceLifecycle {
             placeElsewhere(instance, placement, profile, triedWorkers, shortfall.get());
             return;
         }
-        freeMemoryReadings.read(worker);
+        workerReadings.read(worker);
     }
 
     /**
@@ -443,17 +444,18 @@ final class ModelInstanceLifecycle {
 
     /**
      * Why {@code worker} can't take {@code instance} now, by a fresh reading of its real free memory, crediting what
-     * stopping {@code victims} will free; none if it can. A worker that gives no reading can't take it (D408, D411).
+     * stopping {@code victims} will free; none if it can. A worker that gives no reading of its status or its models
+     * can't take it (D408, D411, D419).
      */
     private Optional<ShortfallReason> realMemoryShortfall(
             final Worker worker,
             final LiveModelInstance instance,
             final List<LiveModelInstance> victims
     ) {
-        final var freeMemory = freeMemoryReadings.read(worker);
+        final var freeMemory = workerReadings.read(worker);
         if (freeMemory.isEmpty()) {
             return Optional.of(new ShortfallReason(
-                    "worker " + worker.name() + " gave no reading of its free memory"
+                    "worker " + worker.name() + " gave no reading of its free memory or its models"
             ));
         }
         final long neededMemory = instance.memoryOn(worker.id());
@@ -492,6 +494,7 @@ final class ModelInstanceLifecycle {
                 instance,
                 placement,
                 profile.id(),
+                workerModelName(profile),
                 needs,
                 workersNowTried,
                 now()
@@ -560,7 +563,10 @@ final class ModelInstanceLifecycle {
 
     /** The name a LOCAL profile's workers give its model, which it keeps as its upstream model name (D403). */
     private static WorkerModelName workerModelName(final ModelProfile profile) {
-        return new WorkerModelName(profile.upstreamModelName().value());
+        return profile.workerModelName()
+                .orElseThrow(() -> new IllegalStateException(
+                        "A profile on offer here has a worker's model name"
+                ));
     }
 
     /**

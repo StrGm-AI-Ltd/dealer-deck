@@ -18,12 +18,20 @@ public record WorkerModelName(String value) implements MicroType<String> {
     @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
     public WorkerModelName {
         requireNonNull(value, "value");
-        if (value.length() > MAX_LENGTH || !NAME_CHARACTERS.matcher(value).matches()) {
+        if (!isWorkerModelName(value)) {
             throw new IllegalArgumentException(
                     "A worker's model name must have 1 to %s letters, digits, dots, underscores or hyphens"
                             .formatted(MAX_LENGTH)
             );
         }
+    }
+
+    /**
+     * Whether {@code value} can be a worker's model name: 1 to {@value #MAX_LENGTH} letters, digits, dots, underscores
+     * or hyphens.
+     */
+    public static boolean isWorkerModelName(final String value) {
+        return value.length() <= MAX_LENGTH && NAME_CHARACTERS.matcher(value).matches();
     }
 
     @Override

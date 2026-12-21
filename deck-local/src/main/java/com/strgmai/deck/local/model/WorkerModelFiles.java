@@ -1,5 +1,7 @@
 package com.strgmai.deck.local.model;
 
+import static com.strgmai.worker.api.model.ModelFileState.PRESENT;
+
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.ModelFileState;
 import java.util.Map;
@@ -12,5 +14,10 @@ import java.util.Map;
 public record WorkerModelFiles(Map<WorkerModelName, ModelFileState> fileStates) {
     public WorkerModelFiles {
         fileStates = Map.copyOf(fileStates);
+    }
+
+    /** Whether every file of model {@code modelName} is present, so a MAIN part of it can start here (D419). */
+    public boolean holds(final WorkerModelName modelName) {
+        return fileStates.get(modelName) == PRESENT;
     }
 }

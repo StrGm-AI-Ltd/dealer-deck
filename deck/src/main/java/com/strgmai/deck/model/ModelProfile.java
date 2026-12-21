@@ -3,7 +3,9 @@ package com.strgmai.deck.model;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.TokenPrices;
+import com.strgmai.types.WorkerModelName;
 import java.time.Duration;
+import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -27,4 +29,14 @@ public record ModelProfile(
         ModelName upstreamModelName,
         TokenPrices prices,
         @Nullable LocalProfileNeeds localNeeds
-) {}
+) {
+    /**
+     * The name a LOCAL profile's workers give its model, which it keeps as its upstream model name (D403); none if that
+     * name couldn't be a worker's model name.
+     */
+    public Optional<WorkerModelName> workerModelName() {
+        return WorkerModelName.isWorkerModelName(upstreamModelName.value())
+                ? Optional.of(new WorkerModelName(upstreamModelName.value()))
+                : Optional.empty();
+    }
+}

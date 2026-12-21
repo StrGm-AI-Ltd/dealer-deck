@@ -16,6 +16,7 @@ import static com.strgmai.deck.model.ModelInstanceState.STARTING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static com.strgmai.worker.api.model.ModelFileState.PRESENT;
 import static java.util.Map.entry;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toSet;
@@ -31,6 +32,8 @@ import com.strgmai.deck.local.service.capacity.LocalCapacity.OnFreeInstance;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.OnNewInstance;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.OnNewSplitInstance;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.Refused;
+import com.strgmai.deck.local.model.WorkerModelFiles;
+import com.strgmai.deck.local.model.WorkerReading;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LeaseStore;
 import com.strgmai.deck.model.LifecycleState;
@@ -50,6 +53,7 @@ import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
 import com.strgmai.types.TokenPrices;
+import com.strgmai.types.WorkerModelName;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.net.URI;
@@ -78,6 +82,16 @@ class LocalCapacityTest {
     );
     private static final ModelProfileId SMALL = new ModelProfileId("boards/qwen3-8b");
     private static final ModelProfileId LARGE = new ModelProfileId("boards/qwen3.8-27b");
+    /** The profiles' models, by their upstream names, which are their workers' names for them (D403). */
+    private static final WorkerModelName SMALL_MODEL = new WorkerModelName("qwen3-8b");
+    private static final WorkerModelName LARGE_MODEL = new WorkerModelName("qwen3.8-27b");
+    private static final WorkerModelName HUGE_MODEL = new WorkerModelName("qwen4-35b-a3b");
+    /** What each worker's program reports unless a test says otherwise: every profile's model's files present. */
+    private static final WorkerModelFiles EVERY_MODELS_FILES = new WorkerModelFiles(Map.of(
+            SMALL_MODEL, PRESENT,
+            LARGE_MODEL, PRESENT,
+            HUGE_MODEL, PRESENT
+    ));
     private static final LocalProfileNeeds SIX_GIB = new LocalProfileNeeds(LLAMA_CPP, gib(6));
     private static final LocalProfileNeeds TEN_GIB = new LocalProfileNeeds(LLAMA_CPP, gib(10));
     /** The session every lease here has, unless a test says otherwise. */
@@ -112,11 +126,19 @@ class LocalCapacityTest {
                 entry("lastChange", capacity::lastChange),
                 entry("mainWorkerOf", () -> capacity.mainWorkerOf(started)),
                 entry("workerOf", () -> capacity.workerOf(started.parts().getFirst())),
-                entry("canPlace", () -> capacity.canPlace(SMALL, SIX_GIB)),
+                entry("canPlace", () -> capacity.canPlace(SMALL, SMALL_MODEL, SIX_GIB)),
                 entry("couldEverHold", () -> capacity.couldEverHold(SIX_GIB)),
+                entry(
+                        "waitsForACopy",
+                        () -> capacity.waitsForACopy(SMALL, SMALL_MODEL, SIX_GIB)
+                ),
+                entry(
+                        "hasWorkerHoldingModelFiles",
+                        () -> capacity.hasWorkerHoldingModelFiles(SMALL_MODEL, SIX_GIB)
+                ),
                 entry("refuse", () -> capacity.refuse(BOARD_1, LARGE)),
-                entry("placementFor", () -> capacity.placementFor(SMALL, SIX_GIB)),
-                entry("reportFreeMemory", () -> capacity.reportFreeMemory(BOARD_1, PLENTY_OF_MEMORY)),
+                entry("placementFor", () -> capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB)),
+                entry("reportReading", () -> reportFreeMemory(BOARD_1, PLENTY_OF_MEMORY)),
                 entry("idsWithOperationUnderWay", capacity::idsWithOperationUnderWay),
                 entry("isLoaded", () -> capacity.isLoaded(SMALL)),
                 entry("grant", () -> capacity.grant(profile(LARGE), OTHER_SESSION, NOW)),
@@ -125,13 +147,35 @@ class LocalCapacityTest {
                 entry("markRunning", () -> capacity.markRunning(started, ADDRESS)),
                 entry("finishStart", () -> capacity.finishStart(waitedFor)),
                 entry("failStart", () -> capacity.failStart(failed, List.of(), true, NOW)),
-                entry("relocate", () -> capacity.relocate(given, placementOf(given), SMALL, SIX_GIB, Set.of(), NOW)),
-                entry("relocateSplit", () -> capacity.relocateSplit(given, List.of(), SMALL, SIX_GIB, Set.of(), NOW)),
+                entry(
+                        "relocate",
+                        () -> capacity.relocate(
+                                given,
+                                placementOf(given),
+                                SMALL,
+                                SMALL_MODEL,
+                                SIX_GIB,
+                                Set.of(),
+                                NOW
+                        )
+                ),
+                entry(
+                        "relocateSplit",
+                        () -> capacity.relocateSplit(
+                                given,
+                                List.of(),
+                                SMALL,
+                                SMALL_MODEL,
+                                SIX_GIB,
+                                Set.of(),
+                                NOW
+                        )
+                ),
                 entry("releaseLease", () -> capacity.releaseLease(startedLease.id(), NOW)),
                 entry("evictLease", () -> capacity.evictLease(waitedForLease.id(), NOW)),
                 entry("refresh", () -> capacity.refresh(List.of(board1(), board2()), List.of(), capacity.lastChange(), NOW)),
                 entry("remove", () -> capacity.remove(started)),
-                entry("forgetFreeMemory", () -> capacity.forgetFreeMemory(BOARD_2))
+                entry("forgetReading", () -> capacity.forgetReading(BOARD_2))
         );
         final var publicMethods = Arrays.stream(LocalCapacity.class.getDeclaredMethods())
                 .filter(method -> Modifier.isPublic(method.getModifiers()))
@@ -280,7 +324,15 @@ class LocalCapacityTest {
         final var first = (OnNewInstance) capacity.grant(profile(SMALL), SESSION, NOW);
         final var firstWorkerId = first.placement().worker().id();
 
-        final var relocation = capacity.relocate(first.instance(), first.placement(), SMALL, SIX_GIB, Set.of(firstWorkerId), LATER);
+        final var relocation = capacity.relocate(
+                first.instance(),
+                first.placement(),
+                SMALL,
+                SMALL_MODEL,
+                SIX_GIB,
+                Set.of(firstWorkerId),
+                LATER
+        );
 
         assertThat(relocation).isInstanceOfSatisfying(LeaseMoved.class, moved -> {
             assertThat(moved.lease()).isSameAs(first.lease());
@@ -288,12 +340,28 @@ class LocalCapacityTest {
             assertThat(moved.nextInstance().lease()).isSameAs(first.lease());
         });
         final var moved = (LeaseMoved) relocation;
-        assertThat(capacity.relocate(moved.nextInstance(), moved.nextPlacement(), SMALL, SIX_GIB, Set.of(BOARD_1, BOARD_2), LATER))
+        assertThat(capacity.relocate(
+                moved.nextInstance(),
+                moved.nextPlacement(),
+                SMALL,
+                SMALL_MODEL,
+                SIX_GIB,
+                Set.of(BOARD_1, BOARD_2),
+                LATER
+        ))
                 .isEqualTo(new LeaseFailed(first.lease()));
         assertThat(leaseStore.snapshot(first.lease()).state()).isEqualTo(EVICTED);
         final var ended = (OnNewInstance) capacity.grant(profile(SMALL), OTHER_SESSION, LATER);
         capacity.releaseLease(ended.lease().id(), LATER);
-        assertThat(capacity.relocate(ended.instance(), ended.placement(), SMALL, SIX_GIB, Set.of(), LATER))
+        assertThat(capacity.relocate(
+                ended.instance(),
+                ended.placement(),
+                SMALL,
+                SMALL_MODEL,
+                SIX_GIB,
+                Set.of(),
+                LATER
+        ))
                 .isEqualTo(new LeaseEnded());
         assertThat(capacity.modelInstances()).isEmpty();
     }
@@ -327,14 +395,14 @@ class LocalCapacityTest {
     @Test
     void untilTheWorkersAreFoundEveryProfileCanBePlaced() {
         final var tooLarge = new LocalProfileNeeds(LLAMA_CPP, gib(100));
-        assertThat(capacity.canPlace(LARGE, tooLarge)).isTrue();
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, tooLarge)).isTrue();
         assertThat(capacity.couldEverHold(tooLarge)).isTrue();
 
         refresh(List.of(board1()), List.of());
 
-        assertThat(capacity.canPlace(LARGE, tooLarge)).isFalse();
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, tooLarge)).isFalse();
         assertThat(capacity.couldEverHold(tooLarge)).isFalse();
-        assertThat(capacity.canPlace(SMALL, SIX_GIB)).isTrue();
+        assertThat(capacity.canPlace(SMALL, SMALL_MODEL, SIX_GIB)).isTrue();
     }
 
     @Test
@@ -347,7 +415,8 @@ class LocalCapacityTest {
                 List.of()
         );
 
-        assertThat(capacity.placementFor(SMALL, SIX_GIB)).hasValueSatisfying(placement -> {
+        final var placementOfTheSmallProfile = capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB);
+        assertThat(placementOfTheSmallProfile).hasValueSatisfying(placement -> {
             assertThat(placement.worker().id()).isEqualTo(BOARD_2);
             assertThat(placement.victims()).isEmpty();
         });
@@ -357,8 +426,12 @@ class LocalCapacityTest {
     void aBoardWithoutTheEngineOrTooSmallTakesNothing() {
         refresh(List.of(worker(BOARD_1, "board-1", ACTIVE, false)), List.of());
 
-        assertThat(capacity.placementFor(SMALL, SIX_GIB)).isEmpty();
-        assertThat(capacity.placementFor(LARGE, new LocalProfileNeeds(LLAMA_CPP, gib(20)))).isEmpty();
+        assertThat(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB)).isEmpty();
+        assertThat(capacity.placementFor(
+                LARGE,
+                LARGE_MODEL,
+                new LocalProfileNeeds(LLAMA_CPP, gib(20))
+        )).isEmpty();
     }
 
     @Test
@@ -371,18 +444,18 @@ class LocalCapacityTest {
         );
 
         // 14 GiB, with two idle 6 GiB instances: one must go for 6 GiB more, and both for 10
-        assertThat(capacity.placementFor(SMALL, SIX_GIB).orElseThrow().victims())
+        assertThat(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB).orElseThrow().victims())
                 .extracting(LiveModelInstance::id)
                 .containsExactly(unusedLongest.id());
-        assertThat(capacity.placementFor(LARGE, TEN_GIB).orElseThrow().victims())
+        assertThat(capacity.placementFor(LARGE, LARGE_MODEL, TEN_GIB).orElseThrow().victims())
                 .extracting(LiveModelInstance::id)
                 .containsExactly(unusedLongest.id(), recentlyUsed.id());
 
         capacity.freeInstanceOf(SMALL, SESSION).orElseThrow().attach(lease(SMALL));
         capacity.freeInstanceOf(SMALL, SESSION).orElseThrow().attach(lease(SMALL));
-        assertThat(capacity.placementFor(SMALL, SIX_GIB)).isEmpty();
+        assertThat(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB)).isEmpty();
         // ending one of the two leases is enough
-        assertThat(capacity.leasesInTheWay(SMALL, SIX_GIB)).hasSize(1);
+        assertThat(capacity.leasesInTheWay(SMALL, SMALL_MODEL, SIX_GIB)).hasSize(1);
     }
 
     @Test
@@ -428,7 +501,7 @@ class LocalCapacityTest {
 
         final var lease = lease(SMALL);
         final var startUnderWay = capacity.reserve(
-                capacity.placementFor(SMALL, SIX_GIB).orElseThrow(),
+                capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB).orElseThrow(),
                 SMALL,
                 gib(6),
                 lease,
@@ -499,17 +572,17 @@ class LocalCapacityTest {
                 List.of(record(1, SMALL, EARLIER, null))
         );
 
-        assertThat(placedOn(capacity.placementFor(SMALL, SIX_GIB))).contains(BOARD_2);
+        assertThat(placedOn(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB))).contains(BOARD_2);
     }
 
     /** Between boards with as many instances, a new one goes on the one with the most free memory. */
     @Test
     void betweenBoardsWithAsManyInstancesTheOneWithTheMostFreeMemoryWins() {
         refresh(List.of(board1(), board2()), List.of());
-        capacity.reportFreeMemory(BOARD_1, free(10));
-        capacity.reportFreeMemory(BOARD_2, free(13));
+        reportFreeMemory(BOARD_1, free(10));
+        reportFreeMemory(BOARD_2, free(13));
 
-        assertThat(placedOn(capacity.placementFor(SMALL, SIX_GIB))).contains(BOARD_2);
+        assertThat(placedOn(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB))).contains(BOARD_2);
     }
 
     /** Where room must be made, it's made on the board with the fewest instances too (D412). */
@@ -525,7 +598,8 @@ class LocalCapacityTest {
                 )
         );
 
-        assertThat(capacity.placementFor(LARGE, TEN_GIB)).hasValueSatisfying(placement -> {
+        final var placementOfTheLargeProfile = capacity.placementFor(LARGE, LARGE_MODEL, TEN_GIB);
+        assertThat(placementOfTheLargeProfile).hasValueSatisfying(placement -> {
             assertThat(placement.worker().id()).isEqualTo(BOARD_2);
             assertThat(placement.victims())
                     .extracting(LiveModelInstance::id)
@@ -540,16 +614,16 @@ class LocalCapacityTest {
     @Test
     void aBoardsReadingLimitsWhatGoesOnIt() {
         refresh(List.of(board1(), board2()), List.of());
-        capacity.reportFreeMemory(BOARD_1, free(5));
-        capacity.reportFreeMemory(BOARD_2, free(13));
+        reportFreeMemory(BOARD_1, free(5));
+        reportFreeMemory(BOARD_2, free(13));
 
-        final var placement = capacity.placementFor(SMALL, SIX_GIB).orElseThrow();
+        final var placement = capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB).orElseThrow();
         assertThat(placement.worker().id()).isEqualTo(BOARD_2);
         capacity.reserve(placement, SMALL, gib(6), lease(SMALL), NOW);
 
         // 13 GiB read, 6 planned: 7 left for another, though the plan has 8
-        assertThat(capacity.placementFor(LARGE, TEN_GIB)).isEmpty();
-        assertThat(capacity.placementFor(SMALL, SIX_GIB))
+        assertThat(capacity.placementFor(LARGE, LARGE_MODEL, TEN_GIB)).isEmpty();
+        assertThat(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB))
                 .hasValueSatisfying(next -> assertThat(next.worker().id()).isEqualTo(BOARD_2));
     }
 
@@ -558,15 +632,15 @@ class LocalCapacityTest {
     void aBoardWithoutAReadingGetsNothing() {
         refresh(List.of(board1(), board2()), List.of(running(record(1, SMALL, EARLIER, null))));
         capacity.modelInstances().getFirst().attach(lease(SMALL));
-        capacity.forgetFreeMemory(BOARD_2);
+        capacity.forgetReading(BOARD_2);
 
-        assertThat(capacity.placementFor(LARGE, TEN_GIB)).isEmpty();
-        assertThat(placedOn(capacity.placementFor(SMALL, SIX_GIB))).contains(BOARD_1);
-        assertThat(capacity.placementFor(SMALL, SIX_GIB, Set.of(BOARD_1))).isEmpty();
-        assertThat(capacity.leasesInTheWay(LARGE, TEN_GIB)).hasSize(1);
-        capacity.forgetFreeMemory(BOARD_1);
-        assertThat(capacity.placementFor(SMALL, SIX_GIB)).isEmpty();
-        assertThat(capacity.leasesInTheWay(LARGE, TEN_GIB)).isEmpty();
+        assertThat(capacity.placementFor(LARGE, LARGE_MODEL, TEN_GIB)).isEmpty();
+        assertThat(placedOn(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB))).contains(BOARD_1);
+        assertThat(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB, Set.of(BOARD_1))).isEmpty();
+        assertThat(capacity.leasesInTheWay(LARGE, LARGE_MODEL, TEN_GIB)).hasSize(1);
+        capacity.forgetReading(BOARD_1);
+        assertThat(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB)).isEmpty();
+        assertThat(capacity.leasesInTheWay(LARGE, LARGE_MODEL, TEN_GIB)).isEmpty();
     }
 
     /** A lease takes a model already loaded before one still loading, however long that one has been unused (D270). */
@@ -591,7 +665,7 @@ class LocalCapacityTest {
                 List.of(worker(BOARD_1, "board-1", ACTIVE, true)),
                 List.of(idle, record(2, SMALL, EARLIER, null))
         );
-        final var placement = capacity.placementFor(LARGE, TEN_GIB).orElseThrow();
+        final var placement = capacity.placementFor(LARGE, LARGE_MODEL, TEN_GIB).orElseThrow();
         final var lease = lease(LARGE);
 
         final var reserved = capacity.reserve(placement, LARGE, gib(10), lease, NOW);
@@ -647,8 +721,12 @@ class LocalCapacityTest {
     void anInstanceThatIsNeitherIdleNorLeasedKeepsItsMemory() {
         refresh(List.of(board1()), List.of(stopping(record(1, LARGE, EARLIER, null))));
 
-        assertThat(capacity.placementFor(LARGE, TEN_GIB)).isEmpty();
-        assertThat(capacity.placementFor(LARGE, new LocalProfileNeeds(LLAMA_CPP, gib(4)))).isPresent();
+        assertThat(capacity.placementFor(LARGE, LARGE_MODEL, TEN_GIB)).isEmpty();
+        assertThat(capacity.placementFor(
+                LARGE,
+                LARGE_MODEL,
+                new LocalProfileNeeds(LLAMA_CPP, gib(4))
+        )).isPresent();
     }
 
     /** 14 GiB, with 6 GiB stopping and 6 GiB idle: stopping the idle one frees 8 GiB, not 10, so nothing is placed (#401). */
@@ -662,7 +740,7 @@ class LocalCapacityTest {
                 )
         );
 
-        assertThat(capacity.placementFor(LARGE, TEN_GIB)).isEmpty();
+        assertThat(capacity.placementFor(LARGE, LARGE_MODEL, TEN_GIB)).isEmpty();
     }
 
     /** A start that finished after reconciliation read the records isn't undone by them (#406). */
@@ -734,7 +812,7 @@ class LocalCapacityTest {
     void aRefreshBringsAnInstanceThatDriftedFromItsRecordBackInLine() {
         final var victimRecord = running(record(1, LARGE, EARLIER, null));
         refresh(List.of(board1()), List.of(victimRecord));
-        final var placement = capacity.placementFor(LARGE, TEN_GIB).orElseThrow();
+        final var placement = capacity.placementFor(LARGE, LARGE_MODEL, TEN_GIB).orElseThrow();
         final var reserved = capacity.reserve(placement, LARGE, gib(10), lease(LARGE), NOW);
         // the make-room failed before it reached the victim
         capacity.remove(reserved);
@@ -767,8 +845,9 @@ class LocalCapacityTest {
                 .map(LiveModelInstance::lease)
                 .orElseThrow();
 
-        assertThat(capacity.placementFor(LARGE, TEN_GIB)).isEmpty();
-        assertThat(capacity.leasesInTheWay(LARGE, TEN_GIB)).containsExactly(largeLease.id());
+        assertThat(capacity.placementFor(LARGE, LARGE_MODEL, TEN_GIB)).isEmpty();
+        assertThat(capacity.leasesInTheWay(LARGE, LARGE_MODEL, TEN_GIB))
+                .containsExactly(largeLease.id());
     }
 
     /** 14 GiB with a 6 GiB lease and a 6 GiB idle instance: ending the lease and stopping both frees 10 GiB (#405). */
@@ -783,8 +862,8 @@ class LocalCapacityTest {
         );
         capacity.modelInstances().getFirst().attach(lease(SMALL));
 
-        assertThat(capacity.placementFor(LARGE, TEN_GIB)).isEmpty();
-        assertThat(capacity.leasesInTheWay(LARGE, TEN_GIB)).hasSize(1);
+        assertThat(capacity.placementFor(LARGE, LARGE_MODEL, TEN_GIB)).isEmpty();
+        assertThat(capacity.leasesInTheWay(LARGE, LARGE_MODEL, TEN_GIB)).hasSize(1);
     }
 
     /** A lease whose instance is still loading frees nothing when it ends, so it isn't named (#405). */
@@ -799,8 +878,8 @@ class LocalCapacityTest {
                 NOW
         );
 
-        assertThat(capacity.placementFor(LARGE, TEN_GIB)).isEmpty();
-        assertThat(capacity.leasesInTheWay(LARGE, TEN_GIB)).isEmpty();
+        assertThat(capacity.placementFor(LARGE, LARGE_MODEL, TEN_GIB)).isEmpty();
+        assertThat(capacity.leasesInTheWay(LARGE, LARGE_MODEL, TEN_GIB)).isEmpty();
     }
 
     /**
@@ -814,15 +893,15 @@ class LocalCapacityTest {
         final var twentySevenGib = new LocalProfileNeeds(LLAMA_CPP, gib(27));
         final var twentyEightGib = new LocalProfileNeeds(LLAMA_CPP, gib(28));
 
-        assertThat(capacity.canPlace(LARGE, twentySevenGib)).isTrue();
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, twentySevenGib)).isTrue();
         assertThat(capacity.couldEverHold(twentySevenGib)).isTrue();
-        assertThat(capacity.canPlace(LARGE, twentyEightGib)).isFalse();
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, twentyEightGib)).isFalse();
         assertThat(capacity.couldEverHold(twentyEightGib)).isFalse();
 
         capacity.refuse(BOARD_2, LARGE);
 
-        assertThat(capacity.canPlace(LARGE, twentySevenGib)).isFalse();
-        assertThat(capacity.canPlace(SMALL, twentySevenGib)).isTrue();
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, twentySevenGib)).isFalse();
+        assertThat(capacity.canPlace(SMALL, SMALL_MODEL, twentySevenGib)).isTrue();
         assertThat(capacity.couldEverHold(twentySevenGib)).isTrue();
     }
 
@@ -832,12 +911,12 @@ class LocalCapacityTest {
         final var twentyGib = new LocalProfileNeeds(LLAMA_CPP, gib(20));
         refresh(List.of(board1(), worker(BOARD_2, "board-2", ACTIVE, false)), List.of());
 
-        assertThat(capacity.canPlace(LARGE, twentyGib)).isFalse();
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, twentyGib)).isFalse();
         assertThat(capacity.couldEverHold(twentyGib)).isFalse();
 
         refresh(List.of(board1(), worker(BOARD_2, "board-2", DISABLED, true)), List.of());
 
-        assertThat(capacity.canPlace(LARGE, twentyGib)).isFalse();
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, twentyGib)).isFalse();
         assertThat(capacity.couldEverHold(twentyGib)).isFalse();
     }
 
@@ -850,7 +929,7 @@ class LocalCapacityTest {
 
         assertThat(capacity.couldEverHold(twentyGib)).isFalse();
         assertThat(capacity.couldEverHold(TEN_GIB)).isTrue();
-        assertThat(capacity.leasesInTheWay(LARGE, twentyGib)).isEmpty();
+        assertThat(capacity.leasesInTheWay(LARGE, LARGE_MODEL, twentyGib)).isEmpty();
     }
 
     /** An instance on a disabled board takes no new lease, and reconciliation is to take it off the board (#407). */
@@ -885,14 +964,28 @@ class LocalCapacityTest {
         assertThat(instance.isIdle()).isTrue();
     }
 
-    /** Reconciliation's refresh, with records read after every change so far. */
-    /** Refreshes the view from {@code workers} and {@code records}; each worker reads plenty of real free memory. */
+    /**
+     * Refreshes the view from {@code workers} and {@code records}; each worker reads plenty of real free memory, and
+     * reports running llama.cpp and holding every profile's model.
+     */
     private List<LeaseRecord> refresh(
             final List<Worker> workers,
             final List<ModelInstance> records
     ) {
-        workers.forEach(worker -> capacity.reportFreeMemory(worker.id(), PLENTY_OF_MEMORY));
+        workers.forEach(worker -> reportFreeMemory(worker.id(), PLENTY_OF_MEMORY));
         return capacity.refreshFrom(workers, records, capacity.lastChange());
+    }
+
+    /**
+     * {@code workerId}'s reading: {@code freeMemory} really free, llama.cpp, and every profile's model's files, as its
+     * program would report them.
+     */
+    private void reportFreeMemory(final WorkerId workerId, final FreeMemoryBytes freeMemory) {
+        capacity.reportReading(
+                workerId,
+                new WorkerReading(freeMemory, Set.of(LLAMA_CPP)),
+                EVERY_MODELS_FILES
+        );
     }
 
     /** The instance {@code instanceId} served a lease of {@link #SESSION} while running, which ended at {@code endedAt}. */
@@ -915,8 +1008,8 @@ class LocalCapacityTest {
     @Test
     void aProfileNoBoardCouldHoldIsGrantedASplitOverSeveralBoards() {
         refresh(List.of(board1(), board2()), List.of());
-        capacity.reportFreeMemory(BOARD_1, free(12));
-        capacity.reportFreeMemory(BOARD_2, free(13));
+        reportFreeMemory(BOARD_1, free(12));
+        reportFreeMemory(BOARD_2, free(13));
 
         final var grant = capacity.grant(profileNeeding(gib(20)), SESSION, NOW);
 
@@ -936,8 +1029,8 @@ class LocalCapacityTest {
     @Test
     void aProfileOneBoardCouldHoldIsNeverSplit() {
         refresh(List.of(board1(), board2()), List.of());
-        capacity.reportFreeMemory(BOARD_1, free(7));
-        capacity.reportFreeMemory(BOARD_2, free(7));
+        reportFreeMemory(BOARD_1, free(7));
+        reportFreeMemory(BOARD_2, free(7));
 
         assertThat(capacity.grant(profile(LARGE), SESSION, NOW)).isInstanceOf(Refused.class);
     }
@@ -946,8 +1039,8 @@ class LocalCapacityTest {
     @Test
     void aSplitThatDoesntFitTheBoardsFreeMemoryIsRefused() {
         refresh(List.of(board1(), board2()), List.of());
-        capacity.reportFreeMemory(BOARD_1, free(9));
-        capacity.reportFreeMemory(BOARD_2, free(9));
+        reportFreeMemory(BOARD_1, free(9));
+        reportFreeMemory(BOARD_2, free(9));
 
         assertThat(capacity.grant(profileNeeding(gib(20)), SESSION, NOW)).isInstanceOf(Refused.class);
     }
@@ -961,8 +1054,8 @@ class LocalCapacityTest {
         final var idleOnBoard1 = running(record(1, SMALL, EARLIER, null));
         final var idleOnBoard2 = onBoard2(running(record(2, SMALL, EARLIER, null)));
         refresh(List.of(board1(), board2()), List.of(idleOnBoard1, idleOnBoard2));
-        capacity.reportFreeMemory(BOARD_1, free(4));
-        capacity.reportFreeMemory(BOARD_2, free(4));
+        reportFreeMemory(BOARD_1, free(4));
+        reportFreeMemory(BOARD_2, free(4));
 
         final var grant = capacity.grant(profileNeeding(gib(16)), SESSION, NOW);
 
@@ -984,14 +1077,15 @@ class LocalCapacityTest {
         final var idleOnBoard1 = running(record(1, SMALL, EARLIER, null));
         final var idleOnBoard2 = onBoard2(running(record(2, SMALL, EARLIER, null)));
         refresh(List.of(board1(), board2()), List.of(idleOnBoard1, idleOnBoard2));
-        capacity.reportFreeMemory(BOARD_1, free(4));
-        capacity.reportFreeMemory(BOARD_2, free(4));
+        reportFreeMemory(BOARD_1, free(4));
+        reportFreeMemory(BOARD_2, free(4));
         final var split = (OnNewSplitInstance) capacity.grant(profileNeeding(gib(16)), SESSION, NOW);
 
         final var relocation = capacity.relocateSplit(
                 split.instance(),
                 split.victims(),
                 LARGE,
+                HUGE_MODEL,
                 new LocalProfileNeeds(LLAMA_CPP, gib(16)),
                 Set.of(BOARD_1),
                 NOW
@@ -1002,11 +1096,33 @@ class LocalCapacityTest {
     }
 
     /** A split whose lease ended before its worker fell short has nothing to place. */
+    /**
+     * A profile that a board without its files could hold alone, but no board holding them could, isn't split, nor
+     * offered: it waits for a copy of its files, from v0.7 (D420).
+     */
+    @Test
+    void aProfileOnlyABoardWithoutItsFilesCouldHoldAloneWaitsForACopy() {
+        final var withoutFiles = worker(BOARD_1, "board-1", gib(14));
+        final var smallHolder = worker(BOARD_2, "board-2", gib(10));
+        refresh(List.of(withoutFiles, smallHolder), List.of());
+        capacity.reportReading(
+                BOARD_1,
+                new WorkerReading(PLENTY_OF_MEMORY, Set.of(LLAMA_CPP)),
+                new WorkerModelFiles(Map.of())
+        );
+        final var twelveGib = new LocalProfileNeeds(LLAMA_CPP, gib(12));
+
+        assertThat(capacity.grant(profileNeeding(gib(12)), SESSION, NOW))
+                .isInstanceOf(Refused.class);
+        assertThat(capacity.canPlace(LARGE, HUGE_MODEL, twelveGib)).isFalse();
+        assertThat(capacity.waitsForACopy(LARGE, HUGE_MODEL, twelveGib)).isTrue();
+    }
+
     @Test
     void aSplitWhoseLeaseEndedHasNothingToPlaceAgain() {
         refresh(List.of(board1(), board2()), List.of());
-        capacity.reportFreeMemory(BOARD_1, free(12));
-        capacity.reportFreeMemory(BOARD_2, free(13));
+        reportFreeMemory(BOARD_1, free(12));
+        reportFreeMemory(BOARD_2, free(13));
         final var split = (OnNewSplitInstance) capacity.grant(profileNeeding(gib(20)), SESSION, NOW);
         capacity.releaseLease(split.lease().id(), NOW);
 
@@ -1014,6 +1130,7 @@ class LocalCapacityTest {
                 split.instance(),
                 split.victims(),
                 LARGE,
+                HUGE_MODEL,
                 new LocalProfileNeeds(LLAMA_CPP, gib(20)),
                 Set.of(BOARD_1),
                 NOW
@@ -1089,12 +1206,31 @@ class LocalCapacityTest {
             final LifecycleState state,
             final boolean runsLlamaCpp
     ) {
+        return worker(workerId, name, gib(14), state, runsLlamaCpp);
+    }
+
+    /** An active worker of {@code memory} in all, authorized for llama.cpp. */
+    private static Worker worker(
+            final WorkerId workerId,
+            final String name,
+            final MemoryBytes memory
+    ) {
+        return worker(workerId, name, memory, ACTIVE, true);
+    }
+
+    private static Worker worker(
+            final WorkerId workerId,
+            final String name,
+            final MemoryBytes memory,
+            final LifecycleState state,
+            final boolean runsLlamaCpp
+    ) {
         return new Worker(
                 workerId,
                 new WorkerName(name),
                 URI.create("http://192.0.2.11:8083"),
                 Path.of("/etc/deck/" + name + ".key"),
-                gib(14),
+                memory,
                 state,
                 runsLlamaCpp ? Map.of(LLAMA_CPP, Path.of("/etc/deck/inference.key")) : Map.of()
         );

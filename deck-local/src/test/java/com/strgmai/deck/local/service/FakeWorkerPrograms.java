@@ -6,11 +6,15 @@ import static com.strgmai.worker.api.model.InstanceState.FAILED;
 import static com.strgmai.worker.api.model.InstanceState.RUNNING;
 import static com.strgmai.worker.api.model.InstanceState.STARTING;
 import static com.strgmai.worker.api.model.InstanceState.STOPPING;
+import static com.strgmai.worker.api.model.ModelFileState.MISSING;
+import static com.strgmai.worker.api.model.ModelFileState.PRESENT;
 import static java.lang.Math.max;
 import static java.lang.Thread.currentThread;
 import static java.util.Optional.empty;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.Objects.requireNonNull;
+import static java.util.function.Function.identity;
+import static java.util.stream.Collectors.toMap;
 
 import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
@@ -21,6 +25,7 @@ import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.exception.WorkerUnreachableException;
 import com.strgmai.deck.local.model.WorkerModelFiles;
 import com.strgmai.deck.local.model.WorkerReading;
+import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.InferenceServerAddress;
@@ -103,8 +108,14 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Map<WorkerId, Map<ModelInstanceId, FakeServer>> serversByWorker = new ConcurrentHashMap<>();
     private final Set<WorkerId> unreachable = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingStarts = ConcurrentHashMap.newKeySet();
-    /** The workers whose disks lack the files of every model, which refuse every main start. */
+    /** The workers whose disks lack the files of every model, which report them missing and refuse every main start. */
     private final Set<WorkerId> missingModelFiles = ConcurrentHashMap.newKeySet();
+    /** The models in every worker's configuration, by the names the tests' profiles give them (D403). */
+    private final Set<WorkerModelName> configuredModels = ConcurrentHashMap.newKeySet();
+    /** The workers whose programs report running no engine, as one from before engines were reported does (D421). */
+    private final Set<WorkerId> reportingNoEngines = ConcurrentHashMap.newKeySet();
+    /** The workers whose list of models can't be read. */
+    private final Set<WorkerId> withoutModelsList = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> failingNextLoad = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> unreachableAtNextStart = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingKeyAtStarts = ConcurrentHashMap.newKeySet();
@@ -257,19 +268,27 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     /**
      * What {@code worker} reports: the free memory its simulated memory has left, or what the test set, or plenty; and
-     * llama.cpp, since nothing places by the engines before #460's third part. Reading it isn't a question about a
-     * server, so it doesn't move a stopping server along.
+     * llama.cpp, unless the test said it reports no engine. Reading it isn't a question about a server, so it doesn't
+     * move a stopping server along.
      */
     @Override
     public WorkerReading reading(final Worker worker) {
         awaitStatusRelease();
-        return new WorkerReading(currentFreeMemory(worker), Set.of(LLAMA_CPP));
+        final var engines = reportingNoEngines.contains(worker.id())
+                ? Set.<Engine>of()
+                : Set.of(LLAMA_CPP);
+        return new WorkerReading(currentFreeMemory(worker), engines);
     }
 
-    /** Every worker reports no models: nothing places by them before #460's third part. */
+    /** Every configured model, with its files present unless the test took them from {@code worker}'s disk. */
     @Override
     public WorkerModelFiles modelFiles(final Worker worker) {
-        return new WorkerModelFiles(Map.of());
+        if (withoutModelsList.contains(worker.id())) {
+            throw new WorkerUnavailableException(worker.name(), "no list of models (simulated)");
+        }
+        final var fileState = missingModelFiles.contains(worker.id()) ? MISSING : PRESENT;
+        return new WorkerModelFiles(configuredModels.stream()
+                .collect(toMap(identity(), modelName -> fileState)));
     }
 
     /** Waits, outside the fake's lock, until a test that held the workers' status replies releases them. */
@@ -505,9 +524,27 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         refusingStarts.remove(workerId);
     }
 
-    /** {@code worker}'s disk lacks the files of every model, so it refuses each main start; a helper needs none (D421). */
+    /**
+     * {@code worker}'s disk lacks the files of every model: its report says so from DECK's next reading, and it refuses
+     * each main start; a helper needs none (D421).
+     */
     void loseModelFiles(final WorkerId workerId) {
         missingModelFiles.add(workerId);
+    }
+
+    /** Every worker's configuration has model {@code modelName}, a profile's upstream model name (D403). */
+    void configureModel(final WorkerModelName modelName) {
+        configuredModels.add(modelName);
+    }
+
+    /** {@code worker}'s program reports running no engine, as one from before engines were reported does (D421). */
+    void reportNoEngines(final WorkerId workerId) {
+        reportingNoEngines.add(workerId);
+    }
+
+    /** {@code worker}'s list of models can't be read, while its status can. */
+    void failModelsList(final WorkerId workerId) {
+        withoutModelsList.add(workerId);
     }
 
     /** The files are back on {@code worker}'s disk. */

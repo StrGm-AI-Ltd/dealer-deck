@@ -12,6 +12,8 @@ import static java.util.Objects.requireNonNull;
 import static java.util.Optional.empty;
 import static java.util.stream.Collectors.toMap;
 
+import com.strgmai.deck.local.model.WorkerModelFiles;
+import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.Worker;
@@ -23,6 +25,7 @@ import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
+import com.strgmai.types.WorkerModelName;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -30,15 +33,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.ToLongFunction;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /**
  * The domain model's "Choosing workers for a lease", splits included, over a snapshot of the workers, their instances,
- * their readings of their real free memory and the profiles they refused. The snapshot is immutable, so the rules need no
- * lock, and the same snapshot always gives the same choice: {@link LocalCapacity} takes one under the server's lock for
- * each decision, and acts on the choice in the same lock hold.
+ * their readings of their real free memory, their reports of the engines they run and of their models' files, and the
+ * profiles they refused. The snapshot is immutable, so the rules need no lock, and the same snapshot always gives the
+ * same choice: {@link LocalCapacity} takes one under the server's lock for each decision, and acts on the choice in the
+ * same lock hold.
+ * <p>
+ * A worker takes a part of an instance only where the deployment authorizes the profile's engine and its program
+ * reports running it: both say so (D421). A one-worker instance, or a split's MAIN part, goes only on a worker whose
+ * program reports the model's files present, since it reads them; a HELPER gets its share over the link (D419).
  * <p>
  * A worker's memory is free, idle or taken: an idle instance (no lease, nothing under way, starting or running) is the
  * only kind that may be stopped to make room. Any other holds its memory, including one left stopping, which keeps it
@@ -50,11 +59,20 @@ final class WorkerChoice {
     /** A running instance before one still loading: false sorts before true. */
     private static final Comparator<InstanceFacts> LOADED_FIRST =
             comparing(instance -> instance.state() != RUNNING);
+    /** What a worker that hasn't reported its models holds: none. */
+    private static final WorkerModelFiles NO_MODEL_FILES = new WorkerModelFiles(Map.of());
 
     private final List<Worker> workers;
     private final List<InstanceFacts> instances;
-    /** Each worker's last reading of its real free memory (D408); none for a worker that didn't give one. */
+    /**
+     * Each worker's real free memory, from its last reading (D408); none for a worker whose last reading of its status
+     * or its models failed (D411, D419).
+     */
     private final Map<WorkerId, FreeMemoryBytes> readings;
+    /** Each worker's last report of the engines its program runs (D421); none for a worker that hasn't reported. */
+    private final Map<WorkerId, Set<Engine>> reportedEngines;
+    /** Each worker's last report of its models' files (D419); none for a worker that hasn't reported. */
+    private final Map<WorkerId, WorkerModelFiles> reportedModelFiles;
     /** For each worker, the profiles it refused to start, which aren't placed on it again while the server runs (#410). */
     private final Map<WorkerId, Set<ModelProfileId>> refusedProfiles;
 
@@ -62,11 +80,15 @@ final class WorkerChoice {
             final List<Worker> workers,
             final List<InstanceFacts> instances,
             final Map<WorkerId, FreeMemoryBytes> readings,
+            final Map<WorkerId, Set<Engine>> reportedEngines,
+            final Map<WorkerId, WorkerModelFiles> reportedModelFiles,
             final Map<WorkerId, Set<ModelProfileId>> refusedProfiles
     ) {
         this.workers = List.copyOf(workers);
         this.instances = List.copyOf(instances);
         this.readings = Map.copyOf(readings);
+        this.reportedEngines = Map.copyOf(reportedEngines);
+        this.reportedModelFiles = Map.copyOf(reportedModelFiles);
         this.refusedProfiles = refusedProfiles.entrySet().stream()
                 .collect(toMap(Map.Entry::getKey, refused -> Set.copyOf(refused.getValue())));
     }
@@ -139,72 +161,138 @@ final class WorkerChoice {
                 .findFirst();
     }
 
-    /** Whether some worker could hold an instance that needs {@code needs} on its own, whether or not it refused one. */
+    /**
+     * Whether some worker could hold an instance that needs {@code needs} on its own, by the deployment's record alone:
+     * whether or not it refused one, runs the engine by its own report, or holds the model's files.
+     */
     boolean fitsOneWorker(final LocalProfileNeeds needs) {
         return workers.stream()
                 .anyMatch(worker -> worker.couldHold(needs));
     }
 
-    /** Whether some worker could hold an instance of {@code profileId}, which needs {@code needs}: it has a candidate. */
-    boolean hasCandidateFor(final ModelProfileId profileId, final LocalProfileNeeds needs) {
-        return !candidatesFor(profileId, needs).isEmpty();
-    }
-
     /**
-     * Whether the workers that may run its engine, other than those that refused {@code profileId}, could ever hold a
-     * split of an instance that needs {@code needs}, by their size alone (D409): such a profile is offered, though no
-     * one worker could hold it.
+     * Whether some worker that may take a part of an instance needing {@code needs}, holds the files of
+     * {@code modelName} and hasn't refused {@code profileId} could hold one on its own: one-worker instances go there.
      */
-    boolean couldSplit(
+    boolean fitsOneWorkerHoldingModelFiles(
             final ModelProfileId profileId,
-            final LocalProfileNeeds needs,
-            final MemoryBytes overheadPerExtraWorker
+            final WorkerModelName modelName,
+            final LocalProfileNeeds needs
     ) {
-        return splitsBySize(
-                workers.stream()
-                        .filter(worker -> !refusedProfilesOf(worker).contains(profileId))
-                        .toList(),
-                needs,
-                overheadPerExtraWorker
-        );
+        return !candidatesFor(profileId, modelName, needs).isEmpty();
     }
 
     /**
-     * Whether the workers that may run its engine could ever hold a split of an instance that needs {@code needs}, by
-     * size.
+     * Whether some worker that may take a part of an instance needing {@code needs}, and hasn't refused
+     * {@code profileId}, could hold one on its own, whether or not it holds the model's files: if so, the profile isn't
+     * split, since a split slows every token while a copy of the files costs once (D270, D420).
      */
-    boolean fitsSplit(final LocalProfileNeeds needs, final MemoryBytes overheadPerExtraWorker) {
-        return splitsBySize(workers, needs, overheadPerExtraWorker);
-    }
-
-    /**
-     * Whether those of {@code someWorkers} that may run its engine could ever hold a split, by their memory, not their
-     * free one.
-     */
-    private boolean splitsBySize(
-            final List<Worker> someWorkers,
-            final LocalProfileNeeds needs,
-            final MemoryBytes overheadPerExtraWorker
-    ) {
-        final var mayRunItsEngine = someWorkers.stream()
-                .filter(worker -> worker.mayRun(needs.engine()))
-                .toList();
-        return splitOver(mayRunItsEngine, needs, overheadPerExtraWorker, worker -> worker.memoryBytes().value())
-                .isPresent();
-    }
-
-    /**
-     * The workers that could ever hold an instance of {@code profileId}, which needs {@code needs}: active, authorized
-     * for its engine, large enough, and not one that refused to start it.
-     */
-    private List<Worker> candidatesFor(
+    boolean fitsOneWorkerThatMayTakeIt(
             final ModelProfileId profileId,
             final LocalProfileNeeds needs
     ) {
         return workers.stream()
-                .filter(worker -> worker.couldHold(needs)
+                .anyMatch(worker -> mayTakeAPart(worker, needs.engine())
+                        && worker.couldHold(needs)
+                        && !refusedProfilesOf(worker).contains(profileId));
+    }
+
+    /**
+     * Whether some worker that may take a part needing the engine {@code needs} name holds the files of
+     * {@code modelName}.
+     */
+    boolean hasWorkerHoldingModelFiles(
+            final WorkerModelName modelName,
+            final LocalProfileNeeds needs
+    ) {
+        return workers.stream()
+                .anyMatch(worker -> mayTakeAPart(worker, needs.engine())
+                        && holdsModelFiles(worker, modelName));
+    }
+
+    /**
+     * Whether an instance of {@code profileId} that can serve runs on active workers: a new lease may use it, whatever
+     * the workers report now (D423).
+     */
+    boolean hasServingInstanceOf(final ModelProfileId profileId) {
+        return instances.stream()
+                .anyMatch(instance -> instance.profileId().equals(profileId)
+                        && instance.state().canServe()
+                        && isOnActiveWorkers(instance));
+    }
+
+    /**
+     * Whether the workers that may take a part, other than those that refused {@code profileId}, could ever hold a
+     * split of an instance that needs {@code needs}, with its MAIN part on one holding the files of {@code modelName},
+     * by their size alone (D409, D419): such a profile is offered, though no one worker holding the files could hold
+     * it.
+     */
+    boolean couldSplit(
+            final ModelProfileId profileId,
+            final WorkerModelName modelName,
+            final LocalProfileNeeds needs,
+            final MemoryBytes overheadPerExtraWorker
+    ) {
+        final var mayTakeAPart = workers.stream()
+                .filter(worker -> mayTakeAPart(worker, needs.engine())
                         && !refusedProfilesOf(worker).contains(profileId))
                 .toList();
+        return splitOver(
+                mayTakeAPart,
+                needs,
+                overheadPerExtraWorker,
+                worker -> worker.memoryBytes().value(),
+                worker -> holdsModelFiles(worker, modelName)
+        ).isPresent();
+    }
+
+    /**
+     * Whether the workers the deployment authorizes for its engine could ever hold a split of an instance that needs
+     * {@code needs}, by size alone, whatever they report.
+     */
+    boolean fitsSplit(final LocalProfileNeeds needs, final MemoryBytes overheadPerExtraWorker) {
+        final var mayRunItsEngine = workers.stream()
+                .filter(worker -> worker.mayRun(needs.engine()))
+                .toList();
+        return splitOver(
+                mayRunItsEngine,
+                needs,
+                overheadPerExtraWorker,
+                worker -> worker.memoryBytes().value(),
+                worker -> true
+        ).isPresent();
+    }
+
+    /**
+     * The workers that could ever hold an instance of {@code profileId}, whose model is {@code modelName} and which
+     * needs {@code needs}: they may take a part, are large enough, hold the model's files, and haven't refused to start
+     * it.
+     */
+    private List<Worker> candidatesFor(
+            final ModelProfileId profileId,
+            final WorkerModelName modelName,
+            final LocalProfileNeeds needs
+    ) {
+        return workers.stream()
+                .filter(worker -> mayTakeAPart(worker, needs.engine())
+                        && worker.couldHold(needs)
+                        && holdsModelFiles(worker, modelName)
+                        && !refusedProfilesOf(worker).contains(profileId))
+                .toList();
+    }
+
+    /**
+     * Whether {@code worker} may take a part that needs {@code engine}: the deployment authorizes it there, and its
+     * program reports running it (D421).
+     */
+    private boolean mayTakeAPart(final Worker worker, final Engine engine) {
+        return worker.mayRun(engine)
+                && reportedEngines.getOrDefault(worker.id(), Set.of()).contains(engine);
+    }
+
+    /** Whether {@code worker}'s program last reported the files of model {@code modelName} present (D419). */
+    private boolean holdsModelFiles(final Worker worker, final WorkerModelName modelName) {
+        return reportedModelFiles.getOrDefault(worker.id(), NO_MODEL_FILES).holds(modelName);
     }
 
     private Set<ModelProfileId> refusedProfilesOf(final Worker worker) {
@@ -212,17 +300,19 @@ final class WorkerChoice {
     }
 
     /**
-     * Where a new instance of {@code profileId}, which needs {@code needs}, goes, on none of {@code excludedWorkers}: a
-     * candidate worker with that much memory free before one where room must be made, each by the fewest model instances
-     * (D412), then the most free memory. Where room must be made, idle instances are stopped, the one unused longest first.
-     * A worker that hasn't given a reading of its real free memory gets nothing (D411).
+     * Where a new instance of {@code profileId}, whose model is {@code modelName} and which needs {@code needs},
+     * goes, on none of {@code excludedWorkers}: a candidate worker with that much memory free before one
+     * where room must be made, each by the fewest model instances (D412), then the most free memory. Where room must be
+     * made, idle instances are stopped, the one unused longest first. A worker that hasn't given a reading of its real
+     * free memory gets nothing (D411).
      */
     Optional<Choice> placementFor(
             final ModelProfileId profileId,
+            final WorkerModelName modelName,
             final LocalProfileNeeds needs,
             final Set<WorkerId> excludedWorkers
     ) {
-        final var candidates = candidatesFor(profileId, needs).stream()
+        final var candidates = candidatesFor(profileId, modelName, needs).stream()
                 .filter(worker -> hasReading(worker) && !excludedWorkers.contains(worker.id()))
                 .sorted(fewestInstancesThenMostFreeMemory())
                 .toList();
@@ -244,27 +334,41 @@ final class WorkerChoice {
      * plus {@code overheadPerExtraWorker} for each worker past the first, which are those with the most free memory; if
      * none, over the fewest whose free memory and idle instances together cover it. Each part's memory is in proportion
      * to its worker's memory counted so (free, or free and idle), and its share of the layers in proportion to its
-     * memory; the MAIN part goes on the worker with the most, first in the list. Only active workers that may run its
-     * engine, haven't refused it, have a reading (D411) and aren't in {@code excludedWorkers} take a part; one with no
-     * more memory than the overhead can't help, since it would add more to the split than it holds. None if no workers
-     * can hold it.
+     * memory; the MAIN part goes on the worker holding the files of {@code modelName} with the most, first in
+     * the list (D419). Only workers that may take a part (D421), haven't refused it, have a reading
+     * (D411) and aren't in {@code excludedWorkers} take a part; one with no more memory than the overhead can't help,
+     * since it would add more to the split than it holds. None if no workers can hold it.
      */
     Optional<SplitChoice> splitFor(
             final ModelProfileId profileId,
+            final WorkerModelName modelName,
             final LocalProfileNeeds needs,
             final MemoryBytes overheadPerExtraWorker,
             final Set<WorkerId> excludedWorkers
     ) {
         final var candidates = workers.stream()
-                .filter(worker -> worker.mayRun(needs.engine())
+                .filter(worker -> mayTakeAPart(worker, needs.engine())
                         && !refusedProfilesOf(worker).contains(profileId)
                         && hasReading(worker)
                         && !excludedWorkers.contains(worker.id()))
                 .toList();
-        return splitOver(candidates, needs, overheadPerExtraWorker, this::freeMemoryOn)
+        final Predicate<Worker> holdsTheFiles = worker -> holdsModelFiles(worker, modelName);
+        final var splitWithRoom = splitOver(
+                candidates,
+                needs,
+                overheadPerExtraWorker,
+                this::freeMemoryOn,
+                holdsTheFiles
+        );
+        return splitWithRoom
                 .map(parts -> new SplitChoice(parts, List.of()))
-                .or(() -> splitOver(candidates, needs, overheadPerExtraWorker, this::roomOn)
-                        .map(parts -> new SplitChoice(parts, victimsFor(parts))));
+                .or(() -> splitOver(
+                        candidates,
+                        needs,
+                        overheadPerExtraWorker,
+                        this::roomOn,
+                        holdsTheFiles
+                ).map(parts -> new SplitChoice(parts, victimsFor(parts))));
     }
 
     /** A split chosen for a new instance: its parts, MAIN first, and the idle instances to stop first, each once. */
@@ -276,14 +380,17 @@ final class WorkerChoice {
     }
 
     /**
-     * The parts of a split over the fewest of {@code candidates} whose memory, as {@code memoryOf} counts it, covers the
-     * model's memory plus the overhead for each worker past the first; none if all of them together don't.
+     * The parts of a split over the fewest of {@code candidates} whose memory, as {@code memoryOf} counts it, covers
+     * the model's memory plus the overhead for each worker past the first, with the MAIN part on the one with the most
+     * memory that {@code mayTakeMain}, and the HELPER parts on the others with the most; none if there's no such
+     * worker, or all of them together don't cover it.
      */
     private Optional<List<ModelInstancePart>> splitOver(
             final List<Worker> candidates,
             final LocalProfileNeeds needs,
             final MemoryBytes overheadPerExtraWorker,
-            final ToLongFunction<Worker> memoryOf
+            final ToLongFunction<Worker> memoryOf,
+            final Predicate<Worker> mayTakeMain
     ) {
         final var mostMemoryFirst = candidates.stream()
                 .filter(worker -> memoryOf.applyAsLong(worker) > overheadPerExtraWorker.value())
@@ -291,8 +398,34 @@ final class WorkerChoice {
                         .reversed()
                         .thenComparing(worker -> worker.id().value()))
                 .toList();
+        return mostMemoryFirst.stream()
+                .filter(mayTakeMain)
+                .findFirst()
+                .flatMap(mainWorker -> splitAround(
+                        mainWorker,
+                        mostMemoryFirst,
+                        needs,
+                        overheadPerExtraWorker,
+                        memoryOf
+                ));
+    }
+
+    /**
+     * The parts of a split with its MAIN part on {@code mainWorker} and its HELPER parts on the fewest others of
+     * {@code mostMemoryFirst}, the first, so that their memory covers the split's; none if all of them don't.
+     */
+    private Optional<List<ModelInstancePart>> splitAround(
+            final Worker mainWorker,
+            final List<Worker> mostMemoryFirst,
+            final LocalProfileNeeds needs,
+            final MemoryBytes overheadPerExtraWorker,
+            final ToLongFunction<Worker> memoryOf
+    ) {
+        final var helperWorkers = mostMemoryFirst.stream()
+                .filter(worker -> !worker.id().equals(mainWorker.id()))
+                .toList();
         return IntStream.rangeClosed(MIN_SPLIT_WORKERS, mostMemoryFirst.size())
-                .mapToObj(workerCount -> mostMemoryFirst.subList(0, workerCount))
+                .mapToObj(workerCount -> splitWorkers(mainWorker, helperWorkers, workerCount))
                 .filter(splitWorkers -> totalMemoryOn(splitWorkers, memoryOf)
                         >= splitMemory(needs, overheadPerExtraWorker, splitWorkers.size()))
                 .findFirst()
@@ -301,6 +434,18 @@ final class WorkerChoice {
                         splitMemory(needs, overheadPerExtraWorker, splitWorkers.size()),
                         memoryOf
                 ));
+    }
+
+    /** {@code workerCount} workers for a split: {@code mainWorker} first, then the first of {@code helperWorkers}. */
+    private static List<Worker> splitWorkers(
+            final Worker mainWorker,
+            final List<Worker> helperWorkers,
+            final int workerCount
+    ) {
+        final var helpers = helperWorkers.stream()
+                .limit(workerCount - 1L);
+        return Stream.concat(Stream.of(mainWorker), helpers)
+                .toList();
     }
 
     /** The memory a split over {@code workerCount} workers needs: the model's, plus the overhead for each extra worker. */
@@ -324,7 +469,7 @@ final class WorkerChoice {
     }
 
     /**
-     * The parts of a split of {@code splitMemory} over {@code splitWorkers}, the one with the most memory first: a HELPER
+     * The parts of a split of {@code splitMemory} over {@code splitWorkers}, the MAIN part's worker first: a HELPER
      * on each worker after the first, with memory in proportion to its memory as {@code memoryOf} counts it, and the MAIN
      * part on the first with the rest, so the parts' memory adds up to {@code splitMemory} and their shares to 1.
      */
@@ -388,7 +533,10 @@ final class WorkerChoice {
                 .longValueExact();
     }
 
-    /** Whether {@code worker} gave a reading of its real free memory, without which nothing is placed on it (D411). */
+    /**
+     * Whether {@code worker}'s last reading, of its status and its models, worked: nothing is placed on it otherwise
+     * (D411).
+     */
     private boolean hasReading(final Worker worker) {
         return readings.containsKey(worker.id());
     }
@@ -497,17 +645,19 @@ final class WorkerChoice {
     }
 
     /**
-     * The leases whose end would make room for an instance of {@code profileId}, which needs {@code needs}: the fewest on
-     * one candidate worker, the largest first, which with its free memory and idle instances would then free enough. None
-     * if no worker can make room that way. An ended lease's instance goes on running, idle, so the next attempt can stop
-     * it; one still loading can't be, so its lease isn't named.
+     * The leases whose end would make room for an instance of {@code profileId}, whose model is {@code modelName} and
+     * which needs {@code needs}: the fewest on one candidate worker, the largest first, which with its free
+     * memory and idle instances would then free enough. None if no worker can make room that way. An ended lease's
+     * instance goes on running, idle, so the next attempt can stop it; one still loading can't be, so its lease isn't
+     * named.
      */
     // TODO(#172): DECK ends the leases DEALER allows itself, as few as it can, instead of naming them
     List<LeaseId> leasesInTheWay(
             final ModelProfileId profileId,
+            final WorkerModelName modelName,
             final LocalProfileNeeds needs
     ) {
-        return candidatesFor(profileId, needs).stream()
+        return candidatesFor(profileId, modelName, needs).stream()
                 .filter(this::hasReading)
                 .flatMap(worker -> leasesToEndOn(worker, needs.memoryBytes()).stream())
                 .min(comparingInt(List::size))

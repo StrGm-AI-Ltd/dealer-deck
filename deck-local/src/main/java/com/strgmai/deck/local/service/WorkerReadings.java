@@ -14,48 +14,57 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Reads workers' real free memory into the server's view (D408): placement counts each worker's last reading, and a
- * worker that gives none gets nothing placed on it until it does (D411).
+ * Reads workers' real free memory, the engines they run and their models' files into the server's view (D408, D419,
+ * D421): placement counts each worker's last reading, and a worker that gives none gets nothing placed on it until it
+ * does (D411).
  */
-final class FreeMemoryReadings {
-    private static final Logger log = LoggerFactory.getLogger(FreeMemoryReadings.class);
+final class WorkerReadings {
+    private static final Logger log = LoggerFactory.getLogger(WorkerReadings.class);
 
     private final LocalCapacity capacity;
     private final WorkerPrograms workerPrograms;
     /** The workers whose last reading of their free memory failed, so each move between giving one and not is logged once. */
     private final Set<WorkerId> workersWithoutReading = ConcurrentHashMap.newKeySet();
 
-    FreeMemoryReadings(final LocalCapacity capacity, final WorkerPrograms workerPrograms) {
+    WorkerReadings(final LocalCapacity capacity, final WorkerPrograms workerPrograms) {
         this.capacity = capacity;
         this.workerPrograms = workerPrograms;
     }
 
     /**
-     * Reads {@code worker}'s real free memory into the server's view, and returns it (D408). A worker that gives no
-     * reading is forgotten, so it gets nothing placed on it until it gives one (D411); that, and its return, are logged
-     * once each way.
+     * Reads {@code worker}'s real free memory, the engines it runs and its models' files into the server's view, and
+     * returns its free memory (D408). A worker that gives no reading of its status or its models is forgotten, so it
+     * gets nothing placed on it until it gives one (D411, D419); that, and its return, are logged once each way.
      */
     Optional<FreeMemoryBytes> read(final Worker worker) {
         try {
-            final var freeMemory = workerPrograms.reading(worker).freeMemory();
-            capacity.reportFreeMemory(worker.id(), freeMemory);
+            final var reading = workerPrograms.reading(worker);
+            final var modelFiles = workerPrograms.modelFiles(worker);
+            final var freeMemory = reading.freeMemory();
+            capacity.reportReading(worker.id(), reading, modelFiles);
             if (workersWithoutReading.remove(worker.id())) {
-                log.info("Worker {} gives a reading of its free memory again", worker.name());
+                log.info(
+                        "Worker {} gives a reading of its free memory and its models again",
+                        worker.name()
+                );
             }
             log.debug("Worker {} has {} bytes free", worker.name(), freeMemory);
             return Optional.of(freeMemory);
         } catch (WorkerUnavailableException exception) {
-            capacity.forgetFreeMemory(worker.id());
+            capacity.forgetReading(worker.id());
             if (workersWithoutReading.add(worker.id())) {
                 log.warn(
-                        "Worker {} gives no reading of its free memory, "
+                        "Worker {} gives no reading of its free memory or its models, "
                                 + "so DECK starts nothing there until it does: {}",
                         worker.name(),
                         exception.getMessage(),
                         exception
                 );
             } else {
-                log.debug("Worker {} still gives no reading of its free memory", worker.name());
+                log.debug(
+                        "Worker {} still gives no reading of its free memory or its models",
+                        worker.name()
+                );
             }
             return empty();
         }

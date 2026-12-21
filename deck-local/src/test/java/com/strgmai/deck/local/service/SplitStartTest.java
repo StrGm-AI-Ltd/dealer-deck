@@ -39,6 +39,7 @@ import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
+import com.strgmai.types.WorkerModelName;
 import com.strgmai.types.TokenPrices;
 import com.strgmai.worker.api.model.InstanceState;
 import java.net.URI;
@@ -79,7 +80,7 @@ class SplitStartTest {
     private final LocalCapacity capacity = new LocalCapacity(lock, leaseStore, gib(1));
     private final RecordsRefusingStarts records = new RecordsRefusingStarts();
     private final FakeWorkerPrograms workers = new FakeWorkerPrograms();
-    private final FreeMemoryReadings readings = new FreeMemoryReadings(capacity, workers);
+    private final WorkerReadings readings = new WorkerReadings(capacity, workers);
     private final ModelInstanceLifecycle lifecycle = new ModelInstanceLifecycle(
             capacity,
             new LocalProperties(
@@ -99,9 +100,14 @@ class SplitStartTest {
             readings
     );
 
-    /** Board 2 has more free memory, so a split puts its MAIN part there and a HELPER on board 1. */
+    /**
+     * Board 2 has more free memory, so a split puts its MAIN part there and a HELPER on board 1. Both hold the models'
+     * files.
+     */
     @BeforeEach
     void boardsWithRoomForASplitOverBoth() {
+        workers.configureModel(new WorkerModelName("qwen4-35b-a3b"));
+        workers.configureModel(new WorkerModelName("qwen3-8b"));
         workers.reportFreeMemory(BOARD_1.id(), free(12));
         workers.reportFreeMemory(BOARD_2.id(), free(13));
         capacity.refresh(List.of(BOARD_1, BOARD_2), List.of(), capacity.lastChange(), now());
