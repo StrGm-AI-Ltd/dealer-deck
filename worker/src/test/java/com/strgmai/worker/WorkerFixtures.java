@@ -75,7 +75,13 @@ public final class WorkerFixtures {
                 new Link(LINK_ADDRESS, 662_500_000L),
                 new Gpu(GPU_MEMORY_BYTES, 448_000_000_000L, 14.0, usedMemoryFiles, memInfoFile),
                 1_500_000_000L,
-                new LlamaCpp(Path.of("/opt/llama/llama-server"), Path.of("/opt/llama/rpc-server"), Path.of("/opt/llama"), List.of("setsid")),
+                new LlamaCpp(
+                        Path.of("/opt/llama/llama-server"),
+                        Path.of("/opt/llama/rpc-server"),
+                        Path.of("/opt/llama"),
+                        List.of("setsid"),
+                        List.of("--cache")
+                ),
                 mainPorts, new PortRange(FIRST_HELPER_PORT, FIRST_HELPER_PORT + 9),
                 directory.resolve("state/instances.json"), directory.resolve("logs"),
                 // a probe timeout long enough for a slow, instrumented CI runner's first request (PIT's coverage run)
@@ -85,8 +91,7 @@ public final class WorkerFixtures {
                         new WorkerModel(
                                 new ModelFile(directory.resolve("models/qwen3-8b.gguf")),
                                 QWEN_8B_MAX_CONTEXT,
-                                List.of("--jinja"),
-                                List.of()
+                                List.of("--jinja")
                         ),
                         QWEN_35B,
                         new WorkerModel(
@@ -94,8 +99,7 @@ public final class WorkerFixtures {
                                         directory.resolve("models/qwen4-35b-a3b-00001-of-00002.gguf")
                                 ),
                                 65536,
-                                List.of("--jinja"),
-                                List.of("--cache")
+                                List.of("--jinja")
                         )
                 ));
     }

@@ -13,6 +13,7 @@ import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.IpAddress;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.config.WorkerProperties;
+import com.strgmai.worker.config.WorkerProperties.WorkerModel;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
 import com.strgmai.worker.exception.InstanceConflictException;
 import com.strgmai.worker.exception.InvalidInstanceStartException;
@@ -153,37 +154,11 @@ public class InstanceService {
 
     /** Starts the instance, or returns it unchanged if it exists and was started the same way. */
     public StartedInstance start(final ModelInstanceId instanceId, final InstanceRequest request) {
-        final var model = properties.models().get(request.model());
-        if (model == null) {
-            throw new InvalidInstanceStartException(
-                    "This worker isn't configured to run " + request.model(),
-                    "model"
-            );
-        }
-        if (request.role() == MAIN) {
-            final var contextWindow = request.contextWindow();
-            if (contextWindow == null) {
-                throw new InvalidInstanceStartException(
-                        "A main instance needs a contextWindow",
-                        "contextWindow"
-                );
-            }
-            if (contextWindow > model.maxContextWindow()) {
-                throw new InvalidInstanceStartException(
-                        "Model %s takes at most %s tokens of context, not %s"
-                                .formatted(
-                                        request.model(),
-                                        model.maxContextWindow(),
-                                        contextWindow
-                                ),
-                        "contextWindow"
-                );
-            }
-        }
-        // a main instance reads the model's file; a helper gets its share over the link. The disk is read before the
-        // lock, but the refusal is only for a new instance: a repeat of a running one returns it unchanged
+        // a helper is the same program whatever the model, so only a main instance needs it in the configuration (D421).
+        // Its files are read before the lock, but missing ones refuse only a new instance: a repeat of a running one
+        // returns it unchanged
         final Optional<Path> missingFile = request.role() == MAIN
-                ? modelFileService.missingFile(model.file())
+                ? modelFileService.missingFile(configuredMainModel(request).file())
                 : empty();
         lock.lock();
         try {
@@ -207,6 +182,39 @@ public class InstanceService {
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * The configured model a main instance's request names; throws if the configuration doesn't name it, or the request
+     * has no context window or more than the model's maximum.
+     */
+    private WorkerModel configuredMainModel(final InstanceRequest request) {
+        final var model = properties.models().get(request.model());
+        if (model == null) {
+            throw new InvalidInstanceStartException(
+                    "This worker isn't configured to run " + request.model(),
+                    "model"
+            );
+        }
+        final var contextWindow = request.contextWindow();
+        if (contextWindow == null) {
+            throw new InvalidInstanceStartException(
+                    "A main instance needs a contextWindow",
+                    "contextWindow"
+            );
+        }
+        if (contextWindow > model.maxContextWindow()) {
+            throw new InvalidInstanceStartException(
+                    "Model %s takes at most %s tokens of context, not %s"
+                            .formatted(
+                                    request.model(),
+                                    model.maxContextWindow(),
+                                    contextWindow
+                            ),
+                    "contextWindow"
+            );
+        }
+        return model;
     }
 
     /**

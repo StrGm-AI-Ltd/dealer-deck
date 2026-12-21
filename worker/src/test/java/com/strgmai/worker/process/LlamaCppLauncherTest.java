@@ -63,7 +63,8 @@ class LlamaCppLauncherTest {
                         directory.resolve("llama-server"),
                         directory.resolve("rpc-server"),
                         libraryPath,
-                        List.of("env")
+                        List.of("env"),
+                        List.of()
                 ),
                 new PortRange(8100, 8109),
                 new PortRange(50052, 50061),
@@ -77,7 +78,6 @@ class LlamaCppLauncherTest {
                         new WorkerModel(
                                 new ModelFile(Path.of("/models/qwen3-8b.gguf")),
                                 32768,
-                                List.of(),
                                 List.of()
                         )
                 )

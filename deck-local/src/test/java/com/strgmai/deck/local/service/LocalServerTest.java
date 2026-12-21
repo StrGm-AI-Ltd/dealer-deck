@@ -1573,7 +1573,10 @@ class LocalServerTest {
         assertThat(output.getOut().split(Pattern.quote("Worker board-1 answers again"), -1)).hasSize(2);
     }
 
-    /** A worker that runs no engine is never used: reconciliation warns of it once, not at every run (#414). */
+    /**
+     * A worker the deployment authorizes no engine on is never used: reconciliation warns of it once, not at every run
+     * (#414).
+     */
     @Test
     void aWorkerThatRunsNoEngineIsWarnedOfOnce(final CapturedOutput output) {
         workerRepository.add(new Worker(
@@ -1589,9 +1592,9 @@ class LocalServerTest {
         server.reconcile();
         server.reconcile();
 
-        final var warning = "Worker board-3 runs no engine, so DECK places no instance on it";
+        final var warning = "The deployment authorizes no engine on worker board-3, so DECK places no instance on it";
         assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
-        assertThat(output.getOut()).doesNotContain("Worker board-1 runs no engine");
+        assertThat(output.getOut()).doesNotContain("authorizes no engine on worker board-1");
     }
 
     @Test

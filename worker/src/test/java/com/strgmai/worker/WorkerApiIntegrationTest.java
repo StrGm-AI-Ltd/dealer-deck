@@ -19,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
 
 /**
  * The worker, whole, over HTTP, on fake llama.cpp servers: DECK starts, lists and stops inference servers with the
@@ -42,6 +43,30 @@ class WorkerApiIntegrationTest {
     @AfterAll
     static void killTheFakeServers() {
         WORKER.killItsServers();
+    }
+
+    /** A helper's model name is held to worker.yaml's pattern, since no configuration bounds it any more (D421). */
+    @Test
+    void aHelperWithAModelNameOutsideThePatternIsRefusedAndNothingIsRecorded() {
+        final var path = instancePath(6);
+        final var headers = Map.of(
+                "Authorization",
+                AuthorizationHeaders.forApiKey(WORKER_KEY),
+                "Content-Type",
+                "application/json"
+        );
+        // outside worker.yaml on purpose, so sent without the contract check
+        final var forgedLine = send(
+                port,
+                "PUT",
+                path,
+                headers,
+                "{\"role\": \"helper\", \"model\": \"qwen3-8b\\nforged\", \"share\": 0.45}"
+        );
+
+        assertThat(forgedLine.status()).isEqualTo(400);
+        assertThat(forgedLine.json().path("error").path("param").asString()).isEqualTo("model");
+        assertThat(call(port, "GET", path, null).status()).isEqualTo(404);
     }
 
     private static String instancePath(final int number) {
@@ -81,6 +106,8 @@ class WorkerApiIntegrationTest {
         final var status = call(port, "GET", "/status", null);
         assertThat(status.status()).isEqualTo(200);
         assertThat(status.json().path("link").path("address").asString()).isEqualTo("127.0.0.1");
+        assertThat(status.json().path("engines").valueStream().map(JsonNode::asString))
+                .containsExactly("llama_cpp");
 
         assertThat(send(port, "GET", "/openapi/worker.yaml", Map.of(), null).status())
                 .isEqualTo(200);

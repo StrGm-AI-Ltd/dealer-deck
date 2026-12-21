@@ -387,7 +387,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         );
         final var keyFile = requireNonNull(
                 worker.inferenceKeyFiles().get(needs.engine()),
-                "its worker runs its engine"
+                "the deployment authorizes its engine on its worker"
         );
         return new ChatTarget(
                 leaseRecord,

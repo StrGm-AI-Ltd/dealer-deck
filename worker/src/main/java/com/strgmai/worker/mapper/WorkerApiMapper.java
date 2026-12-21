@@ -73,11 +73,15 @@ public final class WorkerApiMapper {
     }
 
     public static WorkerStatus workerStatus(final WorkerResources resources) {
+        final var engines = resources.engines().stream()
+                .sorted()
+                .toList();
         return new WorkerStatus(
                 new GpuStatus(resources.memoryBytes(), resources.freeMemoryBytes(), resources.memoryBandwidthBytesPerSecond(),
                         resources.fp16Teraflops()),
                 new NetworkLink(resources.linkAddress(), resources.linkBytesPerSecond()),
-                new StorageStatus(resources.storageReadBytesPerSecond()));
+                new StorageStatus(resources.storageReadBytesPerSecond()),
+                engines);
     }
 
     public static ErrorResponse errorResponse(

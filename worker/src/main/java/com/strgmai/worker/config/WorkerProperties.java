@@ -13,8 +13,9 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
  * The worker's configuration: its keys, its addresses, what it reports of its hardware, where llama.cpp is, and the
- * models it may run. DECK names a model from {@code models}, never a command, so nobody can run anything else through
- * the worker's API.
+ * models it runs itself. DECK names a model, never a command: a main instance's from {@code models}, and a helper is
+ * the same program whatever the model (D421), so nobody can run anything else through the worker's API. A key the
+ * worker doesn't bind, such as a model's {@code helper-args} from before D421, or a misspelt one, stops it at startup.
  *
  * @param keyFile the file holding the worker's own key, which only its DECK server has
  * @param inferenceKeyFile the file holding the key its main instances answer to
@@ -30,9 +31,9 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param readinessInterval how often a starting instance is asked whether it's ready
  * @param probeTimeout how long that question may take
  * @param stopGrace how long a stopping instance gets before it's killed
- * @param models the models this worker may run, by the name DECK uses
+ * @param models the models this worker runs itself, as main instances, by the name DECK uses
  */
-@ConfigurationProperties("worker")
+@ConfigurationProperties(prefix = "worker", ignoreUnknownFields = false)
 public record WorkerProperties(
         Path keyFile,
         Path inferenceKeyFile,
@@ -80,13 +81,15 @@ public record WorkerProperties(
     /**
      * llama.cpp's servers. {@code libraryPath} is their shared libraries' directory, if they need one;
      * {@code launchPrefix} goes before each command, e.g. {@code setsid}, so an inference server outlives a restart of
-     * the worker's own service.
+     * the worker's own service. {@code helperArgs} go to every helper: a helper is the same program whatever the model,
+     * since it gets its share of the model over the link (D421).
      */
     public record LlamaCpp(
             Path llamaServer,
             Path rpcServer,
             @Nullable Path libraryPath,
-            @DefaultValue List<String> launchPrefix
+            @DefaultValue List<String> launchPrefix,
+            @DefaultValue List<String> helperArgs
     ) {}
 
     /** A range of ports, both ends included. */
@@ -102,8 +105,8 @@ public record WorkerProperties(
     }
 
     /**
-     * A model this worker may run: its file, the most context a main instance of it may hold, and the arguments its
-     * engine's servers get for it, besides those the worker sets itself. They're llama.cpp's arguments, which
+     * A model this worker runs itself: its file, the most context a main instance of it may hold, and the arguments
+     * its main instances get for it, besides those the worker sets itself. They're llama.cpp's arguments, which
      * {@code LlamaCppArguments} checks at startup.
      *
      * @param maxContextWindow the most tokens of context DECK may ask for: the model's own limit, or less to bound the
@@ -114,8 +117,7 @@ public record WorkerProperties(
     public record WorkerModel(
             ModelFile file,
             int maxContextWindow,
-            @DefaultValue List<String> mainArgs,
-            @DefaultValue List<String> helperArgs
+            @DefaultValue List<String> mainArgs
     ) {
         public WorkerModel {
             if (maxContextWindow < 1) {

@@ -199,7 +199,7 @@ class InstanceServiceTest {
     }
 
     @Test
-    void aModelTheWorkerIsntConfiguredForOrAMainInstanceWithoutAContextIsRefused() {
+    void aMainInstanceOfAModelTheWorkerIsntConfiguredForOrWithoutAContextIsRefused() {
         assertThatThrownBy(
                 () -> service.start(FIRST, new InstanceRequest(MAIN, new WorkerModelName("qwen5"), 32768, 1.0, List.of()))
         )
@@ -256,6 +256,20 @@ class InstanceServiceTest {
         service.start(FIRST, HELPER);
 
         assertThat(launcher.started).hasSize(1);
+    }
+
+    /** D421: a helper is the same program whatever the model, so it starts for one the configuration doesn't name. */
+    @Test
+    void aHelperStartsForAModelTheWorkerIsntConfiguredToRun() {
+        final var unconfiguredModelName = new WorkerModelName("qwen5");
+
+        service.start(
+                FIRST,
+                new InstanceRequest(InstanceRole.HELPER, unconfiguredModelName, null, 0.45, List.of())
+        );
+
+        assertThat(launcher.started).hasSize(1);
+        assertThat(service.instance(FIRST).request().model()).isEqualTo(unconfiguredModelName);
     }
 
     /** llama.cpp's fit never shrinks a context it's given, so more than the model's configured maximum is refused. */

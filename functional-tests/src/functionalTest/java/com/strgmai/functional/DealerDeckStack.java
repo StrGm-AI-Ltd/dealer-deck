@@ -88,7 +88,8 @@ final class DealerDeckStack {
     /** The board's status, as worker.yaml's example has it. */
     private static final String BOARD_STATUS = """
             {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
-             "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}""";
+             "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
+             "engines": ["llama_cpp"]}""";
     /** Where the board's inference server answers, as its worker reports it: on the stand-in board itself. */
     static final String INFERENCE_SERVER_ADDRESS = "board:8080";
     /** The LOCAL DECK's deployment migrations, and its key files. */

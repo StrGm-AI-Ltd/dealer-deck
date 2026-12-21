@@ -1,5 +1,6 @@
 package com.strgmai.worker.service;
 
+import static com.strgmai.worker.api.model.InferenceEngine.LLAMA_CPP;
 import static java.lang.Long.parseLong;
 import static java.lang.Math.max;
 import static java.lang.Math.min;
@@ -10,6 +11,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -52,7 +54,9 @@ public class WorkerStatusService {
                 gpu.fp16Teraflops(),
                 properties.link().address(),
                 properties.link().bytesPerSecond(),
-                properties.storageReadBytesPerSecond()
+                properties.storageReadBytesPerSecond(),
+                // TODO(#204): the engines the worker runs, once QuarkStar is one beside llama.cpp
+                Set.of(LLAMA_CPP)
         );
     }
 

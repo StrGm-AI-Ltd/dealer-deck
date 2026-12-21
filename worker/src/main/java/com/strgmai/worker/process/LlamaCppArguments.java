@@ -50,37 +50,44 @@ public final class LlamaCppArguments {
 
     private LlamaCppArguments() {}
 
-    /** Checks every model's arguments; throws for the first that breaks llama.cpp's rules, so the worker doesn't start. */
-    public static void check(final Map<WorkerModelName, WorkerModel> models) {
+    /**
+     * Checks every model's arguments, and the helpers' (D421); throws for the first that breaks llama.cpp's rules, so the
+     * worker doesn't start.
+     */
+    public static void check(
+            final Map<WorkerModelName, WorkerModel> models,
+            final List<String> helperArgs
+    ) {
         models.forEach(LlamaCppArguments::check);
+        refuse(
+                "The helpers' arguments",
+                helperArgs,
+                HELPER_ARGS_THE_WORKER_SETS,
+                "mustn't set what the worker sets itself"
+        );
     }
 
     static void check(
             final WorkerModelName modelName,
             final WorkerModel workerModel
     ) {
+        final var whoseArgs = "Model %s's arguments".formatted(modelName);
         refuse(
-                modelName,
+                whoseArgs,
                 workerModel.mainArgs(),
                 PLACEMENT_ARGS,
                 "mustn't set how its layers are placed: llama.cpp's own memory fit does it (D398)"
         );
         refuse(
-                modelName,
+                whoseArgs,
                 workerModel.mainArgs(),
                 MAIN_ARGS_THE_WORKER_SETS,
-                "mustn't set what the worker sets itself"
-        );
-        refuse(
-                modelName,
-                workerModel.helperArgs(),
-                HELPER_ARGS_THE_WORKER_SETS,
                 "mustn't set what the worker sets itself"
         );
     }
 
     private static void refuse(
-            final WorkerModelName modelName,
+            final String whoseArgs,
             final List<String> args,
             final Set<String> refusedArgs,
             final String reason
@@ -90,7 +97,7 @@ public final class LlamaCppArguments {
                 .toList();
         if (!found.isEmpty()) {
             throw new IllegalArgumentException(
-                    "Model %s's arguments %s: %s".formatted(modelName, reason, found)
+                    "%s %s: %s".formatted(whoseArgs, reason, found)
             );
         }
     }
