@@ -46,7 +46,7 @@ final class Reconciler {
     private final WorkerRepository workerRepository;
     private final ModelInstanceRepository modelInstanceRepository;
     private final WorkerPrograms workerPrograms;
-    private final FreeMemoryReadings freeMemoryReadings;
+    private final WorkerReadings workerReadings;
     private final ModelInstanceLifecycle lifecycle;
     /** The workers that didn't answer at their last reconciliation, so each move between answering and not is logged once. */
     private final Set<WorkerId> unansweringWorkers = ConcurrentHashMap.newKeySet();
@@ -58,14 +58,14 @@ final class Reconciler {
             final WorkerRepository workerRepository,
             final ModelInstanceRepository modelInstanceRepository,
             final WorkerPrograms workerPrograms,
-            final FreeMemoryReadings freeMemoryReadings,
+            final WorkerReadings workerReadings,
             final ModelInstanceLifecycle lifecycle
     ) {
         this.capacity = capacity;
         this.workerRepository = workerRepository;
         this.modelInstanceRepository = modelInstanceRepository;
         this.workerPrograms = workerPrograms;
-        this.freeMemoryReadings = freeMemoryReadings;
+        this.workerReadings = workerReadings;
         this.lifecycle = lifecycle;
     }
 
@@ -154,7 +154,7 @@ final class Reconciler {
         if (unansweringWorkers.remove(worker.id())) {
             log.info("Worker {} answers again", worker.name());
         }
-        freeMemoryReadings.read(worker);
+        workerReadings.read(worker);
         // read after the worker answered: an instance it lists that a start has just recorded has that start under
         // way by now
         final var idsWithOperationUnderWay = capacity.idsWithOperationUnderWay();

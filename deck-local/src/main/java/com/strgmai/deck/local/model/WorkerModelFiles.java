@@ -1,5 +1,8 @@
 package com.strgmai.deck.local.model;
 
+import static com.strgmai.worker.api.model.ModelFileState.PRESENT;
+
+import com.strgmai.types.ModelName;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.ModelFileState;
 import java.util.Map;
@@ -12,5 +15,16 @@ import java.util.Map;
 public record WorkerModelFiles(Map<WorkerModelName, ModelFileState> fileStates) {
     public WorkerModelFiles {
         fileStates = Map.copyOf(fileStates);
+    }
+
+    /**
+     * Whether every file of the model a LOCAL profile names by {@code upstreamModelName}, the name its workers'
+     * configuration gives it (D403), is present, so a MAIN part of it can start here (D419). A name no worker's
+     * configuration could have names no model here.
+     */
+    public boolean holds(final ModelName upstreamModelName) {
+        return fileStates.entrySet().stream()
+                .anyMatch(fileState -> fileState.getKey().value().equals(upstreamModelName.value())
+                        && fileState.getValue() == PRESENT);
     }
 }

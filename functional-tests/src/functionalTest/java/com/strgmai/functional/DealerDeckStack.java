@@ -342,6 +342,10 @@ final class DealerDeckStack {
         board.register(get(urlEqualTo("/instances")).willReturn(okJson("{\"instances\": []}")));
         // the board's real free memory, which DECK reads before it starts anything there (D411): about 14.6 GiB
         board.register(get(urlEqualTo("/status")).willReturn(okJson(BOARD_STATUS)));
+        // the deployment's profile's model, whose files the board holds (D419)
+        board.register(get(urlEqualTo("/models")).willReturn(okJson(
+                "{\"models\": [{\"name\": \"qwen3-8b\", \"fileState\": \"present\"}]}"
+        )));
         board.register(put(urlPathMatching("/instances/[0-9a-f-]+")).willReturn(aResponse()
                 .withStatus(201)
                 .withHeader("Content-Type", "application/json")

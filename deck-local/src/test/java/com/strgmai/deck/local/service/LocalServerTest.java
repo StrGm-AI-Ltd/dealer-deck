@@ -391,6 +391,78 @@ class LocalServerTest {
         assertThat(workers.startRequests()).hasSize(1);
     }
 
+    /** A one-board instance goes only on a board whose report says its model's files are there (D419). */
+    @Test
+    void aOneBoardInstanceGoesOnlyOnABoardHoldingItsModelsFiles() {
+        workers.loseModelFiles(BOARD_1);
+        server.reconcile();
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(boardsRunning(SMALL)).containsExactly(BOARD_2);
+    }
+
+    /**
+     * The opening case of #460: only board 2 holds Qwen4's files. The split's MAIN part goes there, though board 1 has
+     * more free memory, and board 1 takes the HELPER part, which needs no file (D419, D421).
+     */
+    @Test
+    void aSplitsMainPartGoesOnTheBoardHoldingTheFilesThoughAnotherHasMoreFreeMemory() {
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        workers.loseModelFiles(BOARD_1);
+        workers.reportFreeMemory(BOARD_1, free(14));
+        workers.reportFreeMemory(BOARD_2, free(12));
+        server.reconcile();
+
+        final var lease = server.acquireLease(HUGE, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(modelInstanceRepository.liveModelInstances()).singleElement()
+                .satisfies(instance -> assertThat(instance.parts())
+                        .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                        .containsExactly(tuple(BOARD_2, MAIN), tuple(BOARD_1, HELPER)));
+    }
+
+    /**
+     * A profile whose model's files no board holds is hidden, and the log says why, once; once a reading shows the
+     * files on a board, it's offered again, and the log says so (D419).
+     */
+    @Test
+    void aProfileNoBoardHoldsTheFilesOfIsHiddenUntilOneDoes(final CapturedOutput output) {
+        workers.loseModelFiles(BOARD_1);
+        workers.loseModelFiles(BOARD_2);
+        server.reconcile();
+
+        server.modelProfiles();
+        server.state();
+        assertThatThrownBy(() -> server.acquireLease(SMALL, SESSION_A))
+                .isInstanceOf(UnknownProfileException.class);
+        final var warning = "Profile " + SMALL + " isn't offered: "
+                + "no active worker that runs LLAMA_CPP by its own report holds the files of qwen3-8b";
+        assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
+
+        workers.restoreModelFiles(BOARD_2);
+        server.reconcile();
+
+        assertThat(offered(SMALL).id()).isEqualTo(SMALL);
+        assertThat(output.getOut())
+                .contains("Profile " + SMALL + " can be offered again: "
+                        + "a worker that runs LLAMA_CPP holds the files of qwen3-8b");
+    }
+
+    /** A board whose program reports running no engine, as one older than 0.4.0 does, takes no part (D421). */
+    @Test
+    void aBoardWhoseProgramReportsNoEngineTakesNoPart() {
+        workers.reportNoEngines(BOARD_1);
+        server.reconcile();
+
+        final var lease = server.acquireLease(SMALL, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(boardsRunning(SMALL)).containsExactly(BOARD_2);
+    }
+
     /** A board that gives no reading of its free memory gets no start, logged once each way (D411). */
     @Test
     void aBoardThatGivesNoReadingGetsNoStart(final CapturedOutput output) {
@@ -404,10 +476,10 @@ class LocalServerTest {
         server.reconcile();
 
         assertThat(boardsRunning(SMALL)).containsExactly(BOARD_2);
-        final var noReading = "Worker board-1 gives no reading of its free memory, "
+        final var noReading = "Worker board-1 gives no reading of its free memory or its models, "
                 + "so DECK starts nothing there until it does";
         assertThat(output.getOut().split(Pattern.quote(noReading), -1)).hasSize(2);
-        final var readingAgain = "Worker board-1 gives a reading of its free memory again";
+        final var readingAgain = "Worker board-1 gives a reading of its free memory and its models again";
         assertThat(output.getOut()).contains(readingAgain);
     }
 
@@ -545,6 +617,8 @@ class LocalServerTest {
     @Test
     void aLeaseOnAProfileOnlyASplitCanHoldIsLoadingUntilItsSplitInstanceRuns(final CapturedOutput output) {
         offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        // the boards' configurations have the model now, and reconciliation reads it
+        server.reconcile();
         assertThat(offered(HUGE).readiness()).isEqualTo(UNLOADED);
 
         final var lease = server.acquireLease(HUGE, SESSION_A).lease();
@@ -649,18 +723,21 @@ class LocalServerTest {
     }
 
     /**
-     * A worker without a model's files fails that start's lease, but isn't kept out of the profile (D422): once the files
-     * are back, the next lease starts on the same worker.
+     * A worker whose model files went missing since DECK last read its report fails that start's lease, but isn't kept
+     * out of the profile (D422). With no other holder, the profile is hidden until a reading shows the files back; then
+     * the next lease starts on the same worker.
      */
     @Test
-    void aWorkerWithoutAModelsFilesFailsThatStartButKeepsTheProfile(final CapturedOutput output) {
+    void aWorkerWhoseFilesWentMissingSinceItsReportFailsThatStartButKeepsTheProfile(final CapturedOutput output) {
         disable(BOARD_2);
         workers.loseModelFiles(BOARD_1);
         final var failed = server.acquireLease(SMALL, SESSION_A).lease();
         awaitState(failed.id(), EVICTED);
         awaitNoLiveInstances();
-        assertThat(offered(SMALL).id()).isEqualTo(SMALL);
+        assertThatThrownBy(() -> server.acquireLease(SMALL, SESSION_B))
+                .isInstanceOf(UnknownProfileException.class);
         workers.restoreModelFiles(BOARD_1);
+        server.reconcile();
 
         final var next = server.acquireLease(SMALL, SESSION_B).lease();
 
@@ -673,18 +750,21 @@ class LocalServerTest {
     }
 
     /**
-     * A split whose MAIN worker lacks the model's files fails that lease, but refuses no worker: the HELPER's worker never
-     * needed the files, the profile stays offered, and once the files are back the same split starts over both boards.
+     * A split whose MAIN worker's files went missing since DECK last read its report fails that lease, but refuses no
+     * worker: the HELPER's worker never needed the files, the profile stays offered with its MAIN part on the other
+     * holder, and once a reading shows the files back the same split starts over both boards.
      */
     @Test
-    void aSplitWhoseMainWorkerLacksTheFilesRefusesNoWorker() {
+    void aSplitWhoseMainWorkersFilesWentMissingRefusesNoWorker() {
         offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        server.reconcile();
         workers.loseModelFiles(BOARD_1);
         final var failed = server.acquireLease(HUGE, SESSION_A).lease();
         awaitState(failed.id(), EVICTED);
         awaitNoLiveInstances();
         assertThat(offered(HUGE).id()).isEqualTo(HUGE);
         workers.restoreModelFiles(BOARD_1);
+        server.reconcile();
 
         final var next = server.acquireLease(HUGE, SESSION_B).lease();
 
@@ -1774,6 +1854,7 @@ class LocalServerTest {
     @Test
     void aProfilesLoadingTimeIsOfferedInMilliseconds() {
         final var profileId = new ModelProfileId("boards/qwen3-14b");
+        workers.configureModel("qwen3-14b");
         profileRepository.offer(new ModelProfile(
                 profileId,
                 new ModelName("Qwen3"),
@@ -1784,6 +1865,7 @@ class LocalServerTest {
                 new TokenPrices(0, 0, 0),
                 new LocalProfileNeeds(LLAMA_CPP, gib(6))
         ));
+        server.reconcile();
 
         assertThat(offered(profileId).loadingTimeMs()).isEqualTo(45_000);
         assertThat(offered(SMALL).loadingTimeMs()).isNull();
@@ -2170,11 +2252,15 @@ class LocalServerTest {
         return reconciliation;
     }
 
+    /** Offers a profile; a LOCAL one's model is in every worker's configuration, with its files there (D403, D419). */
     private void offerProfile(
             final ModelProfileId profileId,
             final String upstreamModelName,
             final @Nullable Long memoryBytes
     ) {
+        if (memoryBytes != null) {
+            workers.configureModel(upstreamModelName);
+        }
         profileRepository.offer(new ModelProfile(
                 profileId,
                 new ModelName("Qwen3"),

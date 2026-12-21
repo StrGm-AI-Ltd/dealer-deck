@@ -93,6 +93,8 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     private final Set<ModelProfileId> profilesWarnedWithoutNeeds = ConcurrentHashMap.newKeySet();
     /** The profiles already warned about for needing more memory than any one worker has. */
     private final Set<ModelProfileId> profilesWarnedTooLarge = ConcurrentHashMap.newKeySet();
+    /** The profiles hidden now because no worker running their engine reports holding their files, each warned once. */
+    private final Set<ModelProfileId> profilesWarnedWithoutHolder = ConcurrentHashMap.newKeySet();
 
     public LocalServer(
             final DeckProperties properties,
@@ -114,20 +116,20 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                 leaseStore,
                 new MemoryBytes(localProperties.splitOverhead().toBytes())
         );
-        final var freeMemoryReadings = new FreeMemoryReadings(capacity, workerPrograms);
+        final var workerReadings = new WorkerReadings(capacity, workerPrograms);
         this.lifecycle = new ModelInstanceLifecycle(
                 capacity,
                 localProperties,
                 modelInstanceRepository,
                 workerPrograms,
-                freeMemoryReadings
+                workerReadings
         );
         this.reconciler = new Reconciler(
                 capacity,
                 workerRepository,
                 modelInstanceRepository,
                 workerPrograms,
-                freeMemoryReadings,
+                workerReadings,
                 lifecycle
         );
     }
@@ -152,12 +154,13 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         if (needs == null) {
             return false;
         }
-        return capacity.canPlace(profile.id(), needs);
+        return capacity.canPlace(profile.id(), profile.upstreamModelName(), needs);
     }
 
     /**
      * Warns about a profile that can't be placed, the first time, so an operator learns why it isn't offered. One hidden
-     * because the workers that could hold it refused to start it was logged when they refused.
+     * because the workers that could hold it refused to start it was logged when they refused. One hidden because no
+     * worker running its engine holds its files is logged again once one does (D419, D421).
      */
     private void warnIfItCantBePlaced(final ModelProfile profile) {
         final var needs = profile.localNeeds();
@@ -169,13 +172,32 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                         profile.id()
                 );
             }
-        } else if (!capacity.couldEverHold(needs) && profilesWarnedTooLarge.add(profile.id())) {
-            log.warn(
-                    "Profile {} isn't offered: it needs {} bytes of memory with {}, "
-                            + "more than the active workers running it have, even split across them",
+        } else if (!capacity.couldEverHold(needs)) {
+            if (profilesWarnedTooLarge.add(profile.id())) {
+                log.warn(
+                        "Profile {} isn't offered: it needs {} bytes of memory with {}, "
+                                + "more than the active workers running it have, even split across them",
+                        profile.id(),
+                        needs.memoryBytes(),
+                        needs.engine()
+                );
+            }
+        } else if (!canBePlaced(profile) && !capacity.hasHolder(profile.upstreamModelName(), needs)) {
+            if (profilesWarnedWithoutHolder.add(profile.id())) {
+                log.warn(
+                        "Profile {} isn't offered: no active worker that runs {} by its own report "
+                                + "holds the files of {}",
+                        profile.id(),
+                        needs.engine(),
+                        profile.upstreamModelName()
+                );
+            }
+        } else if (profilesWarnedWithoutHolder.remove(profile.id())) {
+            log.info(
+                    "Profile {} can be offered again: a worker that runs {} holds the files of {}",
                     profile.id(),
-                    needs.memoryBytes(),
-                    needs.engine()
+                    needs.engine(),
+                    profile.upstreamModelName()
             );
         }
     }

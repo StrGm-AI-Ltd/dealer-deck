@@ -77,7 +77,7 @@ final class ModelInstanceLifecycle {
     private final LocalProperties localProperties;
     private final ModelInstanceRepository modelInstanceRepository;
     private final WorkerPrograms workerPrograms;
-    private final FreeMemoryReadings freeMemoryReadings;
+    private final WorkerReadings workerReadings;
     /** One start at a time on each worker (D411). */
     private final StartTurns startTurns = new StartTurns();
 
@@ -86,13 +86,13 @@ final class ModelInstanceLifecycle {
             final LocalProperties localProperties,
             final ModelInstanceRepository modelInstanceRepository,
             final WorkerPrograms workerPrograms,
-            final FreeMemoryReadings freeMemoryReadings
+            final WorkerReadings workerReadings
     ) {
         this.capacity = capacity;
         this.localProperties = localProperties;
         this.modelInstanceRepository = modelInstanceRepository;
         this.workerPrograms = workerPrograms;
-        this.freeMemoryReadings = freeMemoryReadings;
+        this.workerReadings = workerReadings;
     }
 
     /** Starts {@code instance}, reserved for {@code lease} at {@code placement}, on a thread of its own. */
@@ -200,6 +200,7 @@ final class ModelInstanceLifecycle {
                 instance,
                 victims,
                 profile.id(),
+                profile.upstreamModelName(),
                 needs,
                 workersNowTried,
                 now()
@@ -385,7 +386,7 @@ final class ModelInstanceLifecycle {
             placeElsewhere(instance, placement, profile, triedWorkers, shortfall.get());
             return;
         }
-        freeMemoryReadings.read(worker);
+        workerReadings.read(worker);
     }
 
     /**
@@ -450,7 +451,7 @@ final class ModelInstanceLifecycle {
             final LiveModelInstance instance,
             final List<LiveModelInstance> victims
     ) {
-        final var freeMemory = freeMemoryReadings.read(worker);
+        final var freeMemory = workerReadings.read(worker);
         if (freeMemory.isEmpty()) {
             return Optional.of(new ShortfallReason(
                     "worker " + worker.name() + " gave no reading of its free memory"
@@ -492,6 +493,7 @@ final class ModelInstanceLifecycle {
                 instance,
                 placement,
                 profile.id(),
+                profile.upstreamModelName(),
                 needs,
                 workersNowTried,
                 now()
