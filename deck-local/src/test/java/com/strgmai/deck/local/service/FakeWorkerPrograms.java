@@ -532,6 +532,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         missingModelFiles.add(workerId);
     }
 
+
     /** Every worker's configuration has model {@code modelName}, a profile's upstream model name (D403). */
     void configureModel(final WorkerModelName modelName) {
         configuredModels.add(modelName);

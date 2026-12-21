@@ -136,7 +136,8 @@ class LocalCapacityTest {
                         "hasWorkerHoldingModelFiles",
                         () -> capacity.hasWorkerHoldingModelFiles(SMALL_MODEL, SIX_GIB)
                 ),
-                entry("refuse", () -> capacity.refuse(BOARD_1, LARGE)),
+                entry("refuse", () -> capacity.refuse(BOARD_1, LARGE, MAIN)),
+                entry("holdsModelFiles", () -> capacity.holdsModelFiles(BOARD_1, SMALL_MODEL)),
                 entry("placementFor", () -> capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB)),
                 entry("reportReading", () -> reportFreeMemory(BOARD_1, PLENTY_OF_MEMORY)),
                 entry("idsWithOperationUnderWay", capacity::idsWithOperationUnderWay),
@@ -898,7 +899,10 @@ class LocalCapacityTest {
         assertThat(capacity.canPlace(LARGE, LARGE_MODEL, twentyEightGib)).isFalse();
         assertThat(capacity.couldEverHold(twentyEightGib)).isFalse();
 
-        capacity.refuse(BOARD_2, LARGE);
+        capacity.refuse(BOARD_2, LARGE, MAIN);
+        // a board that refused a MAIN start may still help (D424)
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, twentySevenGib)).isTrue();
+        capacity.refuse(BOARD_2, LARGE, HELPER);
 
         assertThat(capacity.canPlace(LARGE, LARGE_MODEL, twentySevenGib)).isFalse();
         assertThat(capacity.canPlace(SMALL, SMALL_MODEL, twentySevenGib)).isTrue();
@@ -1116,6 +1120,27 @@ class LocalCapacityTest {
                 .isInstanceOf(Refused.class);
         assertThat(capacity.canPlace(LARGE, HUGE_MODEL, twelveGib)).isFalse();
         assertThat(capacity.waitsForACopy(LARGE, HUGE_MODEL, twelveGib)).isTrue();
+    }
+
+    /**
+     * A worker's last report keeps its profiles offered through two failed readings in a row, and goes with the third,
+     * so a worker that stays away stops keeping them offered; a reading that works starts the count again.
+     */
+    @Test
+    void aWorkersLastReportGoesAfterThreeFailedReadingsInARow() {
+        refresh(List.of(board1()), List.of());
+        capacity.forgetReading(BOARD_1);
+        capacity.forgetReading(BOARD_1);
+        assertThat(capacity.hasWorkerHoldingModelFiles(SMALL_MODEL, SIX_GIB)).isTrue();
+        reportFreeMemory(BOARD_1, PLENTY_OF_MEMORY);
+        capacity.forgetReading(BOARD_1);
+        capacity.forgetReading(BOARD_1);
+        assertThat(capacity.hasWorkerHoldingModelFiles(SMALL_MODEL, SIX_GIB)).isTrue();
+
+        capacity.forgetReading(BOARD_1);
+
+        assertThat(capacity.hasWorkerHoldingModelFiles(SMALL_MODEL, SIX_GIB)).isFalse();
+        assertThat(capacity.canPlace(SMALL, SMALL_MODEL, SIX_GIB)).isFalse();
     }
 
     @Test

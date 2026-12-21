@@ -805,19 +805,19 @@ class LocalServerTest {
     }
 
     /**
-     * A worker whose model files went missing since DECK last read its report fails that start's lease, but isn't kept
-     * out of the profile (D422). With no other holder, the profile is hidden until a reading shows the files back; then
-     * the next lease starts on the same worker.
+     * A worker whose model files went missing since DECK last read its report is skipped in its turn, where its report
+     * is read afresh, before anything starts (D419): with no other worker, the lease fails, and the profile is hidden
+     * until a reading shows the files back; then the next lease starts on the same worker, which was never refused
+     * (D422).
      */
     @Test
-    void aWorkerWhoseFilesWentMissingSinceItsReportFailsThatStartWithoutBeingRefused(
-            final CapturedOutput output
-    ) {
+    void aWorkerWhoseFilesWentMissingSinceItsReportIsSkippedInItsTurn(final CapturedOutput output) {
         disable(BOARD_2);
         workers.loseModelFiles(BOARD_1);
         final var failed = server.acquireLease(SMALL, SESSION_A).lease();
         awaitState(failed.id(), EVICTED);
         awaitNoLiveInstances();
+        assertThat(workers.startRequests()).isEmpty();
         assertThatThrownBy(() -> server.acquireLease(SMALL, SESSION_B))
                 .isInstanceOf(UnknownProfileException.class);
         workers.restoreModelFiles(BOARD_1);
@@ -828,15 +828,17 @@ class LocalServerTest {
         awaitReady(next.id());
         assertThat(boardsRunning(SMALL)).containsExactly(BOARD_1);
         assertThat(output.getOut())
-                .contains("Worker board-1 doesn't hold the files of qwen3-8b, "
-                        + "so an instance of boards/qwen3-8b couldn't start there")
+                .contains("worker board-1 no longer holds the files of qwen3-8b")
                 .doesNotContain("refused to start");
     }
 
+
+
     /**
-     * A split whose MAIN worker's files went missing since DECK last read its report fails that lease, but refuses no
-     * worker: the HELPER's worker never needed the files, the profile stays offered with its MAIN part on the other
-     * holder, and once a reading shows the files back the same split starts over both boards.
+     * A split whose MAIN worker's files went missing since DECK last read its report is planned again in its turn,
+     * before anything starts (D419), and refuses no worker: with only two boards no split is left, so the lease fails;
+     * the profile stays offered with its MAIN part on the other holder, and once a reading shows the files back the
+     * same split starts over both boards.
      */
     @Test
     void aSplitWhoseMainWorkersFilesWentMissingRefusesNoWorker() {
@@ -846,6 +848,7 @@ class LocalServerTest {
         final var failed = server.acquireLease(HUGE, SESSION_A).lease();
         awaitState(failed.id(), EVICTED);
         awaitNoLiveInstances();
+        assertThat(workers.startRequests()).isEmpty();
         assertThat(offered(HUGE).id()).isEqualTo(HUGE);
         workers.restoreModelFiles(BOARD_1);
         server.reconcile();
@@ -1272,7 +1275,7 @@ class LocalServerTest {
         assertThat(output.getOut()).contains(
                 "ERROR",
                 "Worker board-1 refused to start qwen3-8b for boards/qwen3-8b: the worker has no model qwen3-8b (simulated). "
-                        + "DECK places boards/qwen3-8b on its other workers only until it restarts"
+                        + "DECK gives boards/qwen3-8b's main parts to its other workers only until it restarts"
         );
         awaitReady(small.id());
         awaitReady(large.id());

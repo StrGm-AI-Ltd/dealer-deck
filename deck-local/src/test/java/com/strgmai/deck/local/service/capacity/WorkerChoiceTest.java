@@ -77,20 +77,20 @@ class WorkerChoiceTest {
         final Map<WorkerId, FreeMemoryBytes> readings = new HashMap<>(
                 Map.of(BOARD_1, new FreeMemoryBytes(gib(14).value()))
         );
-        final Set<ModelProfileId> refusedByBoard = new HashSet<>();
-        final Map<WorkerId, Set<ModelProfileId>> refusedProfiles = new HashMap<>(Map.of(BOARD_1, refusedByBoard));
+        final Set<Refusal> refusedByBoard = new HashSet<>();
+        final Map<WorkerId, Set<Refusal>> refusals = new HashMap<>(Map.of(BOARD_1, refusedByBoard));
         final var choice = new WorkerChoice(
                 workers,
                 List.of(),
                 readings,
                 reportsOfEveryEngine(workers),
                 filesOfTheLargeModel(workers),
-                refusedProfiles
+                refusals
         );
 
         workers.clear();
         readings.clear();
-        refusedByBoard.add(LARGE);
+        refusedByBoard.add(new Refusal(LARGE, MAIN));
 
         assertThat(choice.placementFor(LARGE, LARGE_MODEL, TEN_GIB, Set.of()))
                 .hasValueSatisfying(chosen -> assertThat(chosen.worker()).isEqualTo(BOARD));
@@ -214,7 +214,7 @@ class WorkerChoiceTest {
                 )),
                 reportsOfEveryEngine(boards),
                 filesOfTheLargeModel(boards),
-                Map.of(refusing.id(), Set.of(LARGE))
+                Map.of(refusing.id(), Set.of(new Refusal(LARGE, MAIN), new Refusal(LARGE, HELPER)))
         );
 
         final var parts = choice.splitFor(
@@ -382,7 +382,7 @@ class WorkerChoiceTest {
                 Map.of(refusing, gib(14), small, gib(8), other, gib(14)),
                 Set.of(refusing, small),
                 Set.of(refusing, small, other),
-                Map.of(refusing.id(), Set.of(LARGE))
+                Map.of(refusing.id(), Set.of(new Refusal(LARGE, MAIN)))
         );
         final var needs = new LocalProfileNeeds(LLAMA_CPP, gib(12));
 
@@ -426,6 +426,43 @@ class WorkerChoiceTest {
         assertThat(choiceOver(freeMemory, Set.of(holder), Set.of(holder), Map.of())
                 .couldSplit(LARGE, LARGE_MODEL, needs, gib(1)))
                 .isFalse();
+    }
+
+    /** A board that refused a MAIN start of the profile still takes a HELPER part of its split (D424). */
+    @Test
+    void aBoardThatRefusedAMainStartStillTakesAHelperPart() {
+        final var refusedMain = board(1);
+        final var holder = board(2);
+        final var choice = choiceOver(
+                Map.of(refusedMain, gib(12), holder, gib(10)),
+                Set.of(refusedMain, holder),
+                Set.of(refusedMain, holder),
+                Map.of(refusedMain.id(), Set.of(new Refusal(LARGE, MAIN)))
+        );
+
+        assertThat(splitOf(choice, gib(14)).orElseThrow())
+                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                .containsExactly(tuple(holder.id(), MAIN), tuple(refusedMain.id(), HELPER));
+    }
+
+    /**
+     * A board that refused a HELPER start of the profile takes no HELPER part, though it has more free memory (D424).
+     */
+    @Test
+    void aBoardThatRefusedAHelperStartTakesNoHelperPart() {
+        final var holder = board(1);
+        final var refusedHelper = board(2);
+        final var other = board(3);
+        final var choice = choiceOver(
+                Map.of(holder, gib(12), refusedHelper, gib(11), other, gib(10)),
+                Set.of(holder),
+                Set.of(holder, refusedHelper, other),
+                Map.of(refusedHelper.id(), Set.of(new Refusal(LARGE, HELPER)))
+        );
+
+        assertThat(splitOf(choice, gib(14)).orElseThrow())
+                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                .containsExactly(tuple(holder.id(), MAIN), tuple(other.id(), HELPER));
     }
 
     /** No board holds the model's files: there's no split, whatever the boards' free memory (D419). */
@@ -534,7 +571,7 @@ class WorkerChoiceTest {
             final Map<Worker, MemoryBytes> freeMemory,
             final Set<Worker> holders,
             final Set<Worker> reportingLlamaCpp,
-            final Map<WorkerId, Set<ModelProfileId>> refusedProfiles
+            final Map<WorkerId, Set<Refusal>> refusals
     ) {
         return new WorkerChoice(
                 List.copyOf(freeMemory.keySet()),
@@ -542,7 +579,7 @@ class WorkerChoiceTest {
                 readingsOf(freeMemory),
                 reportsOfEveryEngine(List.copyOf(reportingLlamaCpp)),
                 filesOfTheLargeModel(List.copyOf(holders)),
-                refusedProfiles
+                refusals
         );
     }
 

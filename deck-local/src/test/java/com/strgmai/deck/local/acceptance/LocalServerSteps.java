@@ -152,6 +152,13 @@ public class LocalServerSteps {
         localServer.reconcile();
     }
 
+    @Given("only {string} holds the model's files")
+    public void onlyOneBoardHoldsTheModelsFiles(final String workerName) {
+        List.of("board-1", "board-2").forEach(boardName -> StandInBoards.board(boardName)
+                .holdsTheModelsFiles(boardName.equals(workerName)));
+        localServer.reconcile();
+    }
+
     @When("two sessions take leases on {string}")
     public void twoSessionsTakeLeases(
             final String profileName

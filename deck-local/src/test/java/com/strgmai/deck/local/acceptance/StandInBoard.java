@@ -49,10 +49,7 @@ final class StandInBoard {
         final var running = running("019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10");
         server.stubFor(get(urlEqualTo("/instances")).willReturn(okJson("{\"instances\": []}")));
         readsFreeMemory(BOARD_FREE_MEMORY_BYTES);
-        // the profiles' model, whose files every stand-in board holds (D419)
-        server.stubFor(get(urlEqualTo("/models")).willReturn(okJson(
-                "{\"models\": [{\"name\": \"%s\", \"fileState\": \"present\"}]}".formatted(WORKERS_MODEL_NAME)
-        )));
+        holdsTheModelsFiles(true);
         server.stubFor(put(urlPathMatching(INSTANCES)).willReturn(aResponse()
                 .withStatus(201)
                 .withHeader("Content-Type", "application/json")
@@ -71,6 +68,14 @@ final class StandInBoard {
                  "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
                  "engines": ["llama_cpp"]}"""
                 .formatted(freeMemoryBytes))));
+    }
+
+    /** The board's list of models from now on: the profiles' model, with its files there or not (D419). */
+    void holdsTheModelsFiles(final boolean holdsThem) {
+        server.stubFor(get(urlEqualTo("/models")).willReturn(okJson(
+                "{\"models\": [{\"name\": \"%s\", \"fileState\": \"%s\"}]}"
+                        .formatted(WORKERS_MODEL_NAME, holdsThem ? "present" : "missing")
+        )));
     }
 
     /** Where DECK reaches the board's worker program. */

@@ -42,6 +42,7 @@ import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
+import com.strgmai.worker.api.model.InstanceRole;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -169,7 +170,13 @@ final class ModelInstanceLifecycle {
             startTurns.runInTurns(workerIds, () -> startSplitInstanceInTurns(instance, victims, profile))
                     .ifPresent(shortfall -> placeSplitElsewhere(instance, victims, profile, triedWorkers, shortfall));
         } catch (PartFailedException partFailure) {
-            failModelInstanceStart(instance, partFailure.worker, profile, victims, partFailure.cause);
+            failModelInstanceStart(
+                    instance,
+                    partFailure.failedPart,
+                    profile,
+                    victims,
+                    partFailure.cause
+            );
         } catch (RuntimeException exception) {
             failModelInstanceStart(instance, null, profile, victims, exception);
         }
@@ -241,13 +248,13 @@ final class ModelInstanceLifecycle {
             final List<LiveModelInstance> victims,
             final ModelProfile profile
     ) {
-        final var shortfall = partShortfall(instance, victims);
+        final var shortfall = partShortfall(instance, victims, profile);
         if (shortfall.isPresent()) {
             return shortfall;
         }
         if (!victims.isEmpty()) {
             victims.forEach(this::stopToMakeRoom);
-            final var shortfallAfterStops = partShortfall(instance, List.of());
+            final var shortfallAfterStops = partShortfall(instance, List.of(), profile);
             if (shortfallAfterStops.isPresent()) {
                 return shortfallAfterStops;
             }
@@ -272,7 +279,7 @@ final class ModelInstanceLifecycle {
                 .forEach(part -> helpers.add(startHelper(instance, profile, part)));
         final var mainPart = instance.mainPart();
         final var mainWorker = capacity.workerOf(mainPart);
-        runOnPart(mainWorker, () -> {
+        runOnPart(new FailedPart(mainWorker, MAIN), () -> {
             startOnWorker(mainWorker, instance.id(), mainRequest(profile, mainPart, helpers));
             awaitRunning(instance, mainWorker, profile);
         });
@@ -281,18 +288,42 @@ final class ModelInstanceLifecycle {
 
     /**
      * The first of {@code instance}'s workers that can't take its part now, by a fresh reading of its real free memory,
-     * crediting what stopping {@code victims} will free there (D411); none if all of them can.
+     * crediting what stopping {@code victims} will free there (D411), and, for the MAIN part, of its models, which must
+     * still include {@code profile}'s files (D419); none if all of them can.
      */
     private Optional<WorkerShortfall> partShortfall(
             final LiveModelInstance instance,
-            final List<LiveModelInstance> victims
+            final List<LiveModelInstance> victims,
+            final ModelProfile profile
     ) {
         return instance.parts().stream()
-                .map(capacity::workerOf)
-                .flatMap(worker -> realMemoryShortfall(worker, instance, victims)
-                        .map(reason -> new WorkerShortfall(worker, reason))
-                        .stream())
+                .flatMap(part -> {
+                    final var worker = capacity.workerOf(part);
+                    return realMemoryShortfall(worker, instance, victims)
+                            .or(() -> part.role() == MAIN
+                                    ? modelFilesShortfall(worker, profile)
+                                    : empty())
+                            .map(reason -> new WorkerShortfall(worker, reason))
+                            .stream();
+                })
                 .findFirst();
+    }
+
+    /**
+     * Why {@code worker} can't take {@code profile}'s MAIN part now: its report, read afresh with its free memory, no
+     * longer has the model's files (D419); none if it has them.
+     */
+    private Optional<ShortfallReason> modelFilesShortfall(
+            final Worker worker,
+            final ModelProfile profile
+    ) {
+        final var modelName = workerModelName(profile);
+        if (capacity.holdsModelFiles(worker.id(), modelName)) {
+            return empty();
+        }
+        return Optional.of(new ShortfallReason(
+                "worker %s no longer holds the files of %s".formatted(worker.name(), modelName)
+        ));
     }
 
     /** Starts a split's HELPER {@code part} on its worker and waits for it to run; returns where it listens, and its share. */
@@ -302,39 +333,42 @@ final class ModelInstanceLifecycle {
             final ModelInstancePart part
     ) {
         final var worker = capacity.workerOf(part);
-        return onPart(worker, () -> {
+        return onPart(new FailedPart(worker, HELPER), () -> {
             startOnWorker(worker, instance.id(), helperRequest(profile, part));
             log.info("Instance {}'s helper is starting on worker {}", instance.id(), worker.name());
             return new HelperServer(awaitHelperRunning(worker, instance.id()), part.share());
         });
     }
 
-    /** Runs {@code partWork} for a split's part on {@code worker}, and returns what it returns; a failure names the worker. */
-    private static <T> T onPart(final Worker worker, final Supplier<T> partWork) {
+    /** Runs {@code partWork} for a split's {@code part}, and returns what it returns; a failure names the part. */
+    private static <T> T onPart(final FailedPart part, final Supplier<T> partWork) {
         try {
             return partWork.get();
         } catch (RuntimeException exception) {
-            throw new PartFailedException(worker, exception);
+            throw new PartFailedException(part, exception);
         }
     }
 
-    /** Runs {@code partWork} for a split's part on {@code worker}; a failure names the worker. */
-    private static void runOnPart(final Worker worker, final Runnable partWork) {
+    /** Runs {@code partWork} for a split's {@code part}; a failure names the part. */
+    private static void runOnPart(final FailedPart part, final Runnable partWork) {
         try {
             partWork.run();
         } catch (RuntimeException exception) {
-            throw new PartFailedException(worker, exception);
+            throw new PartFailedException(part, exception);
         }
     }
 
-    /** A split's part that failed on {@code worker}: the failure of a split's start names the worker it happened on. */
+    /** The part of an instance whose start failed: its worker, and its role there (D424). */
+    private record FailedPart(Worker worker, InstanceRole role) {}
+
+    /** A split's part that failed: the failure of a split's start names the part it happened on. */
     private static final class PartFailedException extends RuntimeException {
-        private final transient Worker worker;
+        private final transient FailedPart failedPart;
         private final RuntimeException cause;
 
-        PartFailedException(final Worker worker, final RuntimeException cause) {
+        PartFailedException(final FailedPart failedPart, final RuntimeException cause) {
             super(cause);
-            this.worker = worker;
+            this.failedPart = failedPart;
             this.cause = cause;
         }
     }
@@ -402,7 +436,8 @@ final class ModelInstanceLifecycle {
     ) {
         final var worker = placement.worker();
         return startTurns.runInTurn(worker.id(), () -> {
-            final var shortfall = realMemoryShortfall(worker, instance, placement.victims());
+            final var shortfall = realMemoryShortfall(worker, instance, placement.victims())
+                    .or(() -> modelFilesShortfall(worker, profile));
             if (shortfall.isPresent()) {
                 return shortfall;
             }
@@ -878,7 +913,13 @@ final class ModelInstanceLifecycle {
         try {
             return attempt.get();
         } catch (RuntimeException exception) {
-            failModelInstanceStart(instance, worker, profile, victims, exception);
+            failModelInstanceStart(
+                    instance,
+                    new FailedPart(worker, MAIN),
+                    profile,
+                    victims,
+                    exception
+            );
             return empty();
         }
     }
@@ -893,12 +934,12 @@ final class ModelInstanceLifecycle {
      */
     private void failModelInstanceStart(
             final LiveModelInstance instance,
-            final @Nullable Worker failedWorker,
+            final @Nullable FailedPart failedPart,
             final ModelProfile profile,
             final List<LiveModelInstance> victims,
             final RuntimeException exception
     ) {
-        if (failedWorker == null) {
+        if (failedPart == null) {
             log.warn(
                     "An instance of {} on {} workers failed to start: {}",
                     profile.id(),
@@ -907,8 +948,8 @@ final class ModelInstanceLifecycle {
                     exception
             );
         } else {
-            refuseIfTheSameStartWouldFailAgain(failedWorker, profile, exception);
-            logStartFailure(failedWorker, profile, exception);
+            refuseIfTheSameStartWouldFailAgain(failedPart, profile, exception);
+            logStartFailure(failedPart, profile, exception);
         }
         // a worker may run a part unless none was asked to start one: its plan is forgotten now, or was never recorded
         final var mayRun = recordStopping(instance.id());
@@ -923,18 +964,21 @@ final class ModelInstanceLifecycle {
         }
     }
 
+
+
     /**
-     * Keeps {@code worker} out of {@code profile} while the server runs when it refused the start for a reason the same
-     * start would meet again, such as a model its configuration doesn't name (#410): the profile goes to other workers,
-     * or is hidden if none is left. A refusal for missing model files isn't one, since a copy of the files lifts it (D422).
+     * Keeps {@code failedPart}'s worker out of {@code profile}'s parts in that part's role while the server runs, when
+     * it refused the start for a reason the same start would meet again, such as a model its configuration doesn't name
+     * (#410, D424): those parts go to other workers, or the profile is hidden if none is left. A refusal for missing
+     * model files isn't one, since a copy of the files lifts it (D422).
      */
     private void refuseIfTheSameStartWouldFailAgain(
-            final Worker worker,
+            final FailedPart failedPart,
             final ModelProfile profile,
             final RuntimeException exception
     ) {
         if (exception instanceof InferenceServerStartRefusedException) {
-            capacity.refuse(worker.id(), profile.id());
+            capacity.refuse(failedPart.worker().id(), profile.id(), failedPart.role());
         }
     }
 
@@ -944,13 +988,14 @@ final class ModelInstanceLifecycle {
      * then a start there fails the same way.
      */
     private void logStartFailure(
-            final Worker worker,
+            final FailedPart failedPart,
             final ModelProfile profile,
             final RuntimeException exception
     ) {
+        final var worker = failedPart.worker();
         switch (exception) {
             case InferenceServerStartRefusedException refusal -> log.error(
-                    "Worker {} refused to start {} for {}: {}. DECK places {} on its other workers "
+                    "Worker {} refused to start {} for {}: {}. DECK gives {}'s {} parts to its other workers "
                             + "only until it restarts: fix the worker's configuration or the profile, "
                             + "then restart DECK",
                     worker.name(),
@@ -958,6 +1003,7 @@ final class ModelInstanceLifecycle {
                     profile.id(),
                     refusal.reason(),
                     profile.id(),
+                    failedPart.role().getValue(),
                     refusal
             );
             case ModelFilesMissingException missingFiles -> log.warn(
