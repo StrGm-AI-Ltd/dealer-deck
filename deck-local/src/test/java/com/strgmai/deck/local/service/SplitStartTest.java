@@ -113,12 +113,6 @@ class SplitStartTest {
      * Board 2 has more free memory, so a split puts its MAIN part there and a HELPER on board 1. Both hold the models'
      * files.
      */
-    /** No start thread outlives its test, so none acts on a later test's workers or prints into its output (#484). */
-    @AfterEach
-    void awaitTheTestsThreads() {
-        lifecycleThreads.awaitAllEnded(Duration.ofSeconds(10));
-    }
-
     @BeforeEach
     void boardsWithRoomForASplitOverBoth() {
         workers.configureModel(new WorkerModelName("qwen4-35b-a3b"));
@@ -128,6 +122,12 @@ class SplitStartTest {
         capacity.refresh(List.of(BOARD_1, BOARD_2), List.of(), capacity.lastChange(), now());
         readings.read(BOARD_1);
         readings.read(BOARD_2);
+    }
+
+    /** No start thread outlives its test (#484). */
+    @AfterEach
+    void awaitThisTestsThreads() {
+        lifecycleThreads.awaitAllEnded(WAIT);
     }
 
     /**

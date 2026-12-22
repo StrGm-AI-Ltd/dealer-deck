@@ -1,18 +1,18 @@
 package com.strgmai.deck.local.service;
 
 import static java.lang.Thread.currentThread;
+import static java.time.Instant.now;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The lifecycle's threads in a test: production's virtual threads, each kept until it has ended (#484). A test waits
- * for them with {@link #awaitAllEnded}, so no thread outlives its test and prints into a later test's output. A test
- * also waits for them before it checks that a line is absent, or appears only once: by then every line is written.
+ * The lifecycle's threads in a test: production's virtual threads, each one kept (#484). A test waits for them with
+ * {@link #awaitAllEnded}, so no thread outlives its test and prints into a later test's output. A test also waits for
+ * them before it checks that a line is absent, or appears only once: by then every line is written.
  * <p>
  * Each thread's work starts after a random delay of a few milliseconds. So the order in which two starts ask for a
  * worker's turn changes from run to run. A test that assumes one order then fails in most runs, not in a few (#439,
@@ -25,8 +25,8 @@ final class TrackedLifecycleThreads implements LifecycleThreads {
     /** The environment variable that repeats a test's delays. */
     private static final String SEED_VARIABLE = "DECK_TEST_THREAD_SEED";
 
-    private final LifecycleThreads production = new VirtualLifecycleThreads();
-    private final List<Thread> threads = new CopyOnWriteArrayList<>();
+    private final LifecycleThreads productionThreads = new VirtualLifecycleThreads();
+    private final List<Thread> startedThreads = new CopyOnWriteArrayList<>();
     private final Random delays;
 
     TrackedLifecycleThreads() {
@@ -44,11 +44,11 @@ final class TrackedLifecycleThreads implements LifecycleThreads {
     @Override
     public Thread startThread(final String threadName, final Runnable work) {
         final var delay = Duration.ofMillis(delays.nextInt(LONGEST_DELAY_MILLIS + 1));
-        final var thread = production.startThread(threadName, () -> {
+        final var thread = productionThreads.startThread(threadName, () -> {
             ModelInstanceLifecycle.pause(delay);
             work.run();
         });
-        threads.add(thread);
+        startedThreads.add(thread);
         return thread;
     }
 
@@ -62,26 +62,33 @@ final class TrackedLifecycleThreads implements LifecycleThreads {
      * thread may start another before it ends, so the threads are read again until none is left running.
      */
     void awaitAllEnded(final Duration bound) {
-        final var deadline = Instant.now().plus(bound);
+        final var deadline = now().plus(bound);
         try {
-            while (true) {
-                final var running = threads.stream().filter(Thread::isAlive).toList();
-                if (running.isEmpty()) {
-                    return;
-                }
-                for (final var thread : running) {
-                    final var left = Duration.between(Instant.now(), deadline);
-                    if (left.isNegative() || !thread.join(left)) {
+            var runningThreads = runningThreads();
+            while (!runningThreads.isEmpty()) {
+                for (final var thread : runningThreads) {
+                    // a duration of zero or less only tests whether the thread has ended
+                    if (!thread.join(Duration.between(now(), deadline))) {
+                        final var runningThreadNames = runningThreads().stream()
+                                .map(Thread::getName)
+                                .toList();
                         throw new AssertionError("Threads still running after %s: %s".formatted(
                                 bound,
-                                threads.stream().filter(Thread::isAlive).map(Thread::getName).toList()
+                                runningThreadNames
                         ));
                     }
                 }
+                runningThreads = runningThreads();
             }
-        } catch (InterruptedException exception) {
+        } catch (final InterruptedException exception) {
             currentThread().interrupt();
             throw new AssertionError("Interrupted while waiting for the lifecycle's threads", exception);
         }
+    }
+
+    private List<Thread> runningThreads() {
+        return startedThreads.stream()
+                .filter(Thread::isAlive)
+                .toList();
     }
 }
