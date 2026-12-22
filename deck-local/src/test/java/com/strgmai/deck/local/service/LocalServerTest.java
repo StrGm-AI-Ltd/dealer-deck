@@ -185,9 +185,12 @@ class LocalServerTest {
 
         assertThat(lease.state()).isEqualTo(LOADING);
         awaitReady(lease.id());
-        assertThat(output.getOut()).contains(
-                "is running on worker board-1 at 192.0.2.11:20000, after 0 s of waiting"
-        );
+        final var instanceId = modelInstanceRepository.liveModelInstances().getFirst().id();
+        // the lifecycle's thread logs the start after the lease is ready: wait for this instance's line
+        await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut()).contains(
+                ("Instance %s of %s is running on worker board-1 at 192.0.2.11:20000, "
+                        + "after 0 s of waiting").formatted(instanceId, SMALL)
+        ));
         assertThat(workers.startRequests()).singleElement()
                 .satisfies(startRequest -> {
                     assertThat(startRequest.role()).isEqualTo(MAIN);
@@ -315,9 +318,10 @@ class LocalServerTest {
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
         awaitState(lease.id(), EVICTED);
-        assertThat(output.getOut()).contains(
+        // the lifecycle's thread logs the failure after the lease has failed: wait for the line
+        await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut()).contains(
                 "Lease " + lease.id() + " on boards/qwen3-8b failed: no worker can take it now"
-        );
+        ));
         assertThat(workers.startRequests()).isEmpty();
         awaitNoLiveInstances();
     }
@@ -881,6 +885,11 @@ class LocalServerTest {
         workers.loseModelFiles(BOARD_1);
         final var failed = server.acquireLease(SMALL, SESSION_A).lease();
         awaitState(failed.id(), EVICTED);
+        // the lifecycle's thread logs the failure, with its reason, after the lease has failed: wait for the line
+        await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut()).contains(
+                ("Lease %s on %s failed: no worker can take it now; the last one tried: "
+                        + "worker board-1 no longer holds the files of qwen3-8b").formatted(failed.id(), SMALL)
+        ));
         awaitNoLiveInstances();
         assertThat(workers.startRequests()).isEmpty();
         assertThatThrownBy(() -> server.acquireLease(SMALL, SESSION_B))
@@ -892,9 +901,7 @@ class LocalServerTest {
 
         awaitReady(next.id());
         assertThat(boardsRunning(SMALL)).containsExactly(BOARD_1);
-        assertThat(output.getOut())
-                .contains("worker board-1 no longer holds the files of qwen3-8b")
-                .doesNotContain("refused to start");
+        assertThat(output.getOut()).doesNotContain("refused to start");
     }
 
     /**
@@ -997,14 +1004,16 @@ class LocalServerTest {
         workers.loseModelFilesSinceTheReport(BOARD_1);
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
         await().atMost(WAIT).until(() -> !modelInstanceRepository.liveModelInstances().isEmpty());
+        final var instanceId = modelInstanceRepository.liveModelInstances().getFirst().id();
         server.evictLease(lease.id());
 
         heldAfterPlan.letStartGoOn();
 
         awaitNoLiveInstances();
-        assertThat(output.getOut())
+        // the lifecycle's thread logs the instance's end after its record ends: wait for this instance's line
+        await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut())
                 .contains("Worker board-1 doesn't hold the files of qwen3-8b")
-                .contains("ended with its lease");
+                .contains("Instance %s of %s ended with its lease".formatted(instanceId, SMALL)));
         assertThat(workers.startRequests()).isEmpty();
     }
 
@@ -1026,14 +1035,16 @@ class LocalServerTest {
         workers.loseModelFilesSinceTheReport(BOARD_1);
         final var lease = server.acquireLease(HUGE, SESSION_A).lease();
         await().atMost(WAIT).until(() -> !modelInstanceRepository.liveModelInstances().isEmpty());
+        final var instanceId = modelInstanceRepository.liveModelInstances().getFirst().id();
         server.evictLease(lease.id());
 
         heldAfterPlan.letStartGoOn();
 
         awaitNoLiveInstances();
-        assertThat(output.getOut())
+        // the lifecycle's thread logs the split's end after its record ends: wait for this split's line
+        await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut())
                 .contains("Worker board-1 doesn't hold the files of qwen4-35b-a3b")
-                .contains("ended with its lease");
+                .contains("Instance %s of %s ended with its lease".formatted(instanceId, HUGE)));
         assertThat(workers.startRequests())
                 .extracting(InferenceServerStartRequest::role)
                 .containsExactly(HELPER);
