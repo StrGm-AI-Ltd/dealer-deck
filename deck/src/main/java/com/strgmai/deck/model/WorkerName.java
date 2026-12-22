@@ -4,7 +4,10 @@ import static java.util.Objects.requireNonNull;
 
 import com.strgmai.types.MicroType;
 
-/** A worker's name, unique on its server ignoring case. Not blank: creating one otherwise throws. For example, {@code board-1}. */
+/**
+ * A worker's name, unique on its server ignoring case. Not blank: creating one otherwise throws. For example,
+ * {@code board-1}.
+ */
 public record WorkerName(String value) implements MicroType<String> {
     public WorkerName {
         requireNonNull(value, "value");

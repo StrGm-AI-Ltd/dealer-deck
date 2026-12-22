@@ -10,8 +10,9 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Writes one chat completion in the OpenAI streaming format: its chunks as server-sent events, each flushed as it's
- * written, then the {@code [DONE]} event. A DECK server that produces a completion itself writes it through this.
+ * Writes one chat completion in the OpenAI streaming format: its chunks as server-sent events, then the {@code [DONE]}
+ * event. Each chunk is flushed as it's written. A DECK server that produces a completion itself writes it through this
+ * class.
  */
 public final class ChatChunkWriter {
     private final OutputStream out;

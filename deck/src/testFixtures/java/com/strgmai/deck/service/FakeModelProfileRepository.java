@@ -12,9 +12,10 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * An in-memory {@link ModelProfileRepository}, for the services' unit tests: the profiles a test offers, by name,
- * whatever the time. What makes a profile on offer (its state, its definition's and its price in force) is
- * {@link JooqModelProfileRepository}'s, and its own tests'. Thread-safe.
+ * An in-memory {@link ModelProfileRepository}, for the services' unit tests. It holds the profiles that a test offers,
+ * by name, whatever the time. The rules for what puts a profile on offer belong to {@link JooqModelProfileRepository}
+ * and its own tests. They cover the profile's state, its definition's state and its price in force. The fake is
+ * thread-safe.
  */
 public class FakeModelProfileRepository implements ModelProfileRepository {
     private final Map<ModelProfileId, ModelProfile> profilesById = new LinkedHashMap<>();

@@ -2,7 +2,9 @@ package com.strgmai.worker.model;
 
 import org.jspecify.annotations.Nullable;
 
-/** How an inference server's process ended: its exit code, when the worker started it and so could read it. */
+/**
+ * How an inference server's process ended: its exit code, if the worker started the process and so could read the code.
+ */
 public record ProcessExit(@Nullable Integer exitCode) {
     /** The reason a failed instance gives. */
     public String failure() {

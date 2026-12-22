@@ -23,7 +23,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * An OpenAI-compatible server's server-sent events for one chat completion, read one event at a time. Each chunk names
- * the model by the name it's served under, which replaces the server's own. Close it to release the connection.
+ * the model by the name that it's served under, which replaces the server's own name. Close the stream to release the
+ * connection.
  */
 public final class OpenAiChatStream implements AutoCloseable {
     /** The data of the event that ends a successful completion. */
@@ -33,9 +34,9 @@ public final class OpenAiChatStream implements AutoCloseable {
 
     private final ServerSentEventReader events;
     private final ObjectMapper mapper;
-    /** Names the server in errors, e.g. "Provider nebius". */
+    /** Names the server in errors, for example "Provider nebius". */
     private final String serverLabel;
-    /** The name the model is served under, which replaces the server's own in each chunk. */
+    /** The name that the model is served under. It replaces the server's own name in each chunk. */
     private final ModelName servedModelName;
 
     OpenAiChatStream(
@@ -51,8 +52,8 @@ public final class OpenAiChatStream implements AutoCloseable {
     }
 
     /**
-     * The next event, or null once the server has ended the stream. Throws {@link OpenAiStreamBrokeOffException} when
-     * the stream breaks off.
+     * The next event, or null once the server has ended the stream. If the stream breaks off, throws
+     * {@link OpenAiStreamBrokeOffException}.
      */
     public @Nullable OpenAiChatEvent nextEvent() {
         final ServerSentEvent event;
@@ -76,7 +77,8 @@ public final class OpenAiChatStream implements AutoCloseable {
         if (event.data().contains(DONE_DATA)) {
             return new OpenAiChatEvent(event.text(), DONE, null, 0);
         }
-        // a server sends one chunk per event; if an event carried several, the last one to report usage would count
+        // a server sends one chunk per event; if an event carried several,
+        // the last chunk that reports usage would count
         final var chunks = event.data().stream()
                 .filter(eventData -> eventData.startsWith("{"))
                 .map(mapper::readTree)
@@ -103,7 +105,10 @@ public final class OpenAiChatStream implements AutoCloseable {
         );
     }
 
-    /** The event's text, each chunk that names a model naming the served one instead; its other lines as they were. */
+    /**
+     * The event's text, with each chunk that names a model changed to name the served model instead. The event's other
+     * lines stay as they were.
+     */
     private String withServedModelName(final String eventText) {
         return eventText.lines()
                 .map(this::withServedModelNameInLine)

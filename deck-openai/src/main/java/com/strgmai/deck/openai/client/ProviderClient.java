@@ -12,9 +12,9 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The client of the OpenAI-compatible provider in the server's settings: one {@link OpenAiChatClient}, built from the
- * provider's address and the server's timeouts, which opens a profile's chat under the provider's name for its model,
- * through the adapter for OpenAI's chat API (D405).
+ * The client of the OpenAI-compatible provider in the server's settings. It holds one {@link OpenAiChatClient}, built
+ * from the provider's address and the server's timeouts. It opens a profile's chat with that client, under the
+ * provider's name for the profile's model. It goes through the adapter for OpenAI's chat API (D405).
  */
 @Component
 public class ProviderClient {
@@ -35,14 +35,15 @@ public class ProviderClient {
         );
     }
 
-    /** How errors name the provider, e.g. "Provider nebius". */
+    /** How errors name the provider, for example "Provider nebius". */
     public static String providerLabel(final UpstreamSettings upstreamSettings) {
         return "Provider " + upstreamSettings.provider();
     }
 
     /**
-     * Opens a streamed chat completion of {@code profile}'s model, under the provider's name for it, with the credential
-     * DEALER forwarded. Its events name the model by its definition's name, never the provider's. Close it once it's read.
+     * Opens a streamed chat completion of {@code profile}'s model, with the credential that DEALER forwarded. The
+     * request names the model by the provider's name for it. The completion's events name the model by its definition's
+     * name, never the provider's. Close the stream once it's read.
      */
     public UpstreamChatStream openChatStream(
             final String providerAuthorization,

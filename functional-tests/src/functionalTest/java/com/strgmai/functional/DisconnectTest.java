@@ -10,12 +10,15 @@ import static org.awaitility.Awaitility.await;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
-/** A client that goes away ends its request, so its lease can idle out or be evicted, instead of holding it. */
+/**
+ * A client that goes away ends its request. Then the request no longer holds the client's lease, so the lease can idle
+ * out or be evicted.
+ */
 class DisconnectTest extends FunctionalTest {
     /**
-     * How long DEALER may take to notice a client that left: each hop between the client and DEALER notices only when it
-     * writes, and the client's connection crosses Docker's port forwarding too. Mid-stream, events come every 0.4 s;
-     * while the provider is silent, keep-alives come once a second (4.1 s measured), far sooner than the silence ends.
+     * How long DEALER may take to notice a client that left. Each hop between the client and DEALER notices only when
+     * it writes. The client's connection also crosses Docker's port forwarding. Mid-stream, events come every 0.4 s.
+     * While the provider is silent, keep-alives come once a second (4.1 s measured), far sooner than the silence ends.
      */
     private static final Duration NOTICE_TIMEOUT_MID_STREAM = Duration.ofSeconds(4);
     private static final Duration NOTICE_TIMEOUT_SILENT = Duration.ofSeconds(8);

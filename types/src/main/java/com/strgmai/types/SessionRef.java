@@ -4,7 +4,10 @@ import static java.util.Objects.requireNonNull;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 
-/** The session a DECK lease is for. Opaque to DECK; DEALER sends {@code <client>/<session id>}. For example, {@code agent-a/a-1}. */
+/**
+ * The session that a DECK lease is for. DECK treats the value as opaque, and DEALER sends
+ * {@code <client>/<session id>}. For example, {@code agent-a/a-1}.
+ */
 public record SessionRef(String value) implements MicroType<String> {
     @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
     public SessionRef {

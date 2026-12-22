@@ -28,10 +28,10 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The contract tests: a request or a response that the OpenAPI document doesn't allow fails the
- * test. The documents are the contract between DEALER, DECK and their clients (§15.2), so the code can't drift from
- * what they promise. A streamed response is checked event by event: each chunk against the stream's schema, and an
- * error event against the error body, which the documents give their 502 responses (#116).
+ * The contract tests: a request or a response that the OpenAPI document doesn't allow fails the test. The documents are
+ * the contract between DEALER, DECK and their clients (§15.2), so the code can't drift from what the documents promise.
+ * A streamed response is checked event by event. Each chunk is checked against the stream's schema. An error event is
+ * checked against the error body that the documents give their 502 responses (#116).
  */
 public final class ApiContract {
     private static final Path DOCUMENTS = copyOfTheDocuments();
@@ -64,8 +64,8 @@ public final class ApiContract {
     }
 
     /**
-     * The documents, copied out of the api jar: the validator resolves {@code common.yaml}, which the documents
-     * reference, relative to a file, not to an entry in a jar.
+     * The documents, copied out of the api jar. The documents reference {@code common.yaml}, and the validator resolves
+     * it relative to a file, not to an entry in a jar.
      */
     private static Path copyOfTheDocuments() {
         try {
@@ -81,10 +81,13 @@ public final class ApiContract {
         }
     }
 
-    /** An operation a document has: its method, and its path as a template, such as {@code /instances/{instanceId}}. */
+    /**
+     * An operation that a document has: its method, and its path as a template, such as
+     * {@code /instances/{instanceId}}.
+     */
     public record Operation(HttpMethod method, String pathTemplate) {}
 
-    /** Every operation the document has, in its order. */
+    /** Every operation that the document has, in its order. */
     public List<Operation> operations() {
         return api.getPaths().entrySet().stream()
                 .flatMap(ApiContract::operationsOf)
@@ -139,8 +142,8 @@ public final class ApiContract {
     }
 
     /**
-     * A stream of events: each chunk matches the stream's documented schema, an error event carries the documented error
-     * body, and the stream ends with {@code [DONE]} or an error event, as the documents promise.
+     * A stream of events, as the documents promise it. Each chunk matches the stream's documented schema, and an error
+     * event carries the documented error body. The stream ends with {@code [DONE]} or an error event.
      */
     private void assertStream(
             final String method,

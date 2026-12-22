@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# One command for the v0.5 demo: build, start DEALER's database, both DECK servers (stub + Nebius), DEALER and the DEALER UI,
-# run the scenario, then keep everything running for questions. Ctrl-C stops it all.
+# One command for the v0.5 demo. It builds, then starts DEALER's database and both DECK servers (stub + Nebius). Next,
+# it starts DEALER and the DEALER UI, and runs the scenario. Then it keeps everything running for questions. Ctrl-C
+# stops it all.
 set -euo pipefail
 cd "$(dirname "$0")"
 

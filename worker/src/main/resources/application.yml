@@ -11,8 +11,8 @@ logging:
     # the worker has no bean validator on purpose (InstanceStartChecks); Spring would log its absence at every start
     org.springframework.validation.beanvalidation.OptionalValidatorFactoryBean: WARN
 # The program on a worker, such as a BC-250 board. A board's own values go in its environment or a file of its own
-# (spring.config.import); README.md has an example. The hardware figures are a BC-250's, as worker.yaml's examples
-# give them, measured beforehand.
+# (spring.config.import). README.md has an example. The hardware figures are a BC-250's, measured beforehand.
+# worker.yaml's examples give the same figures.
 worker:
   key-file: ${WORKER_KEY_FILE:/etc/deck-worker/worker.key}
   inference-key-file: ${WORKER_INFERENCE_KEY_FILE:/etc/deck-worker/inference.key}
@@ -24,7 +24,7 @@ worker:
     memory-bytes: 16294871040
     memory-bandwidth-bytes-per-second: 448000000000
     fp16-teraflops: 14.0
-    # a BC-250's amdgpu counters; the card's render node keeps its number, where cardN may not
+    # a BC-250's amdgpu counters; the card's render node keeps its number, but cardN's number may change
     used-memory-files:
       - /sys/class/drm/renderD128/device/mem_info_vram_used
       - /sys/class/drm/renderD128/device/mem_info_gtt_used

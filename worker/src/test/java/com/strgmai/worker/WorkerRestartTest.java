@@ -13,7 +13,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 
-/** #159: what the worker lists is right after the program itself restarts, since its inference servers outlive it. */
+/**
+ * #159: after the program itself restarts, what the worker lists is right, since its inference servers outlive the
+ * program.
+ */
 class WorkerRestartTest {
     private static final Duration WAIT = Duration.ofSeconds(15);
     private static final String PATH = "/instances/019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d20";
@@ -25,7 +28,10 @@ class WorkerRestartTest {
         worker.killItsServers();
     }
 
-    /** The worker, configured on the command line, which overrides application.yml as a board's own settings do. */
+    /**
+     * The worker, configured on the command line. The command line overrides application.yml, as a board's own settings
+     * do.
+     */
     private ConfigurableApplicationContext startTheWorker() {
         final var propertyArguments = worker.properties().entrySet().stream()
                 .map(property -> "--" + property.getKey() + "=" + property.getValue());

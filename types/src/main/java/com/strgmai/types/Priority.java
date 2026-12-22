@@ -25,7 +25,7 @@ public record Priority(Integer value) implements MicroType<Integer>, Comparable<
         }
     }
 
-    /** Parses a priority from its text, such as a configuration value; Spring's conversion finds it by name. */
+    /** Parses a priority from its text, such as a configuration value. Spring's conversion finds the method by name. */
     public static Priority valueOf(final String text) {
         return new Priority(parseInt(text));
     }

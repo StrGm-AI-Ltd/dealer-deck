@@ -19,8 +19,9 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A worker's configuration for the tests: two models, ports from 8100 and from 50052, and its files under {@code directory},
- * Qwen4's as a GGUF split into two shards. {@link #putModelFiles} puts the models' files there.
+ * A worker's configuration for the tests: two models, ports from 8100 and from 50052, and its files under
+ * {@code directory}. Qwen4's files are a GGUF split into two shards. {@link #putModelFiles} puts the models' files
+ * there.
  */
 public final class WorkerFixtures {
     public static final WorkerModelName QWEN_8B = new WorkerModelName("qwen3-8b");
@@ -35,7 +36,10 @@ public final class WorkerFixtures {
 
     private WorkerFixtures() {}
 
-    /** The models' files, where {@link #properties} says they are, under {@code directory}: Qwen4's as its two shards. */
+    /**
+     * The models' files under {@code directory}, where {@link #properties} says they are. Qwen4's files are its two
+     * shards.
+     */
     public static List<Path> modelFiles(final Path directory) {
         return List.of(
                 directory.resolve("models/qwen3-8b.gguf"),

@@ -17,7 +17,10 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-/** What every {@link WorkerRepository} does, the database's and the services' fake alike: the LOCAL server places by its order. */
+/**
+ * What every {@link WorkerRepository} does, the database's and the services' fake alike. The LOCAL server places by the
+ * repository's order.
+ */
 abstract class WorkerRepositoryContract {
     private static final MemoryBytes BOARD_MEMORY = gib(14);
 

@@ -8,7 +8,7 @@ import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyP
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 
-/** What each package by responsibility holds (the code conventions' §15.12), in every module, as ArchUnit predicates. */
+/** What each package by responsibility holds in every module, as ArchUnit predicates (the code conventions' §15.12). */
 public final class Packages {
     /** OpenAPI Generator's and jOOQ's code: never checked, only depended on. */
     public static final DescribedPredicate<JavaClass> GENERATED =
@@ -47,7 +47,7 @@ public final class Packages {
             resideInAPackage("com.strgmai..config..")
                     .and(not(resideInAPackage("com.strgmai..client.config..")))
                     .as("configuration");
-    /** The microtypes and the stateless helpers every module shares (the types module). */
+    /** The microtypes and the stateless helpers that every module shares (the types module). */
     public static final DescribedPredicate<JavaClass> SHARED_TYPES =
             resideInAnyPackage("com.strgmai.types..", "com.strgmai.util..").as("shared types");
 

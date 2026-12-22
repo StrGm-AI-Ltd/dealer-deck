@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
-/** How DECK's events are read: each kept as DECK sent it, with what it is and the usage it reports. */
+/** How DECK's events are read: each kept as DECK sent it, with what it is and the usage that it reports. */
 class DeckChatStreamTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String CONTENT = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"}}]}\n\n";
@@ -45,7 +45,10 @@ class DeckChatStreamTest {
         }
     }
 
-    /** Nebius attaches usage to every chunk: only the usage-only chunk is the one a client gets just when it asks. */
+    /**
+     * Nebius attaches usage to every chunk. A client gets a usage-only chunk (no choices) only when it asks for usage.
+     * So only that chunk is a usage event.
+     */
     @Test
     void usageOnAChunkWithChoicesKeepsItAChunk() throws IOException {
         try (var stream = streamOf(CONTENT_WITH_USAGE)) {
@@ -87,7 +90,7 @@ class DeckChatStreamTest {
         }
     }
 
-    /** Data that isn't JSON, other than [DONE], is passed on as a chunk without usage. */
+    /** Apart from [DONE], data that isn't JSON is passed on as a chunk without usage. */
     @Test
     void dataThatIsntJsonIsAChunkWithoutUsage() throws IOException {
         try (var stream = streamOf("data: hello\n\n")) {

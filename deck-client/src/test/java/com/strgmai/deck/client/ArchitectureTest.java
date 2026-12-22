@@ -11,7 +11,10 @@ import com.strgmai.architecture.VendorApiRule;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import org.junit.jupiter.api.Test;
 
-/** DEALER's client of DECK, itself an adapter follows the hexagonal architecture (the code conventions' §15.26), checked against its own main classes. */
+/**
+ * DEALER's client of DECK is itself an adapter. It follows the hexagonal architecture (the code conventions' §15.26),
+ * checked against its own main classes.
+ */
 class ArchitectureTest {
     private static final String ROOT_PACKAGE = "com.strgmai.deck.client";
     private static final JavaClasses MAIN_CLASSES = MainClasses.in(ROOT_PACKAGE);

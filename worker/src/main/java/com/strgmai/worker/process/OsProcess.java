@@ -37,7 +37,7 @@ final class OsProcess implements InferenceServerProcess {
 
     @Override
     public CompletableFuture<ProcessExit> onExit() {
-        // only a child's exit code can be read; one found again after a restart just ends
+        // only a child's exit code can be read; a process found again after a restart just ends
         return process != null ? process.onExit().thenApply(ended -> new ProcessExit(ended.exitValue()))
                 : handle.onExit().thenApply(ended -> new ProcessExit(null));
     }

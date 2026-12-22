@@ -5,7 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.junit.jupiter.api.Test;
 
-/** How API keys and provider credentials are presented in, and read from, {@code Authorization} headers. */
+/**
+ * How API keys and provider credentials are presented in {@code Authorization} headers, and how they are read from
+ * them.
+ */
 class AuthorizationHeadersTest {
     private static final String API_KEY = "deck-key-stub";
     private static final String PROVIDER_CREDENTIAL = "provider-key";
@@ -25,7 +28,7 @@ class AuthorizationHeadersTest {
         assertNull(AuthorizationHeaders.apiKeyIn(API_KEY));
     }
 
-    /** The scheme the DEALER and DECK documents declare, and the one OpenAI-compatible providers expect. */
+    /** The scheme that the DEALER and DECK documents declare, and the one that OpenAI-compatible providers expect. */
     @Test
     void bothAreBearerTokens() {
         assertEquals("Bearer " + API_KEY, AuthorizationHeaders.forApiKey(API_KEY));

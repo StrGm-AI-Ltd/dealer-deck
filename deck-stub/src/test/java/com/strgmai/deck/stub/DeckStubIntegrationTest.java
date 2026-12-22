@@ -20,7 +20,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import tools.jackson.databind.json.JsonMapper;
 
-/** The stub DECK server, whole, over HTTP, at a fast time factor: a lease and a streamed completion, checked against the DECK document. */
+/**
+ * The whole stub DECK server, over HTTP, at a fast time factor. A lease and a streamed completion are checked against
+ * the DECK document.
+ */
 @SpringBootTest(classes = DeckStubApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"deck.api-key=" + DeckStubIntegrationTest.DECK_KEY, "deck.time-factor=0.01"})
 @Import(TestDatabaseConfiguration.class)

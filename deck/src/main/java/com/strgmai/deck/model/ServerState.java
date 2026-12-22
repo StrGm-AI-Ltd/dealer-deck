@@ -7,10 +7,11 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A DECK server's state at one moment: its profiles, its most recent leases, its workers (for a simulated server) and
- * what its leases have cost. {@code provider}: the provider behind it, for a provider-backed server.
+ * A DECK server's state at one moment: its profiles, its most recent leases and what its leases have cost. For a
+ * simulated server, the state also has its workers. {@code provider}: the provider behind it, for a provider-backed
+ * server.
  */
-// TODO(#104): spendUsd becomes a money amount with its currency, instead of a bare double whose currency only its name gives
+// TODO(#104): spendUsd becomes a money amount with its currency, not a bare double whose name alone gives its currency
 public record ServerState(
         ServerName serverName,
         Implementation implementation,
