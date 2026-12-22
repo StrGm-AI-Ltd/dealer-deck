@@ -80,6 +80,7 @@ final class ModelInstanceLifecycle {
     private final ModelInstanceRepository modelInstanceRepository;
     private final WorkerPrograms workerPrograms;
     private final WorkerReadings workerReadings;
+    private final LifecycleThreads lifecycleThreads;
     /** One start at a time on each worker (D411). */
     private final StartTurns startTurns = new StartTurns();
 
@@ -88,13 +89,15 @@ final class ModelInstanceLifecycle {
             final LocalProperties localProperties,
             final ModelInstanceRepository modelInstanceRepository,
             final WorkerPrograms workerPrograms,
-            final WorkerReadings workerReadings
+            final WorkerReadings workerReadings,
+            final LifecycleThreads lifecycleThreads
     ) {
         this.capacity = capacity;
         this.localProperties = localProperties;
         this.modelInstanceRepository = modelInstanceRepository;
         this.workerPrograms = workerPrograms;
         this.workerReadings = workerReadings;
+        this.lifecycleThreads = lifecycleThreads;
     }
 
     /** Starts {@code instance}, reserved for {@code lease} at {@code placement}, on a thread of its own. */
@@ -104,15 +107,10 @@ final class ModelInstanceLifecycle {
             final ModelInstancePlacement placement,
             final ModelProfile profile
     ) {
-        Thread.ofVirtual()
-                .name("start-" + lease.id())
-                .uncaughtExceptionHandler(ModelInstanceLifecycle::logUnexpectedEnd)
-                .start(() -> startModelInstance(
-                        instance,
-                        placement,
-                        profile,
-                        ExcludedWorkers.NONE
-                ));
+        lifecycleThreads.startThread(
+                "start-" + lease.id(),
+                () -> startModelInstance(instance, placement, profile, ExcludedWorkers.NONE)
+        );
     }
 
     /**
@@ -125,16 +123,16 @@ final class ModelInstanceLifecycle {
             final Worker worker,
             final ModelProfile profile
     ) {
-        Thread.ofVirtual()
-                .name("await-" + lease.id())
-                .uncaughtExceptionHandler(ModelInstanceLifecycle::logUnexpectedEnd)
-                .start(() -> runOrFail(
+        lifecycleThreads.startThread(
+                "await-" + lease.id(),
+                () -> runOrFail(
                         instance,
                         worker,
                         profile,
                         List.of(),
                         () -> awaitRunning(instance, worker, profile)
-                ));
+                )
+        );
     }
 
     /** Starts {@code instance}, split over several workers and reserved for {@code lease}, on a thread of its own. */
@@ -150,10 +148,10 @@ final class ModelInstanceLifecycle {
                 profile.id(),
                 instance.parts().size()
         );
-        Thread.ofVirtual()
-                .name("start-" + lease.id())
-                .uncaughtExceptionHandler(ModelInstanceLifecycle::logUnexpectedEnd)
-                .start(() -> startSplitInstance(instance, victims, profile, ExcludedWorkers.NONE));
+        lifecycleThreads.startThread(
+                "start-" + lease.id(),
+                () -> startSplitInstance(instance, victims, profile, ExcludedWorkers.NONE)
+        );
     }
 
     /**
@@ -1322,14 +1320,6 @@ final class ModelInstanceLifecycle {
             final ModelInstanceState to
     ) {
         return modelInstanceRepository.changeModelInstanceState(instanceId, from, to, now());
-    }
-
-    /**
-     * Logs an exception that ended one of the lifecycle's threads, which nothing else handles: a bug, which an operator
-     * must see in the log rather than on standard error.
-     */
-    private static void logUnexpectedEnd(final Thread thread, final Throwable exception) {
-        log.error("Thread {} ended with an unexpected error", thread.getName(), exception);
     }
 
     /** Waits {@code duration}; an interrupt ends the work it's part of, with the interrupt restored. */

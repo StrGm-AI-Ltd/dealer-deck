@@ -163,6 +163,7 @@ class LocalServerTest {
                 modelInstanceRepository,
                 workers,
                 inferenceServerChats,
+                new VirtualLifecycleThreads(),
                 JSON
         );
     }
