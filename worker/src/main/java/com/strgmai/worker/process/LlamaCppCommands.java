@@ -9,10 +9,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * llama.cpp's command for an instance. A main instance is {@code llama-server}, answering with the inference key; a
- * split model's main instance also names its helpers ({@code --rpc}). A helper is {@code rpc-server}, which llama.cpp
- * calls insecure, so it listens only on the link between the workers. Neither is told how to place the layers:
- * llama.cpp's own memory fit does it (D398).
+ * llama.cpp's command for an instance. A main instance is {@code llama-server}, which answers with the inference key. A
+ * split model's main instance also names its helpers ({@code --rpc}).
+ *
+ * <p>A helper is {@code rpc-server}. llama.cpp calls this server insecure, so it listens only on the link between the
+ * workers. Neither server is told how to place the layers: llama.cpp's own memory fit places them (D398).
  */
 public final class LlamaCppCommands {
     private LlamaCppCommands() {}

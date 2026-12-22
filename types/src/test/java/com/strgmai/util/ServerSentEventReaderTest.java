@@ -41,7 +41,10 @@ class ServerSentEventReaderTest {
         }
     }
 
-    /** Closing the reader closes the stream it reads, which releases the connection the events came over. */
+    /**
+     * Closing the reader closes the stream that it reads. Closing the stream releases the connection that the events
+     * came over.
+     */
     @Test
     void closingTheReaderClosesItsStream() throws IOException {
         final var closed = new AtomicBoolean();

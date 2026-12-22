@@ -9,9 +9,9 @@ public final class Nulls {
     }
 
     /**
-     * Applies {@code mapper} to {@code value}, or returns null when {@code value} is null:
-     * {@code mapNullable(heldLease, HeldLease::id)} instead of {@code heldLease == null ? null : heldLease.id()}. The value
-     * is read once, and the lambda only ever sees a non-null value.
+     * Applies {@code mapper} to {@code value}, or returns null when {@code value} is null. For example,
+     * {@code mapNullable(heldLease, HeldLease::id)} instead of {@code heldLease == null ? null : heldLease.id()}. The
+     * value is read once, and the lambda sees only non-null values.
      */
     public static <T, R> @Nullable R mapNullable(
             final @Nullable T value,

@@ -8,7 +8,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
-/** While DECK sends nothing, DEALER writes keep-alive comments, which SSE clients ignore; the first one sends the 200. */
+/**
+ * While DECK sends nothing, DEALER writes keep-alive comments, which server-sent event (SSE) clients ignore. The first
+ * keep-alive comment sends the 200.
+ */
 class KeepAliveTest extends FunctionalTest {
     @Test
     void dealerKeepsTheStreamAliveWhileTheProviderIsSilent() throws Exception {

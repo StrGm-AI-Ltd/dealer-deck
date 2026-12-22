@@ -17,9 +17,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * What the worker has to offer: the figures its configuration holds, measured beforehand, and its GPU's free memory
- * now. That's its memory less what the configured files say is in use, and, where the CPU shares the memory, no more
- * than the system has available: the GPU's counters don't see what the system and llama.cpp's host buffers use.
+ * What the worker has to offer: the figures that its configuration holds, and its GPU's free memory now. The figures
+ * were measured beforehand. The free memory is the GPU's memory less what the configured files say is in use. Where the
+ * CPU shares the memory, the free memory is also no more than the system has available. The cap is needed because the
+ * GPU's counters don't include what the system and llama.cpp's host buffers use.
  */
 @Service
 public class WorkerStatusService {
@@ -55,7 +56,7 @@ public class WorkerStatusService {
                 properties.link().address(),
                 properties.link().bytesPerSecond(),
                 properties.storageReadBytesPerSecond(),
-                // TODO(#204): the engines the worker runs, once QuarkStar is one beside llama.cpp
+                // TODO(#204): the engines that the worker runs, once QuarkStar is an engine beside llama.cpp
                 Set.of(LLAMA_CPP)
         );
     }
@@ -72,7 +73,10 @@ public class WorkerStatusService {
         }
     }
 
-    /** The memory the system has available, from {@code /proc/meminfo}'s {@code MemAvailable} line, in KiB there. */
+    /**
+     * The memory that the system has available. It comes from the {@code MemAvailable} line of {@code /proc/meminfo},
+     * which gives the value in KiB.
+     */
     private static long availableBytes(final Path memInfoFile) {
         try (var lines = Files.lines(memInfoFile)) {
             return lines.filter(line -> line.startsWith(MEMORY_AVAILABLE))

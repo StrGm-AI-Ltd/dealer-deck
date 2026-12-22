@@ -21,10 +21,11 @@ import org.springframework.stereotype.Component;
 
 /**
  * Starts llama.cpp's servers as processes of their own, with their output in a log file per instance. A process
- * outlives the worker, which finds it again after it restarts: by its id, and only while its command line still names
- * the instance's server and port, so a process that took the id after the server ended is never taken for it.
+ * outlives the worker. After the worker restarts, it finds the process again by the process id. The worker finds the
+ * process only while its command line still names the instance's server and port. So a process that took the id after
+ * the server ended is never mistaken for the server.
  */
-// TODO(#204): a launcher for each engine the worker runs, chosen by the engine the start names (D421)
+// TODO(#204): a launcher for each engine that the worker runs, chosen by the engine that the start names (D421)
 @Component
 public class LlamaCppLauncher implements InferenceServerLauncher {
     private static final Logger log = LoggerFactory.getLogger(LlamaCppLauncher.class);
@@ -34,7 +35,10 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
 
     private final WorkerProperties properties;
 
-    /** Checks the models' arguments and the helpers' against llama.cpp's rules: any that break them stop the worker. */
+    /**
+     * Checks the models' arguments and the helpers' arguments against llama.cpp's rules. Any argument that breaks the
+     * rules stops the worker.
+     */
     public LlamaCppLauncher(final WorkerProperties properties) {
         LlamaCppArguments.check(properties.models(), properties.llamaCpp().helperArgs());
         this.properties = properties;
@@ -71,7 +75,7 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
         return new OsProcess(process.toHandle(), process);
     }
 
-    /** Removes the variables llama.cpp would read as arguments, which the worker's own environment may hold. */
+    /** Removes the variables that llama.cpp would read as arguments, which the worker's own environment may hold. */
     static void withoutLlamaArguments(final Map<String, String> environment) {
         environment.keySet().removeIf(name -> name.startsWith(LLAMA_ARGUMENT_VARIABLES));
     }
@@ -89,7 +93,7 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
                 .map(handle -> new OsProcess(handle, null));
     }
 
-    /** The server a role's instance runs: llama-server for a main instance, rpc-server for a helper. */
+    /** The server that a role's instance runs: llama-server for a main instance, rpc-server for a helper. */
     private Path serverOf(final InstanceRole role) {
         return role == MAIN ? properties.llamaCpp().llamaServer() : properties.llamaCpp().rpcServer();
     }

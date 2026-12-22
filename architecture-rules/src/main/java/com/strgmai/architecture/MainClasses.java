@@ -7,8 +7,8 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 
 /**
- * A module's hand-written main classes: neither its tests, nor test fixtures (which ArchUnit's DO_NOT_INCLUDE_TESTS
- * doesn't recognise in Gradle's testFixtures output), nor generated code.
+ * A module's hand-written main classes: neither its tests, nor test fixtures, nor generated code. ArchUnit's
+ * DO_NOT_INCLUDE_TESTS doesn't recognise test fixtures in Gradle's testFixtures output.
  */
 public final class MainClasses {
     /** Leaves out Gradle's test fixtures, as classes or a jar: ArchUnit's own DO_NOT_INCLUDE_TESTS keeps them. */

@@ -7,7 +7,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** A model's name is a short run of safe characters, as worker.yaml says: it reaches logs and a worker's state file. */
+/**
+ * As worker.yaml says, a model's name is a short run of safe characters. The name reaches logs and a worker's state
+ * file.
+ */
 class WorkerModelNameTest {
     @ParameterizedTest
     @ValueSource(strings = {"", " ", "qwen3-8b\n", "qwen3-8b\r\nforged line", "qwen/qwen3-8b", "qwen 3"})
@@ -31,7 +34,8 @@ class WorkerModelNameTest {
     }
 
     /**
-     * The check a caller can make before creating one, so a name outside the bounds is a case to handle, not a throw.
+     * The check that a caller can make before creating a name. So a name outside the bounds is a case to handle, not a
+     * throw.
      */
     @Test
     void whetherAStringCanBeANameIsCheckedWithoutCreatingOne() {

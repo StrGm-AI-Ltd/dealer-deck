@@ -12,8 +12,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * The shared types follow the hexagonal architecture's rules (the code conventions' §15.26), in each of their two root
- * packages: the microtypes, and the stateless helpers. A library of shared types has no core of its own to protect.
+ * The shared types follow the hexagonal architecture's rules (the code conventions' §15.26). The rules apply in each of
+ * their two root packages: the microtypes, and the stateless helpers. A library of shared types has no core of its own
+ * to protect.
  */
 class ArchitectureTest {
     private static final List<String> ROOT_PACKAGES = List.of("com.strgmai.types", "com.strgmai.util");

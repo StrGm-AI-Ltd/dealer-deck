@@ -16,12 +16,15 @@ import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.CompositeArchRule;
 
 /**
- * Dependencies point inwards (the code conventions' §15.26): the driving adapters (web, views) call the core (services),
- * the core reaches the outside world only through ports it owns, and the driven adapters (clients, processes,
- * repositories) implement them: a service never uses a repository class, only the port the repository implements. The
- * domain model and the domain exceptions depend on nothing else. Each layer's rule is
- * outgoing (mayOnlyAccessLayers): a module's test imports only its own classes, so an incoming rule would never see a
- * dependency on another module's class.
+ * Dependencies point inwards (the code conventions' §15.26). The driving adapters (web, views) call the core
+ * (services). The core reaches the outside world only through ports that it owns. The driven adapters (clients,
+ * processes, repositories) implement those ports.
+ *
+ * <p>A service never uses a repository class, only the port that the repository implements. The domain model and the
+ * domain exceptions depend on nothing else.
+ *
+ * <p>Each layer's rule is outgoing (mayOnlyAccessLayers). A module's test imports only its own classes, so an incoming
+ * rule would never see a dependency on another module's class.
  */
 public final class LayerRule {
     private static final ArchRule LAYERS = layeredArchitecture()
@@ -48,8 +51,9 @@ public final class LayerRule {
     private LayerRule() {}
 
     /**
-     * The layers, and the core owns its ports' types: a service uses none of its own module's client packages, their
-     * model included. A client library's domain types (deck-client's model) stay allowed (the code conventions' §15.15).
+     * The layers, and the rule that the core owns its ports' types. A service uses none of its own module's client
+     * packages, including their model. A client library's domain types (deck-client's model) stay allowed (the code
+     * conventions' §15.15).
      */
     public static ArchRule rule(final String rootPackage) {
         return CompositeArchRule.of(LAYERS)
