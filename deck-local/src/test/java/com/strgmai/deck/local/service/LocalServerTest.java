@@ -1042,10 +1042,15 @@ class LocalServerTest {
 
     /**
      * A board that refuses a MAIN start for want of the files launched nothing, so it isn't asked to stop the instance.
-     * The instance ends at once, and the lease moves, though the board wouldn't answer a stop.
+     * The instance ends at once, its record going from STARTING to STOPPED, and the lease moves, though the board
+     * wouldn't answer a stop.
      */
     @Test
     void aBoardThatRefusedAStartForFilesGoneIsntAskedToStopIt() {
+        final var records = new RecordedStateChanges();
+        modelInstanceRepository = records;
+        server = newServer();
+        server.reconcile();
         workers.loseModelFilesSinceTheReport(BOARD_1);
         workers.refuseStops(BOARD_1);
 
@@ -1057,14 +1062,19 @@ class LocalServerTest {
                 .extracting(ModelInstance::state)
                 .containsExactly(RUNNING);
         assertThat(workers.stopRequestWorkers()).doesNotContain(BOARD_1);
+        assertThat(records.statesMovedTo()).containsExactly(STARTING, STOPPED, STARTING);
     }
 
     /**
      * A split whose MAIN board refuses the start for want of the files, and wouldn't answer a stop, isn't asked to stop
      * it. Only the helper is stopped, so the memory is free, and on two boards the lease runs with the roles swapped.
+     * The split's record is STOPPING while its helper stops, since the helper ran.
      */
     @Test
     void aSplitRunsWithTheRolesSwappedThoughTheBoardThatRefusedItsMainPartWontStop() {
+        final var records = new RecordedStateChanges();
+        modelInstanceRepository = records;
+        server = newServer();
         offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
         workers.reportFreeMemory(BOARD_1, free(14));
         workers.reportFreeMemory(BOARD_2, free(12));
@@ -1078,6 +1088,7 @@ class LocalServerTest {
         assertThat(partsOfTheRunningInstance())
                 .containsExactly(tuple(BOARD_2, MAIN), tuple(BOARD_1, HELPER));
         assertThat(workers.stopRequestWorkers()).containsExactly(BOARD_2);
+        assertThat(records.statesMovedTo()).containsExactly(STARTING, STOPPING, STOPPED, STARTING);
     }
 
     /**
@@ -1165,10 +1176,15 @@ class LocalServerTest {
 
     /**
      * A board that refuses a start, as for a model its configuration doesn't name, launched nothing, so it isn't asked
-     * to stop the instance: the instance ends at once, though the board wouldn't answer a stop.
+     * to stop the instance: the instance ends at once, its record going from STARTING to STOPPED, though the board
+     * wouldn't answer a stop.
      */
     @Test
     void aBoardThatRefusedAStartIsntAskedToStopIt() {
+        final var records = new RecordedStateChanges();
+        modelInstanceRepository = records;
+        server = newServer();
+        server.reconcile();
         disable(BOARD_2);
         workers.refuseStarts(BOARD_1);
         workers.refuseStops(BOARD_1);
@@ -1178,6 +1194,7 @@ class LocalServerTest {
         awaitState(lease.id(), EVICTED);
         awaitNoLiveInstances();
         assertThat(workers.stopRequestWorkers()).isEmpty();
+        assertThat(records.statesMovedTo()).containsExactly(STARTING, STOPPED);
     }
 
     /**
@@ -2582,6 +2599,32 @@ class LocalServerTest {
             );
             await().atMost(WAIT).untilTrue(writerMayGoOn);
             return marked;
+        }
+    }
+
+    /**
+     * Instance records that remember the state that each change of state moved a record to, in order. A move to
+     * RUNNING isn't one: it's recorded with the instance's address.
+     */
+    private static final class RecordedStateChanges extends FakeModelInstanceRepository {
+        private final List<ModelInstanceState> statesMovedTo = new CopyOnWriteArrayList<>();
+
+        List<ModelInstanceState> statesMovedTo() {
+            return List.copyOf(statesMovedTo);
+        }
+
+        @Override
+        public boolean changeModelInstanceState(
+                final ModelInstanceId instanceId,
+                final ModelInstanceState from,
+                final ModelInstanceState to,
+                final Instant at
+        ) {
+            final var changed = super.changeModelInstanceState(instanceId, from, to, at);
+            if (changed) {
+                statesMovedTo.add(to);
+            }
+            return changed;
         }
     }
 

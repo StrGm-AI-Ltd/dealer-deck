@@ -27,6 +27,8 @@ which kept the board out of the whole profile, helper parts included, though it 
 - **A refused part isn't stopped** (#489's review). A worker refuses a start, with a 400 or a 409
   `model_files_missing`, before it launches anything. DECK had still asked that worker to stop the part. If the worker
   didn't answer, the instance stayed stopping and held the board's memory, and on two boards a split lease failed.
+  Its record isn't marked stopping either: when the refused part is the instance's only part, nothing of it ran, so
+  the record goes from STARTING to STOPPED at once, as the domain model's "fails" arrow says.
 
 **Prevention:** when a decision depends on a fact that a remote component owns (files on its disk, the engines it runs,
 its free memory), the component reports the fact, the decider reads it before deciding, and the action checks it again

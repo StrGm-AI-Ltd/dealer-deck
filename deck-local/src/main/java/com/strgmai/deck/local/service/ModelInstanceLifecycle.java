@@ -889,6 +889,24 @@ final class ModelInstanceLifecycle {
     }
 
     /**
+     * Records that {@code instance}'s start failed, and returns whether a part of it may still run. Nothing runs if no
+     * worker was asked to start a part, or if the instance's only part is {@code refusedPart}: its worker refused the
+     * start before it launched anything. Such an instance ends at once, its record moving from STARTING to STOPPED,
+     * as the domain model's "fails" says. Any other is recorded as stopping while its parts are stopped.
+     */
+    private boolean recordFailedStart(
+            final LiveModelInstance instance,
+            final @Nullable PartOnWorker refusedPart
+    ) {
+        if (refusedPart != null && instance.parts().size() == 1) {
+            recordStopped(instance, STARTING);
+            log.info("Instance {} has stopped: nothing of it ran", instance.id());
+            return false;
+        }
+        return recordStopping(instance.id());
+    }
+
+    /**
      * Waits until {@code worker} has let an inference server go; false if it hasn't within the stop timeout. The worker
      * is asked at once, then every readiness interval.
      */
@@ -908,18 +926,22 @@ final class ModelInstanceLifecycle {
      * that isn't STOPPING, or can't be written, is reconciliation's to settle.
      */
     private void recordGone(final LiveModelInstance instance) {
-        recordStopped(instance);
+        recordStopped(instance, STOPPING);
         capacity.remove(instance);
     }
 
-    /** Records {@code instance} stopped, once its workers have let it go; a failure is left to reconciliation. */
-    private void recordStopped(final LiveModelInstance instance) {
+    /**
+     * Records {@code instance} stopped from state {@code from}, once nothing of it runs on its workers; a failure is
+     * left to reconciliation.
+     */
+    private void recordStopped(final LiveModelInstance instance, final ModelInstanceState from) {
         try {
-            if (!moveRecord(instance.id(), STOPPING, STOPPED)) {
+            if (!moveRecord(instance.id(), from, STOPPED)) {
                 log.warn(
-                        "Instance {}'s end wasn't recorded: its record isn't STOPPING; "
+                        "Instance {}'s end wasn't recorded: its record isn't {}; "
                                 + "reconciliation will settle it",
-                        instance.id()
+                        instance.id(),
+                        from
                 );
             }
         } catch (RuntimeException recordFailure) {
@@ -993,9 +1015,10 @@ final class ModelInstanceLifecycle {
     }
 
     /**
-     * A start, or a wait for one, that failed; a split instance ends as a whole (D416). Its stop is recorded first, then
-     * its lease fails, so a lease seen failed never has its instance recorded as starting (#399), then its parts are
-     * stopped, MAIN first. A part whose worker refused the start isn't stopped: that worker launched nothing. Its
+     * A start, or a wait for one, that failed; a split instance ends as a whole (D416). Its end is recorded first, or
+     * its stop if a part may still run, then its lease fails, so a lease seen failed never has its instance recorded as
+     * starting (#399), then its parts are stopped, MAIN first. A part whose worker refused the start isn't stopped:
+     * that worker launched nothing, so an instance with no other part ends at once. A stopped instance's
      * memory stays taken until its workers have let it go: one that doesn't say so in time leaves it stopping, for
      * reconciliation. Its victims are left to reconciliation too. A failure on {@code failedPart}'s
      * worker is logged as a start's failure there. So a worker that refused the start isn't asked again for the
@@ -1037,8 +1060,8 @@ final class ModelInstanceLifecycle {
             refuseIfTheSameStartWouldFailAgain(failedPart, profile, exception);
             logStartFailure(failedPart, profile, exception);
         }
-        // a worker may run a part unless none was asked to start one: its plan is forgotten now, or was never recorded
-        final var mayRun = recordStopping(instance.id());
+        final var refusedPart = refusedPart(failedPart, exception);
+        final var mayRun = recordFailedStart(instance, refusedPart);
         capacity.failStart(instance, victims, mayRun, now())
                 .ifPresent(lease -> log.warn(
                         "Lease {} on {} failed with its instance",
@@ -1046,7 +1069,7 @@ final class ModelInstanceLifecycle {
                         profile.id()
                 ));
         if (mayRun) {
-            stopFailedInstance(instance, refusedPart(failedPart, exception));
+            stopFailedInstance(instance, refusedPart);
         }
     }
 
@@ -1075,13 +1098,13 @@ final class ModelInstanceLifecycle {
                 "a profile on offer here has its needs"
         );
         final var excludedWorkersNow = excludedWorkers.withMainPartOf(failedWorker.id());
-        recordStopping(instance.id());
         // the parts go first, so the memory they held counts for the lease's next instance. The refusing worker
-        // launched nothing: a one-worker instance has nothing else to stop, and a split stops its helpers
-        final var partsGone = instance.parts().size() == 1
+        // launched nothing: a one-worker instance has nothing to stop, and a split stops its helpers
+        final var mayRun = recordFailedStart(instance, refusedPart);
+        final var partsGone = !mayRun
                 || stopPartsLeavingFailuresToReconciliation(instance, refusedPart);
-        if (partsGone) {
-            recordStopped(instance);
+        if (mayRun && partsGone) {
+            recordStopped(instance, STOPPING);
             log.info("Instance {} has stopped", instance.id());
         }
         final var relocationResult = capacity.relocateFailedMainStart(

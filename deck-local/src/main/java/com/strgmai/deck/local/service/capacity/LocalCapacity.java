@@ -801,8 +801,8 @@ public final class LocalCapacity {
 
     /**
      * {@code instance}'s start, or the wait for one, failed, at {@code now}. Its lease, if it still has one, fails and
-     * lets it go. It's left stopping if a worker may run it ({@code mayRun}), or leaves the view if none was asked to start
-     * it. The stops of {@code victims} are left to reconciliation. Returns the lease that failed, if any.
+     * lets it go. It's left stopping if a worker may run it ({@code mayRun}), or leaves the view if nothing of it runs.
+     * The stops of {@code victims} are left to reconciliation. Returns the lease that failed, if any.
      */
     public Optional<LeaseRecord> failStart(
             final LiveModelInstance instance,
