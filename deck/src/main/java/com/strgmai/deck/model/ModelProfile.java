@@ -13,12 +13,12 @@ import org.jspecify.annotations.Nullable;
  * model's {@code model_profile} and {@code profile_price}).
  *
  * @param id the profile's name, which DECK's v0.5 API calls its id (until #175)
- * @param modelName the name of the model definition it serves, which DEALER's clients may ask for
+ * @param modelName the name of the model definition that it serves, which DEALER's clients may ask for
  * @param loadingTime how long it takes to load; null without a load step
- * @param maxConcurrency the most leases it allows at once; null for no limit
+ * @param maxConcurrency the most leases that it allows at once; null for no limit
  * @param upstreamModelName the provider's own name for the model, which never leaves DECK
  * @param prices the prices in force, per million tokens, in the server's currency
- * @param localNeeds the engine and memory it needs on the LOCAL server; null on the EXTERNAL one
+ * @param localNeeds the engine and memory that it needs on the LOCAL server; null on the EXTERNAL one
  */
 public record ModelProfile(
         ModelProfileId id,
@@ -31,8 +31,8 @@ public record ModelProfile(
         @Nullable LocalProfileNeeds localNeeds
 ) {
     /**
-     * The name a LOCAL profile's workers give its model, which it keeps as its upstream model name (D403); none if that
-     * name couldn't be a worker's model name.
+     * The name that a LOCAL profile's workers give its model. The profile keeps that name as its upstream model name
+     * (D403). None if that name couldn't be a worker's model name.
      */
     public Optional<WorkerModelName> workerModelName() {
         return WorkerModelName.isWorkerModelName(upstreamModelName.value())

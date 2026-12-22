@@ -12,15 +12,16 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One DECK interface, two implementations (D105), each an application of its own: the {@code deck-openai} module,
- * backed by an OpenAI-compatible provider such as Nebius Token Factory or a local oMLX server, and the
- * {@code deck-stub} module, which simulates local hardware. {@link AbstractDeckServer} holds what they share.
+ * One DECK interface, with two implementations (D105). Each implementation is an application of its own. The
+ * {@code deck-openai} module is backed by an OpenAI-compatible provider, such as Nebius Token Factory or a local oMLX
+ * server. The {@code deck-stub} module simulates local hardware. {@link AbstractDeckServer} holds what the
+ * implementations share.
  */
 public interface DeckServer {
     OfferedProfiles modelProfiles();
 
     /**
-     * Acquires a lease on {@code profileId} for {@code sessionRef}, idempotently: if the session already holds an
+     * Acquires a lease on {@code profileId} for {@code sessionRef}, idempotently. If the session already holds an
      * active lease on the profile, that lease is returned unchanged ({@code created} is false).
      */
     LeaseAcquisition acquireLease(ModelProfileId profileId, SessionRef sessionRef);

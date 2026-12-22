@@ -8,7 +8,8 @@ import java.util.Optional;
 
 /**
  * The server's model profiles, which the deployment's own migrations insert. A profile is on offer while it's active,
- * its definition is neither disabled nor below a disabled one, and it has a price in force: the one that started last.
+ * and while its definition is neither disabled nor below a disabled one. The profile also needs a price in force: the
+ * price that started last.
  */
 public interface ModelProfileRepository {
     /** The profiles on offer at {@code at}, by name. */

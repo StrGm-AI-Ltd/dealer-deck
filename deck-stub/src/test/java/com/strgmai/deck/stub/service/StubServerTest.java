@@ -50,7 +50,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The simulated local DECK server: its workers and profiles, how a lease loads a profile onto its workers, and how a
- * completion is paced. Its pauses are recorded instead of slept, so every simulated duration is checked exactly.
+ * completion is paced. The server's pauses are recorded instead of slept, so every simulated duration is checked
+ * exactly.
  */
 class StubServerTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -58,9 +59,9 @@ class StubServerTest {
     private static final ModelProfileId SMALL_B = new ModelProfileId("small-b");
     private static final ModelProfileId LARGE = new ModelProfileId("large");
     private static final int POLL_MILLIS = 7;
-    /** The large profile's load at time factor 1, which no other pause lasts. */
+    /** The large profile's load at time factor 1. No other pause lasts that long. */
     private static final long LARGE_LOAD_MILLIS = 6000;
-    /** The profiles the stub's own deployment migrations insert. */
+    /** The profiles that the stub's own deployment migrations insert. */
     private static final List<ModelProfile> STUB_PROFILES = List.of(
             stubProfile(LARGE, 131072, Duration.ofMillis(LARGE_LOAD_MILLIS)),
             stubProfile(SMALL_A, 32768, Duration.ofSeconds(3)),
@@ -262,7 +263,7 @@ class StubServerTest {
                 .isPositive();
     }
 
-    /** A faster stub advertises faster speeds and shorter loads, so DEALER plans with the times it will see. */
+    /** A faster stub advertises faster speeds and shorter loads, so DEALER plans with the times that it will see. */
     @Test
     void theTimeFactorScalesTheAdvertisedSpeedsAndLoads() {
         final var smallA = offeredProfile(stub(0.5, 60), SMALL_A);
@@ -292,7 +293,10 @@ class StubServerTest {
         assertThat(server.acquireLease(SMALL_B, new SessionRef("agent-b/s-1")).created()).isTrue();
     }
 
-    /** A lease keeps the profile it was granted: once that profile leaves the offer, it still holds its worker, and nothing else breaks. */
+    /**
+     * A lease keeps the profile that it was granted for. Once that profile leaves the offer, the lease still holds its
+     * worker, and nothing else breaks.
+     */
     @Test
     void aLeasedProfileThatLeavesTheOfferStillHoldsItsWorker() {
         final var smallA = lease(SMALL_A, "agent-a/s-1");
@@ -314,7 +318,10 @@ class StubServerTest {
                 .isInstanceOf(UnknownProfileException.class);
     }
 
-    /** A lease on an unloaded profile loads it onto its workers, then becomes ready; the profiles they held are unloaded. */
+    /**
+     * A lease on an unloaded profile loads the profile onto its workers, then becomes ready. The profiles that the
+     * workers held are unloaded.
+     */
     @Test
     void aLeaseOnAnUnloadedProfileLoadsItFirst() {
         final var loadGate = new CountDownLatch(1);
@@ -352,7 +359,10 @@ class StubServerTest {
         assertThat(pauses).contains(LARGE_LOAD_MILLIS);
     }
 
-    /** A completion's first token waits for the lease to load, polling, then for the time to the first token. */
+    /**
+     * A completion's first token waits for the lease to load, by polling. Then it waits for the time to the first
+     * token.
+     */
     @Test
     void aCompletionOnALoadingLeaseWaitsForTheLoad() throws Exception {
         final var loadGate = new CountDownLatch(1);
@@ -379,7 +389,10 @@ class StubServerTest {
         }
     }
 
-    /** A lease that's still loading when the wait runs out streams anyway: the stub doesn't hold a request forever. */
+    /**
+     * If a lease is still loading when the wait times out, its request streams anyway. The stub doesn't hold a request
+     * forever.
+     */
     @Test
     void aCompletionStopsWaitingForALoadAfterTheLoadingWait() throws IOException {
         final var loadGate = new CountDownLatch(1);
@@ -425,7 +438,8 @@ class StubServerTest {
 
     /**
      * The pace: the profile's latency plus the prompt's prefill before the first token, then one token per decode
-     * interval, at the speed for the prompt's size: the first point below it, interpolated between points, the last above.
+     * interval. Each speed is the one for the prompt's size. Below the first point, it's the first point's speed.
+     * Between points, it's interpolated. Above the last point, it's the last point's speed.
      */
     @Test
     void aCompletionIsPacedAtTheProfilesSpeedForThePromptsSize() throws IOException {

@@ -55,14 +55,15 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * A client of one DECK server, with the DECK API's features as Java methods that take and return domain types, never
- * the models generated from the DECK OpenAPI document. It hides the HTTP underneath:
+ * A client of one DECK server. It offers the DECK API's features as Java methods that take and return domain types. The
+ * methods never take or return the models generated from the DECK OpenAPI document. The client hides the HTTP
+ * underneath:
  * <ul>
- * <li>the DECK key, and the provider credential it forwards with each chat completion;</li>
- * <li>the request and response bodies, built on the HTTP interfaces generated from the DECK OpenAPI document, and the
- * mapping between the generated models and the domain types;</li>
- * <li>error statuses, which become {@link DeckResponseException}s, and connection failures, which become
- * {@link DeckConnectionException}s;</li>
+ * <li>the DECK key, and the provider credential that it forwards with each chat completion;</li>
+ * <li>the request and response bodies, built on the HTTP interfaces generated from the DECK OpenAPI document;</li>
+ * <li>the mapping between the generated models and the domain types;</li>
+ * <li>error statuses, which become {@link DeckResponseException}s;</li>
+ * <li>connection failures, which become {@link DeckConnectionException}s;</li>
  * <li>a chat completion's server-sent events, which a {@link DeckChatStream} reads.</li>
  * </ul>
  */
@@ -96,7 +97,8 @@ public final class DeckClient {
         final var chatRequests = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(timeouts.chatConnect()).build()
         );
-        // Spring's read timeout is a deadline on the whole response: the chat's cap. Its idle timeout wraps the answer
+        // Spring's read timeout is a deadline on the whole response: the chat's cap.
+        // The chat's idle timeout wraps the answer
         chatRequests.setReadTimeout(timeouts.chatMaxDuration());
         this.chatIdleTimeout = timeouts.chatIdle();
         this.chatStreamApi = proxyFactory(endpoint, chatRequests).createClient(ChatStreamApi.class);
@@ -119,7 +121,7 @@ public final class DeckClient {
         return HttpServiceProxyFactory.builderFor(RestClientAdapter.create(restClient)).build();
     }
 
-    /** The model profiles the server offers. */
+    /** The model profiles that the server offers. */
     public List<DeckProfile> modelProfiles() {
         final var offeredProfiles = call(
                 () -> requireNonNull(modelProfilesApi.getModelProfiles().getBody(), "no model profiles in the response")
@@ -146,7 +148,10 @@ public final class DeckClient {
         );
     }
 
-    /** Acquires a lease on {@code profileId} for {@code sessionRef}. Throws {@link DeckLeaseConflictException} when active leases are in the way. */
+    /**
+     * Acquires a lease on {@code profileId} for {@code sessionRef}. If active leases block the new lease, throws
+     * {@link DeckLeaseConflictException}.
+     */
     public DeckLease acquireLease(final ModelProfileId profileId, final SessionRef sessionRef) {
         try {
             return deckLease(
@@ -163,7 +168,10 @@ public final class DeckClient {
         }
     }
 
-    /** A lease, as DECK reports it; {@link DeckLeaseGoneException} if DECK doesn't know it, e.g. after a restart. */
+    /**
+     * A lease, as DECK reports it. Throws {@link DeckLeaseGoneException} if DECK doesn't know the lease, for example
+     * after a restart.
+     */
     public DeckLease lease(final LeaseId leaseId) {
         try {
             return deckLease(
@@ -253,13 +261,19 @@ public final class DeckClient {
         return new DeckChatStream(new IdleTimeoutInputStream(answer, chatIdleTimeout), mapper);
     }
 
-    /** Whether DECK refused a chat because its lease is gone: {@code 404} (unknown), or {@code 409} of type {@code lease_inactive}. */
+    /**
+     * Whether DECK refused a chat because its lease is gone: {@code 404} (unknown), or {@code 409} of type
+     * {@code lease_inactive}.
+     */
     private boolean leaseGone(final DeckResponseException refusal) {
         return refusal.status() == NOT_FOUND.value()
                 || refusal.status() == CONFLICT.value() && LEASE_INACTIVE.equals(errorType(refusal.body()));
     }
 
-    /** The type of DECK's error body. A body that isn't JSON has none: it isn't DECK's documented error, so it's no lease-gone answer either. */
+    /**
+     * The type of DECK's error body. A body that isn't JSON has no type. Such a body isn't DECK's documented error, so
+     * it isn't a lease-gone answer either.
+     */
     private String errorType(final String deckErrorBody) {
         try {
             return JsonFields.text(mapper.readTree(deckErrorBody).path("error").path("type"));

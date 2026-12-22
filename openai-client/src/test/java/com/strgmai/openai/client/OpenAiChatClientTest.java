@@ -35,7 +35,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import tools.jackson.databind.json.JsonMapper;
 
-/** A client of an OpenAI-compatible server, against a stand-in server: the request it sends, its events and its failures. */
+/**
+ * A client of an OpenAI-compatible server, against a stand-in server: the request that it sends, its events and its
+ * failures.
+ */
 class OpenAiChatClientTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String LABEL = "Provider nebius";
@@ -192,7 +195,10 @@ class OpenAiChatClientTest {
                 .hasMessageStartingWith(LABEL + " unreachable: ");
     }
 
-    /** An answer that doesn't start before the chat's cap is a timeout, which DECK tells apart from a refused connection. */
+    /**
+     * An answer that doesn't start before the chat's cap is a timeout. DECK distinguishes a timeout from a refused
+     * connection.
+     */
     @Test
     void anAnswerThatDoesntStartBeforeTheCapTimesOut() {
         SERVER.stubFor(post("/v1/chat/completions").willReturn(aResponse()
@@ -209,7 +215,7 @@ class OpenAiChatClientTest {
                 );
     }
 
-    /** #426: an answer that keeps sending, a piece every 500 ms, outlasts a 1-second idle timeout. */
+    /** #426: an answer that keeps sending a piece every 500 ms outlasts a 1-second idle timeout. */
     @Test
     void anAnswerThatKeepsSendingOutlastsTheIdleTimeout() throws IOException {
         answerSlowly(4, 2000);
@@ -233,8 +239,8 @@ class OpenAiChatClientTest {
     }
 
     /**
-     * #426: however busy it is, a chat that runs past its cap is cut off. The answer starts within a second, a piece at a
-     * time, so the cap of 2.5 seconds falls well after its start, however slow the machine.
+     * #426: however busy a chat is, it's cut off when it runs past its cap. The answer starts within a second and comes
+     * a piece at a time. So the cap of 2.5 seconds falls well after the answer's start, however slow the machine is.
      */
     @Test
     void aChatThatRunsPastItsCapIsCutOff() throws IOException {

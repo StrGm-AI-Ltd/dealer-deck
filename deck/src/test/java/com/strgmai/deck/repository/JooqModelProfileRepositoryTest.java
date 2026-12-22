@@ -40,7 +40,7 @@ class JooqModelProfileRepositoryTest {
     private static final int CONTEXT_WINDOW = 262144;
     private static final String[] QWEN_CAPABILITIES = {"CODING", "TOOL_CALLING"};
     private static final TokenPrices NEBIUS_PRICES = new TokenPrices(0.1, 0.05, 0.3);
-    /** How long a query may run in a test that checks it ends. */
+    /** How long a query may run in a test that checks that the query ends. */
     private static final int QUERY_TIME_LIMIT_SECONDS = 5;
 
     private final ModelProfileRepository repository = new JooqModelProfileRepository(
@@ -175,7 +175,7 @@ class JooqModelProfileRepositoryTest {
         assertThat(repository.profilesOnOffer(NOW)).isEmpty();
     }
 
-    /** A disabled definition can't be asked for, nor anything below it in the catalogue. */
+    /** A disabled definition can't be asked for, and neither can anything below it in the catalogue. */
     @Test
     void aProfileOfADisabledDefinitionOrOfOneBelowItIsNotOffered() {
         TestDatabase.dslContext()
@@ -200,8 +200,8 @@ class JooqModelProfileRepositoryTest {
     }
 
     /**
-     * A loop of parents is an error in the deployment's data, which the database doesn't prevent. A disabled definition
-     * in one still hides its profiles and those below it, and the query ends (#419).
+     * A loop of parents is an error in the deployment's data. The database doesn't prevent it. A disabled definition in
+     * such a loop still hides its profiles and those below it. The query still ends (#419).
      */
     @Test
     void aDisabledDefinitionInALoopOfParentsHidesTheLoopsProfilesAndTheQueryEnds() {

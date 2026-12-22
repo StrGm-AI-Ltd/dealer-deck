@@ -6,15 +6,16 @@ import org.jspecify.annotations.Nullable;
  * One event of a chat completion streaming from the server behind DECK, as the adapter for the server's API hands it to
  * DECK (D405).
  * <ul>
- * <li>{@code text}: the event as DECK relays it to DEALER, in the chat format DEALER and DECK share, which is
- * OpenAI-compatible (D405): an adapter for a server that speaks another API writes its events in that format.</li>
+ * <li>{@code text}: the event as DECK relays it to DEALER, in the chat format that DEALER and DECK share. That format
+ * is OpenAI-compatible (D405). An adapter for a server that speaks another API writes its events in that format.</li>
  * <li>{@code kind}: what the event is.</li>
  * <li>{@code usage}: the tokens it reports, if any.</li>
- * <li>{@code contentChars}: the characters of completion text it carries, for an estimate when the server reports no
- * usage.</li>
+ * <li>{@code contentChars}: the characters of completion text that it carries, for an estimate when the server reports
+ * no usage.</li>
  * </ul>
  */
-// TODO(#425): the event's text in DEALER and DECK's own protocol, if they get one, rather than in OpenAI's format
+// TODO(#425): if DEALER and DECK get their own protocol, the event's text in that protocol rather than in OpenAI's
+// format
 public record UpstreamChatEvent(
         String text,
         Kind kind,
@@ -32,6 +33,6 @@ public record UpstreamChatEvent(
         ERROR
     }
 
-    /** The tokens a completion used, as the server reported them. */
+    /** The tokens that a completion used, as the server reported them. */
     public record Usage(long promptTokens, long cachedTokens, long completionTokens) {}
 }

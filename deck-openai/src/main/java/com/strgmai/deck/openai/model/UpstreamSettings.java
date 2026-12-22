@@ -5,16 +5,16 @@ import com.strgmai.deck.model.ServerType;
 import java.net.URI;
 
 /**
- * Where this server sends its requests, from its settings: the OpenAI-compatible provider of an EXTERNAL server, such
- * as Nebius, or, until the local DECK server (#160), the model server on the operator's own machines that a LOCAL one
- * fronts, such as oMLX (D396).
+ * Where this server sends its requests, read from its settings. For an EXTERNAL server, it's the OpenAI-compatible
+ * provider, such as Nebius. Until the local DECK server (#160), a LOCAL server fronts a model server on the operator's
+ * own machines, such as oMLX. That model server is then the upstream (D396).
  *
  * @param serverType whether the server is EXTERNAL or LOCAL
- * @param provider the provider's name, e.g. {@code nebius} or {@code omlx}
+ * @param provider the provider's name, for example {@code nebius} or {@code omlx}
  * @param baseUrl the provider's address
  */
 public record UpstreamSettings(ServerType serverType, String provider, URI baseUrl) {
-    /** The upstream in {@code settings}; throws if they have none, since this server can't run without one. */
+    /** The upstream in {@code settings}. Throws if the settings have none, since this server needs one to run. */
     public static UpstreamSettings of(final DeckSettings settings) {
         if (settings.upstreamProvider() == null || settings.upstreamBaseUrl() == null) {
             throw new IllegalStateException(

@@ -1,5 +1,5 @@
 /**
- * What every DECK server does: its interface, the lease store both implementations share, and the ports its
+ * What every DECK server does: its interface, the lease store that both implementations share, and the ports that its
  * repositories implement.
  */
 @NullMarked

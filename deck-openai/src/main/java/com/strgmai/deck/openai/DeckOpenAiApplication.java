@@ -5,8 +5,8 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 
 /**
- * The DECK server backed by an OpenAI-compatible provider, on the web layer the deck module shares with every
- * DECK server.
+ * The DECK server backed by an OpenAI-compatible provider, on the web layer that the deck module shares with every DECK
+ * server.
  */
 @SpringBootApplication(scanBasePackages = "com.strgmai.deck")
 @ConfigurationPropertiesScan("com.strgmai.deck")

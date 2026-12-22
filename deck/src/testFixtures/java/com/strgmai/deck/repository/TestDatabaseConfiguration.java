@@ -4,12 +4,15 @@ import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 
-/** Points a Spring test's DECK server at {@link TestDatabase}'s PostgreSQL: {@code @Import(TestDatabaseConfiguration.class)}. */
+/**
+ * Points a Spring test's DECK server at {@link TestDatabase}'s PostgreSQL:
+ * {@code @Import(TestDatabaseConfiguration.class)}.
+ */
 @TestConfiguration(proxyBeanMethods = false)
 public class TestDatabaseConfiguration {
     /**
-     * The shared container's connection, not the container itself: Spring Boot stops a container bean when its context
-     * closes, whatever its destroy method, and the container serves the whole test run (#134).
+     * The shared container's connection, not the container itself. Spring Boot stops a container bean when its context
+     * closes, whatever its destroy method is. The container serves the whole test run (#134).
      */
     @Bean
     JdbcConnectionDetails testDatabase() {

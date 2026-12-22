@@ -47,7 +47,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.json.JsonMapper;
 
-/** The lease store both DECK servers share, through a server that grants every lease, loading. */
+/** The lease store that both DECK servers share, through a server that grants every lease as loading. */
 @ExtendWith(OutputCaptureExtension.class)
 class AbstractDeckServerTest {
     private static final ModelProfileId SMALL = new ModelProfileId("small-a");
@@ -117,7 +117,9 @@ class AbstractDeckServerTest {
         assertThat(server.grantedLeaseRecords).hasSize(1);
     }
 
-    /** A grant must run under the server's lock, as the lease store runs it: one called without it is refused. */
+    /**
+     * A grant must run under the server's lock, as the lease store runs it. A grant called without the lock is refused.
+     */
     @Test
     void aGrantOutsideTheLockIsRefused() {
         final var profile = requireNonNull(PROFILES.get(SMALL));
@@ -207,8 +209,8 @@ class AbstractDeckServerTest {
     }
 
     /**
-     * #428: a usage report is the completion's total so far, so a server that reports it on every chunk, as Nebius does,
-     * counts once: its last report.
+     * #428: a usage report is the completion's total so far. Some servers report it on every chunk, as Nebius does.
+     * Such a server's usage counts once: its last report.
      */
     @Test
     void aCompletionWhoseEveryChunkReportsUsageCountsItsLastReportOnce() throws IOException {
@@ -287,7 +289,7 @@ class AbstractDeckServerTest {
         );
     }
 
-    /** What a chat on a new lease, relayed from {@code upstream}, sends its caller. */
+    /** What a chat on a new lease sends its caller, relayed from {@code upstream}. */
     private String relay(final UpstreamChatStream upstream) throws IOException {
         final var out = new ByteArrayOutputStream();
         chatStream(upstream).writeTo(out);
@@ -334,7 +336,7 @@ class AbstractDeckServerTest {
             );
         }
 
-        /** Whether the lock was held while a profile was read, once one has been. */
+        /** Once a profile has been read, whether the lock was held while it was read. */
         final List<Boolean> lockHeldWhileReadingProfile = new ArrayList<>();
 
         @Override

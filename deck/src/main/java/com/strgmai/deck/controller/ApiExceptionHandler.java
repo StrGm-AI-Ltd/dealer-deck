@@ -53,8 +53,9 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.exc.StreamReadException;
 
 /**
- * Every error DECK returns has the documented OpenAI-style body, including the ones Spring MVC raises (an unreadable
- * body, a bad parameter, an unknown path, a wrong method) and unexpected failures, which become a 500.
+ * Every error that DECK returns has the documented OpenAI-style body. The errors that Spring MVC raises have it too (an
+ * unreadable body, a bad parameter, an unknown path, a wrong method). Unexpected failures have it too, and become a
+ * 500.
  */
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
@@ -111,8 +112,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * The upstream server couldn't be reached: a 504 when it timed out, and a 502 when it refused or dropped the
-     * connection, as an inference server whose process has gone does.
+     * The upstream server couldn't be reached. The status is a 504 when the server timed out. It's a 502 when the
+     * server refused or dropped the connection, as an inference server whose process has gone does.
      */
     @ExceptionHandler(UpstreamUnreachableException.class)
     public ResponseEntity<Object> handle(final UpstreamUnreachableException exception) {
@@ -125,7 +126,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         );
     }
 
-    /** DECK's own wait for a lease's instance to run ran out: a 503, and when to ask again. */
+    /** DECK's own wait for a lease's instance to run has expired: a 503, and when to ask again. */
     @ExceptionHandler(LeaseNotReadyException.class)
     public ResponseEntity<Object> handle(final LeaseNotReadyException exception) {
         log.warn("Chat refused: {}", message(exception));
@@ -136,8 +137,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * The upstream server's stream broke off, or ended before the completion did, before DECK sent any event (#116). Spring
-     * clears the stream's unsent content type and buffer itself, so the 502 is plain JSON.
+     * Before DECK sent any event, the upstream server's stream broke off, or ended before the completion did (#116).
+     * Spring clears the stream's unsent content type and buffer itself, so the 502 is plain JSON.
      */
     @ExceptionHandler(UpstreamStreamFailedException.class)
     public ResponseEntity<Object> handle(final UpstreamStreamFailedException exception) {
@@ -145,13 +146,16 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return errorResponse(BAD_GATEWAY, "upstream_error", message(exception), null);
     }
 
-    /** DECK's own configuration for the server behind it is wrong: nothing the caller sent was, so a 502. */
+    /** DECK's own configuration for the server behind it is wrong. Nothing that the caller sent was wrong, so a 502. */
     @ExceptionHandler(UpstreamConfigurationException.class)
     public ResponseEntity<Object> handle(final UpstreamConfigurationException exception) {
         return errorResponse(BAD_GATEWAY, "upstream_error", message(exception), null);
     }
 
-    /** The upstream server's own error, passed on with its body and any Retry-After, under the status its reason maps to. */
+    /**
+     * The upstream server's own error. DECK forwards it with its body and any Retry-After, under the status that its
+     * reason maps to.
+     */
     @ExceptionHandler(UpstreamRefusedException.class)
     public ResponseEntity<Object> handle(final UpstreamRefusedException exception) {
         // the message only: the upstream server's error body can repeat the request's content
@@ -189,8 +193,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Anything else: a 500, without the exception's details, which are logged. A response already committed, such as
-     * a stream under way, has sent its status and part of its body, so no error body can follow it (#116).
+     * Anything else: a 500, without the exception's details, which are logged. A response that's already committed has
+     * sent its status and part of its body, so no error body can follow it (#116). A stream in progress is such a
+     * response.
      */
     @ExceptionHandler(Exception.class)
     public @Nullable ResponseEntity<Object> handle(
@@ -227,7 +232,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return invalidRequest(status, "The request body is missing or unreadable", null);
     }
 
-    /** Where in the body the value Jackson couldn't read is, e.g. {@code messages[0].role}; null if Jackson didn't say. */
+    /**
+     * The path in the body to the value that Jackson couldn't read, for example {@code messages[0].role}. Null if
+     * Jackson didn't say.
+     */
     private static @Nullable String fieldPathOf(final JacksonException exception) {
         final var fieldPath = new StringBuilder();
         exception.getPath().forEach(reference -> {
@@ -308,7 +316,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return invalidRequest(status, message(exception), null);
     }
 
-    /** Every other exception Spring MVC raises, e.g. an unknown path (404) or a wrong method (405). */
+    /** Every other exception that Spring MVC raises, such as an unknown path (404) or a wrong method (405). */
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(
             final Exception exception,

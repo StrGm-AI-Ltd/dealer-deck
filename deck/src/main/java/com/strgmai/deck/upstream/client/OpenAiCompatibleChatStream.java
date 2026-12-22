@@ -30,8 +30,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The adapter for a server that speaks OpenAI's chat API (D405), as the EXTERNAL server's provider and the LOCAL
- * server's inference servers do: an {@link OpenAiChatStream} as DECK's {@link UpstreamChatStream}, with the client's
- * events and failures as DECK's own. Its events keep the server's text, since DEALER and DECK share OpenAI's format.
+ * server's inference servers do. It presents an {@link OpenAiChatStream} as DECK's {@link UpstreamChatStream}, with the
+ * client's events and failures as DECK's own. Its events keep the server's text, since DEALER and DECK share OpenAI's
+ * format.
  */
 public final class OpenAiCompatibleChatStream implements UpstreamChatStream {
     private final OpenAiChatStream openAiChatStream;
@@ -41,8 +42,8 @@ public final class OpenAiCompatibleChatStream implements UpstreamChatStream {
     }
 
     /**
-     * The stream {@code openStream} opens. A server that refuses the chat is a {@link UpstreamRefusedException}, and one that
-     * can't be reached a {@link UpstreamUnreachableException}.
+     * The stream that {@code openStream} opens. A server that refuses the chat is a {@link UpstreamRefusedException}. A
+     * server that can't be reached is a {@link UpstreamUnreachableException}.
      */
     public static UpstreamChatStream open(final Supplier<OpenAiChatStream> openStream) {
         try {

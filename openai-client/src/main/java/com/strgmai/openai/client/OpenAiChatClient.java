@@ -33,12 +33,12 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * A client of one OpenAI-compatible server's streamed chat completion: a provider, or an inference server on a board. It
- * hides the HTTP underneath:
+ * A client of one OpenAI-compatible server's streamed chat completion: a provider, or an inference server on a board.
+ * The client hides the HTTP underneath:
  * <ul>
  * <li>the request body: the server's own name for the model, a streamed answer, and a report of the tokens used;</li>
- * <li>the server's error statuses, which become {@link OpenAiErrorResponseException}s, and connection failures, which
- * become {@link OpenAiUnreachableException}s;</li>
+ * <li>the server's error statuses, which become {@link OpenAiErrorResponseException}s;</li>
+ * <li>connection failures, which become {@link OpenAiUnreachableException}s;</li>
  * <li>the server-sent events, which an {@link OpenAiChatStream} reads.</li>
  * </ul>
  */
@@ -49,12 +49,13 @@ public class OpenAiChatClient {
     private final OpenAiChatApi chatApi;
 
     /**
-     * A client of the server at {@code baseUrl}, which {@code serverLabel} names in errors, e.g. "Provider nebius" (#426).
+     * A client of the server at {@code baseUrl}. Errors name the server by {@code serverLabel}, for example
+     * "Provider nebius" (#426).
      * <ul>
-     * <li>{@code idleTimeout}: how long a chat's answer may send nothing once it has started, before it's cut off.</li>
-     * <li>{@code maxChatDuration}: the most a chat may take, from its request to its answer's end, however busy it is.
-     * It also bounds the wait for the answer to start, which the idle timeout doesn't cover: Spring's read timeout, the
-     * only bound on that wait, is a deadline on the whole response.</li>
+     * <li>{@code idleTimeout}: once a chat's answer has started, how long it may send nothing before it's cut off.</li>
+     * <li>{@code maxChatDuration}: the longest time that a chat may take, however busy it is. It's measured from the
+     * request to the end of the answer. It also bounds the wait for the answer to start, which the idle timeout doesn't
+     * cover. Spring's read timeout is the only bound on that wait, and it's a deadline on the whole response.</li>
      * </ul>
      */
     public OpenAiChatClient(
@@ -87,9 +88,10 @@ public class OpenAiChatClient {
     }
 
     /**
-     * Opens a streamed chat completion of the model the server calls {@code upstreamModelName}, with {@code authorization}
-     * as its {@code Authorization} header. It asks the server to report the tokens used, which the events carry, and its
-     * events name the model {@code servedModelName}, never the server's own name for it. Close the stream once it's read.
+     * Opens a streamed chat completion of the model that the server calls {@code upstreamModelName}. The request's
+     * {@code Authorization} header is {@code authorization}. The request asks the server to report the tokens used,
+     * which the events carry. The events name the model {@code servedModelName}, never the server's own name for it.
+     * Close the stream once it's read.
      */
     public OpenAiChatStream openChatStream(
             final String authorization,
@@ -112,8 +114,9 @@ public class OpenAiChatClient {
                     servedModelName
             );
         } catch (ResourceAccessException exception) {
-            // the connection failure's own message, not the wrapper's; a refused connection's has none, so its name.
-            // RestClient always wraps an I/O failure, so the wrapper stands in only for a cause that can't be missing
+            // the connection failure's own message, not the wrapper's. A refused connection's failure has no message,
+            // so its name is used.
+            // RestClient always wraps an I/O failure, so the wrapper replaces only a cause that can't be missing
             final Throwable failure = requireNonNullElse(exception.getCause(), exception);
             final var connectionFailure = requireNonNullElse(failure.getMessage(), failure.getClass().getSimpleName());
             throw new OpenAiUnreachableException(
@@ -129,7 +132,10 @@ public class OpenAiChatClient {
         return failure instanceof HttpTimeoutException || failure instanceof SocketTimeoutException;
     }
 
-    /** The server's error response as an exception: what its status means, and its body and Retry-After, as it sent them. */
+    /**
+     * The server's error response as an exception: what its status means, and its body and Retry-After, as it sent
+     * them.
+     */
     private OpenAiErrorResponseException errorResponse(final ClientHttpResponse response) throws IOException {
         final var status = response.getStatusCode().value();
         final var message = "%s error %s".formatted(serverLabel, status);
@@ -148,7 +154,9 @@ public class OpenAiChatClient {
         );
     }
 
-    /** What the server's error status means: retry later, a rejected credential, a rejected request, or anything else. */
+    /**
+     * What the server's error status means: retry later, a rejected credential, a rejected request, or anything else.
+     */
     private static Reason reason(final int status) {
         final var httpStatus = HttpStatus.resolve(status);
         return httpStatus == null ? UNAVAILABLE : switch (httpStatus) {

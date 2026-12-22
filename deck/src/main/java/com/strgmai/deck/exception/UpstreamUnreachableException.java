@@ -1,9 +1,9 @@
 package com.strgmai.deck.exception;
 
 /**
- * The upstream server, the server behind DECK that answers a chat, couldn't be reached. {@code timedOut} says whether it
- * timed out, connecting or waiting for the answer to start (a 504), rather than refusing or dropping the connection (a
- * 502).
+ * The upstream server couldn't be reached. The upstream server is the server behind DECK that answers a chat.
+ * {@code timedOut} says whether the server timed out while connecting or waiting for the answer to start (a 504).
+ * Otherwise, the server refused or dropped the connection (a 502).
  */
 public class UpstreamUnreachableException extends RuntimeException {
     private final boolean timedOut;
@@ -16,7 +16,7 @@ public class UpstreamUnreachableException extends RuntimeException {
         this.timedOut = timedOut;
     }
 
-    /** {@code cause}: the client's failure it translates. */
+    /** {@code cause}: the client's failure that it translates. */
     public UpstreamUnreachableException(
             final String message,
             final boolean timedOut,

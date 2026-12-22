@@ -50,8 +50,8 @@ public final class DeckApiMapper {
     }
 
     /**
-     * An error as a server-sent event, for a stream already under way (#116): the documented error body, as the event's
-     * data. OpenAI's SDKs raise an error on such an event.
+     * An error as a server-sent event, for a stream already in progress (#116). The event's data is the documented
+     * error body. OpenAI's SDKs raise an error on such an event.
      */
     public static String errorEvent(
             final ObjectMapper mapper,

@@ -11,11 +11,12 @@ import java.util.Map;
  * One board of the LOCAL server, with the program that starts and stops its inference servers.
  *
  * @param address the program's base URL
- * @param keyFile the file the program's key is read from
- * @param memoryBytes the memory its models can use in all, which the deployment sets; its free memory, which changes,
- *        is this less every instance's part on it, an idle instance's included, which stopping that instance frees
- * @param inferenceKeyFiles for each engine the deployment authorizes on it, the file its inference servers' key is read
- *        from
+ * @param keyFile the file that the program's key is read from
+ * @param memoryBytes the memory that its models can use in all, which the deployment sets. Its free memory changes:
+ *        it's this memory less every instance's part on the worker, an idle instance's part included. Stopping an
+ *        idle instance frees its part
+ * @param inferenceKeyFiles for each engine that the deployment authorizes on it, the file that its inference servers'
+ *        key is read from
  */
 public record Worker(
         WorkerId id,
@@ -31,8 +32,8 @@ public record Worker(
     }
 
     /**
-     * Whether it could hold an instance that needs {@code needs} on its own: it may take new instances of the engine, and
-     * has that much memory in all.
+     * Whether it could hold an instance that needs {@code needs} on its own. That's true if it may take new instances
+     * of the engine, and has that much memory in all.
      */
     public boolean couldHold(final LocalProfileNeeds needs) {
         return mayRun(needs.engine()) && memoryBytes.value() >= needs.memoryBytes().value();

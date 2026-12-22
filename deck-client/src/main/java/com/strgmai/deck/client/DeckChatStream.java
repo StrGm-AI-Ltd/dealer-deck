@@ -43,7 +43,7 @@ public final class DeckChatStream implements AutoCloseable {
         if (chunks.stream().anyMatch(chunk -> chunk.path("error").isObject())) {
             return new DeckChatEvent(event.text(), ERROR, null);
         }
-        // DECK sends one chunk per event; if an event carried several, the last one to report usage would count
+        // DECK sends one chunk per event; if an event carried several, the last chunk that reports usage would count
         final var usageChunk = chunks.stream()
                 .filter(chunk -> chunk.path("usage").isObject())
                 .reduce((earlierChunk, laterChunk) -> laterChunk)
@@ -52,8 +52,8 @@ public final class DeckChatStream implements AutoCloseable {
             return new DeckChatEvent(event.text(), CHUNK, null);
         }
         final var usage = usageChunk.path("usage");
-        // Nebius attaches usage to every chunk: only a usage-only chunk (no choices) is the one a client gets only
-        // when it asks for usage
+        // Nebius attaches usage to every chunk. Only a usage-only chunk (no choices) is the chunk that a client gets
+        // only when it asks for usage
         return new DeckChatEvent(
                 event.text(),
                 usageChunk.path("choices").isEmpty() ? USAGE_ONLY : CHUNK,

@@ -55,9 +55,9 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * DeckClient against a stand-in DECK server (WireMock): each call's request, how it reads the responses, and how
- * failures become this client's exceptions. Every request the client sends, and every response the stand-in gives, is
- * checked against the DECK document: the contract between DECK and its clients.
+ * DeckClient against a stand-in DECK server (WireMock): each call's request, how the client reads the responses, and
+ * how failures become this client's exceptions. Each request that the client sends is checked against the DECK
+ * document. So is each response that the stand-in gives. The document is the contract between DECK and its clients.
  */
 class DeckClientTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -99,7 +99,10 @@ class DeckClientTest {
             TIMEOUTS,
             JSON
     );
-    /** A test that stubs a response the document doesn't allow, on purpose, to see how the client copes, turns this off. */
+    /**
+     * A test turns the contract check off when it stubs a response that the document doesn't allow. The test does so on
+     * purpose, to see how the client copes.
+     */
     private boolean responsesFollowTheContract = true;
 
     @AfterEach
@@ -205,7 +208,10 @@ class DeckClientTest {
                 });
     }
 
-    /** DECK refuses a chat on a lease it has ended ({@code 409 lease_inactive}) or doesn't know ({@code 404}): the lease is gone (#118). */
+    /**
+     * DECK refuses a chat on a lease that it has ended ({@code 409 lease_inactive}) or doesn't know ({@code 404}): the
+     * lease is gone (#118).
+     */
     @Test
     void aChatOnALeaseDeckEndedOrDoesntKnowIsALeaseGone() {
         final var inactive = "{\"error\": {\"message\": \"Lease lease-1 is released\", \"type\": \"lease_inactive\", \"code\": null, \"param\": null}}";
@@ -227,7 +233,7 @@ class DeckClientTest {
                 );
     }
 
-    /** A lease DECK doesn't know, e.g. after a restart, is gone (#118). */
+    /** A lease that DECK doesn't know is gone, for example after a restart (#118). */
     @Test
     void aLeaseDeckDoesntKnowIsGone() {
         final var unknown = "{\"error\": {\"message\": \"Unknown lease: lease-1\", \"type\": \"not_found\", \"code\": null, \"param\": null}}";
@@ -261,7 +267,10 @@ class DeckClientTest {
                 .isInstanceOfSatisfying(DeckResponseException.class, refusal -> assertThat(refusal).isNotInstanceOf(DeckLeaseGoneException.class));
     }
 
-    /** Any other refusal of a chat stays an ordinary refusal: a 409 of another type, or one whose body isn't DECK's error. */
+    /**
+     * Any other refusal of a chat stays an ordinary refusal: a 409 of another type, or one whose body isn't DECK's
+     * error.
+     */
     @Test
     void anotherRefusalOfAChatIsNoLeaseGone() {
         // the body that isn't JSON breaks the document, on purpose
@@ -311,7 +320,7 @@ class DeckClientTest {
                 .hasMessage("DECK server at http://127.0.0.1:1 unreachable");
     }
 
-    /** A DECK server that doesn't answer in time is as good as unreachable: the caller isn't held up. */
+    /** A DECK server that doesn't answer in time counts as unreachable. The caller isn't delayed. */
     @Test
     void aLeaseCallThatDoesntAnswerInTimeFails() {
         DECK.stubFor(
@@ -349,10 +358,11 @@ class DeckClientTest {
                 .isInstanceOf(DeckConnectionException.class);
     }
 
-    /** Connecting to an address nothing answers on gives up after the connect timeout, for both kinds of call. */
+    /** For both kinds of call, connecting to an address that nothing answers on gives up after the connect timeout. */
     @Test
     void aServerThatDoesntAcceptTheConnectionInTimeFails() {
-        // a first call loads the HTTP stack and warms up WireMock, so the time measured is only the connection attempts'
+        // a first call loads the HTTP stack and warms up WireMock,
+        // so the time measured is only the connection attempts'
         DECK.stubFor(get("/leases/lease-1").willReturn(okJson(LEASE)));
         deckClient.lease(LEASE_ID);
         final var nowhere = new DeckClient(
@@ -423,7 +433,10 @@ class DeckClientTest {
                 );
     }
 
-    /** A server without workers or spend, and a profile without a budget or a loading time, read as none of either. */
+    /**
+     * The client reads a server without workers or spend as having none of either. It does the same for a profile
+     * without a budget or a loading time.
+     */
     @Test
     void aStateWithoutWorkersOrSpendReadsAsNone() {
         DECK.stubFor(get("/metrics/state").willReturn(okJson("""
@@ -482,7 +495,7 @@ class DeckClientTest {
                 .withRequestBody(matchingJsonPath("$.temperature", equalTo("0.2"))));
     }
 
-    /** #426: DECK's answer that keeps sending, a piece every 500 ms, outlasts a 1-second idle timeout. */
+    /** #426: DECK's answer that keeps sending a piece every 500 ms outlasts a 1-second idle timeout. */
     @Test
     void aChatAnswerThatKeepsSendingOutlastsTheIdleTimeout() throws IOException {
         deckAnswersSlowly(4, 2000);
@@ -504,7 +517,7 @@ class DeckClientTest {
         }
     }
 
-    /** A chat with a client whose chats may send nothing for a second, and take ten. */
+    /** A chat with a client whose chats may send nothing for a second, and may take ten seconds. */
     private static DeckChatStream openSlowChat() {
         final var deckClient = new DeckClient(
                 new DeckEndpoint(DECK.baseUrl(), DECK_KEY, null),

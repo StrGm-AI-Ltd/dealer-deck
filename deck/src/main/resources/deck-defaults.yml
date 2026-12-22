@@ -4,18 +4,18 @@ spring:
     virtual:
       enabled: true
   # Each DECK server's own database: PostgreSQL, migrated by Flyway at startup (db/migration) and read through jOOQ.
-  # Each server's application.yml sets its address (DECK_DB_URL); a file this one is imported into couldn't override
-  # it here. The password has no default: set DECK_DB_PASSWORD, which compose.yaml's databases use too.
+  # Each server's application.yml sets its address (DECK_DB_URL), since a file that imports this one couldn't override
+  # an address set here. The password has no default: set DECK_DB_PASSWORD, which compose.yaml's databases use too.
   datasource:
     username: ${DECK_DB_USERNAME:deck}
     password: ${DECK_DB_PASSWORD:}
   jooq:
     sql-dialect: postgres
-  # Flyway keeps its history in `public`, whichever schema a connection starts in: PostgreSQL's search path
-  # ("$user", public) puts DECK's own schema first for the user `deck` once the first migration has created it.
+  # Flyway keeps its history in `public`, whichever schema a connection starts in. Once the first migration has created
+  # DECK's own schema, PostgreSQL's search path ("$user", public) puts that schema first for the user `deck`.
   flyway:
     default-schema: public
-  # A chat's streamed answer may last as long as the server behind DECK may take (its chat cap, 60 minutes), so that a
+  # A chat's streamed answer may last as long as the server behind DECK may take: its chat cap, 60 minutes. That way, a
   # failure there reaches DEALER as an error event (#426).
   mvc:
     async:
@@ -24,8 +24,8 @@ deck:
   recent-leases: 30
   # deployment-migrations.locations: the deployment's own migrations, run after DECK's with a history table of their
   # own. They insert the server's settings, and a server without settings doesn't start. None by default; set
-  # DECK_DEPLOYMENTMIGRATIONS_LOCATIONS, e.g. filesystem:/etc/deck/migrations. (Not set here: a file this one is
-  # imported into couldn't override it.)
+  # DECK_DEPLOYMENTMIGRATIONS_LOCATIONS, for example to filesystem:/etc/deck/migrations. (Not set here: a file that
+  # imports this one couldn't override it.)
 springdoc:
   swagger-ui:
     url: /openapi/deck.yaml

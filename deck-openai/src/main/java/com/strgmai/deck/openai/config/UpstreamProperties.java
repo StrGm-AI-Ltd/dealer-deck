@@ -3,10 +3,15 @@ package com.strgmai.deck.openai.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * The timeouts of a chat request to the provider behind this server (#426): to connect; how long its answer may send
- * nothing, once it has started, before it's cut off ({@code chatIdleSeconds}); and the most the whole chat may take,
- * which also bounds the wait for the answer to start ({@code chatMaxMinutes}). The provider itself, its address and the
- * server's type are in the server's settings ({@code deck_settings}), and its profiles in its database.
+ * The timeouts of a chat request to the provider behind this server (#426):
+ * <ul>
+ * <li>the timeout to connect;</li>
+ * <li>{@code chatIdleSeconds}: once the answer has started, how long it may send nothing before it's cut off;</li>
+ * <li>{@code chatMaxMinutes}: the longest time that the whole chat may take. It also bounds the wait for the answer to
+ * start.</li>
+ * </ul>
+ * The provider itself, its address and the server's type are in the server's settings ({@code deck_settings}). The
+ * server's profiles are in its database.
  */
 @ConfigurationProperties("deck.upstream")
 public record UpstreamProperties(

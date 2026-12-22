@@ -12,10 +12,10 @@ import org.postgresql.ds.PGSimpleDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * The PostgreSQL that a DECK module's database tests run against: one container for the whole test run, in the image
- * the build pins, migrated with DECK's own migrations, and logged in to as {@code deck}, as a DECK server is. A
- * repository's tests use {@link #dslContext()}, with no Spring context, and start from a known state with
- * {@link #reset()}. A Spring test imports {@link TestDatabaseConfiguration}.
+ * The PostgreSQL that a DECK module's database tests run against. One container serves the whole test run, in the image
+ * that the build pins. The database is migrated with DECK's own migrations. The tests log in to it as {@code deck}, as
+ * a DECK server does. A repository's tests use {@link #dslContext()}, with no Spring context. They start from a known
+ * state with {@link #reset()}. A Spring test imports {@link TestDatabaseConfiguration}.
  */
 public final class TestDatabase {
     /** DECK's schema, which its first migration creates. */
@@ -32,8 +32,8 @@ public final class TestDatabase {
     }
 
     /**
-     * Empties every table in DECK's schema, and forgets the deployment's migrations, so a test starts from a known state
-     * and the next Spring context runs them again.
+     * Empties every table in DECK's schema, and forgets the deployment's migrations. So a test starts from a known
+     * state, and the next Spring context runs the migrations again.
      */
     public static void reset() {
         final var dslContext = dslContext();
