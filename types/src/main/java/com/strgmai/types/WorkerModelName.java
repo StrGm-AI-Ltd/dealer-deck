@@ -7,9 +7,11 @@ import java.util.regex.Pattern;
 
 /**
  * A model's name as DECK and its workers use it: a LOCAL profile's upstream model name (D403). A worker's configuration
- * gives this name to each model that the worker runs itself. As worker.yaml says, the name has at most
- * {@value #MAX_LENGTH} letters, digits, dots, underscores and hyphens. Creating a name in another form throws. So a
- * name that could forge a log line or fill a worker's state file never gets in. For example, {@code qwen4-35b-a3b}.
+ * gives this name to each model that the worker runs itself.
+ *
+ * <p>As worker.yaml says, the name has 1 to {@value #MAX_LENGTH} characters. Each one is a letter, a digit, a dot, an
+ * underscore or a hyphen. Creating a name in another form throws. So a name that could forge a log line or fill a
+ * worker's state file never gets in. For example, {@code qwen4-35b-a3b}.
  */
 public record WorkerModelName(String value) implements MicroType<String> {
     public static final int MAX_LENGTH = 128;

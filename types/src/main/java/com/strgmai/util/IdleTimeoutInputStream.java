@@ -19,15 +19,17 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A stream that's closed once no data has arrived for its idle timeout. Then a read that's waiting at that moment
- * throws an {@link IdleTimeoutException}, and so does every later read. The stream is for a streamed answer. A server
- * that goes silent is noticed, but a server that keeps sending may take as long as it needs (#426). The JDK's HTTP
- * client has no timeout between reads, and Spring's read timeout is a deadline on the whole response. Close the stream
- * to stop its watch.
+ * throws an {@link IdleTimeoutException}, and so does every later read.
+ *
+ * <p>The stream is for a streamed answer. A server that goes silent is noticed, but a server that keeps sending may
+ * take as long as it needs (#426). The JDK's HTTP client has no timeout between reads, and Spring's read timeout is a
+ * deadline on the whole response. Close the stream to stop its watch.
  *
  * <p>The class uses no lock. The reading thread writes {@link #lastDataNanos}, and the watchdog reads it. Each field
  * that another thread reads is volatile. If a check races with a read, the check waits at most one more idle timeout.
- * Before a read reports the timeout, it waits for {@link #watchdogCloseOutcome}, which tells why the watchdog's close
- * failed. The read waits up to {@link #closeWait}.
+ *
+ * <p>Before a read reports the timeout, it waits for {@link #watchdogCloseOutcome}, which tells why the watchdog's
+ * close failed. The read waits up to {@link #closeWait}.
  */
 public final class IdleTimeoutInputStream extends FilterInputStream {
     /**

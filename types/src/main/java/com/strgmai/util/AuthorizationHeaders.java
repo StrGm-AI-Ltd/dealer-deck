@@ -4,8 +4,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The values of {@code Authorization} headers. This class is the one place that knows how an API key or a provider
- * credential is presented. So another authentication scheme changes only this class. Both are bearer tokens today
- * (RFC 6750).
+ * credential is presented. So another authentication scheme changes only this class. An API key and a provider
+ * credential are both bearer tokens today (RFC 6750).
  */
 public final class AuthorizationHeaders {
     private static final String BEARER_PREFIX = "Bearer ";

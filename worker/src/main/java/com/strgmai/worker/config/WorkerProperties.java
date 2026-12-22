@@ -15,7 +15,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * The worker's configuration: its keys, its addresses, what it reports of its hardware, where llama.cpp is, and the
  * models that it runs itself. DECK names a model, never a command. A main instance's model comes from {@code models},
  * and a helper is the same program whatever the model (D421). So nobody can run anything else through the worker's API.
- * A key that the worker doesn't bind stops the worker at startup. Examples are a model's {@code helper-args} from
+ *
+ * <p>A key that the worker doesn't bind stops the worker at startup. Examples are a model's {@code helper-args} from
  * before D421, and a misspelt key.
  *
  * @param keyFile the file that holds the worker's own key, which only its DECK server has
@@ -62,9 +63,10 @@ public record WorkerProperties(
     /**
      * The GPU: what was measured beforehand, and the files that say how much memory is free now. The measured figures
      * are the memory that models can use, the GPU's bandwidth and its performance. {@code usedMemoryFiles} hold the
-     * bytes in use. Examples are amdgpu's {@code mem_info_vram_used} and {@code mem_info_gtt_used}. On some boards, the
-     * CPU shares the memory, for example on a BC-250. On such a board, {@code memInfoFile} ({@code /proc/meminfo}) also
-     * caps the free memory at what the system has available.
+     * bytes in use. Examples are amdgpu's {@code mem_info_vram_used} and {@code mem_info_gtt_used}.
+     *
+     * <p>On some boards, the CPU shares the memory, for example on a BC-250. On such a board, {@code memInfoFile}
+     * ({@code /proc/meminfo}) also caps the free memory at what the system has available.
      */
     public record Gpu(
             long memoryBytes,
@@ -85,8 +87,10 @@ public record WorkerProperties(
     /**
      * llama.cpp's servers. {@code libraryPath} is the directory of their shared libraries, if they need one.
      * {@code launchPrefix} goes before each command. A prefix such as {@code setsid} lets an inference server outlive a
-     * restart of the worker's own service. A helper is the same program whatever the model, since it gets its share of
-     * the model over the link (D421). So {@code helperArgs} go to every helper.
+     * restart of the worker's own service.
+     *
+     * <p>A helper is the same program whatever the model, since it gets its share of the model over the link (D421). So
+     * {@code helperArgs} go to every helper.
      */
     public record LlamaCpp(
             Path llamaServer,

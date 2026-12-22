@@ -12,7 +12,7 @@ import com.tngtech.archunit.lang.ArchRule;
 /**
  * The domain model is plain Java (the code conventions' §15.26). It depends only on the following:
  * <ul>
- * <li>the JDK (to ArchUnit, primitives and arrays of them are in java.lang);</li>
+ * <li>the JDK (ArchUnit counts primitives, and arrays of them, as part of java.lang);</li>
  * <li>JSpecify;</li>
  * <li>the shared microtypes;</li>
  * <li>other domain types;</li>

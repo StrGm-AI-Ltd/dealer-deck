@@ -6,8 +6,8 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 
 /**
  * For a split model, the part of the model's layers that DECK plans for one worker. A share is above 0 and at most 1,
- * and the parts of one model add up to 1. A model on one worker has {@link #WHOLE}. Creating a share from NaN or
- * outside its bounds throws. For example, {@code 0.55}.
+ * and the shares of one model's parts add up to 1. A model on one worker has {@link #WHOLE}. Creating a share from NaN
+ * or outside its bounds throws. For example, {@code 0.55}.
  */
 public record Share(Double value) implements MicroType<Double> {
     /** All of a model's layers, on one worker. */

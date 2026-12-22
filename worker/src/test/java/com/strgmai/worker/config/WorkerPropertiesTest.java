@@ -31,7 +31,7 @@ class WorkerPropertiesTest {
 
     /**
      * A key that the worker doesn't bind stops the worker. One example is a model's helper-args from before D421.
-     * application.yml binds.
+     * The worker's own application.yml binds without an error.
      */
     @Test
     void aKeyTheWorkerDoesntBindStopsItsStart() {

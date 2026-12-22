@@ -59,7 +59,7 @@ final class ProviderStubs {
 
     /**
      * The model answers 200 at once, then sends its completion slowly, in pieces of about ten bytes. So no whole event
-     * arrives for a second or two. That's long enough to break the stream before its first event.
+     * arrives for a second or two. This delay is long enough to break the stream before its first event.
      */
     static void trickles(final String model, final Duration duration) {
         register(

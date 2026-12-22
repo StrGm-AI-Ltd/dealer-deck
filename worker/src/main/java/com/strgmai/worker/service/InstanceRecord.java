@@ -19,8 +19,10 @@ import org.jspecify.annotations.Nullable;
 /**
  * An instance that this worker runs. Its id, request, port and creation never change. Its state, failure and process do
  * change. Only {@link InstanceService} changes or reads them, under the service's lock. This class isn't thread-safe on
- * its own. Once the process ends, the instance forgets it, so the id that the process had is never mistaken for that
- * process later.
+ * its own.
+ *
+ * <p>Once the process ends, the instance forgets it, so the id that the process had is never mistaken for that process
+ * later.
  */
 final class InstanceRecord {
     private final ModelInstanceId id;

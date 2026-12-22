@@ -1,5 +1,6 @@
--- The fake provider's two models, as the OpenAI-compatible DECK's deployment migration inserts them: profile fake/stream
--- without a limit, and fake/single, which allows one lease at once, so a second session's request needs an eviction.
+-- The fake provider's two models, as the OpenAI-compatible DECK's deployment migration inserts them. Profile
+-- fake/stream allows any number of leases at a time. Profile fake/single allows one lease at a time, so a second
+-- session's request needs an eviction.
 INSERT INTO deck.model_definition (id, name)
 VALUES ('019b0c30-0000-7000-8000-000000000301', 'stream'),
        ('019b0c30-0000-7000-8000-000000000302', 'single');

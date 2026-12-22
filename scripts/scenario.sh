@@ -2,10 +2,11 @@
 # The v0.5 demo scenario against a running DEALER: priority eviction with policy-governed overflow to Nebius.
 #  - agent-a (priority 50, external routing ON) and agent-b (priority 50, external routing OFF) loop on auto-32k.
 #    They start on the stub's small-a and small-b profiles.
-#  - vip (priority 80, local only) asks for `large` by name. Only the stub offers `large`, and the model needs both
+#  - vip (priority 80, local only) asks for `large` by name. Only the stub offers `large`, and the profile needs both
 #    workers. So DEALER evicts both agents between requests, and reserves the capacity for vip.
 #  - agent-a is re-placed on Nebius Token Factory. agent-b may not leave local hardware, so agent-b waits.
 #  - vip stops. After vip's lease idles out, agent-b resumes on the stub.
+
 # VIP_MODEL is the model that vip asks for. By default, it's `large` (the stub's). Against a local oMLX DECK server,
 # it's that server's model, for example omlx/Qwen3.8-27B-graft.
 set -u
@@ -23,7 +24,7 @@ PROMPTS=(
   "In two sentences, when is a database index a bad idea?"
 )
 
-auth_header() { # api-key: the one place the script writes how an API key is presented
+auth_header() { # api-key: the one place that the script writes how an API key is presented
   printf 'Authorization: Bearer %s' "$1"
 }
 

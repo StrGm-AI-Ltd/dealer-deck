@@ -21,8 +21,10 @@ import org.junit.jupiter.params.provider.MethodSource;
  * The microtypes' equality, which their records generate ({@link Record#equals(Object)} and {@link Record#hashCode()}).
  * Two microtypes are equal when they're of the same type and hold the same value. They're never equal across types, and
  * collections match them by value. If a hand-written {@code equals} or a second record component broke this equality,
- * the tests here would fail. Different types are compared as {@code Object}s, which is how they meet at runtime. Error
- * Prone's {@code EqualsIncompatibleType} rejects such a comparison between static types at compile time.
+ * the tests here would fail.
+ *
+ * <p>Different types are compared as {@code Object}s, which is how they meet at runtime. Error Prone's
+ * {@code EqualsIncompatibleType} rejects such a comparison between static types at compile time.
  */
 class MicroTypeEqualityTest {
     private static final String VALUE = "same-value";

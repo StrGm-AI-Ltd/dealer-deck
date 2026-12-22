@@ -63,9 +63,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * A main instance whose model files aren't on the disk: a 409 with a code of its own. It's a 409 with its own code
-     * because the worker's state conflicts, and a copy of the files ends the conflict. A DECK that doesn't know the
-     * code fails the start without refusing the worker, as it does for any 409.
+     * A main instance whose model files aren't on the disk: a 409 with a code of its own. It's a 409 because the
+     * worker's state conflicts, not the request. It has a code of its own because a copy of the files ends the
+     * conflict, unlike the other refused starts. A DECK that doesn't know the code fails the start without refusing the
+     * worker, as it does for any 409.
      */
     @ExceptionHandler(ModelFilesMissingException.class)
     public ResponseEntity<Object> handle(final ModelFilesMissingException exception) {
