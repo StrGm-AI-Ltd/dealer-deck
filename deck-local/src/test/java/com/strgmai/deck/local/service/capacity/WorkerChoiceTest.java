@@ -77,22 +77,22 @@ class WorkerChoiceTest {
         final Map<WorkerId, FreeMemoryBytes> readings = new HashMap<>(
                 Map.of(BOARD_1, new FreeMemoryBytes(gib(14).value()))
         );
-        final Set<ModelProfileId> refusedByBoard = new HashSet<>();
-        final Map<WorkerId, Set<ModelProfileId>> refusedProfiles = new HashMap<>(Map.of(BOARD_1, refusedByBoard));
+        final Set<Refusal> refusedByBoard = new HashSet<>();
+        final Map<WorkerId, Set<Refusal>> refusals = new HashMap<>(Map.of(BOARD_1, refusedByBoard));
         final var choice = new WorkerChoice(
                 workers,
                 List.of(),
                 readings,
                 reportsOfEveryEngine(workers),
                 filesOfTheLargeModel(workers),
-                refusedProfiles
+                refusals
         );
 
         workers.clear();
         readings.clear();
-        refusedByBoard.add(LARGE);
+        refusedByBoard.add(new Refusal(LARGE, MAIN));
 
-        assertThat(choice.placementFor(LARGE, LARGE_MODEL, TEN_GIB, Set.of()))
+        assertThat(choice.placementFor(LARGE, LARGE_MODEL, TEN_GIB, ExcludedWorkers.NONE))
                 .hasValueSatisfying(chosen -> assertThat(chosen.worker()).isEqualTo(BOARD));
     }
 
@@ -115,10 +115,11 @@ class WorkerChoiceTest {
         final var eightGib = new LocalProfileNeeds(LLAMA_CPP, gib(8));
         final var fourteenGib = new LocalProfileNeeds(LLAMA_CPP, gib(14));
 
-        assertThat(choice.placementFor(LARGE, LARGE_MODEL, eightGib, Set.of()))
+        assertThat(choice.placementFor(LARGE, LARGE_MODEL, eightGib, ExcludedWorkers.NONE))
                 .hasValueSatisfying(chosen -> assertThat(chosen.victimIds()).containsExactly(idle.id()));
         assertThat(choice.leasesInTheWay(LARGE, LARGE_MODEL, eightGib)).isEmpty();
-        assertThat(choice.placementFor(LARGE, LARGE_MODEL, fourteenGib, Set.of())).isEmpty();
+        assertThat(choice.placementFor(LARGE, LARGE_MODEL, fourteenGib, ExcludedWorkers.NONE))
+                .isEmpty();
         assertThat(choice.leasesInTheWay(LARGE, LARGE_MODEL, fourteenGib))
                 .containsExactly(new LeaseId("lease-held"));
         assertThat(choice.freeInstanceOf(SMALL, new SessionRef("agent-a/s-1"))).contains(idle.id());
@@ -214,7 +215,7 @@ class WorkerChoiceTest {
                 )),
                 reportsOfEveryEngine(boards),
                 filesOfTheLargeModel(boards),
-                Map.of(refusing.id(), Set.of(LARGE))
+                Map.of(refusing.id(), Set.of(new Refusal(LARGE, MAIN), new Refusal(LARGE, HELPER)))
         );
 
         final var parts = choice.splitFor(
@@ -222,7 +223,7 @@ class WorkerChoiceTest {
                         LARGE_MODEL,
                         new LocalProfileNeeds(LLAMA_CPP, gib(14)),
                         gib(1),
-                        Set.of(excluded.id())
+                        ExcludedWorkers.NONE.withEveryPartOf(excluded.id())
                 )
                 .orElseThrow()
                 .parts();
@@ -323,8 +324,20 @@ class WorkerChoiceTest {
         final var justTheOverhead = choiceWith(Map.of(board(1), gib(1), board(2), gib(1)), List.of());
         final var aByteMoreThanTheOverhead = choiceWith(Map.of(board(1), aByteMore, board(2), aByteMore), List.of());
 
-        assertThat(justTheOverhead.splitFor(LARGE, LARGE_MODEL, needs, gib(1), Set.of())).isEmpty();
-        assertThat(aByteMoreThanTheOverhead.splitFor(LARGE, LARGE_MODEL, needs, gib(1), Set.of()))
+        assertThat(justTheOverhead.splitFor(
+                LARGE,
+                LARGE_MODEL,
+                needs,
+                gib(1),
+                ExcludedWorkers.NONE
+        )).isEmpty();
+        assertThat(aByteMoreThanTheOverhead.splitFor(
+                LARGE,
+                LARGE_MODEL,
+                needs,
+                gib(1),
+                ExcludedWorkers.NONE
+        ))
                 .isPresent();
     }
 
@@ -382,7 +395,7 @@ class WorkerChoiceTest {
                 Map.of(refusing, gib(14), small, gib(8), other, gib(14)),
                 Set.of(refusing, small),
                 Set.of(refusing, small, other),
-                Map.of(refusing.id(), Set.of(LARGE))
+                Map.of(refusing.id(), Set.of(new Refusal(LARGE, MAIN)))
         );
         final var needs = new LocalProfileNeeds(LLAMA_CPP, gib(12));
 
@@ -428,12 +441,92 @@ class WorkerChoiceTest {
                 .isFalse();
     }
 
+    /** A board that refused a MAIN start of the profile still takes a HELPER part of its split (D424). */
+    @Test
+    void aBoardThatRefusedAMainStartStillTakesAHelperPart() {
+        final var refusedMain = board(1);
+        final var holder = board(2);
+        final var choice = choiceOver(
+                Map.of(refusedMain, gib(12), holder, gib(10)),
+                Set.of(refusedMain, holder),
+                Set.of(refusedMain, holder),
+                Map.of(refusedMain.id(), Set.of(new Refusal(LARGE, MAIN)))
+        );
+
+        assertThat(splitOf(choice, gib(14)).orElseThrow())
+                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                .containsExactly(tuple(holder.id(), MAIN), tuple(refusedMain.id(), HELPER));
+    }
+
+    /**
+     * A board that refused a HELPER start of the profile takes no HELPER part, though it has more free memory (D424).
+     */
+    @Test
+    void aBoardThatRefusedAHelperStartTakesNoHelperPart() {
+        final var holder = board(1);
+        final var refusedHelper = board(2);
+        final var other = board(3);
+        final var choice = choiceOver(
+                Map.of(holder, gib(12), refusedHelper, gib(11), other, gib(10)),
+                Set.of(holder),
+                Set.of(holder, refusedHelper, other),
+                Map.of(refusedHelper.id(), Set.of(new Refusal(LARGE, HELPER)))
+        );
+
+        assertThat(splitOf(choice, gib(14)).orElseThrow())
+                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                .containsExactly(tuple(holder.id(), MAIN), tuple(other.id(), HELPER));
+    }
+
     /** No board holds the model's files: there's no split, whatever the boards' free memory (D419). */
     @Test
     void thereIsNoSplitWithoutABoardHoldingTheFiles() {
         final var choice = choiceOver(Map.of(board(1), gib(12), board(2), gib(12)), Set.of());
 
         assertThat(splitOf(choice, gib(14))).isEmpty();
+    }
+
+    /**
+     * A board left out of the MAIN part takes no MAIN part, though its report holds the model's files again. That can
+     * happen when a reconciliation reads the files back after a start found them gone. The board still helps a split,
+     * because a helper gets its share over the link (D419, D421).
+     */
+    @Test
+    void aBoardLeftOutOfTheMainPartTakesOnlyAHelperPartThoughItHoldsTheFiles() {
+        final var leftOut = board(1);
+        final var other = board(2);
+        final var choice = choiceOver(
+                Map.of(leftOut, gib(12), other, gib(10)),
+                Set.of(leftOut, other)
+        );
+        final var excludedWorkers = ExcludedWorkers.NONE.withMainPartOf(leftOut.id());
+        final var fourteenGib = new LocalProfileNeeds(LLAMA_CPP, gib(14));
+        final var eightGib = new LocalProfileNeeds(LLAMA_CPP, gib(8));
+
+        assertThat(splitOf(choice, gib(14)).orElseThrow())
+                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                .containsExactly(tuple(leftOut.id(), MAIN), tuple(other.id(), HELPER));
+        assertThat(choice.splitFor(LARGE, LARGE_MODEL, fourteenGib, gib(1), excludedWorkers)
+                .orElseThrow()
+                .parts())
+                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                .containsExactly(tuple(other.id(), MAIN), tuple(leftOut.id(), HELPER));
+        assertThat(choice.placementFor(LARGE, LARGE_MODEL, eightGib, excludedWorkers))
+                .hasValueSatisfying(chosen -> assertThat(chosen.worker()).isEqualTo(other));
+    }
+
+    /** A running instance on a disabled board doesn't keep its profile offered: it takes no new lease. */
+    @Test
+    void aRunningInstanceOnADisabledBoardIsntServing() {
+        final var instance = idle(1, EARLIER, part(1, gib(6)));
+        final var active = choiceWith(Map.of(board(1), gib(10)), List.of(instance));
+        final var disabled = choiceWith(
+                Map.of(board(1, DISABLED, LLAMA_CPP_KEYS), gib(10)),
+                List.of(instance)
+        );
+
+        assertThat(active.hasServingInstanceOf(SMALL)).isTrue();
+        assertThat(disabled.hasServingInstanceOf(SMALL)).isFalse();
     }
 
     /** A snapshot of {@code freeMemory}'s boards, each with that much free by its last reading, and {@code instances}. */
@@ -459,7 +552,7 @@ class WorkerChoiceTest {
                         LARGE_MODEL,
                         new LocalProfileNeeds(LLAMA_CPP, memory),
                         gib(1),
-                        Set.of()
+                        ExcludedWorkers.NONE
                 )
                 .orElseThrow();
     }
@@ -496,7 +589,7 @@ class WorkerChoiceTest {
                         LARGE_MODEL,
                         new LocalProfileNeeds(LLAMA_CPP, memory),
                         gib(1),
-                        Set.of()
+                        ExcludedWorkers.NONE
                 )
                 .map(WorkerChoice.SplitChoice::parts);
     }
@@ -534,7 +627,7 @@ class WorkerChoiceTest {
             final Map<Worker, MemoryBytes> freeMemory,
             final Set<Worker> holders,
             final Set<Worker> reportingLlamaCpp,
-            final Map<WorkerId, Set<ModelProfileId>> refusedProfiles
+            final Map<WorkerId, Set<Refusal>> refusals
     ) {
         return new WorkerChoice(
                 List.copyOf(freeMemory.keySet()),
@@ -542,7 +635,7 @@ class WorkerChoiceTest {
                 readingsOf(freeMemory),
                 reportsOfEveryEngine(List.copyOf(reportingLlamaCpp)),
                 filesOfTheLargeModel(List.copyOf(holders)),
-                refusedProfiles
+                refusals
         );
     }
 

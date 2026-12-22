@@ -40,6 +40,8 @@ import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
+import com.strgmai.worker.api.model.InstanceRole;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -66,7 +68,6 @@ import org.slf4j.LoggerFactory;
  */
 public final class LocalCapacity {
     private static final Logger log = LoggerFactory.getLogger(LocalCapacity.class);
-
     /** A start, or a wait for one: what a running instance, or a failed start, finishes. */
     private static final Set<InstanceOperation> START_OR_WAIT = Set.of(START, WAIT_FOR_START);
     /** A stop to make room: what a victim's stop finishes, or a start that gave up its victims. */
@@ -78,32 +79,45 @@ public final class LocalCapacity {
     private final LeaseStore leaseStore;
     /** The memory a split needs on top of its model's, for each worker past the first (D409). */
     private final MemoryBytes splitOverhead;
+    /** How long a worker's last report counts for the offer once its readings fail, from its last good reading. */
+    private final Duration reportRetention;
     private final ChangeCounter changeCounter = new ChangeCounter();
     private List<Worker> workers = List.of();
     private final List<LiveModelInstance> modelInstances = new ArrayList<>();
     /** The change at which each instance removed lately went: records read before then don't bring it back. */
     private final Map<ModelInstanceId, Long> removedAt = new HashMap<>();
-    /** For each worker, the profiles it refused to start, which aren't placed on it again while the server runs (#410). */
-    private final Map<WorkerId, Set<ModelProfileId>> refusedProfiles = new HashMap<>();
+    /**
+     * For each worker, its refusals: the profiles' parts it isn't given again, by role, while the server runs (D424).
+     */
+    private final Map<WorkerId, Set<Refusal>> refusals = new HashMap<>();
     /** Each worker's real free memory, as its program last read it (D408); none for a worker that didn't give a reading. */
     private final Map<WorkerId, FreeMemoryBytes> reportedFreeMemory = new HashMap<>();
-    /** The engines each worker's program last reported running (D421), kept while a reading fails, for the offer. */
+    /** The engines each worker's program last reported running (D421), kept and dropped with its models' report. */
     private final Map<WorkerId, Set<Engine>> reportedEngines = new HashMap<>();
-    /** Each worker's last report of its models' files (D419), kept while a reading fails, for the offer. */
+    /**
+     * Each worker's last report of its models' files (D419), kept for the offer for {@code reportRetention} after its
+     * last reading that worked, then dropped with its engines, so a worker that stays away stops keeping its profiles
+     * offered.
+     */
     private final Map<WorkerId, WorkerModelFiles> reportedModelFiles = new HashMap<>();
+    /** When each worker's last reading that worked was taken: the time its kept report dates from. */
+    private final Map<WorkerId, Instant> reportedAt = new HashMap<>();
 
     /**
      * A view guarded by {@code lock}, the server's lock, which guards its leases, in {@code leaseStore}, too. A split adds
-     * {@code splitOverhead} for each worker past the first (D409).
+     * {@code splitOverhead} for each worker past the first (D409). A worker's last report counts for the offer for
+     * {@code reportRetention} once its readings fail (D419).
      */
     public LocalCapacity(
             final Object lock,
             final LeaseStore leaseStore,
-            final MemoryBytes splitOverhead
+            final MemoryBytes splitOverhead,
+            final Duration reportRetention
     ) {
         this.lock = lock;
         this.leaseStore = leaseStore;
         this.splitOverhead = splitOverhead;
+        this.reportRetention = reportRetention;
     }
 
     List<LiveModelInstance> modelInstances() {
@@ -285,11 +299,18 @@ public final class LocalCapacity {
         }
     }
 
-    /** {@code worker} refused to start an instance of {@code profileId}: it isn't a candidate for it any more. */
-    public void refuse(final WorkerId workerId, final ModelProfileId profileId) {
+    /**
+     * {@code worker} refused to start a part of {@code profileId} in {@code role}: it isn't given that profile's parts
+     * in that role any more, a one-worker instance counting as a MAIN part (D424).
+     */
+    public void refuse(
+            final WorkerId workerId,
+            final ModelProfileId profileId,
+            final InstanceRole role
+    ) {
         synchronized (lock) {
-            refusedProfiles.computeIfAbsent(workerId, id -> new HashSet<>())
-                    .add(profileId);
+            refusals.computeIfAbsent(workerId, id -> new HashSet<>())
+                    .add(new Refusal(profileId, role));
         }
     }
 
@@ -316,16 +337,19 @@ public final class LocalCapacity {
             final LocalProfileNeeds needs
     ) {
         synchronized (lock) {
-            return placementFor(profileId, modelName, needs, Set.of());
+            return placementFor(profileId, modelName, needs, ExcludedWorkers.NONE);
         }
     }
 
-    /** Where a new instance of {@code profileId} goes, on none of {@code excludedWorkers}: see {@link WorkerChoice#placementFor}. */
+    /**
+     * Where a new instance of {@code profileId} goes, on a worker {@code excludedWorkers} don't leave out: see
+     * {@link WorkerChoice#placementFor}.
+     */
     Optional<ModelInstancePlacement> placementFor(
             final ModelProfileId profileId,
             final WorkerModelName modelName,
             final LocalProfileNeeds needs,
-            final Set<WorkerId> excludedWorkers
+            final ExcludedWorkers excludedWorkers
     ) {
         synchronized (lock) {
             return workerChoice().placementFor(profileId, modelName, needs, excludedWorkers)
@@ -335,14 +359,16 @@ public final class LocalCapacity {
 
     /**
      * {@code workerId}'s program reports {@code reading}, its real free memory and the engines it runs, and its models'
-     * files as {@code modelFiles}, all read now (D408, D419, D421).
+     * files as {@code modelFiles}, all read at {@code now} (D408, D419, D421).
      */
     public void reportReading(
             final WorkerId workerId,
             final WorkerReading reading,
-            final WorkerModelFiles modelFiles
+            final WorkerModelFiles modelFiles,
+            final Instant now
     ) {
         synchronized (lock) {
+            reportedAt.put(workerId, now);
             reportedFreeMemory.put(workerId, reading.freeMemory());
             reportedEngines.put(workerId, reading.engines());
             reportedModelFiles.put(workerId, modelFiles);
@@ -350,12 +376,30 @@ public final class LocalCapacity {
     }
 
     /**
-     * {@code workerId} didn't give a reading of its status or its models: it gets no placement until it does (D411,
-     * D419). Its last report of its engines and models stays, so the profiles it holds stay offered.
+     * {@code workerId} didn't give a reading of its status or its models at {@code now}: it gets no placement until it
+     * does (D411, D419). Its last report of its engines and models stays, so the profiles it holds stay offered, until
+     * {@code reportRetention} has passed since that report; then it goes too.
      */
-    public void forgetReading(final WorkerId workerId) {
+    public void forgetReading(final WorkerId workerId, final Instant now) {
         synchronized (lock) {
             reportedFreeMemory.remove(workerId);
+            final var lastReportedAt = reportedAt.get(workerId);
+            if (lastReportedAt == null || now.isBefore(lastReportedAt.plus(reportRetention))) {
+                return;
+            }
+            reportedAt.remove(workerId);
+            reportedEngines.remove(workerId);
+            reportedModelFiles.remove(workerId);
+            log.info(
+                    "Worker {} has given no reading since {}, more than {} ago, so its last report of its engines and "
+                            + "models goes too: the profiles it held stop counting it until it reports again",
+                    worker(workerId)
+                            .map(Worker::name)
+                            .map(Object::toString)
+                            .orElse(workerId.toString()),
+                    lastReportedAt,
+                    reportRetention
+            );
         }
     }
 
@@ -380,7 +424,7 @@ public final class LocalCapacity {
                 reportedFreeMemory,
                 reportedEngines,
                 reportedModelFiles,
-                refusedProfiles
+                refusals
         );
     }
 
@@ -576,7 +620,13 @@ public final class LocalCapacity {
         if (workerChoice.fitsOneWorkerThatMayTakeIt(profile.id(), needs)) {
             return empty();
         }
-        return workerChoice.splitFor(profile.id(), modelName, needs, splitOverhead, Set.of())
+        return workerChoice.splitFor(
+                        profile.id(),
+                        modelName,
+                        needs,
+                        splitOverhead,
+                        ExcludedWorkers.NONE
+                )
                 .map(split -> {
                     // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
                     final var lease = leaseStore.register(profile, sessionRef, LOADING);
@@ -778,7 +828,7 @@ public final class LocalCapacity {
      * {@code placement}'s worker couldn't take {@code instance}, before anything was recorded or started there: the
      * instance leaves the view, and its victims are left as reconciliation finds them. Its lease, if it still has one, gets
      * a new instance of {@code profileId}, whose model is {@code modelName} and which needs {@code needs},
-     * reserved at {@code now} on a worker other than {@code excludedWorkers}; or fails, if none is left.
+     * reserved at {@code now} on a worker {@code excludedWorkers} don't leave out; or fails, if none is left.
      */
     public Relocation relocate(
             final LiveModelInstance instance,
@@ -786,7 +836,7 @@ public final class LocalCapacity {
             final ModelProfileId profileId,
             final WorkerModelName modelName,
             final LocalProfileNeeds needs,
-            final Set<WorkerId> excludedWorkers,
+            final ExcludedWorkers excludedWorkers,
             final Instant now
     ) {
         synchronized (lock) {
@@ -821,8 +871,8 @@ public final class LocalCapacity {
      * A split's worker couldn't take its part of {@code instance}, before anything was recorded or started: the
      * instance leaves the view, and its victims not yet stopped are left as reconciliation finds them. Its lease, if it
      * still has one, gets a new split instance of {@code profileId}, whose model is {@code modelName} and
-     * which needs {@code needs}, reserved at {@code now} on workers other than {@code excludedWorkers} (D411); or
-     * fails, if no split is left.
+     * which needs {@code needs}, reserved at {@code now} on workers {@code excludedWorkers} don't leave out, in the
+     * roles they don't leave them out of (D411); or fails, if no split is left.
      */
     public SplitRelocation relocateSplit(
             final LiveModelInstance instance,
@@ -830,7 +880,7 @@ public final class LocalCapacity {
             final ModelProfileId profileId,
             final WorkerModelName modelName,
             final LocalProfileNeeds needs,
-            final Set<WorkerId> excludedWorkers,
+            final ExcludedWorkers excludedWorkers,
             final Instant now
     ) {
         synchronized (lock) {

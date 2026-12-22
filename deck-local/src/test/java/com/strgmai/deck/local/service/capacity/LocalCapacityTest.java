@@ -58,6 +58,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.net.URI;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -74,6 +75,8 @@ class LocalCapacityTest {
     private static final Instant EARLIER = Instant.parse("2026-12-12T10:00:00Z");
     private static final Instant LATER = Instant.parse("2026-12-12T11:00:00Z");
     private static final Instant NOW = Instant.parse("2026-12-12T12:00:00Z");
+    /** How long a worker's last report counts once its readings fail. */
+    private static final Duration REPORT_RETENTION = Duration.ofSeconds(90);
     private static final WorkerId BOARD_1 = new WorkerId(
             UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1")
     );
@@ -104,7 +107,12 @@ class LocalCapacityTest {
     /** The server's lock, which the view takes itself. */
     private final Object lock = new Object();
     private final LeaseStore leaseStore = new LeaseStore(lock);
-    private final LocalCapacity capacity = new LocalCapacity(lock, leaseStore, gib(1));
+    private final LocalCapacity capacity = new LocalCapacity(
+            lock,
+            leaseStore,
+            gib(1),
+            REPORT_RETENTION
+    );
     /** How many sessions the leases here have had, so each lease gets a session of its own. */
     private int sessionCount;
 
@@ -136,7 +144,7 @@ class LocalCapacityTest {
                         "hasWorkerHoldingModelFiles",
                         () -> capacity.hasWorkerHoldingModelFiles(SMALL_MODEL, SIX_GIB)
                 ),
-                entry("refuse", () -> capacity.refuse(BOARD_1, LARGE)),
+                entry("refuse", () -> capacity.refuse(BOARD_1, LARGE, MAIN)),
                 entry("placementFor", () -> capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB)),
                 entry("reportReading", () -> reportFreeMemory(BOARD_1, PLENTY_OF_MEMORY)),
                 entry("idsWithOperationUnderWay", capacity::idsWithOperationUnderWay),
@@ -155,7 +163,7 @@ class LocalCapacityTest {
                                 SMALL,
                                 SMALL_MODEL,
                                 SIX_GIB,
-                                Set.of(),
+                                ExcludedWorkers.NONE,
                                 NOW
                         )
                 ),
@@ -167,7 +175,7 @@ class LocalCapacityTest {
                                 SMALL,
                                 SMALL_MODEL,
                                 SIX_GIB,
-                                Set.of(),
+                                ExcludedWorkers.NONE,
                                 NOW
                         )
                 ),
@@ -175,7 +183,7 @@ class LocalCapacityTest {
                 entry("evictLease", () -> capacity.evictLease(waitedForLease.id(), NOW)),
                 entry("refresh", () -> capacity.refresh(List.of(board1(), board2()), List.of(), capacity.lastChange(), NOW)),
                 entry("remove", () -> capacity.remove(started)),
-                entry("forgetReading", () -> capacity.forgetReading(BOARD_2))
+                entry("forgetReading", () -> capacity.forgetReading(BOARD_2, NOW))
         );
         final var publicMethods = Arrays.stream(LocalCapacity.class.getDeclaredMethods())
                 .filter(method -> Modifier.isPublic(method.getModifiers()))
@@ -330,7 +338,7 @@ class LocalCapacityTest {
                 SMALL,
                 SMALL_MODEL,
                 SIX_GIB,
-                Set.of(firstWorkerId),
+                ExcludedWorkers.NONE.withEveryPartOf(firstWorkerId),
                 LATER
         );
 
@@ -346,7 +354,7 @@ class LocalCapacityTest {
                 SMALL,
                 SMALL_MODEL,
                 SIX_GIB,
-                Set.of(BOARD_1, BOARD_2),
+                ExcludedWorkers.NONE.withEveryPartOf(BOARD_1).withEveryPartOf(BOARD_2),
                 LATER
         ))
                 .isEqualTo(new LeaseFailed(first.lease()));
@@ -359,7 +367,7 @@ class LocalCapacityTest {
                 SMALL,
                 SMALL_MODEL,
                 SIX_GIB,
-                Set.of(),
+                ExcludedWorkers.NONE,
                 LATER
         ))
                 .isEqualTo(new LeaseEnded());
@@ -632,13 +640,18 @@ class LocalCapacityTest {
     void aBoardWithoutAReadingGetsNothing() {
         refresh(List.of(board1(), board2()), List.of(running(record(1, SMALL, EARLIER, null))));
         capacity.modelInstances().getFirst().attach(lease(SMALL));
-        capacity.forgetReading(BOARD_2);
+        capacity.forgetReading(BOARD_2, NOW);
 
         assertThat(capacity.placementFor(LARGE, LARGE_MODEL, TEN_GIB)).isEmpty();
         assertThat(placedOn(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB))).contains(BOARD_1);
-        assertThat(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB, Set.of(BOARD_1))).isEmpty();
+        assertThat(capacity.placementFor(
+                SMALL,
+                SMALL_MODEL,
+                SIX_GIB,
+                ExcludedWorkers.NONE.withEveryPartOf(BOARD_1)
+        )).isEmpty();
         assertThat(capacity.leasesInTheWay(LARGE, LARGE_MODEL, TEN_GIB)).hasSize(1);
-        capacity.forgetReading(BOARD_1);
+        capacity.forgetReading(BOARD_1, NOW);
         assertThat(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB)).isEmpty();
         assertThat(capacity.leasesInTheWay(LARGE, LARGE_MODEL, TEN_GIB)).isEmpty();
     }
@@ -898,7 +911,10 @@ class LocalCapacityTest {
         assertThat(capacity.canPlace(LARGE, LARGE_MODEL, twentyEightGib)).isFalse();
         assertThat(capacity.couldEverHold(twentyEightGib)).isFalse();
 
-        capacity.refuse(BOARD_2, LARGE);
+        capacity.refuse(BOARD_2, LARGE, MAIN);
+        // a board that refused a MAIN start may still help (D424)
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, twentySevenGib)).isTrue();
+        capacity.refuse(BOARD_2, LARGE, HELPER);
 
         assertThat(capacity.canPlace(LARGE, LARGE_MODEL, twentySevenGib)).isFalse();
         assertThat(capacity.canPlace(SMALL, SMALL_MODEL, twentySevenGib)).isTrue();
@@ -981,10 +997,20 @@ class LocalCapacityTest {
      * program would report them.
      */
     private void reportFreeMemory(final WorkerId workerId, final FreeMemoryBytes freeMemory) {
+        reportFreeMemory(workerId, freeMemory, NOW);
+    }
+
+    /** The reading of {@link #reportFreeMemory(WorkerId, FreeMemoryBytes)}, read at {@code readAt}. */
+    private void reportFreeMemory(
+            final WorkerId workerId,
+            final FreeMemoryBytes freeMemory,
+            final Instant readAt
+    ) {
         capacity.reportReading(
                 workerId,
                 new WorkerReading(freeMemory, Set.of(LLAMA_CPP)),
-                EVERY_MODELS_FILES
+                EVERY_MODELS_FILES,
+                readAt
         );
     }
 
@@ -1087,7 +1113,7 @@ class LocalCapacityTest {
                 LARGE,
                 HUGE_MODEL,
                 new LocalProfileNeeds(LLAMA_CPP, gib(16)),
-                Set.of(BOARD_1),
+                ExcludedWorkers.NONE.withEveryPartOf(BOARD_1),
                 NOW
         );
 
@@ -1108,7 +1134,8 @@ class LocalCapacityTest {
         capacity.reportReading(
                 BOARD_1,
                 new WorkerReading(PLENTY_OF_MEMORY, Set.of(LLAMA_CPP)),
-                new WorkerModelFiles(Map.of())
+                new WorkerModelFiles(Map.of()),
+                NOW
         );
         final var twelveGib = new LocalProfileNeeds(LLAMA_CPP, gib(12));
 
@@ -1116,6 +1143,59 @@ class LocalCapacityTest {
                 .isInstanceOf(Refused.class);
         assertThat(capacity.canPlace(LARGE, HUGE_MODEL, twelveGib)).isFalse();
         assertThat(capacity.waitsForACopy(LARGE, HUGE_MODEL, twelveGib)).isTrue();
+    }
+
+    /**
+     * A worker's last report keeps its profiles offered while its readings fail, until the report retention has passed
+     * since its last reading that worked; then it goes, so a worker that stays away stops keeping them offered (D419).
+     * A reading that works starts the time again.
+     */
+    @Test
+    void aWorkersLastReportGoesOnceItsReadingsHaveFailedForTheRetention() {
+        refresh(List.of(board1()), List.of());
+        capacity.forgetReading(BOARD_1, NOW.plus(REPORT_RETENTION).minusSeconds(1));
+        assertThat(capacity.hasWorkerHoldingModelFiles(SMALL_MODEL, SIX_GIB)).isTrue();
+        reportFreeMemory(BOARD_1, PLENTY_OF_MEMORY, NOW.plusSeconds(60));
+        capacity.forgetReading(BOARD_1, NOW.plus(REPORT_RETENTION));
+        assertThat(capacity.hasWorkerHoldingModelFiles(SMALL_MODEL, SIX_GIB)).isTrue();
+
+        capacity.forgetReading(BOARD_1, NOW.plusSeconds(60).plus(REPORT_RETENTION));
+
+        assertThat(capacity.hasWorkerHoldingModelFiles(SMALL_MODEL, SIX_GIB)).isFalse();
+        assertThat(capacity.canPlace(SMALL, SMALL_MODEL, SIX_GIB)).isFalse();
+    }
+
+    /**
+     * The report that goes takes the worker's engines with its files: a board that only helped a split, and needs no
+     * files for it, stops counting too, so the split it made possible is no longer offered (D421).
+     */
+    @Test
+    void aHelpersLastReportOfItsEnginesGoesWithItsFiles() {
+        refresh(List.of(board1(), board2()), List.of());
+        final var twentyGib = new LocalProfileNeeds(LLAMA_CPP, gib(20));
+        assertThat(capacity.canPlace(LARGE, HUGE_MODEL, twentyGib)).isTrue();
+
+        capacity.forgetReading(BOARD_2, NOW.plus(REPORT_RETENTION));
+
+        assertThat(capacity.hasWorkerHoldingModelFiles(HUGE_MODEL, twentyGib)).isTrue();
+        assertThat(capacity.canPlace(LARGE, HUGE_MODEL, twentyGib)).isFalse();
+    }
+
+    /**
+     * An idle instance on a worker whose last report went, as its readings failed for the report retention, neither
+     * keeps its profile offered nor takes a new lease: the worker may be off (D419, D423).
+     */
+    @Test
+    void anInstanceOnAWorkerWhoseReportWentNeitherKeepsItsProfileOfferedNorTakesALease() {
+        refresh(List.of(board1()), List.of(running(record(1, SMALL, EARLIER, null))));
+        assertThat(capacity.canPlace(SMALL, SMALL_MODEL, SIX_GIB)).isTrue();
+        final var afterTheRetention = NOW.plus(REPORT_RETENTION);
+
+        capacity.forgetReading(BOARD_1, afterTheRetention);
+
+        assertThat(capacity.canPlace(SMALL, SMALL_MODEL, SIX_GIB)).isFalse();
+        assertThat(capacity.grant(profile(SMALL), SESSION, afterTheRetention))
+                .isInstanceOf(Refused.class);
     }
 
     @Test
@@ -1132,7 +1212,7 @@ class LocalCapacityTest {
                 LARGE,
                 HUGE_MODEL,
                 new LocalProfileNeeds(LLAMA_CPP, gib(20)),
-                Set.of(BOARD_1),
+                ExcludedWorkers.NONE.withEveryPartOf(BOARD_1),
                 NOW
         );
 

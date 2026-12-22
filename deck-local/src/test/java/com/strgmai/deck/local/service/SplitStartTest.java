@@ -14,6 +14,7 @@ import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.time.Instant.now;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
 import com.strgmai.deck.api.model.LeaseState;
@@ -23,7 +24,6 @@ import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.service.capacity.LiveModelInstance;
 import com.strgmai.deck.local.service.capacity.LocalCapacity;
 import com.strgmai.deck.local.service.capacity.LocalCapacity.OnNewSplitInstance;
-import com.strgmai.deck.local.service.capacity.LocalCapacity.Refused;
 import com.strgmai.deck.model.LeaseStore;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelInstancePart;
@@ -77,7 +77,12 @@ class SplitStartTest {
 
     private final Object lock = new Object();
     private final LeaseStore leaseStore = new LeaseStore(lock);
-    private final LocalCapacity capacity = new LocalCapacity(lock, leaseStore, gib(1));
+    private final LocalCapacity capacity = new LocalCapacity(
+            lock,
+            leaseStore,
+            gib(1),
+            Duration.ofSeconds(90)
+    );
     private final RecordsRefusingStarts records = new RecordsRefusingStarts();
     private final FakeWorkerPrograms workers = new FakeWorkerPrograms();
     private final WorkerReadings readings = new WorkerReadings(capacity, workers);
@@ -92,6 +97,7 @@ class SplitStartTest {
                     Duration.ofSeconds(5),
                     Duration.ofMinutes(1),
                     Duration.ofMinutes(10),
+                    Duration.ofSeconds(90),
                     DataSize.ofGigabytes(1),
                     Map.of(LLAMA_CPP, "http://{address}/v1")
             ),
@@ -180,9 +186,11 @@ class SplitStartTest {
         awaitLeaseState(split, EVICTED);
         await().atMost(WAIT).until(() -> records.liveModelInstances().isEmpty());
         assertThat(workers.inferenceServerInstance(BOARD_1, split.instance().id())).isEmpty();
-        assertThat(capacity.grant(QWEN4, OTHER_SESSION, now()))
-                .as("board 2 isn't asked again while the server runs, and board 1 alone can't hold the model")
-                .isInstanceOf(Refused.class);
+        final var nextGrant = (OnNewSplitInstance) capacity.grant(QWEN4, OTHER_SESSION, now());
+        assertThat(nextGrant.instance().parts())
+                .as("board 2 takes no MAIN part while the server runs, but still helps (D424)")
+                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                .containsExactly(tuple(BOARD_1.id(), MAIN), tuple(BOARD_2.id(), HELPER));
     }
 
     /**

@@ -39,6 +39,7 @@ final class StandInBoards {
         BOARDS.values().forEach(board -> {
             board.listsNoInstances();
             board.readsFreeMemory(StandInBoard.BOARD_FREE_MEMORY_BYTES);
+            board.holdsTheModelsFiles(true);
         });
     }
 
