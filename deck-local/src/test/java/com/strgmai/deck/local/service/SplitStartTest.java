@@ -49,6 +49,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
@@ -86,6 +87,7 @@ class SplitStartTest {
     private final RecordsRefusingStarts records = new RecordsRefusingStarts();
     private final FakeWorkerPrograms workers = new FakeWorkerPrograms();
     private final WorkerReadings readings = new WorkerReadings(capacity, workers);
+    private final TrackedLifecycleThreads lifecycleThreads = new TrackedLifecycleThreads();
     private final ModelInstanceLifecycle lifecycle = new ModelInstanceLifecycle(
             capacity,
             new LocalProperties(
@@ -104,13 +106,19 @@ class SplitStartTest {
             records,
             workers,
             readings,
-            new VirtualLifecycleThreads()
+            lifecycleThreads
     );
 
     /**
      * Board 2 has more free memory, so a split puts its MAIN part there and a HELPER on board 1. Both hold the models'
      * files.
      */
+    /** No start thread outlives its test, so none acts on a later test's workers or prints into its output (#484). */
+    @AfterEach
+    void awaitTheTestsThreads() {
+        lifecycleThreads.awaitAllEnded(Duration.ofSeconds(10));
+    }
+
     @BeforeEach
     void boardsWithRoomForASplitOverBoth() {
         workers.configureModel(new WorkerModelName("qwen4-35b-a3b"));

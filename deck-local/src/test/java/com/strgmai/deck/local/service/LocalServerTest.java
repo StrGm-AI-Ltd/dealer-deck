@@ -80,6 +80,7 @@ import java.util.regex.Pattern;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.assertj.core.groups.Tuple;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -136,6 +137,7 @@ class LocalServerTest {
     private final FakeWorkerRepository workerRepository = new FakeWorkerRepository();
     /** The instance records: a test that needs a call to fail, or to wait, puts its own here before it makes the server. */
     private FakeModelInstanceRepository modelInstanceRepository = new FakeModelInstanceRepository();
+    private final TrackedLifecycleThreads lifecycleThreads = new TrackedLifecycleThreads();
     private LocalServer server = newServer();
 
     private LocalServer newServer() {
@@ -163,9 +165,15 @@ class LocalServerTest {
                 modelInstanceRepository,
                 workers,
                 inferenceServerChats,
-                new VirtualLifecycleThreads(),
+                lifecycleThreads,
                 JSON
         );
+    }
+
+    /** No start thread outlives its test, so none prints into a later test's output (#484). */
+    @AfterEach
+    void awaitTheTestsThreads() {
+        awaitThreadsEnded();
     }
 
     @BeforeEach
@@ -526,6 +534,7 @@ class LocalServerTest {
         final var warning = "Profile " + HUGE + " isn't offered: "
                 + "the workers that may run LLAMA_CPP";
         assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
+        awaitThreadsEnded();
         assertThat(output.getOut()).doesNotContain("Profile " + HUGE + " is offered again");
     }
 
@@ -727,6 +736,7 @@ class LocalServerTest {
                             .containsExactly(tuple(BOARD_1, MAIN), tuple(BOARD_2, HELPER));
                 });
         assertThat(offered(HUGE).readiness()).isEqualTo(LOADED);
+        awaitThreadsEnded();
         assertThat(output.getOut()).doesNotContain("Profile %s isn't offered".formatted(HUGE));
     }
 
@@ -849,6 +859,7 @@ class LocalServerTest {
         awaitReady(ledByTheBoardThatRefused.id());
         assertThat(partsOfTheRunningInstance())
                 .containsExactly(tuple(BOARD_2, MAIN), tuple(BOARD_3, HELPER));
+        awaitThreadsEnded();
         assertThat(output.getOut()).containsOnlyOnce("refused to start");
     }
 
@@ -903,6 +914,7 @@ class LocalServerTest {
 
         awaitReady(nextLease.id());
         assertThat(boardsRunning(SMALL)).containsExactly(BOARD_1);
+        awaitThreadsEnded();
         assertThat(output.getOut()).doesNotContain("refused to start");
     }
 
@@ -918,6 +930,7 @@ class LocalServerTest {
 
         awaitReady(lease.id());
         assertThat(boardsRunning(SMALL)).containsExactly(BOARD_2);
+        awaitThreadsEnded();
         assertThat(output.getOut())
                 .contains("Worker board-1 doesn't hold the files of qwen3-8b")
                 .contains("goes to worker board-2")
@@ -967,10 +980,11 @@ class LocalServerTest {
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
         awaitState(lease.id(), EVICTED);
-        await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut())
+        awaitThreadsEnded();
+        assertThat(output.getOut())
                 .containsOnlyOnce("Worker board-1 doesn't hold the files of qwen3-8b")
                 .containsOnlyOnce("Worker board-2 doesn't hold the files of qwen3-8b")
-                .contains("failed: no new instance of it fits the workers left"));
+                .contains("failed: no new instance of it fits the workers left");
         assertThat(workers.startRequests()).isEmpty();
     }
 
@@ -988,10 +1002,11 @@ class LocalServerTest {
         final var lease = server.acquireLease(HUGE, SESSION_A).lease();
 
         awaitState(lease.id(), EVICTED);
-        await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut())
+        awaitThreadsEnded();
+        assertThat(output.getOut())
                 .containsOnlyOnce("Worker board-1 doesn't hold the files of qwen4-35b-a3b")
                 .containsOnlyOnce("Worker board-2 doesn't hold the files of qwen4-35b-a3b")
-                .contains("failed: no new instance of it fits the workers left"));
+                .contains("failed: no new instance of it fits the workers left");
     }
 
     /** A MAIN start refused for want of the files after its lease ended starts nothing else: no lease is left. */
@@ -1236,6 +1251,7 @@ class LocalServerTest {
                 .satisfies(instance -> assertThat(instance.parts())
                         .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
                         .containsExactly(tuple(BOARD_2, MAIN), tuple(BOARD_1, HELPER)));
+        awaitThreadsEnded();
         assertThat(output.getOut())
                 .contains("worker board-1 no longer holds the files of qwen4-35b-a3b")
                 .doesNotContain("refused to start");
@@ -1365,6 +1381,7 @@ class LocalServerTest {
 
         awaitNoLiveInstances();
         assertThat(workers.stopped()).hasSize(1);
+        awaitThreadsEnded();
         assertThat(output.getOut())
                 .contains("Instance %s of %s on worker board-1 failed to start"
                         .formatted(instanceId, SMALL))
@@ -1487,6 +1504,7 @@ class LocalServerTest {
 
         awaitState(lease.id(), EVICTED);
         assertThat(workers.startRequests()).isEmpty();
+        awaitThreadsEnded();
         assertThat(output.getOut())
                 .contains("Instance %s of %s on worker board-1 failed to start"
                         .formatted(failingPlan.unrecordedPlanId(), SMALL))
@@ -1877,6 +1895,7 @@ class LocalServerTest {
 
         assertThat(workers.stopped()).containsExactly(idleId);
         assertThat(stateOf(idleId)).isEqualTo(STOPPING);
+        awaitThreadsEnded();
         assertThat(output.getOut()).doesNotContain("its instance's worker is disabled");
     }
 
@@ -1889,6 +1908,7 @@ class LocalServerTest {
         disable(BOARD_1);
 
         assertThat(modelInstanceRepository.modelInstance(leftPlan)).isEmpty();
+        awaitThreadsEnded();
         assertThat(output.getOut()).doesNotContain("couldn't stop inference server");
     }
 
@@ -2175,6 +2195,7 @@ class LocalServerTest {
 
         final var warning = "The deployment authorizes no engine on worker board-3, so DECK places no instance on it";
         assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
+        awaitThreadsEnded();
         assertThat(output.getOut()).doesNotContain("authorizes no engine on worker board-1");
     }
 
@@ -2505,13 +2526,17 @@ class LocalServerTest {
      * Waits until the captured output holds every one of {@code lines}. A lease's start thread writes some lines after
      * the change of state that a test waits for. An instance's end, for one, is logged after its record ends (#517). So
      * a test can't read those lines at once.
-     * <p>
-     * An earlier test's start thread may still run and print into this test's output. So only a line that names the
-     * test's own lease or instance surely comes from this test.
      */
-    // TODO(#484): each test's start threads end with the test, so a line without an id can't come from an earlier test
     private static void awaitLogged(final CapturedOutput output, final String... lines) {
         await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut()).contains(lines));
+    }
+
+    /**
+     * Waits until every start thread of this test has ended. A test waits for them before it checks that a line is
+     * absent, or appears only once: by then every line is written (#484).
+     */
+    private void awaitThreadsEnded() {
+        lifecycleThreads.awaitAllEnded(WAIT);
     }
 
     /** Waits for every instance's end to be recorded: a failed one's is, once its worker has let it go. */
