@@ -15,8 +15,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * The files of the models in the worker's configuration, as they are on its disk now: a model's file, or every shard of a
- * GGUF split into shards ({@link ModelFile}). Read on each call, so a file copied or deleted since shows at once.
+ * The files of the models in the worker's configuration, as they are on its disk now. A model's files are its file, or
+ * every shard of a GGUF split into shards ({@link ModelFile}). They're read on each call, so a file copied or deleted
+ * since the last call shows at once.
  */
 @Service
 public class ModelFileService {
@@ -25,7 +26,7 @@ public class ModelFileService {
     private final WorkerProperties properties;
     private final ModelFileStore modelFileStore;
 
-    /** Warns, at the worker's start, of each configured model whose files aren't all on the disk. */
+    /** At the worker's start, warns of each configured model whose files aren't all on the disk. */
     public ModelFileService(
             final WorkerProperties properties,
             final ModelFileStore modelFileStore
@@ -53,7 +54,7 @@ public class ModelFileService {
         return allModelFiles;
     }
 
-    /** The first of {@code modelFile}'s files that isn't on the disk; none if all are. */
+    /** The first of {@code modelFile}'s files that isn't on the disk, or none if every file is there. */
     public Optional<Path> missingFile(final ModelFile modelFile) {
         return modelFile.files().stream()
                 .filter(file -> !modelFileStore.holds(file))

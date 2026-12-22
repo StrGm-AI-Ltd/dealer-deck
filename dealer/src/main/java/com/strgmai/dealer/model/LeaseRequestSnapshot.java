@@ -8,8 +8,8 @@ import java.time.Duration;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A queued lease request at one moment: whose it is, what it asks for, how long it has waited, and the profile being
- * drained for it ({@code server/profile}), if any.
+ * A queued lease request at one moment: whose it is, what it asks for, and how long it has waited. If a profile is
+ * being drained for the request, the snapshot also names that profile ({@code server/profile}).
  */
 public record LeaseRequestSnapshot(
         ClientName clientName,

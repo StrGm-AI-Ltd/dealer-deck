@@ -9,7 +9,10 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
-/** What only a direct call shows: a rejected chat request keeps the exception that showed it's at fault as its cause. */
+/**
+ * What only a direct call shows: a rejected chat request keeps a cause. The cause is the exception that showed that the
+ * request is at fault.
+ */
 class ChatControllerTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 

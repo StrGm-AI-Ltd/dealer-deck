@@ -47,8 +47,9 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Every error DEALER returns has the documented body, its own failures and Spring MVC's alike, including those DEALER's
- * current API can't raise over HTTP; and a chat stream that failed before it sent anything loses its headers (#116).
+ * Every error that DEALER returns has the documented body. DEALER's own failures and Spring MVC's failures both have
+ * this body, including the failures that DEALER's current API can't raise over HTTP. A chat stream that failed before
+ * it sent anything loses its headers (#116).
  */
 class ApiExceptionHandlerTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -77,7 +78,7 @@ class ApiExceptionHandlerTest {
         return (ErrorResponse) response.getBody();
     }
 
-    /** A response as a chat stream leaves it before failing: its headers set, nothing sent. */
+    /** A response as a chat stream leaves it before the stream fails: its headers are set, and nothing is sent. */
     private static MockHttpServletResponse unsentStream() {
         final var response = new MockHttpServletResponse();
         response.setHeader("X-Dealer-Server", "stub");

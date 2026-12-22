@@ -10,7 +10,10 @@ import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
-/** A completion DECK produces itself, written in the OpenAI streaming format, each event flushed as it's written. */
+/**
+ * A completion that DECK produces itself, written in the OpenAI streaming format. Each event is flushed as it's
+ * written.
+ */
 class ChatChunkWriterTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Instant CREATED_AT = Instant.ofEpochSecond(1795545071);

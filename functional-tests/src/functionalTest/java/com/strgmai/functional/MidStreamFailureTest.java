@@ -14,8 +14,8 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
 /**
- * #116: once a stream has started, its 200 is sent, so a failure reaches the client as an error event, which OpenAI's
- * SDKs raise, and the stream ends without {@code [DONE]}.
+ * #116: once a stream has started, its 200 is sent. So a failure reaches the client as an error event, which OpenAI's
+ * SDKs raise. The stream ends without {@code [DONE]}.
  */
 class MidStreamFailureTest extends FunctionalTest {
     @Test
@@ -34,7 +34,9 @@ class MidStreamFailureTest extends FunctionalTest {
                 .isEqualTo("DECK server " + FAKE + "'s stream broke off");
     }
 
-    /** Breaks {@code connection} after the client got two events, and returns the error the stream then ends with. */
+    /**
+     * Breaks {@code connection} after the client got two events, and returns the error that the stream then ends with.
+     */
     private static JsonNode errorAfterTwoEvents(final Proxy connection) throws Exception {
         ProviderStubs.streams(STREAM_MODEL, 20, Duration.ofSeconds(10));
         final var sessionId = newSessionId();

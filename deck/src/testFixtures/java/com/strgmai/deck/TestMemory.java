@@ -2,7 +2,7 @@ package com.strgmai.deck;
 
 import com.strgmai.types.MemoryBytes;
 
-/** Amounts of memory for tests, in the gibibytes boards and models are sized in. */
+/** Amounts of memory for tests, in gibibytes: the unit that boards and models are sized in. */
 public final class TestMemory {
     private static final int BITS_PER_GIBIBYTE = 30;
 

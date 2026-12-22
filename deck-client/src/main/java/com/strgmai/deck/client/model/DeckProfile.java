@@ -6,8 +6,8 @@ import com.strgmai.types.TokenPrices;
 import java.util.List;
 
 /**
- * A model profile a DECK server offers, as a client routes and prices by it. {@code reducedProfileIds}: the profiles
- * on the same server whose leases a lease on this one reduces.
+ * A model profile that a DECK server offers, as a client routes and prices by it. {@code reducedProfileIds}: the
+ * profiles on the same server whose leases are reduced by a lease on this profile.
  */
 public record DeckProfile(
         ModelProfileId id,
@@ -22,7 +22,7 @@ public record DeckProfile(
         return contextWindow >= minContextWindow;
     }
 
-    /** Whether a lease on this profile reduces the leases {@code otherId} can grant. Any reduction counts. */
+    /** Whether a lease on this profile reduces the leases that {@code otherId} can grant. Any reduction counts. */
     public boolean reduces(final ModelProfileId otherId) {
         return reducedProfileIds.contains(otherId);
     }

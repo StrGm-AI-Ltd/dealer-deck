@@ -31,7 +31,7 @@ class ApiExceptionHandlerTest {
                 .contains("Refused a start request: This worker isn't configured to run qwen5");
     }
 
-    /** A main start without its model files is a warning too, and a 409 whose code a client acts on. */
+    /** A main start without its model files is a warning too, and a 409 with a code that a client acts on. */
     @Test
     void aStartWithoutTheModelsFilesIsAWarningAndAConflictWithItsCode(final CapturedOutput output) {
         final var response = new ApiExceptionHandler().handle(new ModelFilesMissingException(

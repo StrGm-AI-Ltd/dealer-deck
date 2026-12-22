@@ -7,7 +7,10 @@ import com.strgmai.types.SessionId;
 import java.time.Duration;
 import org.jspecify.annotations.Nullable;
 
-/** A lease request in DEALER's queue: whose, for which model, its priorities, how long it has waited, and the profile reserved for it while capacity drains, if any. */
+/**
+ * A lease request in DEALER's queue: whose it is, for which model, its priorities, and how long it has waited. It also
+ * names the profile reserved for the request while capacity drains, if any.
+ */
 public record LeaseRequestSnapshot(
         ClientName client,
         SessionId sessionId,

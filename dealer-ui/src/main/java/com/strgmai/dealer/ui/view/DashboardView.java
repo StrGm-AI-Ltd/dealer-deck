@@ -183,8 +183,8 @@ public class DashboardView extends VerticalLayout {
     }
 
     /**
-     * What one refresh read: DEALER's state, or why it couldn't be read, and each DECK server's state, or null with why
-     * it couldn't be read.
+     * What one refresh read. For DEALER, it holds DEALER's state, or why the state couldn't be read. For each DECK
+     * server, it holds the server's state, or null with why the state couldn't be read.
      */
     private record RefreshedMetrics(
             @Nullable DealerSnapshot dealer,
@@ -203,7 +203,8 @@ public class DashboardView extends VerticalLayout {
 
     @Override
     protected void onDetach(final DetachEvent event) {
-        // TODO(#117): this script is dropped with the detached element, so the browser's timer keeps running; move to UI polling
+        // TODO(#117): move to UI polling. This script is dropped with the detached element, so the browser's timer
+        // keeps running
         getElement().executeJs("clearInterval($0.__dealerTimer)", getElement());
     }
 
@@ -212,7 +213,12 @@ public class DashboardView extends VerticalLayout {
         apply(fetchMetrics());
     }
 
-    /** Reads the metrics APIs off the UI lock; {@link #apply} then updates the grids under it. */
+    /**
+     * Reads the metrics APIs. {@link #onAttach} and {@link #tick} both call this method in a request that holds
+     * Vaadin's session lock. So the reads run while the session is locked. {@link #apply} then updates the grids, and
+     * takes no lock of its own.
+     */
+    // TODO(#512): read the metrics without holding the session lock, then apply them with UI.access
     private RefreshedMetrics fetchMetrics() {
         DealerSnapshot dealer = null;
         String error = null;
@@ -227,7 +233,8 @@ public class DashboardView extends VerticalLayout {
             try {
                 decks.put(deckName, deckClient.state());
             } catch (RuntimeException exception) {
-                // one server's failure, whatever it is, mustn't keep the others from showing: its status line says why
+                // a failure of one server must not stop the other servers from being refreshed. The failed server's
+                // status line says why
                 decks.put(deckName, null);
                 deckErrors.put(
                         deckName,
@@ -292,7 +299,7 @@ public class DashboardView extends VerticalLayout {
         });
     }
 
-    /** A profile's lease reductions, e.g. {@code large −1}, or {@code -} if it has none. */
+    /** A profile's lease reductions, for example {@code large −1}, or {@code -} if it has none. */
     private static String leaseReductions(final DeckProfileState profile) {
         if (profile.reductions().isEmpty()) {
             return "-";
@@ -302,7 +309,9 @@ public class DashboardView extends VerticalLayout {
                 .collect(joining(", "));
     }
 
-    /** A session's DECK server, with its type if known, e.g. {@code boards (local)}; {@code -} if it has none. */
+    /**
+     * A session's DECK server, with its type if known, for example {@code boards (local)}; {@code -} if it has none.
+     */
     private static String deckServerOf(final SessionSnapshot session) {
         if (session.deckServer() == null) {
             return "-";
@@ -312,7 +321,9 @@ public class DashboardView extends VerticalLayout {
                 : "%s (%s)".formatted(session.deckServer(), session.serverType().getValue());
     }
 
-    /** A profile's readiness, with its loading time while it's unloaded, e.g. {@code unloaded (45.0 s to load)}. */
+    /**
+     * A profile's readiness, with its loading time while it's unloaded, for example {@code unloaded (45.0 s to load)}.
+     */
     private static String readinessOf(final DeckProfileState profile) {
         return profile.readiness() != UNLOADED || profile.loadingTime() == null
                 ? profile.readiness().getValue()

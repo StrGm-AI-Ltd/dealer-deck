@@ -12,8 +12,8 @@ import org.springframework.web.service.annotation.HttpExchange;
 import org.springframework.web.service.annotation.PostExchange;
 
 /**
- * The DECK API's chat completion as a stream. The generated {@code ChatApi} reads the response as one chunk; this one
- * returns the server-sent events as they arrive, which a {@code RestClient}-backed HTTP interface supports.
+ * The DECK API's chat completion as a stream. The generated {@code ChatApi} reads the response as one chunk. This
+ * interface returns the server-sent events as they arrive. An HTTP interface backed by a {@code RestClient} can do so.
  */
 @HttpExchange
 interface ChatStreamApi {

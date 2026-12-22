@@ -14,7 +14,9 @@ import com.strgmai.types.SessionRef;
 import com.strgmai.types.TokenPrices;
 import org.junit.jupiter.api.Test;
 
-/** A lease's state and usage over its life (loading, ready, then released or evicted, never back), and what it costs. */
+/**
+ * A lease's state and usage over its life (loading, ready, then released or evicted, never back), and what it costs.
+ */
 class LeaseRecordTest {
     private static final ModelProfileId PROFILE_ID = new ModelProfileId("small-a");
     private static final SessionRef SESSION_REF = new SessionRef("agent-a/s-1");

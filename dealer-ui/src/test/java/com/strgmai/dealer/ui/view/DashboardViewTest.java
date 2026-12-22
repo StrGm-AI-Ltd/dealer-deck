@@ -60,7 +60,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * What the dashboard shows for DEALER's and each DECK server's state, read the way the browser renders each cell. The
- * browser's own timer is the one thing only a browser shows; the test checks the script that starts it.
+ * browser's own timer is the one thing that only a browser shows; the test checks the script that starts it.
  */
 class DashboardViewTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -197,7 +197,7 @@ class DashboardViewTest {
 
     @BeforeEach
     void setUp() {
-        // a German default writes a decimal comma: the view's numbers must not follow the JVM's locale (#445)
+        // a German default locale writes a decimal comma: the view's numbers must not follow the JVM's locale (#445)
         defaultLocale = Locale.getDefault();
         Locale.setDefault(Locale.GERMANY);
         final var clientsByName = new LinkedHashMap<String, DeckClient>();
@@ -267,7 +267,7 @@ class DashboardViewTest {
         assertThat(row(queue, 0))
                 .containsExactly("agent-b", "s-2", "large", "50", "70", "1.5 s", "stub/large");
         assertThat(row(queue, 1).get(6)).isEqualTo("-");
-        // the latest eviction comes first; one whose victim had no profile names the server alone
+        // the latest eviction comes first; an eviction whose victim had no profile names the server alone
         final var evictions = grid("Evictions", 0);
         assertThat(row(evictions, 0))
                 .containsExactly(
@@ -300,7 +300,7 @@ class DashboardViewTest {
         final var profiles = grid("DECK: stub", 0);
         assertThat(row(profiles, 0))
                 .containsExactly("small-a", "loaded", "1 / 2", "32768", "large −1");
-        // an unloaded profile says how long it takes to load, when DECK knows
+        // when DECK knows the loading time, an unloaded profile says how long it takes to load
         assertThat(row(profiles, 1))
                 .containsExactly(
                         "large",
@@ -339,7 +339,10 @@ class DashboardViewTest {
         assertThat(grid("Sessions and leases", 0).getGenericDataView().getItems()).isEmpty();
     }
 
-    /** The view and the row of DECK servers take the page's width, and every grid shows all its rows: the page scrolls, not a grid. */
+    /**
+     * The view and the row of DECK servers take the page's width. Every grid shows all its rows: the page scrolls, not
+     * a grid.
+     */
     @Test
     void everyGridShowsAllItsRowsAcrossTheFullWidth() {
         final var grids = descendants(view)
@@ -354,12 +357,15 @@ class DashboardViewTest {
                 .isEqualTo("100%");
     }
 
-    /** Attached, the view shows the state at once and starts the browser's timer. (Detaching doesn't stop it yet: #117.) */
+    /**
+     * When the view is attached, it shows the state at once and starts the browser's timer. (Detaching doesn't stop the
+     * timer yet: #117.)
+     */
     @Test
     void attachingShowsTheStateAndStartsTheBrowsersTimer() {
         when(dealerClient.state()).thenReturn(DEALER_STATE);
         final var ui = new UI();
-        // a UI outside a servlet has no session; a mocked one lets it queue the scripts it would send
+        // a UI outside a servlet has no session; a mocked session lets the UI queue the scripts that it would send
         ui.getInternals().setSession(mock(VaadinSession.class));
         ui.add(view);
         assertThat(text(view, 0)).startsWith("DEALER: 3 sessions");
@@ -369,7 +375,10 @@ class DashboardViewTest {
                 );
     }
 
-    /** The scripts the UI would send with its next response: an element's scripts wait for the response to be prepared. */
+    /**
+     * The scripts that the UI would send with its next response. An element's scripts wait for the response to be
+     * prepared.
+     */
     private static List<String> pendingScripts(final UI ui) {
         ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
         return ui.getInternals().dumpPendingJavaScriptInvocations().stream()
@@ -377,7 +386,10 @@ class DashboardViewTest {
                 .toList();
     }
 
-    /** The {@code index}th grid among the components that follow the heading {@code headingText}, up to the next heading. */
+    /**
+     * The {@code index}th grid among the components that follow the heading {@code headingText}, up to the next
+     * heading.
+     */
     @SuppressWarnings("unchecked")
     private <T> Grid<T> grid(final String headingText, final int index) {
         return (Grid<T>) section(headingText).stream()

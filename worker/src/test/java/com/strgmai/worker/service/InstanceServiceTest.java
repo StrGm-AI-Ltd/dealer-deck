@@ -56,7 +56,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The instances' lives: started, ready, failed, stopped, and found again after the worker restarts. The inference
- * servers are fakes whose readiness and ends the tests decide.
+ * servers are fakes. The tests decide when each fake is ready and when it ends.
  */
 @ExtendWith(OutputCaptureExtension.class)
 class InstanceServiceTest {
@@ -218,7 +218,10 @@ class InstanceServiceTest {
         assertThat(launcher.started).isEmpty();
     }
 
-    /** A main instance reads the model's file: one whose second shard isn't on the disk is refused, naming the shard. */
+    /**
+     * A main instance reads the model's file. If the model's second shard isn't on the disk, the instance is refused,
+     * and the refusal names the shard.
+     */
     @Test
     void aMainInstanceOfAModelWithAShardMissingIsRefused() {
         final var secondShard = directory.resolve("models/qwen4-35b-a3b-00002-of-00002.gguf");
@@ -233,8 +236,8 @@ class InstanceServiceTest {
     }
 
     /**
-     * A repeat of a start whose answer was lost returns the running instance unchanged, even if its file has gone since:
-     * llama.cpp has it open, and the refusal is only for a new instance.
+     * A repeat of a start whose answer was lost returns the running instance unchanged, even if its file has gone since
+     * then. llama.cpp has the file open, and the refusal is only for a new instance.
      */
     @Test
     void aRepeatedStartReturnsTheRunningInstanceThoughItsFileHasGone() {
@@ -272,7 +275,9 @@ class InstanceServiceTest {
         assertThat(service.instance(FIRST).request().model()).isEqualTo(unconfiguredModelName);
     }
 
-    /** llama.cpp's fit never shrinks a context it's given, so more than the model's configured maximum is refused. */
+    /**
+     * llama.cpp's fit never shrinks a context that it's given, so more than the model's configured maximum is refused.
+     */
     @Test
     void aMainInstanceMayHoldAtMostItsModelsMaximumContext() {
         final var tooMuch = QWEN_8B_MAX_CONTEXT + 1;
@@ -450,8 +455,8 @@ class InstanceServiceTest {
     }
 
     /**
-     * #198's review: a failed instance forgets its server's process id, so after a restart, a process that took the id
-     * meanwhile is never taken for the server, nor stopped with it.
+     * #198's review: a failed instance forgets its server's process id. So, after a restart, a process that took the id
+     * meanwhile is never mistaken for the server. That other process isn't stopped with the instance either.
      */
     @Test
     void afterARestartAFailedInstancesOldProcessIdIsNeverTakenForItsServer() {
@@ -470,7 +475,10 @@ class InstanceServiceTest {
                 .isInstanceOf(UnknownInstanceException.class);
     }
 
-    /** #198's review: a server that has already ended when it's watched still fails its instance, never leaves it starting. */
+    /**
+     * #198's review: a server that has already ended when it's watched still fails its instance. It never leaves the
+     * instance starting.
+     */
     @Test
     void aServerThatEndsAtOnceFailsItsInstance() {
         launcher.endsAtOnce = true;
@@ -545,7 +553,7 @@ class InstanceServiceTest {
                     .map(InferenceServerProcess.class::cast);
         }
 
-        /** A process unrelated to any instance that has taken {@code pid}, as after a reboot. */
+        /** A process that has taken {@code pid} but is unrelated to any instance, as after a reboot. */
         FakeProcess anotherProcessWithTheId(final long pid) {
             final var unrelated = new FakeProcess(pid);
             processes.put(pid, unrelated);
@@ -558,7 +566,9 @@ class InstanceServiceTest {
         }
     }
 
-    /** A server that ends when the test says, and when asked to stop unless it ignores that. */
+    /**
+     * A server that ends when the test says so. It also ends when it's asked to stop, unless it ignores the request.
+     */
     private static final class FakeProcess implements InferenceServerProcess {
         private final long pid;
         private final CompletableFuture<ProcessExit> exit = new CompletableFuture<>();

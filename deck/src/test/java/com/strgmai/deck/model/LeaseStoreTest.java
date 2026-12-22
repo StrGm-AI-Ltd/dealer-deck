@@ -27,7 +27,10 @@ import java.util.Map;
 import java.util.function.BiFunction;
 import org.junit.jupiter.api.Test;
 
-/** A server's leases: the only place one changes, under the server's lock, which the store takes itself. */
+/**
+ * A server's leases. The store is the only place where a lease changes, under the server's lock. The store takes that
+ * lock itself.
+ */
 class LeaseStoreTest {
     private static final ModelProfile SMALL = profile("small-a");
     private static final ModelProfile LARGE = profile("large");
@@ -39,8 +42,8 @@ class LeaseStoreTest {
     private final LeaseStore leaseStore = new LeaseStore(lock);
 
     /**
-     * No caller can skip the server's lock, or take another: each public method takes the lock itself, so a call waits for
-     * it. A public method missing from the list fails the test, so a new one is checked too.
+     * No caller can skip the server's lock, or take another lock. Each public method takes the lock itself, so a call
+     * waits for it. If a public method is missing from the list, the test fails. So a new public method is checked too.
      */
     @Test
     void everyPublicMethodWaitsForTheServersLock() throws InterruptedException {
@@ -80,7 +83,10 @@ class LeaseStoreTest {
         }
     }
 
-    /** A session that asks again for a profile gets the live lease it holds; the grant runs only for a new one (#65). */
+    /**
+     * A session that asks again for a profile gets the live lease that it holds. The grant runs only for a new lease
+     * (#65).
+     */
     @Test
     void anAcquisitionGrantsUnderTheLockOnlyWhenTheSessionHoldsNoLiveLease() {
         final List<Boolean> grantsUnderTheLock = new ArrayList<>();
@@ -103,7 +109,10 @@ class LeaseStoreTest {
         assertThat(grantsUnderTheLock).containsExactly(true, true, true);
     }
 
-    /** The domain model's rule, kept by the store whoever registers: a session has at most one live lease on a profile. */
+    /**
+     * The domain model's rule: a session has at most one live lease on a profile. The store keeps the rule, whoever
+     * registers the lease.
+     */
     @Test
     void aSecondLiveLeaseOfASessionOnAProfileIsRefused() {
         leaseStore.register(SMALL, SESSION, LOADING);
@@ -114,7 +123,10 @@ class LeaseStoreTest {
                 .hasMessage("Session agent-a/s-1 already holds a live lease on small-a");
     }
 
-    /** A lease fails with its instance as evicted until DECK's API has a failed state (#175), and stays as it ended. */
+    /**
+     * Until DECK's API has a failed state (#175), a lease that fails with its instance ends as evicted. The lease then
+     * stays as it ended.
+     */
     @Test
     void aLeaseThatFailsEndsEvicted() {
         final var failed = leaseStore.register(SMALL, SESSION, LOADING);

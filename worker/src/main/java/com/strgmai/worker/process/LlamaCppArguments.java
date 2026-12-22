@@ -8,9 +8,9 @@ import java.util.Set;
 
 /**
  * llama.cpp's rules for a model's arguments, which belong to llama.cpp: another engine has its own (#204). A model's
- * arguments mustn't place its layers or tensors, since any of those turns llama.cpp's memory fit off, llama.cpp then
- * puts every layer on the GPU, and a board can run out of memory and freeze (D398). Nor may they set what the worker
- * sets itself, since llama.cpp takes an argument's last value.
+ * arguments mustn't place its layers or tensors. Any such argument turns off llama.cpp's memory fit. llama.cpp then
+ * puts every layer on the GPU, and a board can run out of memory and freeze (D398). A model's arguments mustn't set
+ * what the worker sets itself either, since llama.cpp takes an argument's last value.
  */
 public final class LlamaCppArguments {
     /** The arguments that place the layers or tensors, and so turn llama.cpp's memory fit off. */
@@ -51,8 +51,8 @@ public final class LlamaCppArguments {
     private LlamaCppArguments() {}
 
     /**
-     * Checks every model's arguments, and the helpers' (D421); throws for the first that breaks llama.cpp's rules, so the
-     * worker doesn't start.
+     * Checks every model's arguments, and the helpers' arguments (D421). Throws for the first argument that breaks
+     * llama.cpp's rules, so the worker doesn't start.
      */
     public static void check(
             final Map<WorkerModelName, WorkerModel> models,
@@ -102,7 +102,10 @@ public final class LlamaCppArguments {
         }
     }
 
-    /** An argument's name as llama.cpp reads it: a long one's underscores are dashes, and a value after = goes. */
+    /**
+     * An argument's name as llama.cpp reads it: a long name's underscores become dashes, and a value after = is
+     * dropped.
+     */
     static String asLlamaCppReadsIt(final String arg) {
         final var name = arg.contains("=") ? arg.substring(0, arg.indexOf('=')) : arg;
         return name.startsWith("--") ? name.replace('_', '-') : name;

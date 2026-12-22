@@ -11,9 +11,9 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import org.junit.jupiter.api.Test;
 
 /**
- * The dashboard follows the hexagonal architecture's rules (the code conventions' §15.26), checked against its own main
- * classes, but for the layers: its read-only view calls its clients directly, with no service between, and it's
- * retired in v0.7 (D386), so it's exempt from LayerRule.
+ * The dashboard follows the hexagonal architecture's rules (the code conventions' §15.26). The test checks the rules
+ * against the dashboard's own main classes, except for the layers. The dashboard's read-only view calls its clients
+ * directly, with no service between them. The dashboard is also retired in v0.7 (D386). So it's exempt from LayerRule.
  */
 class ArchitectureTest {
     private static final String ROOT_PACKAGE = "com.strgmai.dealer.ui";

@@ -13,7 +13,10 @@ import java.time.Duration;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Sends chat completions to DEALER the way a client does. Each chat has its own HTTP client, so closing one drops only its connection. */
+/**
+ * Sends chat completions to DEALER the way a client does. Each chat has its own HTTP client, so closing a chat drops
+ * only that chat's connection.
+ */
 final class Chats {
     static final String AGENT_A = "agent-a";
     static final String AGENT_A_KEY = "key-agent-a";
@@ -68,7 +71,7 @@ final class Chats {
                 .timeout(RESPONSE_TIMEOUT)
                 .POST(BodyPublishers.ofString(body));
         if (clientKey != null) {
-            // the wire format this test checks
+            // the wire format that this test checks
             request.header("Authorization", "Bearer " + clientKey);
         }
         final var sentAtNanos = nanoTime();

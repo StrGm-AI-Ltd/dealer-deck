@@ -13,8 +13,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 /**
- * How a server's events are read: each kept as sent, except that its chunks name the served model, with what it is,
- * the usage it reports and its text's length.
+ * How a server's events are read. Each event is kept as sent, except that its chunks name the served model. Each event
+ * is read with what it is, the usage that it reports and its text's length.
  */
 class OpenAiChatStreamTest {
     @Test

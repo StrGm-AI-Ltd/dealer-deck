@@ -50,7 +50,10 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.json.JsonMapper;
 
-/** The DECK servers DEALER is configured with, each behind its own client: profiles, leases and chats, and their failures as DEALER's own. */
+/**
+ * The DECK servers that DEALER is configured with, each behind its own client. The test covers profiles, leases and
+ * chats, and their failures as DEALER's own failures.
+ */
 @ExtendWith(OutputCaptureExtension.class)
 class DeckRegistryTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -108,14 +111,15 @@ class DeckRegistryTest {
         assertThat(registry.reachable(new ServerName("stub"))).isTrue();
         assertThat(registry.reachable(new ServerName("gone"))).isFalse();
         assertThat(registry.reachable(new ServerName("unknown"))).isFalse();
-        // a refresh replaces the profiles; the unreachable server keeps only its own, so nothing doubles
+        // a refresh replaces the profiles. The unreachable server keeps only its own profiles, so no profile
+        // appears twice
         registry.refreshProfiles();
         assertThat(registry.profiles()).hasSize(1);
     }
 
     /**
-     * A server that stops answering keeps the profiles it last offered, so its sessions' leases can still be released.
-     * Its failure is logged once, with its cause, and so is its return.
+     * A server that stops answering keeps the profiles that it last offered, so its sessions' leases can still be
+     * released. The server's failure is logged once, with its cause. Its return is also logged once.
      */
     @Test
     void aServerThatStopsAnsweringKeepsItsLastProfiles(final CapturedOutput output) {
@@ -172,7 +176,10 @@ class DeckRegistryTest {
         DECK.verify(postRequestedFor(urlEqualTo("/leases/lease-1/evict")));
     }
 
-    /** DECK's 404 for a lease that's already gone confirms its end: there's nothing left to free, so nothing is retried. */
+    /**
+     * DECK's 404 for a lease that's already gone confirms the lease's end. There's nothing left to free, so nothing is
+     * retried.
+     */
     @Test
     void releasingOrEvictingALeaseThatsGoneIsConfirmed(final CapturedOutput output) {
         DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
@@ -187,8 +194,9 @@ class DeckRegistryTest {
     }
 
     /**
-     * A release or an eviction DECK fails leaves the lease held on DECK, which never expires it: the failure is logged
-     * with its cause, and the end retried until DECK confirms it; then it's logged again, and not retried any more.
+     * When DECK fails a release or an eviction, the lease stays held on DECK, and DECK never expires the lease. The
+     * failure is logged with its cause, and the lease's end is retried until DECK confirms it. When DECK confirms the
+     * end, the end is logged again, and isn't retried any more.
      */
     @Test
     void aReleaseOrEvictionDeckFailsIsLoggedAndRetriedUntilDeckConfirmsIt(
@@ -235,8 +243,8 @@ class DeckRegistryTest {
     }
 
     /**
-     * A release DECK can't be reached for stays queued while DECK stays out of reach, and is retried until DECK confirms
-     * it; the warning is logged once, not on every retry.
+     * Suppose DECK can't be reached for a release. The release stays queued while DECK stays out of reach. The release
+     * is retried until DECK confirms it. The warning is logged once, not on every retry.
      */
     @Test
     void aReleaseDeckCantBeReachedForIsRetriedUntilDeckConfirmsIt(final CapturedOutput output) {
@@ -286,7 +294,10 @@ class DeckRegistryTest {
                 .hasMessage("blocked by [lease-0]");
     }
 
-    /** The provider credential comes from the environment variable a server names, and DECK gets it as a bearer token. */
+    /**
+     * The provider credential comes from the environment variable that a server names, and DECK gets it as a bearer
+     * token.
+     */
     @Test
     void aChatForwardsTheServersProviderCredential() throws IOException {
         DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
@@ -308,7 +319,10 @@ class DeckRegistryTest {
                 .withHeader("X-Provider-Authorization", equalTo("Bearer " + getenv("HOME"))));
     }
 
-    /** DECK refusing a chat because its lease is gone is a lost lease (#118), with the client's exception as its cause. */
+    /**
+     * When DECK refuses a chat because the chat's lease is gone, the refusal is a lost lease (#118). The lost lease has
+     * the client's exception as its cause.
+     */
     @Test
     void aChatOnALeaseDeckNoLongerHasIsALostLease() {
         DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
@@ -334,8 +348,8 @@ class DeckRegistryTest {
     }
 
     /**
-     * Reading a lease DECK doesn't know is a lost lease (#118); a server out of reach is unreachable, not an unhandled
-     * error; and any other refusal is DECK's, with the client's exception as its cause.
+     * Reading a lease that DECK doesn't know is a lost lease (#118). A server out of reach is unreachable, not an
+     * unhandled error. Any other refusal is DECK's, with the client's exception as its cause.
      */
     @Test
     void readingALeaseMapsDecksAnswersToDealersExceptions() {

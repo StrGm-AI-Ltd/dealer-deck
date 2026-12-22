@@ -28,7 +28,10 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
-/** A chat completion is placed on a lease when some profile serves its model for the client, and refused when none does. */
+/**
+ * A chat completion is placed on a lease when some profile serves its model for the client. When no profile does, the
+ * chat completion is refused.
+ */
 class ChatServiceTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final ChatRequest CHAT_REQUEST = ChatRequest.parse(
@@ -81,7 +84,10 @@ class ChatServiceTest {
         assertThat(chatRelay.profileId()).isEqualTo(SMALL_A.profile().id());
     }
 
-    /** No profile serves the model for the client: refused before anything is queued, saying when external routing is why. */
+    /**
+     * No profile serves the model for the client. The chat completion is refused before anything is queued. If external
+     * routing is the reason, the refusal says so.
+     */
     @Test
     void aModelThatNoProfileServesForTheClientIsNotFound() {
         when(scheduler.candidateProfiles(AGENT_B, QWEN.profile().modelName()))

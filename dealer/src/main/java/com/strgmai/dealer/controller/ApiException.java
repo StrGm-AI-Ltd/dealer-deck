@@ -22,7 +22,7 @@ public class ApiException extends RuntimeException {
         this(status, type, message, param, null);
     }
 
-    /** {@code cause}: the exception that showed the request is at fault, e.g. the parser's. */
+    /** {@code cause}: the exception that showed that the request is at fault, for example the parser's exception. */
     public ApiException(
             final HttpStatus status,
             final String type,
