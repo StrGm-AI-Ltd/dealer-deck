@@ -79,13 +79,13 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
  * The scheduler, with a stand-in for DECK. The tests cover which profiles a request may use, and how the request is
- * placed on a lease or queued. They also cover how a higher-priority client evicts, how leases idle out, and what the
- * scheduler reports. The tests use no real time, only short timers.
+ * placed on a lease or queued. They also cover how a higher-priority client evicts, how idle leases are released, and
+ * what the scheduler reports. The tests use no real time, only short timers.
  */
 // 3 s: three times the slowest test (a one-second readiness timeout). It's also under PIT's own timeout for a test
 // (1.25 times its normal time plus 4 s). Suppose a mutant breaks a dispatch or an eviction, and leaves a request
-// waiting forever. The request's thread is then interrupted, and the request fails its test here. So PIT doesn't time
-// the mutant out and start a new JVM for the next mutant
+// waiting forever. The request's thread is then interrupted, and the request fails its test here. So PIT doesn't mark
+// the mutant as timed out, and doesn't start a new JVM for the next mutant
 @Timeout(3)
 @ExtendWith(OutputCaptureExtension.class)
 class SchedulerTest {
@@ -284,8 +284,8 @@ class SchedulerTest {
     }
 
     /**
-     * A higher client priority evicts the leases in its way, but only after their requests in flight end. Meanwhile,
-     * the profile is reserved for the higher-priority request. The eviction is recorded.
+     * A higher client priority evicts the leases that block its request, but only after their requests in flight end.
+     * Meanwhile, the profile is reserved for the higher-priority request. The eviction is recorded.
      */
     @Test
     void aHigherPriorityClientEvictsALeaseOnceItsRequestsEnd() throws Exception {
@@ -412,10 +412,11 @@ class SchedulerTest {
     }
 
     /**
-     * A reservation holds back only its profile, and the profiles that share its capacity on its server. A profile on
-     * another server is still placed. The reserved profile may share capacity with a profile of the same id on its own
-     * server. Even then, the profile on the other server is placed. The queue shows the reservation only on its own
-     * request. The reservation is cleared once that request is placed.
+     * A reservation applies only to its profile, and to the profiles that share its capacity on its server. A profile
+     * on another server is still placed. In this test, {@code stub}'s reserved {@code large} shares capacity with
+     * {@code stub}'s {@code small-b}. {@code stub-2}'s {@code small-b} has the same id, but it's still placed.
+     * <p>
+     * The queue shows the reservation only on its own request. The reservation is cleared once that request is placed.
      */
     @Test
     void aReservationHoldsBackOnlyItsProfileAndEndsWithItsRequest() throws Exception {
@@ -535,8 +536,8 @@ class SchedulerTest {
 
     /**
      * Placing a request ends its own reservation and leaves the other requests' reservations. v-2 comes first in the
-     * queue, so it's still waiting when v-1 is placed. A reservation on small-a doesn't hold back small-b: the two
-     * profiles share no capacity.
+     * queue, so it's still waiting when v-1 is placed. A reservation on small-a doesn't apply to small-b, because the
+     * two profiles share no capacity.
      */
     @Test
     void placingAReservedRequestLeavesTheOtherReservationInPlace() throws Exception {
@@ -554,7 +555,7 @@ class SchedulerTest {
     }
 
     /**
-     * A request that's called off (its client has gone) gives up its own reservation, and leaves the other requests'
+     * A request that's cancelled (its client has gone) releases its own reservation, and leaves the other requests'
      * reservations.
      */
     @Test
@@ -720,7 +721,7 @@ class SchedulerTest {
     }
 
     /**
-     * The wait asks DECK once per poll interval (5 ms here), not in a busy loop. The wait gives up at the readiness
+     * The wait asks DECK once per poll interval (5 ms here), not in a busy loop. The wait ends at the readiness
      * timeout.
      */
     @Test
@@ -776,7 +777,7 @@ class SchedulerTest {
 
     /**
      * A queued request's thread can be interrupted, when the request's client has gone. The request then leaves the
-     * queue, gives up the profile reserved for it, and keeps its interrupt. Its session can queue again.
+     * queue, and releases the profile reserved for it. Its thread stays interrupted. Its session can queue again.
      */
     @Test
     void anInterruptedQueuedRequestLeavesTheQueueAndGivesUpItsReservation() throws Exception {
@@ -819,8 +820,8 @@ class SchedulerTest {
     }
 
     /**
-     * When a session's queued request is called off (its client has gone), the request waiting behind it tries again.
-     * The waiting request queues in the called-off request's place, and gets the lease once a lease is free.
+     * When a session's queued request is cancelled (its client has gone), the request waiting behind it tries again.
+     * The waiting request queues in the cancelled request's place, and gets the lease once a lease is free.
      */
     @Test
     void aRequestWaitingBehindACalledOffOneQueuesInItsPlace() throws Exception {
@@ -949,10 +950,10 @@ class SchedulerTest {
     }
 
     /**
-     * Runs a test's concurrent requests. When the test ends, the executor interrupts any requests still waiting, where
-     * an {@link ExecutorService}'s {@code close()} would wait for them. So a request can't block the test when the test
-     * leaves it queued, or when a broken placement leaves it waiting forever. An interrupted request leaves the queue
-     * (#66).
+     * Runs a test's concurrent requests. When the test ends, the executor interrupts any requests still waiting,
+     * whereas an {@link ExecutorService}'s {@code close()} would wait for them. So a request can't block the test when
+     * the test leaves it queued, or when a broken placement leaves it waiting forever. An interrupted request leaves
+     * the queue (#66).
      */
     private static final class InterruptingExecutor implements AutoCloseable {
         private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();

@@ -224,8 +224,8 @@ public final class ChatRelay {
                 }
             }
         } catch (InterruptedException exception) {
-            // the relay has ended: nothing waits for the rest. Nothing reads the flag after this point either, as the
-            // thread ends. The flag is restored so that code added later can't lose the interrupt
+            // the relay has ended: nothing waits for the rest. Nothing reads the flag after this point either, because
+            // the thread ends. The flag is restored so that code added later can't lose the interrupt
             currentThread().interrupt();
             return;
         } catch (IdleTimeoutException exception) {
@@ -250,15 +250,15 @@ public final class ChatRelay {
         try {
             deckOutcomes.put(streamEnd);
         } catch (InterruptedException exception) {
-            // the relay has ended. Nothing reads the flag after this point, as the thread ends. The flag is restored so
-            // that code added later can't lose the interrupt
+            // the relay has ended. Nothing reads the flag after this point, because the thread ends. The flag is
+            // restored so that code added later can't lose the interrupt
             currentThread().interrupt();
         }
     }
 
     /**
      * Opens the completion on the request's lease. If DECK no longer has the lease, places the request one more time
-     * and opens the completion there; a second loss is a {@link LeaseUnavailableException}, which tells the client to
+     * and opens the completion there. A second loss throws {@link LeaseUnavailableException}, which tells the client to
      * try again. Null when the relay ended while the request was placed again.
      */
     private @Nullable DeckChatStream openCompletion() {
@@ -302,7 +302,8 @@ public final class ChatRelay {
 
     /**
      * Moves the request to {@code newRequestPlacement}, and ends the request on the lost lease. If the relay has ended
-     * meanwhile, the new placement is ended instead, as the relay ended the lost one. Whether the request moved.
+     * meanwhile, the request doesn't move: the new placement is ended instead, because the relay ended the lost one.
+     * Whether the request moved.
      */
     private boolean moveTo(final RequestPlacement newRequestPlacement) {
         final @Nullable RequestPlacement lostRequestPlacement;

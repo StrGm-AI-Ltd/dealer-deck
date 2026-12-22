@@ -107,7 +107,7 @@ public class DeckRegistry {
                     log.info("DECK server {} is reachable again", serverRef.name());
                 }
             } catch (RuntimeException exception) {
-                // the other servers' profiles must be refreshed despite any failure of one server
+                // a failure of one server must not stop the other servers from being refreshed
                 if (!Boolean.FALSE.equals(reachable.put(serverRef.name(), false))) {
                     log.warn(
                             "DECK server {} can't be reached; keeping the profiles it last offered",
@@ -232,9 +232,9 @@ public class DeckRegistry {
     }
 
     /**
-     * Asks DECK to end the lease. Whether DECK confirmed it: DECK ended the lease, or answered 404 because the lease is
-     * already gone. Any other failure leaves the lease held on DECK. Such a failure is logged as a warning on the first
-     * attempt, then at debug level while the lease end is retried.
+     * Asks DECK to end the lease. Whether DECK confirmed the end of the lease: DECK ended the lease, or answered 404
+     * because the lease is already gone. Any other failure leaves the lease held on DECK. Such a failure is logged as a
+     * warning on the first attempt, then at debug level while the lease end is retried.
      */
     private boolean confirmedByDeck(final LeaseEnd leaseEnd, final boolean firstAttempt) {
         final var serverName = leaseEnd.serverRef().name();

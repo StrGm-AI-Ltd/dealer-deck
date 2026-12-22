@@ -50,14 +50,14 @@ import org.junit.jupiter.api.Timeout;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * How DEALER relays a completion. DEALER passes on DECK's events as they come, and writes keep-alive comments while
+ * How DEALER relays a completion. DEALER forwards DECK's events as they come, and writes keep-alive comments while
  * DECK is silent. A failure becomes an error status before anything is sent, and an error event after that (#116). The
  * relay also ends the request on its lease.
  */
 // 3 s: ten times the slowest test, and under PIT's own timeout for a test (1.25 times its normal time plus 4 s).
 // Suppose a mutant starves a relay: the relay's reader never delivers DECK's stream. The relay then writes keep-alives
-// until this interrupt ends it, and the relay's test fails. So PIT doesn't time the mutant out and start a new JVM for
-// the next mutant
+// until this interrupt ends it, and the relay's test fails. So PIT doesn't mark the mutant as timed out, and doesn't
+// start a new JVM for the next mutant
 @Timeout(3)
 class ChatRelayTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -252,7 +252,7 @@ class ChatRelayTest {
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
     }
 
-    /** #426: when DECK's answer goes silent, the error event says so, rather than saying that the answer broke off. */
+    /** #426: when DECK's answer goes silent, the error event says so, rather than saying that the stream failed. */
     @Test
     void aDeckStreamThatGoesSilentEndsWithAnErrorEventThatSaysSo() throws IOException {
         when(decks.openChatStream(any(), any(), any(), any()))

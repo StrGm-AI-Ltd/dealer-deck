@@ -200,7 +200,7 @@ public final class Session {
     }
 
     /**
-     * For a model switch: once the session's requests have ended, clears its lease and returns it for the caller to
+     * For a model switch: if the session has no requests in flight, clears its lease and returns it for the caller to
      * release on DECK. So the session never holds two leases (#64). Null while it has requests in flight.
      */
     public @Nullable HeldLease clearLeaseForSwitch() {
@@ -228,9 +228,11 @@ public final class Session {
     }
 
     /**
-     * How long the session's lease has been ready at {@code now}. Null while the session holds no lease, or while none
-     * of its leases is ready yet.
+     * How long the session's lease has been ready at {@code now}. Null while the session holds no lease, or before any
+     * lease of the session has been ready.
      */
+    // TODO(#513): reset leaseReadyAt when the session's lease changes. Until then, this method can count from an
+    // earlier lease's ready time
     private @Nullable Duration leaseAge(final Instant now) {
         return heldLease == null || leaseReadyAt == null ? null : Duration.between(leaseReadyAt, now);
     }

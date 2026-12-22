@@ -56,7 +56,8 @@ import tools.jackson.databind.json.JsonMapper;
         "dealer.timers.min-lease-seconds=1", "dealer.timers.idle-seconds=60"})
 @Import(TestDatabaseConfiguration.class)
 // the context's DEALER keeps refreshing its DECK servers on a timer. The context is closed after the class, so DEALER
-// can't call the WireMock that stops with the class. DEALER can't log into the next test class's output either
+// can't call the WireMock that stops with the class. DEALER can't write its log lines into the next test class's output
+// either
 @DirtiesContext
 class DealerIntegrationTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -120,8 +121,8 @@ class DealerIntegrationTest {
         );
         DECK.stubFor(get(urlPathMatching("/leases/.*")).willReturn(okJson(LEASE)));
         DECK.stubFor(delete(urlPathMatching("/leases/.*")).willReturn(aResponse().withStatus(204)));
-        // DEALER refreshes its DECK servers on a timer. Between two tests, a refresh ran while the stand-in had no
-        // stubs. That refresh marked the server unreachable but kept its profiles. So the profiles alone don't show a
+        // DEALER refreshes its DECK servers on a timer. A refresh can run between two tests, while the stand-in has no
+        // stubs. Such a refresh marks the server unreachable but keeps its profiles. So the profiles alone don't show a
         // refresh since the stubs were added (#455)
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
             assertThat(send("GET", "/v1/models", AGENT_A_KEY, null).body()).contains("\"small-a\"");

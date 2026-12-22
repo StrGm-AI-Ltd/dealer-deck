@@ -3,7 +3,7 @@ package com.strgmai.dealer.exception;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A DECK server refused a chat request. The exception holds the server's status and error body, which DEALER passes on
+ * A DECK server refused a chat request. The exception holds the server's status and error body, which DEALER forwards
  * unchanged.
  */
 public class DeckErrorException extends RuntimeException {

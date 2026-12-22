@@ -214,9 +214,11 @@ public class DashboardView extends VerticalLayout {
     }
 
     /**
-     * Reads the metrics APIs without holding the UI lock. {@link #apply} then updates the grids while it holds the
-     * lock.
+     * Reads the metrics APIs. {@link #onAttach} and {@link #tick} both call this method in a request that holds
+     * Vaadin's session lock. So the reads run while the session is locked. {@link #apply} then updates the grids, and
+     * takes no lock of its own.
      */
+    // TODO(#512): read the metrics without holding the session lock, then apply them with UI.access
     private RefreshedMetrics fetchMetrics() {
         DealerSnapshot dealer = null;
         String error = null;
@@ -231,8 +233,8 @@ public class DashboardView extends VerticalLayout {
             try {
                 decks.put(deckName, deckClient.state());
             } catch (RuntimeException exception) {
-                // whatever one server's failure is, the other servers must still show. The failed server's status line
-                // says why
+                // a failure of one server must not stop the other servers from being refreshed. The failed server's
+                // status line says why
                 decks.put(deckName, null);
                 deckErrors.put(
                         deckName,

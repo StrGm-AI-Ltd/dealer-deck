@@ -201,8 +201,9 @@ class SessionTest {
     }
 
     /**
-     * A lease that DECK no longer has is cleared only if the session still holds it (#118). Another request may have
-     * placed the session on a new lease already. The session then reports the lease as lost, and holds nothing.
+     * A lease that DECK no longer has is cleared only if the session still holds it (#118). The check is needed because
+     * another request may have placed the session on a new lease already. Once the lost lease is cleared, the session
+     * reports it as lost and holds no lease.
      */
     @Test
     void aLostLeaseIsClearedOnlyIfTheSessionStillHoldsIt() {

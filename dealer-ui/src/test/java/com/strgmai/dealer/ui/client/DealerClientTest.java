@@ -46,8 +46,8 @@ class DealerClientTest {
      */
     private static final String UNROUTABLE_URL = "http://192.0.2.1:80";
     /**
-     * Generous, so a slow machine (a cold, instrumented JVM under PIT) doesn't time out a test that isn't about
-     * timeouts.
+     * Generous, so that a test that isn't about timeouts doesn't reach this timeout on a slow machine, such as a cold,
+     * instrumented JVM under PIT.
      */
     private static final int TIMEOUT_SECONDS = 10;
     /** The timeout tests' own timeout: short, against an answer that would come much later, or never. */

@@ -106,7 +106,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return errorResponse(SERVICE_UNAVAILABLE, "server_error", message(exception), null);
     }
 
-    /** Before anything was sent, DECK's stream broke off, or ended before the completion did (#116). */
+    /** Before anything was sent, DECK's stream failed, or ended before the completion did (#116). */
     @ExceptionHandler(DeckStreamFailedException.class)
     public ResponseEntity<Object> handle(
             final DeckStreamFailedException exception,

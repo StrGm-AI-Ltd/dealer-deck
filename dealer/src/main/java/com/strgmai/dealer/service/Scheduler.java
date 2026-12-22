@@ -56,7 +56,8 @@ import org.springframework.stereotype.Component;
 /**
  * The router queue, placement and eviction.
  * <ul>
- * <li>A session keeps its lease across requests (sticky) until the lease idles out or is evicted.</li>
+ * <li>A session keeps its lease across requests (sticky) until the lease is evicted, or released because it's
+ * idle.</li>
  * <li>A session holds one lease and queues one acquisition at a time. Its other requests wait for the queued
  * acquisition. A model switch waits for the requests in flight, so the old lease is released before the new one is
  * acquired (#64).</li>
@@ -65,8 +66,8 @@ import org.springframework.stereotype.Component;
  * <li>Only client priority evicts (D59). Evictions happen between requests (D31), and not before the minimum lease time
  * M. Capacity that is being drained for a lease request is reserved for that request, so a victim can't re-take the
  * capacity (D97).</li>
- * <li>When an {@code auto-*} session has no lease, it is placed afresh (D79, D96). Local servers come first, and
- * external servers only for clients that allow them.</li>
+ * <li>When an {@code auto-*} session has no lease, it is placed again at dispatch (D96). Local servers come first.
+ * External servers come only for the clients that allow them (D79, D96).</li>
  * </ul>
  */
 @Component
@@ -113,7 +114,7 @@ public class Scheduler {
 
     /** The profiles that a request may use, in preference order. */
     // TODO(#62): limit them to the DECK servers and model profiles in the client's stored configuration. Today they're
-    // every profile, with external servers only behind the client's external-routing flag
+    // every profile. A profile on an external server is included only if the client's external-routing flag is on
     List<ModelProfileRef> candidateProfiles(
             final ClientConfig clientConfig,
             final ModelName modelName
@@ -160,10 +161,11 @@ public class Scheduler {
 
     /**
      * Blocks until the request is placed on its session's lease, or queues the request for a new lease. A session
-     * queues one acquisition at a time (#64): a request that finds one queued waits for it, then tries again. The
-     * placement counts the request in flight; {@link #endRequest} ends the request, also when it's never served. So the
-     * lease can still idle out or be evicted, and a retry can use the lease (#101). The lease may still be loading: see
-     * {@link #awaitReady}.
+     * queues one acquisition at a time (#64): a request that finds one queued waits for it, then tries again.
+     * <p>
+     * The placement counts the request in flight. {@link #endRequest} ends the request, even when the request is never
+     * served. So the lease can still be evicted, or released because it's idle. A retry can also use the lease
+     * (#101). The lease may still be loading: see {@link #awaitReady}.
      */
     public RequestPlacement placeRequest(
             final ClientConfig clientConfig,
@@ -184,10 +186,11 @@ public class Scheduler {
 
     /**
      * DECK no longer has the lease that {@code lostRequestPlacement} is on (#118), as {@code loss} says. If the session
-     * still holds that lease, the session forgets it. The request is then placed again without being counted again, as
-     * {@link #placeRequest(ClientConfig, SessionId, ModelName, Priority)} places one. Another request that found the
-     * same loss may have placed the session on a new lease already: this request then uses that lease. The new
-     * placement is counted in flight beside the lost one, which this method's caller ends with {@link #endRequest}.
+     * still holds that lease, the session forgets it. Either way, the request is placed again in the same way as
+     * {@link #placeRequest(ClientConfig, SessionId, ModelName, Priority)} places a request, but it isn't counted again.
+     * Another request that found the same loss may have placed the session on a new lease already: this request then
+     * uses that lease. The new placement is counted in flight beside the lost one, which this method's caller ends with
+     * {@link #endRequest}.
      */
     public RequestPlacement replaceLostLease(
             final RequestPlacement lostRequestPlacement,
@@ -229,10 +232,12 @@ public class Scheduler {
             final LeaseRequest leaseRequest;
             // The choice below is made under the lock, so two requests can't both queue a lease request. The waiting
             // happens outside the lock, because the dispatch() call that later places a lease request needs the lock
-            // too. That call comes from endRequest() or tick(). queuedAhead says whose lease request it is. The owner
-            // dispatches the lease request and gets its placement, which is already counted in flight. So the new lease
-            // can't be released or evicted before it's used. Only the owner cancels the lease request. A request queued
-            // behind another request's lease request waits for it to settle, then tries again.
+            // too. That call comes from endRequest() or tick().
+            //
+            // queuedAhead says whose lease request it is. The owner dispatches the lease request and gets its
+            // placement, which is already counted in flight. So the new lease can't be released or evicted before it's
+            // used. Only the owner cancels the lease request. A request queued behind another request's lease request
+            // waits for it to settle, then tries again.
             final boolean queuedAhead;
             synchronized (lock) {
                 if (session.queuedLeaseRequest() != null) {
@@ -486,7 +491,8 @@ public class Scheduler {
                 .flatMap(leaseId -> leaseHolderOf(leaseId, target.serverRef()).stream())
                 .filter(leaseHolder -> outranks(leaseRequest, leaseHolder))
                 .toList();
-        // evicts only when the holder of every blocking lease has a lower client priority than the request's client
+        // evicts only when every blocking lease has a holder, and each holder's client priority is lower than the
+        // request's client's priority
         if (victims.size() < blockers.size()) {
             return;
         }

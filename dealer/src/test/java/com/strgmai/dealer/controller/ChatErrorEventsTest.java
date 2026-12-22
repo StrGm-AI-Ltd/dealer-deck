@@ -30,7 +30,7 @@ class ChatErrorEventsTest {
         return "data: {\"error\":{\"message\":\"" + message + "\",\"type\":\"server_error\",\"code\":null,\"param\":null}}\n\n";
     }
 
-    /** DECK's error body is passed on, on one line, as an event's data must be. */
+    /** DECK's error body is forwarded on one line, as an event's data must be. */
     @Test
     void decksOwnErrorBodyIsPassedOnOnOneLine() {
         final var deckErrorBody = "{\n  \"error\": {\"message\": \"Provider nebius error 500\", \"type\": \"upstream_error\"}\n}";
@@ -39,8 +39,8 @@ class ChatErrorEventsTest {
     }
 
     /**
-     * A body that isn't DECK's documented error is named by DECK's status. A body that isn't JSON at all is logged,
-     * with why.
+     * When a body isn't DECK's documented error, the event names DECK's status. When a body isn't JSON at all, DEALER
+     * logs a warning that the body isn't JSON, with the parser's exception.
      */
     @Test
     void aDeckBodyThatIsntAnErrorIsNamedByDecksStatus(final CapturedOutput output) {
