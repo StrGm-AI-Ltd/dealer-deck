@@ -23,16 +23,16 @@ test's stream, which fails after it wakes the read, is still a legitimate `Input
 report the close's failure for any stream.
 
 **Fix (#472):**
-- Once its close has returned, the watchdog completes a `CompletableFuture`. If the close fails, the watchdog completes
-  the future with the failure.
+- Once its close has returned, the watchdog completes a `CompletableFuture`. If the close throws an `IOException`, the
+  watchdog completes the future exceptionally, with that exception.
 - A read that reports the timeout waits for the future: at most the idle timeout or 5 s, whichever is shorter.
 - If the close hasn't ended by then, the exception notes that instead.
 - 5 s keeps DECK's report well inside the minute between DECK's idle timeout and DEALER's (D406).
 
 **Prevention:**
-- One thread's action can wake another thread: closing a stream, completing a future, or signalling a condition. Then
-  everything that the woken thread reads must be written before the wake-up. Otherwise the woken thread must wait for
-  the writer to finish.
+- If one thread's action wakes another thread, everything that the woken thread reads must be written before the
+  wake-up. Otherwise the woken thread must wait for the writer to finish. Such actions include closing a stream,
+  completing a future and signalling a condition.
 - In review, ask two questions about each field that a woken thread reads. Who writes it? Is it written before or after
   the action that wakes the thread?
 - To prove such a race, widen the window in the test double, and show that the test fails every time. Here the window is

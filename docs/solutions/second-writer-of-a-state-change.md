@@ -13,15 +13,15 @@ failure needs a request within seconds after reconciliation finds the model runn
 2. Reconciliation refreshes DECK's in-memory view only after it has asked every worker.
 3. A lease granted between those two steps sees STARTING in memory, and waits.
 4. The wait's update changes only a STARTING record, so it matches nothing.
-5. `ModelInstanceLifecycle.markRunning` takes that as a failure.
+5. Before #448, `ModelInstanceLifecycle.markRunning` took that as a failure.
 
 **Fix (#448):** if its update matches nothing, `markRunning` reads the record again. If the record is RUNNING at the
 address that the worker reports, `markRunning` accepts it: the instance is marked running, and its lease ready. Any
 other record still fails the start.
 
 **Prevention:**
-- Two writers can record the same transition. Then a conditional write that matches nothing reads the record again
-  before it fails, and an identical result counts as success.
+- If two writers can record the same transition, a conditional write that matches nothing reads the record again
+  before it fails. An identical result counts as success.
 - Narrowing the window between the two writers doesn't remove the race.
 - The test that catches the race holds one writer right after its write, through a repository hook. The test runs the
   other writer at that moment (`LocalServerTest`'s `HeldAfterRunning`).

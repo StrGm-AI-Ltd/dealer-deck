@@ -12,8 +12,8 @@ worker's own key. DECK asks it to start, list and stop inference servers. Its AP
 - **A main instance needs its model's file on this board, but a helper doesn't.** A helper gets its share of the model
   over the link.
   - `GET /models` lists the configured models, each with the state of its files. The state is `present` if every file
-    is on the disk, and `missing` if not. For a GGUF split into shards, every shard must be there, and the model names
-    its first shard.
+    is on the disk, and `missing` if not. For a GGUF split into shards, every shard must be there, and the model's
+    `file` names its first shard.
   - The worker refuses a main instance whose file is missing, with a 409 whose `code` is `model_files_missing`. A
     copy of the files removes that reason.
   - At startup, the worker warns about each configured model whose files are missing.
@@ -52,7 +52,7 @@ file of its own, such as `/etc/deck-worker/application.yml`, which `--spring.con
 | `worker.inference-key-file` | The key its main instances answer to |
 | `worker.host` | The IP address main instances listen on, and report: a literal, never a host name |
 | `worker.link.address`, `worker.link.bytes-per-second` | The worker's IP address on the link between the boards, where helpers listen (a literal), and the link's speed, measured beforehand |
-| `worker.gpu.*` | The GPU memory that models can use, and its bandwidth and performance. The files that say how much is in use (amdgpu's `mem_info_vram_used` and `mem_info_gtt_used`). And `/proc/meminfo`: if the CPU shares the memory, its `MemAvailable` caps the free memory |
+| `worker.gpu.*` | Four things: the GPU memory that models can use; its bandwidth and performance; the files that say how much is in use (amdgpu's `mem_info_vram_used` and `mem_info_gtt_used`); and `/proc/meminfo`, whose `MemAvailable` caps the free memory if the CPU shares it |
 | `worker.storage-read-bytes-per-second` | How fast the models' drive reads, measured beforehand |
 | `worker.llama-cpp.*` | Where `llama-server` and `rpc-server` are, their libraries' directory, a prefix for their commands, and every helper's extra arguments (`helper-args`) |
 | `worker.main-ports`, `worker.helper-ports` | The ports each role's instances take, lowest free first |
@@ -87,9 +87,9 @@ worker:
 
 **rpc-server's cache (`-c`) can fill the disk.** With `-c`, a helper writes to `$LLAMA_CACHE/rpc/` each weight tensor
 over 10 MiB that it receives, and nothing ever deletes those files. That's from llama.cpp's `ggml-rpc.cpp`, checked at
-master `80d05b1`, not at the boards' build. A board now helps any model in the deployment, so its cache collects a
-share of each model. Set `-c` only where the disk holds all of the models. Also point the worker's `LLAMA_CACHE` at a
-directory of its own. (#465 counts model files, not this cache.)
+master `80d05b1`, not at the boards' build. A board now helps any model in the deployment, so its cache collects a share
+of each model. Set `-c` only where the disk holds those shares of every model. Also point the worker's `LLAMA_CACHE` at
+a directory of its own. (#465 counts model files, not this cache.)
 
 ### Upgrading to worker API 0.4.0
 1. Move each model's `helper-args` to `worker.llama-cpp.helper-args`, in the same step as the new worker. A 0.4.0
@@ -97,8 +97,8 @@ directory of its own. (#465 counts model files, not this cache.)
 2. Upgrade the workers first, then DECK.
    - If DECK is upgraded first, it starts nothing new on an older worker until that worker is upgraded. The reason is
      that an older worker reports no engines. Instances that already run continue to run.
-   - Once DECK places by the workers' reports (#460), it also stops offering every LOCAL profile, with a warning for
-     each. So DEALER sees no LOCAL profile until the workers are upgraded.
+   - If DECK is upgraded first and places by the workers' reports (#460), it also stops offering every LOCAL profile,
+     with a warning for each. So DEALER sees no LOCAL profile until the workers are upgraded.
 3. Then remove from each worker's configuration the models whose files the worker doesn't hold, because a helper no
    longer needs them. Only adding a removed model back undoes the removal. The reason is that an older worker refuses
    a helper for a model that it doesn't list.
@@ -113,7 +113,7 @@ directory of its own. (#465 counts model files, not this cache.)
   had left.
 - A restart of the worker left the server running, and the worker listed the server again.
 
-The boards run Alpine Linux with OpenRC. The steps below haven't been tried on the boards yet.
+The boards run Alpine Linux with OpenRC. This hasn't been tried on them yet.
 
 1. **A Java 21 runtime built for musl:** Alpine's `openjdk21-jre-headless` package, or a Temurin JRE for Alpine. It
    isn't checked yet which of the two the boards' repositories carry.
@@ -153,7 +153,7 @@ The boards run Alpine Linux with OpenRC. The steps below haven't been tried on t
 5. **The models:** each model needs its `max-context-window`. It's the most tokens of context that DECK may ask a main
    instance of the model for. It's the model's own limit, or less, to limit the memory that the model takes.
    - llama.cpp's fit to the board's memory never shrinks a context that it's given. So the worker refuses a start that
-     asks for more, with a 400 that names `contextWindow`.
+     asks for more than the model's `max-context-window`, with a 400 that names `contextWindow`.
    - The worker refuses to start if a model has no `max-context-window`.
    - A split model needs its loading mode in `main-args`, such as Qwen4-35B-A3B's `-lm mmap`. Without it, llama.cpp
      copies its n-gram table into memory, and the board runs out of memory.

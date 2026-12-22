@@ -3,7 +3,7 @@
 **Infrastructure for agent fleets.** DEALER is one OpenAI-compatible endpoint. It routes agent sessions across a
 DECK of LLM servers, on local hardware and in the cloud, by client priority, availability and cost. When a more
 important client needs the local capacity, DEALER evicts lower-priority sessions between their requests. If a
-client's policy allows it, DEALER moves that client's sessions to the cloud.
+client's policy allows it, DEALER moves the evicted sessions to the cloud.
 
 > *ACE tells you which cards win; DEALER deals them from the DECK.*
 
@@ -68,9 +68,11 @@ Both APIs are defined in OpenAPI 3.0 before any code. They're all in one place, 
 - [`deck.yaml`](api/src/main/resources/static/openapi/deck.yaml);
 - the shared OpenAI chat schemas, in [`common.yaml`](api/src/main/resources/static/openapi/common.yaml).
 
+From these documents:
+
 - The build validates the documents and generates code from them:
   - the Spring server interfaces and models that DEALER and DECK implement;
-  - the Spring HTTP-interface clients: DEALER calls DECK with one, and the DEALER UI reads metrics with another.
+  - the Spring HTTP-interface clients that DEALER uses to call DECK, and that the DEALER UI uses to read metrics.
 
   Nothing is hand-written twice.
 - DEALER and the DECK servers show their documents in Swagger UI. DEALER's is at
@@ -176,7 +178,7 @@ and Toxiproxy breaks connections. The tests check what only the whole system sho
 - usage, leases and evictions;
 - the errors before and during a stream.
 
-CI runs all three on every pull request, and uploads the coverage to Codecov. Codecov fails a pull request if its
+CI runs all three on every pull request, and uploads the coverage to Codecov. Codecov fails a pull request if the
 tests cover less than 90% of its new or changed lines.
 
 ## Configuration
@@ -310,7 +312,7 @@ DEALER + DECK combines these pieces for **agent fleets**:
   - an `auto` rule that uses ACE's results to choose models by quality.
 - **v2:**
   - provider credentials kept inside DECK;
-  - moving a session to another model in the middle of the session;
+  - moving a session to another server or profile in the middle of the session;
   - evicting a lease in the middle of a stream.
 
 The full design, with its decision record, is on the
@@ -326,8 +328,8 @@ DEALER + DECK is source-available under [the Prosperity Public License 3.0.0](LI
 - **A thirty-day trial for commercial use:** one trial per company, for all its personnel.
 - **After the trial, commercial use needs a commercial license:** see [strgm-ai.com](https://strgm-ai.com).
 
-The versions published before this license, up to and including commit
-[`4641f4c`](https://github.com/StrGm-AI-Ltd/dealer-deck/commit/4641f4c) on `main`, carry the Apache License 2.0 in a
+The versions published up to and including commit
+[`4641f4c`](https://github.com/StrGm-AI-Ltd/dealer-deck/commit/4641f4c) on `main` carry the Apache License 2.0 in a
 `LICENSE` file. That license is in every commit from the first one to `4641f4c`, and it still applies to copies of
 those versions.
 
