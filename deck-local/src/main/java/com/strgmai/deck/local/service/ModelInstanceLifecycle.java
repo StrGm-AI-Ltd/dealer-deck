@@ -107,12 +107,10 @@ final class ModelInstanceLifecycle {
             final ModelInstancePlacement placement,
             final ModelProfile profile
     ) {
-        lifecycleThreads.start("start-" + lease.id(), () -> startModelInstance(
-                instance,
-                placement,
-                profile,
-                ExcludedWorkers.NONE
-        ));
+        lifecycleThreads.startThread(
+                "start-" + lease.id(),
+                () -> startModelInstance(instance, placement, profile, ExcludedWorkers.NONE)
+        );
     }
 
     /**
@@ -125,13 +123,16 @@ final class ModelInstanceLifecycle {
             final Worker worker,
             final ModelProfile profile
     ) {
-        lifecycleThreads.start("await-" + lease.id(), () -> runOrFail(
-                instance,
-                worker,
-                profile,
-                List.of(),
-                () -> awaitRunning(instance, worker, profile)
-        ));
+        lifecycleThreads.startThread(
+                "await-" + lease.id(),
+                () -> runOrFail(
+                        instance,
+                        worker,
+                        profile,
+                        List.of(),
+                        () -> awaitRunning(instance, worker, profile)
+                )
+        );
     }
 
     /** Starts {@code instance}, split over several workers and reserved for {@code lease}, on a thread of its own. */
@@ -147,7 +148,7 @@ final class ModelInstanceLifecycle {
                 profile.id(),
                 instance.parts().size()
         );
-        lifecycleThreads.start(
+        lifecycleThreads.startThread(
                 "start-" + lease.id(),
                 () -> startSplitInstance(instance, victims, profile, ExcludedWorkers.NONE)
         );

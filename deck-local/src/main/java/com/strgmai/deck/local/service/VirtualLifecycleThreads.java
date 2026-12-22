@@ -5,18 +5,18 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Starts each piece of the LOCAL server's background work on a virtual thread of its own. An exception that ends a
- * thread, which nothing else handles, is a bug: it's logged, so that an operator sees it in the log rather than on
- * standard error.
+ * Starts each piece of the LOCAL server's background work on a virtual thread of its own. Nothing else handles an
+ * exception that ends such a thread, so the exception is a bug. It's logged, so that an operator sees it in the log
+ * rather than on standard error.
  */
 @Component
 final class VirtualLifecycleThreads implements LifecycleThreads {
     private static final Logger log = LoggerFactory.getLogger(VirtualLifecycleThreads.class);
 
     @Override
-    public void start(final String name, final Runnable work) {
-        Thread.ofVirtual()
-                .name(name)
+    public Thread startThread(final String threadName, final Runnable work) {
+        return Thread.ofVirtual()
+                .name(threadName)
                 .uncaughtExceptionHandler(VirtualLifecycleThreads::logUnexpectedEnd)
                 .start(work);
     }
