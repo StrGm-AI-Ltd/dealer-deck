@@ -109,6 +109,7 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
             final ModelInstanceRepository modelInstanceRepository,
             final WorkerPrograms workerPrograms,
             final InferenceServerChats inferenceServerChats,
+            final LifecycleThreads lifecycleThreads,
             final ObjectMapper mapper
     ) {
         super(properties, mapper);
@@ -128,7 +129,8 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                 localProperties,
                 modelInstanceRepository,
                 workerPrograms,
-                workerReadings
+                workerReadings,
+                lifecycleThreads
         );
         this.reconciler = new Reconciler(
                 capacity,

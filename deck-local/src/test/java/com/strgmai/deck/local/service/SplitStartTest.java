@@ -103,7 +103,8 @@ class SplitStartTest {
             ),
             records,
             workers,
-            readings
+            readings,
+            new VirtualLifecycleThreads()
     );
 
     /**
