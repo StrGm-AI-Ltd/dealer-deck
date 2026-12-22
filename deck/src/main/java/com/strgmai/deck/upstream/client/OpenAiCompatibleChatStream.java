@@ -42,8 +42,8 @@ public final class OpenAiCompatibleChatStream implements UpstreamChatStream {
     }
 
     /**
-     * The stream that {@code openStream} opens. A server that refuses the chat is a {@link UpstreamRefusedException}. A
-     * server that can't be reached is a {@link UpstreamUnreachableException}.
+     * The stream that {@code openStream} opens. A server that refuses the chat is an {@link UpstreamRefusedException}.
+     * A server that can't be reached is an {@link UpstreamUnreachableException}.
      */
     public static UpstreamChatStream open(final Supplier<OpenAiChatStream> openStream) {
         try {

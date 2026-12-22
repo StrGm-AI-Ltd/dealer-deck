@@ -32,8 +32,8 @@ public record Worker(
     }
 
     /**
-     * Whether it could hold an instance that needs {@code needs} on its own. That's true if it may take new instances
-     * of the engine, and has that much memory in all.
+     * Whether it could hold an instance that needs {@code needs} on its own. The worker could hold it if it may take
+     * new instances of the engine and has that much memory in all.
      */
     public boolean couldHold(final LocalProfileNeeds needs) {
         return mayRun(needs.engine()) && memoryBytes.value() >= needs.memoryBytes().value();

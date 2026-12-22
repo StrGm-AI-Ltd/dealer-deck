@@ -35,11 +35,14 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * The DECK server backed by the OpenAI-compatible provider in its settings. The provider is Nebius Token Factory (D91,
- * D92). Until the local DECK server (#160), it can also be a model server on the operator's own hardware, such as oMLX
- * (D396). The server's profiles are in its database. The provider manages its own capacity, so profiles are always
- * loaded and leases are granted at once. Leases are granted up to each profile's maximum concurrency. A lease carries
- * its session's usage. DECK stores no provider credentials in v0.5: it forwards the credential that DEALER sends
- * (D104).
+ * D92). Until the local DECK server (#160) is ready, it can also be a model server on the operator's own hardware,
+ * such as oMLX (D396).
+ * <p>
+ * The server's profiles are in its database. The provider manages its own capacity, so profiles are always loaded and
+ * leases are granted at once. Leases are granted up to each profile's maximum concurrency. A lease carries its
+ * session's usage.
+ * <p>
+ * DECK stores no provider credentials in v0.5: it forwards the credential that DEALER sends (D104).
  */
 @Component
 public class OpenAiCompatibleServer extends AbstractDeckServer {

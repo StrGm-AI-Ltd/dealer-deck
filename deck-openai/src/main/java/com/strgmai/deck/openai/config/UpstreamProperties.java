@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * The timeouts of a chat request to the provider behind this server (#426):
  * <ul>
- * <li>the timeout to connect;</li>
+ * <li>{@code connectTimeoutSeconds}: the timeout to connect;</li>
  * <li>{@code chatIdleSeconds}: once the answer has started, how long it may send nothing before it's cut off;</li>
  * <li>{@code chatMaxMinutes}: the longest time that the whole chat may take. It also bounds the wait for the answer to
  * start.</li>

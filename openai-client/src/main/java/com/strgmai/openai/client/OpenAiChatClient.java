@@ -53,9 +53,10 @@ public class OpenAiChatClient {
      * "Provider nebius" (#426).
      * <ul>
      * <li>{@code idleTimeout}: once a chat's answer has started, how long it may send nothing before it's cut off.</li>
-     * <li>{@code maxChatDuration}: the longest time that a chat may take, however busy it is. It's measured from the
-     * request to the end of the answer. It also bounds the wait for the answer to start, which the idle timeout doesn't
-     * cover. Spring's read timeout is the only bound on that wait, and it's a deadline on the whole response.</li>
+     * <li>{@code maxChatDuration}: the longest time that a chat may take, even while the answer keeps sending. It's
+     * measured from the request to the end of the answer. It also bounds the wait for the answer to start, which the
+     * idle timeout doesn't cover. Spring's read timeout is the only bound on that wait, and it's a deadline on the
+     * whole response.</li>
      * </ul>
      */
     public OpenAiChatClient(
@@ -116,7 +117,8 @@ public class OpenAiChatClient {
         } catch (ResourceAccessException exception) {
             // the connection failure's own message, not the wrapper's. A refused connection's failure has no message,
             // so its name is used.
-            // RestClient always wraps an I/O failure, so the wrapper replaces only a cause that can't be missing
+            // RestClient always wraps an I/O failure, so the cause is never missing. The wrapper is only
+            // requireNonNullElse's fallback.
             final Throwable failure = requireNonNullElse(exception.getCause(), exception);
             final var connectionFailure = requireNonNullElse(failure.getMessage(), failure.getClass().getSimpleName());
             throw new OpenAiUnreachableException(

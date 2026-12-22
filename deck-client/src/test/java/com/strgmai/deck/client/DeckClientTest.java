@@ -100,8 +100,8 @@ class DeckClientTest {
             JSON
     );
     /**
-     * A test turns the contract check off when it stubs a response that the document doesn't allow. The test does so on
-     * purpose, to see how the client copes.
+     * Some tests stub a response that the document doesn't allow, on purpose, to see how the client copes. Such a test
+     * turns the contract check off.
      */
     private boolean responsesFollowTheContract = true;
 
@@ -320,7 +320,10 @@ class DeckClientTest {
                 .hasMessage("DECK server at http://127.0.0.1:1 unreachable");
     }
 
-    /** A DECK server that doesn't answer in time counts as unreachable. The caller isn't delayed. */
+    /**
+     * A DECK server that doesn't answer in time counts as unreachable. The caller waits no longer than the read
+     * timeout.
+     */
     @Test
     void aLeaseCallThatDoesntAnswerInTimeFails() {
         DECK.stubFor(
@@ -362,7 +365,7 @@ class DeckClientTest {
     @Test
     void aServerThatDoesntAcceptTheConnectionInTimeFails() {
         // a first call loads the HTTP stack and warms up WireMock,
-        // so the time measured is only the connection attempts'
+        // so the time measured is only the connection attempts' time
         DECK.stubFor(get("/leases/lease-1").willReturn(okJson(LEASE)));
         deckClient.lease(LEASE_ID);
         final var nowhere = new DeckClient(

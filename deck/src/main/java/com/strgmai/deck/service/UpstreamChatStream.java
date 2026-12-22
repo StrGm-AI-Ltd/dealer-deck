@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
  */
 public interface UpstreamChatStream extends AutoCloseable {
     /**
-     * The next event, or null once the server has ended the stream. A stream that breaks off is a
+     * The next event, or null once the server has ended the stream. A stream that breaks off is an
      * {@link UpstreamStreamFailedException}.
      */
     @Nullable UpstreamChatEvent nextEvent();

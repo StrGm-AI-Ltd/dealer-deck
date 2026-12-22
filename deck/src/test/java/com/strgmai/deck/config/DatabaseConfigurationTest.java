@@ -20,8 +20,8 @@ import org.springframework.context.annotation.Import;
 
 /**
  * A DECK server's database, as its context builds it. Flyway runs at startup and keeps its history in {@code public}.
- * Then the deployment's migrations run. jOOQ works with PostgreSQL. jOOQ's test slice doesn't include Flyway, so the
- * test imports it.
+ * Then the deployment's migrations run. The context sets up jOOQ for PostgreSQL. jOOQ's test slice doesn't include
+ * Flyway, so the test imports it.
  */
 @JooqTest(properties = {"spring.flyway.default-schema=public", "deck.deployment-migrations.locations=classpath:db/test-deployment"})
 @ImportAutoConfiguration(FlywayAutoConfiguration.class)

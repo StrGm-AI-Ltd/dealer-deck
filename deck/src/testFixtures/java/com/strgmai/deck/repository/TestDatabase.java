@@ -14,8 +14,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 /**
  * The PostgreSQL that a DECK module's database tests run against. One container serves the whole test run, in the image
  * that the build pins. The database is migrated with DECK's own migrations. The tests log in to it as {@code deck}, as
- * a DECK server does. A repository's tests use {@link #dslContext()}, with no Spring context. They start from a known
- * state with {@link #reset()}. A Spring test imports {@link TestDatabaseConfiguration}.
+ * a DECK server does.
+ * <p>
+ * A repository's tests use {@link #dslContext()}, with no Spring context. They start from a known state with
+ * {@link #reset()}. A Spring test imports {@link TestDatabaseConfiguration}.
  */
 public final class TestDatabase {
     /** DECK's schema, which its first migration creates. */

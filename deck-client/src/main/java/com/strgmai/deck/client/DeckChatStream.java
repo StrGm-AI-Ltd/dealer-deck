@@ -52,8 +52,8 @@ public final class DeckChatStream implements AutoCloseable {
             return new DeckChatEvent(event.text(), CHUNK, null);
         }
         final var usage = usageChunk.path("usage");
-        // Nebius attaches usage to every chunk. Only a usage-only chunk (no choices) is the chunk that a client gets
-        // only when it asks for usage
+        // Nebius attaches usage to every chunk. A client gets a usage-only chunk (no choices) only when it asks for
+        // usage. So only that chunk is a usage event.
         return new DeckChatEvent(
                 event.text(),
                 usageChunk.path("choices").isEmpty() ? USAGE_ONLY : CHUNK,

@@ -10,9 +10,9 @@ import java.time.Duration;
  * <li>{@code chatIdle}: once a chat completion's answer has started, how long it may send nothing before it's cut off.
  * It's longer than DECK's own idle timeout towards the server behind DECK, so DECK reports that server's silence
  * first.</li>
- * <li>{@code chatMaxDuration}: the longest time that a chat completion may take, however busy it is. It's measured from
- * the request to the end of the answer. It also bounds the wait for the answer to start, and that wait includes the
- * prompt's processing. It's longer than DECK's own cap.</li>
+ * <li>{@code chatMaxDuration}: the longest time that a chat completion may take, even while the answer keeps sending.
+ * It's measured from the request to the end of the answer. It also bounds the wait for the answer to start, and that
+ * wait includes the prompt's processing. It's longer than DECK's own cap.</li>
  * </ul>
  */
 public record DeckTimeouts(

@@ -17,7 +17,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The streaming chat endpoint. The DECK OpenAPI document describes it, but it's hand-written. The generated Spring
+ * The streaming chat endpoint. The DECK OpenAPI document describes it. It's hand-written because the generated Spring
  * interfaces return one object, and this endpoint streams server-sent events (the streaming exception, D100).
  */
 @RestController

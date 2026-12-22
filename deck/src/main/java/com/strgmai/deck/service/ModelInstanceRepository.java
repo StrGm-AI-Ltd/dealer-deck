@@ -19,6 +19,7 @@ public interface ModelInstanceRepository {
     /**
      * Records new instance {@code instanceId} of profile {@code profileId} as PLANNED, with its part on each of its
      * workers, and returns it. The caller chooses the id, so it can work with the instance before its record exists.
+     * <p>
      * The instance's parts need exactly one MAIN part, and shares that add up to 1. The database checks both when the
      * transaction commits, once all the parts are in. Inside a caller's transaction, that's the caller's commit, which
      * then fails as a whole. So commit the instance before acting on it: for example, before asking a worker to start

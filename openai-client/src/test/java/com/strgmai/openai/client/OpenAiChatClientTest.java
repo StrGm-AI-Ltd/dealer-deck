@@ -239,8 +239,9 @@ class OpenAiChatClientTest {
     }
 
     /**
-     * #426: however busy a chat is, it's cut off when it runs past its cap. The answer starts within a second and comes
-     * a piece at a time. So the cap of 2.5 seconds falls well after the answer's start, however slow the machine is.
+     * #426: a chat is cut off when it runs past its cap, even while the answer keeps sending. The answer starts within
+     * a second and comes a piece at a time. So the cap of 2.5 seconds falls well after the answer's start, however
+     * slow the machine is.
      */
     @Test
     void aChatThatRunsPastItsCapIsCutOff() throws IOException {

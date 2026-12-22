@@ -50,11 +50,14 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * The local DECK server, simulated (v0.5): three profiles over two workers. small-a and small-b use one worker each.
- * large needs both workers, so both small leases block a lease on it. The profiles, their loading times and their
- * prices are in the server's database. The server's own deployment migrations fill it. The profiles' hardware is
- * simulated here. Loading, the time to first token, and the prefill and decode speeds are simulated and scaled by
- * {@code deck.time-factor}. The speeds fall as the context grows. A request streams at the speeds that the profile
- * advertises for the size of the request's prompt.
+ * large needs both workers, so both small leases block a lease on it.
+ * <p>
+ * The profiles, their loading times and their prices are in the server's database. The server's own deployment
+ * migrations fill it.
+ * <p>
+ * The profiles' hardware is simulated here. Loading, the time to first token, and the prefill and decode speeds are
+ * simulated and scaled by {@code deck.time-factor}. The speeds fall as the context grows. A request streams at the
+ * speeds that the profile advertises for the size of the request's prompt.
  */
 @Component
 public class StubServer extends AbstractDeckServer {

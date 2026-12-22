@@ -200,7 +200,10 @@ class OpenAiCompatibleServerTest {
         assertThat(server.state().workers()).isEmpty();
     }
 
-    /** D396: until the local DECK server (#160), a LOCAL server fronts a model server on the operator's machines. */
+    /**
+     * D396: until the local DECK server (#160) is ready, a LOCAL server sits in front of a model server on the
+     * operator's machines.
+     */
     @Test
     void aLocalServerInFrontOfAModelServerSaysItsLocal() {
         final var omlx = server(

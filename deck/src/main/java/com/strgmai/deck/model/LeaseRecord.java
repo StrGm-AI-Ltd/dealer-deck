@@ -17,9 +17,11 @@ import org.jspecify.annotations.Nullable;
 /**
  * A lease that a DECK server has granted. Its id, profile and session never change, and anyone reads them without a
  * lock. The lease keeps its profile and prices as they were when the lease was granted, so a chat on it needs nothing
- * from the database. Its state and usage change. Only {@link LeaseStore} creates a lease and reads or changes its state
- * and usage, under the server's lock. The state and usage are visible in this package only, since this class isn't
- * thread-safe on its own.
+ * from the database.
+ * <p>
+ * The lease's state and usage change. Only {@link LeaseStore} creates a lease and reads or changes its state and usage,
+ * under the server's lock. The state and usage are visible in this package only, since this class isn't thread-safe on
+ * its own.
  */
 public final class LeaseRecord {
     /** How many of a random UUID's characters a lease id keeps. */

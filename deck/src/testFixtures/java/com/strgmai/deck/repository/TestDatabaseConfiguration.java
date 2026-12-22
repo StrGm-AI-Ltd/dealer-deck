@@ -12,7 +12,7 @@ import org.springframework.context.annotation.Bean;
 public class TestDatabaseConfiguration {
     /**
      * The shared container's connection, not the container itself. Spring Boot stops a container bean when its context
-     * closes, whatever its destroy method is. The container serves the whole test run (#134).
+     * closes, whatever its destroy method is. But the container must serve the whole test run (#134).
      */
     @Bean
     JdbcConnectionDetails testDatabase() {

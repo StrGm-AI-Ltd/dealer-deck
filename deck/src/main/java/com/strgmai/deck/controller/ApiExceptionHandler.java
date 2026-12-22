@@ -112,8 +112,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * The upstream server couldn't be reached. The status is a 504 when the server timed out. It's a 502 when the
-     * server refused or dropped the connection, as an inference server whose process has gone does.
+     * The upstream server couldn't be reached. When the server timed out, the status is 504. When the server refused
+     * or dropped the connection, it's 502. For example, an inference server whose process has gone refuses or drops
+     * the connection.
      */
     @ExceptionHandler(UpstreamUnreachableException.class)
     public ResponseEntity<Object> handle(final UpstreamUnreachableException exception) {

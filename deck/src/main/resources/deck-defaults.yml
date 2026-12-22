@@ -11,8 +11,9 @@ spring:
     password: ${DECK_DB_PASSWORD:}
   jooq:
     sql-dialect: postgres
-  # Flyway keeps its history in `public`, whichever schema a connection starts in. Once the first migration has created
-  # DECK's own schema, PostgreSQL's search path ("$user", public) puts that schema first for the user `deck`.
+  # Flyway keeps its history in `public`, whichever schema a connection starts in. This setting is needed because of
+  # PostgreSQL's search path ("$user", public). Once the first migration has created DECK's own schema, the search path
+  # puts that schema first for the user `deck`.
   flyway:
     default-schema: public
   # A chat's streamed answer may last as long as the server behind DECK may take: its chat cap, 60 minutes. That way, a

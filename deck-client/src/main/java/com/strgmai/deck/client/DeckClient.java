@@ -98,7 +98,7 @@ public final class DeckClient {
                 HttpClient.newBuilder().connectTimeout(timeouts.chatConnect()).build()
         );
         // Spring's read timeout is a deadline on the whole response: the chat's cap.
-        // The chat's idle timeout wraps the answer
+        // The client wraps the answer's stream in an idle timeout.
         chatRequests.setReadTimeout(timeouts.chatMaxDuration());
         this.chatIdleTimeout = timeouts.chatIdle();
         this.chatStreamApi = proxyFactory(endpoint, chatRequests).createClient(ChatStreamApi.class);

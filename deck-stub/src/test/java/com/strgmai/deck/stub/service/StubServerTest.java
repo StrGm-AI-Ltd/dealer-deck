@@ -438,8 +438,8 @@ class StubServerTest {
 
     /**
      * The pace: the profile's latency plus the prompt's prefill before the first token, then one token per decode
-     * interval. Each speed is the one for the prompt's size. Below the first point, it's the first point's speed.
-     * Between points, it's interpolated. Above the last point, it's the last point's speed.
+     * interval. Each speed is the speed for the prompt's size. If the prompt's size is below the first point, the speed
+     * is the first point's speed. Between points, it's interpolated. Above the last point, it's the last point's speed.
      */
     @Test
     void aCompletionIsPacedAtTheProfilesSpeedForThePromptsSize() throws IOException {

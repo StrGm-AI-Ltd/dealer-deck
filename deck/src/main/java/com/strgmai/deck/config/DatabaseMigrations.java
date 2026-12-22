@@ -6,9 +6,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * At startup, DECK's migrations, then the deployment's own. The deployment's migrations keep their history in a table
- * of their own. So their version numbers can't clash with DECK's, and a migration that DECK adds later still runs (the
- * design note's D338).
+ * At startup, DECK's migrations run, then the deployment's own migrations. The deployment's migrations keep their
+ * history in a table of their own. So their version numbers can't clash with DECK's, and a migration that DECK adds
+ * later still runs (the design note's D338).
  */
 @Configuration(proxyBeanMethods = false)
 public class DatabaseMigrations {

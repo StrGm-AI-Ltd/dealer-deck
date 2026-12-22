@@ -58,15 +58,18 @@ public abstract class AbstractDeckServer implements DeckServer {
 
     /**
      * Relays the completion streaming from the server behind DECK as lease {@code leaseRecord}'s chat, whatever API the
-     * server speaks (D405). It relays each event as the server's adapter hands it over. When the stream ends, the
-     * completion's usage is added to the lease once. A server may report usage on every chunk (#428), and each report
-     * is the completion's total so far. So the usage added is the last report, or an estimate from the characters if
-     * the server reported none. {@code serverLabel} names the server in errors, for example "Provider nebius".
+     * server speaks (D405). It relays each event as the server's adapter hands it over.
+     * <p>
+     * When the stream ends, the completion's usage is added to the lease once. A server may report usage on every chunk
+     * (#428), and each report is the completion's total so far. So the usage added is the last report, or an estimate
+     * from the characters if the server reported none.
+     * <p>
+     * {@code serverLabel} names the server in errors, for example "Provider nebius".
      * <ul>
-     * <li>When the adapter opened {@code upstreamChatStream}, it already turned a server that refuses the chat into a
-     * {@link UpstreamRefusedException}. It turned a server that can't be reached into a
+     * <li>When the adapter opened {@code upstreamChatStream}, it already turned a server that refuses the chat into an
+     * {@link UpstreamRefusedException}. It turned a server that can't be reached into an
      * {@link UpstreamUnreachableException}.</li>
-     * <li>A stream can break off, or end before the completion does. Before DECK has sent an event, that failure is a
+     * <li>A stream can break off, or end before the completion does. Before DECK has sent an event, that failure is an
      * {@link UpstreamStreamFailedException}. After DECK has sent an event, the status has been sent. So the failure
      * becomes an error event, and the stream ends without {@code [DONE]} (#116).</li>
      * </ul>

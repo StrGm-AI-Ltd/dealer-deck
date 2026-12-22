@@ -46,8 +46,8 @@ class DeckChatStreamTest {
     }
 
     /**
-     * Nebius attaches usage to every chunk. Only the usage-only chunk is the chunk that a client gets only when it
-     * asks.
+     * Nebius attaches usage to every chunk. A client gets a usage-only chunk (no choices) only when it asks for usage.
+     * So only that chunk is a usage event.
      */
     @Test
     void usageOnAChunkWithChoicesKeepsItAChunk() throws IOException {
