@@ -42,9 +42,9 @@ import java.util.stream.Stream;
 /**
  * The domain model's "Choosing workers for a lease", splits included, over a snapshot of the workers, their instances,
  * their readings of their real free memory, their reports of the engines they run and of their models' files, and the
- * profiles they refused. The snapshot is immutable, so the rules need no lock, and the same snapshot always gives the
- * same choice: {@link LocalCapacity} takes one under the server's lock for each decision, and acts on the choice in the
- * same lock hold.
+ * profiles' parts they refused, by role (D424). The snapshot is immutable, so the rules need no lock, and the same
+ * snapshot always gives the same choice: {@link LocalCapacity} takes one under the server's lock for each decision,
+ * and acts on the choice in the same lock hold.
  * <p>
  * A worker takes a part of an instance only where the deployment authorizes the profile's engine and its program
  * reports running it: both say so (D421). A one-worker instance, or a split's MAIN part, goes only on a worker whose
@@ -182,7 +182,8 @@ final class WorkerChoice {
 
     /**
      * Whether some worker that may take a part of an instance needing {@code needs}, holds the files of
-     * {@code modelName} and hasn't refused {@code profileId} could hold one on its own: one-worker instances go there.
+     * {@code modelName} and hasn't refused a MAIN start of {@code profileId} could hold one on its own: one-worker
+     * instances go there.
      */
     boolean fitsOneWorkerHoldingModelFiles(
             final ModelProfileId profileId,

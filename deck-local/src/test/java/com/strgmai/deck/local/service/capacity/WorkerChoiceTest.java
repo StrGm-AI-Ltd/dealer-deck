@@ -179,7 +179,7 @@ class WorkerChoiceTest {
     }
 
     /**
-     * Only a board that could take a part takes one: of seven boards, one refused the profile, one gave no reading, one
+     * Only a board that could take a part takes one: of eight boards, one refused both roles, one gave no reading, one
      * is excluded, one has no more free memory than the overhead, one is disabled and one is authorized for no engine.
      * The split goes over the board with 10 GiB free and the one with 6 GiB, although the others have more.
      */
@@ -385,9 +385,9 @@ class WorkerChoiceTest {
         assertThat(smallHolds.fitsOneWorkerHoldingModelFiles(LARGE, LARGE_MODEL, needs)).isFalse();
     }
 
-    /** A holder that refused the profile doesn't stop a split over the others, which the offer counts on (D423). */
+    /** A holder that refused the profile's MAIN part doesn't stop a split over the others, as the offer expects. */
     @Test
-    void aHolderThatRefusedTheProfileDoesntStopASplit() {
+    void aHolderThatRefusedTheMainPartDoesntStopASplit() {
         final var refusing = board(1, gib(16));
         final var small = board(2, gib(10));
         final var other = board(3, gib(10));

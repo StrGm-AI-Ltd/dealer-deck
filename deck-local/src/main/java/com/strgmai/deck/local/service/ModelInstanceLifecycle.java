@@ -5,6 +5,7 @@ import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.deck.model.ModelInstanceState.STARTING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPED;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
+import static com.strgmai.util.Nulls.mapNullable;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.lang.Thread.currentThread;
@@ -186,10 +187,11 @@ final class ModelInstanceLifecycle {
                     partFailure.failedPart,
                     profile,
                     victims,
+                    excludedWorkers,
                     partFailure.cause
             );
         } catch (RuntimeException exception) {
-            failModelInstanceStart(instance, null, profile, victims, exception);
+            failModelInstanceStart(instance, null, profile, victims, excludedWorkers, exception);
         }
     }
 
@@ -229,7 +231,7 @@ final class ModelInstanceLifecycle {
                 "a profile on offer here has its needs"
         );
         final var excludedWorkersNow = shortfall.addedTo(excludedWorkers);
-        final var relocation = capacity.relocateSplit(
+        final var relocationResult = capacity.relocateSplit(
                 instance,
                 victims,
                 profile.id(),
@@ -238,7 +240,7 @@ final class ModelInstanceLifecycle {
                 excludedWorkersNow,
                 now()
         );
-        switch (relocation) {
+        switch (relocationResult) {
             case LeaseEnded() -> log.info(
                     "Split instance {} of {} isn't started: its lease ended before its workers could take it",
                     instance.id(),
@@ -473,6 +475,7 @@ final class ModelInstanceLifecycle {
                 worker,
                 profile,
                 placement.victims(),
+                excludedWorkers,
                 () -> startInTurn(instance, placement, profile)
         );
         if (shortfall.isPresent()) {
@@ -582,7 +585,7 @@ final class ModelInstanceLifecycle {
                 "a profile on offer here has its needs"
         );
         final var excludedWorkersNow = shortfall.addedTo(excludedWorkers);
-        final var relocation = capacity.relocate(
+        final var relocationResult = capacity.relocate(
                 instance,
                 placement,
                 profile.id(),
@@ -591,7 +594,7 @@ final class ModelInstanceLifecycle {
                 excludedWorkersNow,
                 now()
         );
-        switch (relocation) {
+        switch (relocationResult) {
             case LeaseEnded() -> log.info(
                     "Instance {} of {} isn't started: its lease ended before its worker could take it",
                     instance.id(),
@@ -886,6 +889,24 @@ final class ModelInstanceLifecycle {
     }
 
     /**
+     * Records that {@code instance}'s start failed, and returns whether a part of it may still run. Nothing runs if no
+     * worker was asked to start a part, or if the instance's only part is {@code refusedPart}: its worker refused the
+     * start before it launched anything. Such an instance ends at once, its record moving from STARTING to STOPPED,
+     * as the domain model's "fails" says. Any other is recorded as stopping while its parts are stopped.
+     */
+    private boolean recordFailedStart(
+            final LiveModelInstance instance,
+            final @Nullable PartOnWorker refusedPart
+    ) {
+        if (refusedPart != null && instance.parts().size() == 1) {
+            recordStopped(instance, STARTING);
+            log.info("Instance {} has stopped: nothing of it ran", instance.id());
+            return false;
+        }
+        return recordStopping(instance.id());
+    }
+
+    /**
      * Waits until {@code worker} has let an inference server go; false if it hasn't within the stop timeout. The worker
      * is asked at once, then every readiness interval.
      */
@@ -905,12 +926,22 @@ final class ModelInstanceLifecycle {
      * that isn't STOPPING, or can't be written, is reconciliation's to settle.
      */
     private void recordGone(final LiveModelInstance instance) {
+        recordStopped(instance, STOPPING);
+        capacity.remove(instance);
+    }
+
+    /**
+     * Records {@code instance} stopped from state {@code from}, once nothing of it runs on its workers; a failure is
+     * left to reconciliation.
+     */
+    private void recordStopped(final LiveModelInstance instance, final ModelInstanceState from) {
         try {
-            if (!moveRecord(instance.id(), STOPPING, STOPPED)) {
+            if (!moveRecord(instance.id(), from, STOPPED)) {
                 log.warn(
-                        "Instance {}'s end wasn't recorded: its record isn't STOPPING; "
+                        "Instance {}'s end wasn't recorded: its record isn't {}; "
                                 + "reconciliation will settle it",
-                        instance.id()
+                        instance.id(),
+                        from
                 );
             }
         } catch (RuntimeException recordFailure) {
@@ -920,7 +951,6 @@ final class ModelInstanceLifecycle {
                     recordFailure
             );
         }
-        capacity.remove(instance);
     }
 
     /** Whether {@code worker} has let its inference server go; false if it didn't answer. */
@@ -949,22 +979,24 @@ final class ModelInstanceLifecycle {
             final List<LiveModelInstance> victims,
             final Runnable work
     ) {
-        attemptOrFail(instance, worker, profile, victims, () -> {
+        attemptOrFail(instance, worker, profile, victims, ExcludedWorkers.NONE, () -> {
             work.run();
             return empty();
         });
     }
 
     /**
-     * Runs a start, or a wait for one, in the background, and returns what it returns; if it fails, its lease fails, the
-     * instance is stopped ({@link #failModelInstanceStart}), and it returns nothing. A broad catch: each instance's start
-     * is work of its own.
+     * Runs a start, or a wait for one, in the background, and returns what it returns. If it fails, it returns
+     * nothing, and the instance is stopped ({@link #failModelInstanceStart}). Its lease fails then, or moves if the
+     * worker lacked the model's files, leaving out {@code excludedWorkers} too. A broad catch: each instance's start is
+     * work of its own.
      */
     private <T> Optional<T> attemptOrFail(
             final LiveModelInstance instance,
             final Worker worker,
             final ModelProfile profile,
             final List<LiveModelInstance> victims,
+            final ExcludedWorkers excludedWorkers,
             final Supplier<Optional<T>> attempt
     ) {
         try {
@@ -975,6 +1007,7 @@ final class ModelInstanceLifecycle {
                     new PartOnWorker(worker, MAIN),
                     profile,
                     victims,
+                    excludedWorkers,
                     exception
             );
             return empty();
@@ -982,20 +1015,39 @@ final class ModelInstanceLifecycle {
     }
 
     /**
-     * A start, or a wait for one, that failed; a split instance ends as a whole (D416). Its stop is recorded first, then
-     * its lease fails, so a lease seen failed never has its instance recorded as starting (#399), then its parts are
-     * stopped, MAIN first. Its memory stays taken until its workers have let it go: one that doesn't say so in time leaves
-     * it stopping, for reconciliation. Its victims are left to reconciliation too. A failure on {@code failedWorker} is
-     * logged as a start's failure there, so a worker that refused the start isn't asked to start the profile again while
-     * the server runs; one that names no worker, say a record that can't be written, is logged as it is.
+     * A start, or a wait for one, that failed; a split instance ends as a whole (D416). Its end is recorded first, or
+     * its stop if a part may still run, then its lease fails, so a lease seen failed never has its instance recorded as
+     * starting (#399), then its parts are stopped, MAIN first. A part whose worker refused the start isn't stopped:
+     * that worker launched nothing, so an instance with no other part ends at once. A stopped instance's
+     * memory stays taken until its workers have let it go: one that doesn't say so in time leaves it stopping, for
+     * reconciliation. Its victims are left to reconciliation too. A failure on {@code failedPart}'s
+     * worker is logged as a start's failure there. So a worker that refused the start isn't asked again for the
+     * profile's parts in that role while the server runs (D424). A failure that names no worker, say a record that
+     * can't be written, is logged as it is. A MAIN start
+     * refused for want of the model's files moves the lease instead, leaving out {@code excludedWorkers}, the workers
+     * its placements have left out so far (D425).
      */
     private void failModelInstanceStart(
             final LiveModelInstance instance,
             final @Nullable PartOnWorker failedPart,
             final ModelProfile profile,
             final List<LiveModelInstance> victims,
+            final ExcludedWorkers excludedWorkers,
             final RuntimeException exception
     ) {
+        if (failedPart != null
+                && failedPart.role() == MAIN
+                && exception instanceof ModelFilesMissingException) {
+            relocateAfterMissingFiles(
+                    instance,
+                    failedPart.worker(),
+                    profile,
+                    victims,
+                    excludedWorkers,
+                    exception
+            );
+            return;
+        }
         if (failedPart == null) {
             log.warn(
                     "An instance of {} on {} workers failed to start: {}",
@@ -1008,8 +1060,8 @@ final class ModelInstanceLifecycle {
             refuseIfTheSameStartWouldFailAgain(failedPart, profile, exception);
             logStartFailure(failedPart, profile, exception);
         }
-        // a worker may run a part unless none was asked to start one: its plan is forgotten now, or was never recorded
-        final var mayRun = recordStopping(instance.id());
+        final var refusedPart = refusedPart(failedPart, exception);
+        final var mayRun = recordFailedStart(instance, refusedPart);
         capacity.failStart(instance, victims, mayRun, now())
                 .ifPresent(lease -> log.warn(
                         "Lease {} on {} failed with its instance",
@@ -1017,11 +1069,85 @@ final class ModelInstanceLifecycle {
                         profile.id()
                 ));
         if (mayRun) {
-            stopFailedInstance(instance);
+            stopFailedInstance(instance, refusedPart);
         }
     }
 
-
+    /**
+     * A MAIN start that {@code failedWorker} refused for want of the model's files, though its report had them a moment
+     * before (D422), after the instance was recorded: the instance ends, as a whole if split (D416), without refusing
+     * the worker. Its lease goes to a new instance of the same kind rather than fail (D425). The worker joins
+     * {@code excludedWorkers} for the MAIN part only, since it may still help a split (D421), and the workers tried
+     * before stay left out, so two workers can't pass the lease back and forth.
+     * <p>
+     * The next instance's start may be refused the same way, and come here again. Each time, one more worker is left
+     * out of the lease's MAIN part, so the moves end: after at most one per worker, the lease fails.
+     */
+    private void relocateAfterMissingFiles(
+            final LiveModelInstance instance,
+            final Worker failedWorker,
+            final ModelProfile profile,
+            final List<LiveModelInstance> victims,
+            final ExcludedWorkers excludedWorkers,
+            final RuntimeException exception
+    ) {
+        final var refusedPart = new PartOnWorker(failedWorker, MAIN);
+        logStartFailure(refusedPart, profile, exception);
+        final var needs = requireNonNull(
+                profile.localNeeds(),
+                "a profile on offer here has its needs"
+        );
+        final var excludedWorkersNow = excludedWorkers.withMainPartOf(failedWorker.id());
+        // the parts go first, so the memory they held counts for the lease's next instance. The refusing worker
+        // launched nothing: a one-worker instance has nothing to stop, and a split stops its helpers
+        final var mayRun = recordFailedStart(instance, refusedPart);
+        final var partsGone = !mayRun
+                || stopPartsLeavingFailuresToReconciliation(instance, refusedPart);
+        if (mayRun && partsGone) {
+            recordStopped(instance, STOPPING);
+            log.info("Instance {} has stopped", instance.id());
+        }
+        final var relocationResult = capacity.relocateFailedMainStart(
+                instance,
+                victims,
+                !partsGone,
+                profile.id(),
+                workerModelName(profile),
+                needs,
+                excludedWorkersNow,
+                now()
+        );
+        switch (relocationResult) {
+            case LeaseEnded() -> log.info(
+                    "Instance {} of {} ended with its lease",
+                    instance.id(),
+                    profile.id()
+            );
+            case LeaseFailed(var lease) -> log.warn(
+                    "Lease {} on {} failed: no new instance of it fits the workers left",
+                    lease.id(),
+                    profile.id()
+            );
+            case LeaseMoved(var lease, var nextInstance, var nextPlacement) -> {
+                log.info(
+                        "Lease {} on {} goes to worker {}",
+                        lease.id(),
+                        profile.id(),
+                        nextPlacement.worker().name()
+                );
+                startModelInstance(nextInstance, nextPlacement, profile, excludedWorkersNow);
+            }
+            case SplitMoved(var lease, var nextInstance, var nextVictims) -> {
+                log.info(
+                        "Lease {} on {} gets another split, without worker {} in its MAIN part",
+                        lease.id(),
+                        profile.id(),
+                        failedWorker.name()
+                );
+                startSplitInstance(nextInstance, nextVictims, profile, excludedWorkersNow);
+            }
+        }
+    }
 
     /**
      * Keeps {@code failedPart}'s worker out of {@code profile}'s parts in that part's role while the server runs, when
@@ -1065,8 +1191,8 @@ final class ModelInstanceLifecycle {
             );
             case ModelFilesMissingException missingFiles -> log.warn(
                     "Worker {} doesn't hold the files of {}, so an instance of {} couldn't start there: {}. "
-                            + "DECK may place it there again, "
-                            + "and it starts once the files are on the worker",
+                            + "Its lease goes to another worker if one can take it, and DECK may place it there "
+                            + "again once the files are back",
                     worker.name(),
                     profile.upstreamModelName(),
                     profile.id(),
@@ -1092,21 +1218,69 @@ final class ModelInstanceLifecycle {
     }
 
     /**
-     * Stops every part of an instance whose start failed, MAIN first (D402), as its parts come, and records its end once
-     * every worker has let its part go, which frees its memory. If a worker can't be asked, or doesn't let its part go in
-     * time, the instance is left stopping, with its memory still taken: reconciliation asks again, and records its end once
-     * it has gone.
+     * Stops every part of an instance whose start failed but {@code refusedPart}, MAIN first (D402), as its parts come,
+     * and records its end once every worker has let its part go, which frees its memory. If a worker can't be asked, or
+     * doesn't let its part go in time, the instance is left stopping, with its memory still taken: reconciliation asks
+     * again, and records its end once it has gone.
      */
-    private void stopFailedInstance(final LiveModelInstance instance) {
-        final boolean allGone = instance.parts().stream()
-                .map(part -> stopPart(instance, capacity.workerOf(part)))
-                .reduce(true, Boolean::logicalAnd);
-        if (allGone) {
+    private void stopFailedInstance(
+            final LiveModelInstance instance,
+            final @Nullable PartOnWorker refusedPart
+    ) {
+        if (stopParts(instance, refusedPart)) {
             recordGone(instance);
             log.info("Instance {} has stopped", instance.id());
             return;
         }
         capacity.finishStart(instance);
+    }
+
+    /**
+     * {@code failedPart}, if {@code exception} is its worker's refusal of the start (a 400 in worker.yaml). The worker
+     * refuses before it launches anything, so nothing of the instance runs there, and it isn't asked to stop it. A 409
+     * conflict isn't such a refusal: an instance with that id runs on the worker.
+     */
+    private static @Nullable PartOnWorker refusedPart(
+            final @Nullable PartOnWorker failedPart,
+            final RuntimeException exception
+    ) {
+        return exception instanceof InferenceServerStartRefusedException ? failedPart : null;
+    }
+
+    /**
+     * Asks each of {@code instance}'s workers to stop its part, MAIN first, and waits; true if all let go in time. The
+     * worker of {@code refusedPart}, if any, isn't asked: it refused that part's start, so nothing of it runs there. An
+     * instance has at most one part on a worker, as the key of its parts' table says.
+     */
+    private boolean stopParts(
+            final LiveModelInstance instance,
+            final @Nullable PartOnWorker refusedPart
+    ) {
+        final var refusingWorkerId = mapNullable(refusedPart, refused -> refused.worker().id());
+        return instance.parts().stream()
+                .filter(part -> !part.workerId().equals(refusingWorkerId))
+                .map(part -> stopPart(instance, capacity.workerOf(part)))
+                .reduce(true, Boolean::logicalAnd);
+    }
+
+    /**
+     * As {@link #stopParts}, but a failure counts as parts not yet gone, left to reconciliation, so that a lease that
+     * waits for the stops is still moved or failed. A broad catch: a failed stop mustn't leave the lease loading.
+     */
+    private boolean stopPartsLeavingFailuresToReconciliation(
+            final LiveModelInstance instance,
+            final PartOnWorker refusedPart
+    ) {
+        try {
+            return stopParts(instance, refusedPart);
+        } catch (RuntimeException stopFailure) {
+            log.warn(
+                    "Instance {} couldn't be stopped; reconciliation will ask again",
+                    instance.id(),
+                    stopFailure
+            );
+            return false;
+        }
     }
 
     /**

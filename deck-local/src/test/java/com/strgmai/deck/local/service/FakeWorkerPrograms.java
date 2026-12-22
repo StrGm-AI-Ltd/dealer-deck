@@ -1,6 +1,7 @@
 package com.strgmai.deck.local.service;
 
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
+import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static com.strgmai.worker.api.model.InstanceState.FAILED;
 import static com.strgmai.worker.api.model.InstanceState.RUNNING;
@@ -108,6 +109,8 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Map<WorkerId, Map<ModelInstanceId, FakeServer>> serversByWorker = new ConcurrentHashMap<>();
     private final Set<WorkerId> unreachable = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingStarts = ConcurrentHashMap.newKeySet();
+    /** The workers that refuse every HELPER start, as for helper arguments their engine doesn't take. */
+    private final Set<WorkerId> refusingHelperStarts = ConcurrentHashMap.newKeySet();
     /** The workers whose disks lack the files of every model, which report them missing and refuse every main start. */
     private final Set<WorkerId> missingModelFiles = ConcurrentHashMap.newKeySet();
     /** The models in every worker's configuration, by the names the tests' profiles give them (D403). */
@@ -116,6 +119,8 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Set<WorkerId> reportingNoEngines = ConcurrentHashMap.newKeySet();
     /** The workers whose list of models can't be read. */
     private final Set<WorkerId> withoutModelsList = ConcurrentHashMap.newKeySet();
+    /** The workers whose disks lost every model's files after the report DECK reads, which they still give. */
+    private final Set<WorkerId> missingModelFilesSinceTheReport = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> failingNextLoad = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> unreachableAtNextStart = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingKeyAtStarts = ConcurrentHashMap.newKeySet();
@@ -140,7 +145,10 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Set<WorkerId> ignoringStops = ConcurrentHashMap.newKeySet();
     private final Set<ModelInstanceId> ignoredStops = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingStops = ConcurrentHashMap.newKeySet();
+    /** The workers whose stops fail in a way the worker client doesn't turn into an unavailable worker. */
+    private final Set<WorkerId> failingStopsUnexpectedly = ConcurrentHashMap.newKeySet();
     private final Map<WorkerId, Runnable> beforeNextList = new ConcurrentHashMap<>();
+    private final Map<WorkerId, Runnable> beforeNextStop = new ConcurrentHashMap<>();
     private final Map<WorkerId, AtomicInteger> silentCalls = new ConcurrentHashMap<>();
     private final List<InferenceServerStartRequest> startRequests = new CopyOnWriteArrayList<>();
     private final List<ModelInstanceId> stopped = new CopyOnWriteArrayList<>();
@@ -216,10 +224,20 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             refusedStarts.incrementAndGet();
             throw new WorkerKeyRefusedException(worker.name(), SIMULATED_FAULT);
         }
-        if (startRequest.role() == MAIN && missingModelFiles.contains(worker.id())) {
+        if (startRequest.role() == MAIN
+                && (missingModelFiles.contains(worker.id())
+                        || missingModelFilesSinceTheReport.contains(worker.id()))) {
             throw new ModelFilesMissingException(
                     worker.name(),
                     "the files of " + startRequest.model() + " aren't on it (simulated)",
+                    SIMULATED_FAULT
+            );
+        }
+        if (startRequest.role() == HELPER && refusingHelperStarts.contains(worker.id())) {
+            refusedStarts.incrementAndGet();
+            throw new InferenceServerStartRefusedException(
+                    worker.name(),
+                    "the worker's engine refused the helper's arguments (simulated)",
                     SIMULATED_FAULT
             );
         }
@@ -248,11 +266,19 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             final Worker worker,
             final ModelInstanceId instanceId
     ) {
+        final var action = beforeNextStop.remove(worker.id());
+        if (action != null) {
+            action.run();
+        }
         answerOrThrow(worker);
+        // a worker that refuses the stop, or fails it, was still asked
+        stopRequestWorkers.add(worker.id());
         if (refusingStops.contains(worker.id())) {
             throw new WorkerUnavailableException(worker.name(), "stop refused (simulated)");
         }
-        stopRequestWorkers.add(worker.id());
+        if (failingStopsUnexpectedly.contains(worker.id())) {
+            throw new IllegalStateException("stop failed unexpectedly (simulated)");
+        }
         if (ignoringStops.contains(worker.id()) || ignoredStops.contains(instanceId)) {
             return;
         }
@@ -494,6 +520,16 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         refusingStops.remove(workerId);
     }
 
+    /** {@code worker}'s stops fail with an exception DECK doesn't expect from a worker, as a bug's would. */
+    void failStopsUnexpectedly(final WorkerId workerId) {
+        failingStopsUnexpectedly.add(workerId);
+    }
+
+    /** Runs {@code action} when {@code worker} is next asked to stop an inference server, before it stops it. */
+    void onNextStop(final WorkerId workerId, final Runnable action) {
+        beforeNextStop.put(workerId, action);
+    }
+
     /** Runs {@code action} when {@code worker} is next asked for its inference servers, before it answers. */
     void onNextList(final WorkerId workerId, final Runnable action) {
         beforeNextList.put(workerId, action);
@@ -520,6 +556,11 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         refusingStarts.add(workerId);
     }
 
+    /** {@code worker} refuses every HELPER start, and still takes MAIN starts. */
+    void refuseHelperStarts(final WorkerId workerId) {
+        refusingHelperStarts.add(workerId);
+    }
+
     void allowStarts(final WorkerId workerId) {
         refusingStarts.remove(workerId);
     }
@@ -532,6 +573,13 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         missingModelFiles.add(workerId);
     }
 
+    /**
+     * {@code worker}'s disk loses every model's files just after the report DECK reads, which still says they're there:
+     * it refuses each main start for want of them (D422).
+     */
+    void loseModelFilesSinceTheReport(final WorkerId workerId) {
+        missingModelFilesSinceTheReport.add(workerId);
+    }
 
     /** Every worker's configuration has model {@code modelName}, a profile's upstream model name (D403). */
     void configureModel(final WorkerModelName modelName) {

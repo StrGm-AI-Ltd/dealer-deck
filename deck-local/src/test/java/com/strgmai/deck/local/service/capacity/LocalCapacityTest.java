@@ -168,6 +168,19 @@ class LocalCapacityTest {
                         )
                 ),
                 entry(
+                        "relocateFailedMainStart",
+                        () -> capacity.relocateFailedMainStart(
+                                given,
+                                List.of(),
+                                false,
+                                SMALL,
+                                SMALL_MODEL,
+                                SIX_GIB,
+                                ExcludedWorkers.NONE,
+                                NOW
+                        )
+                ),
+                entry(
                         "relocateSplit",
                         () -> capacity.relocateSplit(
                                 given,
@@ -332,7 +345,7 @@ class LocalCapacityTest {
         final var first = (OnNewInstance) capacity.grant(profile(SMALL), SESSION, NOW);
         final var firstWorkerId = first.placement().worker().id();
 
-        final var relocation = capacity.relocate(
+        final var relocationResult = capacity.relocate(
                 first.instance(),
                 first.placement(),
                 SMALL,
@@ -342,12 +355,12 @@ class LocalCapacityTest {
                 LATER
         );
 
-        assertThat(relocation).isInstanceOfSatisfying(LeaseMoved.class, moved -> {
+        assertThat(relocationResult).isInstanceOfSatisfying(LeaseMoved.class, moved -> {
             assertThat(moved.lease()).isSameAs(first.lease());
             assertThat(moved.nextPlacement().worker().id()).isNotEqualTo(firstWorkerId);
             assertThat(moved.nextInstance().lease()).isSameAs(first.lease());
         });
-        final var moved = (LeaseMoved) relocation;
+        final var moved = (LeaseMoved) relocationResult;
         assertThat(capacity.relocate(
                 moved.nextInstance(),
                 moved.nextPlacement(),
@@ -897,8 +910,9 @@ class LocalCapacityTest {
 
     /**
      * A profile no 14 GiB board can hold alone can be placed if a split over the boards could hold it, by their size, with
-     * 1 GiB of overhead for the second board (D409): 27 GiB fits two boards, 28 doesn't. A board that refused the profile
-     * doesn't count for its split, though the boards could still hold it.
+     * 1 GiB of overhead for the second board (D409): 27 GiB fits two boards, 28 doesn't. A board that refused only the
+     * profile's MAIN part still helps its split; one that refused both roles doesn't count for it, though the boards
+     * could still hold it (D424).
      */
     @Test
     void aProfileOnlyASplitCanHoldCanBePlacedOverTheBoardsThatHaventRefusedIt() {
@@ -1107,7 +1121,7 @@ class LocalCapacityTest {
         reportFreeMemory(BOARD_2, free(4));
         final var split = (OnNewSplitInstance) capacity.grant(profileNeeding(gib(16)), SESSION, NOW);
 
-        final var relocation = capacity.relocateSplit(
+        final var relocationResult = capacity.relocateSplit(
                 split.instance(),
                 split.victims(),
                 LARGE,
@@ -1117,7 +1131,7 @@ class LocalCapacityTest {
                 NOW
         );
 
-        assertThat(relocation).isInstanceOf(LeaseFailed.class);
+        assertThat(relocationResult).isInstanceOf(LeaseFailed.class);
         assertThat(capacity.idsWithOperationUnderWay()).isEmpty();
     }
 
@@ -1206,7 +1220,7 @@ class LocalCapacityTest {
         final var split = (OnNewSplitInstance) capacity.grant(profileNeeding(gib(20)), SESSION, NOW);
         capacity.releaseLease(split.lease().id(), NOW);
 
-        final var relocation = capacity.relocateSplit(
+        final var relocationResult = capacity.relocateSplit(
                 split.instance(),
                 split.victims(),
                 LARGE,
@@ -1216,7 +1230,7 @@ class LocalCapacityTest {
                 NOW
         );
 
-        assertThat(relocation).isInstanceOf(LeaseEnded.class);
+        assertThat(relocationResult).isInstanceOf(LeaseEnded.class);
     }
 
     /** A part on a worker DECK doesn't know is a bug: asking for its worker says so. */
