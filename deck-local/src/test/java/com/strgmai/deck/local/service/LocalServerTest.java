@@ -397,8 +397,7 @@ class LocalServerTest {
         workers.releaseStatusReplies();
 
         awaitReady(first.id());
-        await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut())
-                .contains("isn't started: its lease ended before its worker could take it"));
+        awaitLogged(output, "isn't started: its lease ended before its worker could take it");
         assertThat(workers.startRequests()).hasSize(1);
     }
 
@@ -1153,9 +1152,11 @@ class LocalServerTest {
         final var lease = server.acquireLease(HUGE, SESSION_A).lease();
 
         awaitState(lease.id(), EVICTED);
-        await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut())
-                .contains("Worker board-2 couldn't stop instance")
-                .contains("failed: no new instance of it fits the workers left"));
+        awaitLogged(
+                output,
+                "Worker board-2 couldn't stop instance",
+                "failed: no new instance of it fits the workers left"
+        );
         final var instanceId = modelInstanceRepository.liveModelInstances().getFirst().id();
         assertThat(stateOf(instanceId)).isEqualTo(STOPPING);
 
@@ -1184,8 +1185,7 @@ class LocalServerTest {
         final var lease = server.acquireLease(HUGE, SESSION_A).lease();
 
         awaitState(lease.id(), EVICTED);
-        await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut())
-                .contains("couldn't be stopped; reconciliation will ask again"));
+        awaitLogged(output, "couldn't be stopped; reconciliation will ask again");
     }
 
     /**
@@ -1375,10 +1375,11 @@ class LocalServerTest {
         awaitState(lease.id(), EVICTED);
         final var instanceId = modelInstanceRepository.liveModelInstances().getFirst().id();
 
-        await().atMost(WAIT).until(() -> output.getOut().contains(
+        awaitLogged(
+                output,
                 "Instance %s on worker board-1 didn't stop within %s; reconciliation will ask again"
                         .formatted(instanceId, STOP_TIMEOUT)
-        ));
+        );
         assertThat(stateOf(instanceId)).isEqualTo(STOPPING);
 
         workers.obeyStops(BOARD_1);
@@ -1401,7 +1402,7 @@ class LocalServerTest {
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
         awaitState(lease.id(), EVICTED);
-        await().atMost(WAIT).until(() -> output.getOut().contains("its record isn't STOPPING"));
+        awaitLogged(output, "its record isn't STOPPING");
         assertThat(workers.stopped()).hasSize(1);
         await().atMost(WAIT).until(() -> {
             server.reconcile();
@@ -1876,10 +1877,11 @@ class LocalServerTest {
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
         awaitReady(lease.id());
-        await().atMost(WAIT).until(() -> output.getOut().contains(
-                "Thread start-" + lease.id() + " ended with an unexpected error"
-        ));
-        assertThat(output.getOut()).contains("a bug in reading the status (simulated)");
+        awaitLogged(
+                output,
+                "Thread start-" + lease.id() + " ended with an unexpected error",
+                "a bug in reading the status (simulated)"
+        );
     }
 
     /** Evicting a lease whose instance failed, and let it go, records no instance's use. */
@@ -2465,10 +2467,13 @@ class LocalServerTest {
 
     /**
      * Waits until the captured output holds every one of {@code lines}. A lease's start thread writes some lines after
-     * the change of state that a test waits for, such as an instance's end after its record ends (#517), so a test
-     * can't read them at once. Where a line names a lease or an instance, the test gives its own: an earlier test's
-     * start thread may still run, and print into this test's output.
+     * the change of state that a test waits for. An instance's end, for one, is logged after its record ends (#517). So
+     * a test can't read those lines at once.
+     * <p>
+     * An earlier test's start thread may still run and print into this test's output. So only a line that names the
+     * test's own lease or instance surely comes from this test.
      */
+    // TODO(#484): each test's start threads end with the test, so a line without an id can't come from an earlier test
     private static void awaitLogged(final CapturedOutput output, final String... lines) {
         await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut()).contains(lines));
     }
