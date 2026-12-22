@@ -1050,15 +1050,15 @@ final class ModelInstanceLifecycle {
         }
         if (failedPart == null) {
             log.warn(
-                    "An instance of {} on {} workers failed to start: {}",
+                    "Instance {} of {} failed to start: {}",
+                    instance.id(),
                     profile.id(),
-                    instance.parts().size(),
                     exception.getMessage(),
                     exception
             );
         } else {
             refuseIfTheSameStartWouldFailAgain(failedPart, profile, exception);
-            logStartFailure(failedPart, profile, exception);
+            logStartFailure(instance.id(), failedPart, profile, exception);
         }
         final var refusedPart = refusedPart(failedPart, exception);
         final var mayRun = recordFailedStart(instance, refusedPart);
@@ -1092,7 +1092,7 @@ final class ModelInstanceLifecycle {
             final RuntimeException exception
     ) {
         final var refusedPart = new PartOnWorker(failedWorker, MAIN);
-        logStartFailure(refusedPart, profile, exception);
+        logStartFailure(instance.id(), refusedPart, profile, exception);
         final var needs = requireNonNull(
                 profile.localNeeds(),
                 "a profile on offer here has its needs"
@@ -1166,11 +1166,12 @@ final class ModelInstanceLifecycle {
     }
 
     /**
-     * Logs why an instance of {@code profile} failed to start on {@code worker}. A worker that refused the start, or DECK's
-     * key, needs an operator: the same start would fail again. One without the model's files needs them put on it; until
-     * then a start there fails the same way.
+     * Logs why instance {@code instanceId} of {@code profile} failed to start on {@code failedPart}'s worker. A worker
+     * that refused the start, or DECK's key, needs an operator: the same start would fail again. One without the
+     * model's files needs them put on it; until then a start there fails the same way.
      */
     private void logStartFailure(
+            final ModelInstanceId instanceId,
             final PartOnWorker failedPart,
             final ModelProfile profile,
             final RuntimeException exception
@@ -1178,11 +1179,12 @@ final class ModelInstanceLifecycle {
         final var worker = failedPart.worker();
         switch (exception) {
             case InferenceServerStartRefusedException refusal -> log.error(
-                    "Worker {} refused to start {} for {}: {}. DECK gives {}'s {} parts to its other workers "
-                            + "only until it restarts: fix the worker's configuration or the profile, "
+                    "Worker {} refused to start {} for instance {} of {}: {}. Until DECK restarts, it gives {}'s {} "
+                            + "parts only to its other workers: fix the worker's configuration or the profile, "
                             + "then restart DECK",
                     worker.name(),
                     profile.upstreamModelName(),
+                    instanceId,
                     profile.id(),
                     refusal.reason(),
                     profile.id(),
@@ -1190,25 +1192,28 @@ final class ModelInstanceLifecycle {
                     refusal
             );
             case ModelFilesMissingException missingFiles -> log.warn(
-                    "Worker {} doesn't hold the files of {}, so an instance of {} couldn't start there: {}. "
+                    "Worker {} doesn't hold the files of {}, so instance {} of {} couldn't start there: {}. "
                             + "Its lease goes to another worker if one can take it, and DECK may place it there "
                             + "again once the files are back",
                     worker.name(),
                     profile.upstreamModelName(),
+                    instanceId,
                     profile.id(),
                     missingFiles.reason(),
                     missingFiles
             );
             case WorkerKeyRefusedException keyRefusal -> log.error(
-                    "Worker {} refused DECK's key, so an instance of {} couldn't start: "
-                            + "check its key file {} against the worker's key",
+                    "Worker {} refused DECK's key, so instance {} of {} couldn't start: "
+                            + "check DECK's key file {} for this worker against the worker's key",
                     worker.name(),
+                    instanceId,
                     profile.id(),
                     worker.keyFile(),
                     keyRefusal
             );
             default -> log.warn(
-                    "An instance of {} on worker {} failed to start: {}",
+                    "Instance {} of {} on worker {} failed to start: {}",
+                    instanceId,
                     profile.id(),
                     worker.name(),
                     exception.getMessage(),

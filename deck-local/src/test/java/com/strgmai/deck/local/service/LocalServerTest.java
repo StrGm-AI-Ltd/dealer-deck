@@ -19,6 +19,7 @@ import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static com.strgmai.worker.api.model.InstanceState.FAILED;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.time.Instant.now;
+import static java.util.Objects.requireNonNull;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -1012,7 +1013,8 @@ class LocalServerTest {
         awaitNoLiveInstances();
         awaitLogged(
                 output,
-                "Worker board-1 doesn't hold the files of qwen3-8b",
+                "Worker board-1 doesn't hold the files of qwen3-8b, so instance %s of %s couldn't start there"
+                        .formatted(instanceId, SMALL),
                 "Instance %s of %s ended with its lease".formatted(instanceId, SMALL)
         );
         assertThat(workers.startRequests()).isEmpty();
@@ -1044,7 +1046,8 @@ class LocalServerTest {
         awaitNoLiveInstances();
         awaitLogged(
                 output,
-                "Worker board-1 doesn't hold the files of qwen4-35b-a3b",
+                "Worker board-1 doesn't hold the files of qwen4-35b-a3b, so instance %s of %s couldn't start there"
+                        .formatted(instanceId, HUGE),
                 "Instance %s of %s ended with its lease".formatted(instanceId, HUGE)
         );
         assertThat(workers.startRequests())
@@ -1354,13 +1357,17 @@ class LocalServerTest {
         workers.failNextLoad(BOARD_1);
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
         await().atMost(WAIT).until(() -> !modelInstanceRepository.liveModelInstances().isEmpty());
+        final var instanceId = modelInstanceRepository.liveModelInstances().getFirst().id();
         server.evictLease(lease.id());
 
         heldAfterPlan.letStartGoOn();
 
         awaitNoLiveInstances();
         assertThat(workers.stopped()).hasSize(1);
-        assertThat(output.getOut()).contains("failed to start").doesNotContain("failed with its instance");
+        assertThat(output.getOut())
+                .contains("Instance %s of %s on worker board-1 failed to start"
+                        .formatted(instanceId, SMALL))
+                .doesNotContain("failed with its instance");
     }
 
     /**
@@ -1470,7 +1477,8 @@ class LocalServerTest {
     /** A start whose plan can't be recorded fails its lease, and asks no worker to stop what none was asked to start. */
     @Test
     void aStartWhosePlanCantBeRecordedFailsItsLeaseAndStopsNothing(final CapturedOutput output) {
-        modelInstanceRepository = new FailingPlan();
+        final var failingPlan = new FailingPlan();
+        modelInstanceRepository = failingPlan;
         server = newServer();
         server.reconcile();
 
@@ -1478,7 +1486,31 @@ class LocalServerTest {
 
         awaitState(lease.id(), EVICTED);
         assertThat(workers.startRequests()).isEmpty();
-        assertThat(output.getOut()).contains("failed to start").doesNotContain("has stopped");
+        assertThat(output.getOut())
+                .contains("Instance %s of %s on worker board-1 failed to start"
+                        .formatted(failingPlan.unrecordedPlanId(), SMALL))
+                .doesNotContain("has stopped");
+    }
+
+    /** A split whose plan can't be recorded fails its lease. No worker failed, and the log names the instance. */
+    @Test
+    void aSplitWhosePlanCantBeRecordedFailsItsLeaseNamingItsInstance(final CapturedOutput output) {
+        final var failingPlan = new FailingPlan();
+        modelInstanceRepository = failingPlan;
+        server = newServer();
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        workers.reportFreeMemory(BOARD_1, free(14));
+        workers.reportFreeMemory(BOARD_2, free(12));
+        server.reconcile();
+
+        final var lease = server.acquireLease(HUGE, SESSION_A).lease();
+
+        awaitState(lease.id(), EVICTED);
+        assertThat(workers.startRequests()).isEmpty();
+        assertThat(output.getOut()).contains(
+                "Instance %s of %s failed to start: simulated database failure"
+                        .formatted(failingPlan.unrecordedPlanId(), HUGE)
+        );
     }
 
     /** Reconciliation that can't reach a worker during a start's plan adds no second copy of the new instance (#420). */
@@ -1648,11 +1680,13 @@ class LocalServerTest {
         final var small = server.acquireLease(SMALL, SESSION_B).lease();
         final var large = server.acquireLease(LARGE, SESSION_C).lease();
 
-        assertThat(workers.refusedStarts()).isEqualTo(1);
+        assertThat(workers.refusedStartInstanceIds()).hasSize(1);
         assertThat(output.getOut()).contains(
                 "ERROR",
-                "Worker board-1 refused to start qwen3-8b for boards/qwen3-8b: the worker has no model qwen3-8b (simulated). "
-                        + "DECK gives boards/qwen3-8b's main parts to its other workers only until it restarts"
+                ("Worker board-1 refused to start qwen3-8b for instance %s of %s: "
+                        + "the worker has no model qwen3-8b (simulated). "
+                        + "Until DECK restarts, it gives %s's main parts only to its other workers")
+                        .formatted(workers.refusedStartInstanceIds().getFirst(), SMALL, SMALL)
         );
         awaitReady(small.id());
         awaitReady(large.id());
@@ -1686,11 +1720,12 @@ class LocalServerTest {
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
         awaitState(lease.id(), EVICTED);
-        assertThat(workers.refusedStarts()).isEqualTo(1);
+        assertThat(workers.refusedStartInstanceIds()).hasSize(1);
         assertThat(output.getOut()).contains(
                 "ERROR",
-                "Worker board-1 refused DECK's key, so an instance of boards/qwen3-8b couldn't start: "
-                        + "check its key file /etc/deck/board-1.key against the worker's key"
+                ("Worker board-1 refused DECK's key, so instance %s of %s couldn't start: "
+                        + "check DECK's key file /etc/deck/board-1.key for this worker against the worker's key")
+                        .formatted(workers.refusedStartInstanceIds().getFirst(), SMALL)
         );
     }
 
@@ -2691,8 +2726,13 @@ class LocalServerTest {
         }
     }
 
-    /** A repository that can't record a plan, as with the database gone. */
+    /** A repository that can't record a plan, as with the database gone. It keeps the id of the plan it refused. */
     private static final class FailingPlan extends FakeModelInstanceRepository {
+        private final AtomicReference<ModelInstanceId> unrecordedPlanId = new AtomicReference<>();
+
+        ModelInstanceId unrecordedPlanId() {
+            return requireNonNull(unrecordedPlanId.get(), "a plan was refused");
+        }
 
         @Override
         public ModelInstance plan(
@@ -2701,6 +2741,7 @@ class LocalServerTest {
                 final List<ModelInstancePart> parts,
                 final Instant at
         ) {
+            unrecordedPlanId.set(instanceId);
             throw new IllegalStateException("simulated database failure");
         }
     }
