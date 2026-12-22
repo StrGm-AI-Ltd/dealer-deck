@@ -9,8 +9,9 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
 /**
- * A DECK server that offers no profile at startup says so: its deployment's migrations insert none, or none has a price
- * in force. A server upgraded from v0.5 without them would otherwise offer nothing, silently.
+ * At startup, a DECK server that offers no profile says so. Either its deployment's migrations insert none, or none has
+ * a price in force. Without this warning, a server upgraded from v0.5 without those migrations would offer nothing,
+ * silently.
  */
 @Component
 public class ProfileOfferCheck implements ApplicationRunner {

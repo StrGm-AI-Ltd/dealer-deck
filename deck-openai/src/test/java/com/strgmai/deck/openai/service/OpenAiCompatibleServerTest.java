@@ -47,7 +47,9 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
-/** The DECK server backed by an OpenAI-compatible provider: its profiles, its lease budgets, its spend and its streams. */
+/**
+ * The DECK server backed by an OpenAI-compatible provider: its profiles, its lease budgets, its spend and its streams.
+ */
 class OpenAiCompatibleServerTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     /** Nebius's own name for the model. */
@@ -198,7 +200,10 @@ class OpenAiCompatibleServerTest {
         assertThat(server.state().workers()).isEmpty();
     }
 
-    /** D396: until the local DECK server (#160), a LOCAL server fronts a model server on the operator's machines. */
+    /**
+     * D396: until the local DECK server (#160) is ready, a LOCAL server sits in front of a model server on the
+     * operator's machines.
+     */
     @Test
     void aLocalServerInFrontOfAModelServerSaysItsLocal() {
         final var omlx = server(
@@ -235,7 +240,10 @@ class OpenAiCompatibleServerTest {
                 .isEqualTo(1.0);
     }
 
-    /** A lease keeps the profile it was granted: a chat on it needs nothing from the database, even once the profile has left the offer. */
+    /**
+     * A lease keeps the profile that it was granted for. A chat on the lease needs nothing from the database, even once
+     * the profile has left the offer.
+     */
     @Test
     void aChatOnAGrantedLeaseUsesTheProfileItWasGranted() throws IOException {
         final var leaseId = lease(QWEN_PROFILE, "agent-a/s-1");

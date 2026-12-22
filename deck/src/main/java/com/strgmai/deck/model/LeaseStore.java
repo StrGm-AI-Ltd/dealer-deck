@@ -18,16 +18,17 @@ import java.util.function.BiFunction;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The leases a DECK server has granted, oldest first, and the only place a lease's state and usage are read or changed.
- * It keeps the domain model's rule that a session has at most one live lease on a profile (#65), and decides how a lease
- * ends. The server's lock guards the leases, as it guards the server's own capacity, so a capacity check and the grant it
- * allows happen together: each method here takes that lock itself, and an acquisition holds it around the grant.
+ * The leases that a DECK server has granted, oldest first. This store is the only place where a lease's state and usage
+ * are read or changed. It keeps the domain model's rule that a session has at most one live lease on a profile (#65),
+ * and decides how a lease ends. The server's lock guards the leases, as it guards the server's own capacity, so a
+ * capacity check and the grant that it allows happen together. Each method here takes that lock itself, and an
+ * acquisition holds the lock around the grant.
  */
 // TODO(#103): keep the leases in a persistent store, so a DECK restart doesn't lose them
 public final class LeaseStore {
     /**
-     * How a lease ends when its instance fails or goes. DECK's v0.5 API has no failed state yet, and DEALER places an
-     * evicted lease's session again, which is what the domain model asks for a failed one.
+     * How a lease ends when its instance fails or goes. DECK's v0.5 API has no failed state yet. DEALER places an
+     * evicted lease's session again, which is what the domain model asks for a failed lease.
      */
     // TODO(#175): FAILED, once DECK's API has it
     private static final LeaseState FAILED_LEASE_STATE = EVICTED;
@@ -37,15 +38,18 @@ public final class LeaseStore {
     /** Every lease granted, oldest first. */
     private final Map<LeaseId, LeaseRecord> leases = new LinkedHashMap<>();
 
-    /** A store guarded by {@code lock}, the server's lock, which guards the server's own capacity too. */
+    /**
+     * A store that {@code lock} guards. {@code lock} is the server's lock, and it guards the server's own capacity too.
+     */
     public LeaseStore(final Object lock) {
         this.lock = lock;
     }
 
     /**
-     * Acquires a lease of {@code sessionRef} on {@code profile}: the live one the session holds on it, if any, so a retried
-     * acquisition whose response was lost doesn't grant a second (#65); otherwise the one {@code grant} registers, which
-     * runs under the lock, so the capacity it checks can't change before the lease is stored.
+     * Acquires a lease of {@code sessionRef} on {@code profile}. If the session already holds a live lease on the
+     * profile, that lease is the result. So a retried acquisition whose response was lost doesn't grant a second lease
+     * (#65). Otherwise, the result is the lease that {@code grant} registers. {@code grant} runs under the lock, so the
+     * capacity that it checks can't change before the lease is stored.
      */
     public LeaseAcquisition acquire(
             final ModelProfile profile,
@@ -62,8 +66,9 @@ public final class LeaseStore {
     }
 
     /**
-     * Stores a new lease of {@code sessionRef} on {@code profile}, in {@code state}: it keeps the profile, prices included.
-     * Throws if the session already holds a live lease on the profile, which {@link #acquire} would have returned.
+     * Stores a new lease of {@code sessionRef} on {@code profile}, in {@code state}. The lease keeps the profile,
+     * prices included. Throws if the session already holds a live lease on the profile, which {@link #acquire} would
+     * have returned.
      */
     public LeaseRecord register(
             final ModelProfile profile,
@@ -83,7 +88,7 @@ public final class LeaseStore {
     }
 
 
-    /** Lease {@code leaseId}, which must still be active, as a chat on it needs. */
+    /** Lease {@code leaseId}. It must still be active, as a chat on it needs. */
     public LeaseRecord activeLease(final LeaseId leaseId) {
         synchronized (lock) {
             final var leaseRecord = leaseRecord(leaseId);
@@ -121,21 +126,24 @@ public final class LeaseStore {
         }
     }
 
-    /** A loading lease becomes ready, e.g. once its instance runs; one that ended while it loaded stays ended. */
+    /**
+     * A loading lease becomes ready, for example once its instance runs. A lease that ended while it loaded stays
+     * ended.
+     */
     public void markReady(final LeaseRecord leaseRecord) {
         synchronized (lock) {
             leaseRecord.markReady();
         }
     }
 
-    /** {@code leaseRecord} fails with its instance, if it's active; one already ended stays as it is. */
+    /** {@code leaseRecord} fails with its instance, if it's active. A lease that has already ended stays as it is. */
     public void fail(final LeaseRecord leaseRecord) {
         synchronized (lock) {
             leaseRecord.end(FAILED_LEASE_STATE);
         }
     }
 
-    /** Evicts {@code leaseRecord}, if it's active: its instance's worker is disabled, say. */
+    /** Evicts {@code leaseRecord}, if it's active: for example, when its instance's worker is disabled. */
     public void evict(final LeaseRecord leaseRecord) {
         synchronized (lock) {
             leaseRecord.end(EVICTED);
@@ -158,7 +166,9 @@ public final class LeaseStore {
         }
     }
 
-    /** Adds a completion's tokens to {@code leaseRecord}; {@code estimated} when the server behind DECK reported none. */
+    /**
+     * Adds a completion's tokens to {@code leaseRecord}; {@code estimated} when the server behind DECK reported none.
+     */
     public void addUsage(
             final LeaseRecord leaseRecord,
             final long promptTokens,
@@ -211,7 +221,7 @@ public final class LeaseStore {
         }
     }
 
-    /** The live lease {@code sessionRef} holds on {@code profileId}, if it holds one. Under the lock. */
+    /** The live lease that {@code sessionRef} holds on {@code profileId}, if it holds one. Under the lock. */
     private Optional<LeaseRecord> activeLeaseOf(
             final ModelProfileId profileId,
             final SessionRef sessionRef

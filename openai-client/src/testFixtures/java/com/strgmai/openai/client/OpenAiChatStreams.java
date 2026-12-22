@@ -12,7 +12,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** Streams for tests, in the client's package so they can use its stream's own constructor. */
 public final class OpenAiChatStreams {
     public static final String SERVER_LABEL = "Provider nebius";
-    /** The name the model is served under, which the chunks carry instead of the server's own. */
+    /** The name that the model is served under, which the chunks carry instead of the server's own name. */
     public static final ModelName SERVED_MODEL_NAME = new ModelName("Qwen3-30B");
     private static final JsonMapper JSON = JsonMapper.builder().build();
 

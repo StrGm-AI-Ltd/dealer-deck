@@ -5,5 +5,8 @@ import com.strgmai.types.LeaseId;
 import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
-/** A lease a DECK server granted: its state, and when it became ready, once it has. */
+/**
+ * A lease that a DECK server granted, with its state. Once the lease is ready, it also holds the time when the lease
+ * became ready.
+ */
 public record DeckLease(LeaseId id, LeaseState state, @Nullable Instant readyAt) {}

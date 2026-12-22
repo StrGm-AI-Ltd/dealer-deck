@@ -22,11 +22,15 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /**
- * An in-memory {@link ModelInstanceRepository}, for the services' unit tests. It keeps the database's rules: a move
- * happens only from the state the caller expects, and only as the state machine allows; RUNNING is recorded only with
- * an address; only a PLANNED instance is forgotten. {@code ModelInstanceRepositoryContract} holds both to them. It
- * doesn't check a plan's parts or its profile, as the database does. Thread-safe: a service's background work calls it
- * too. A test may extend it to make one call fail.
+ * An in-memory {@link ModelInstanceRepository}, for the services' unit tests. It keeps the database's rules:
+ * <ul>
+ * <li>a move happens only from the state that the caller expects, and only as the state machine allows;</li>
+ * <li>RUNNING is recorded only with an address;</li>
+ * <li>only a PLANNED instance is forgotten.</li>
+ * </ul>
+ * {@code ModelInstanceRepositoryContract} holds both repositories to these rules. Unlike the database, the fake doesn't
+ * check a plan's parts or its profile. The fake is thread-safe, because a service's background work calls it too. A
+ * test may extend it to make one call fail.
  */
 public class FakeModelInstanceRepository implements ModelInstanceRepository {
     /** The database's order: the oldest first, then by id, as PostgreSQL orders UUIDs. */

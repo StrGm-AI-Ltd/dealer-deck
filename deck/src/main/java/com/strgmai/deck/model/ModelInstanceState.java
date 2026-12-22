@@ -4,7 +4,7 @@ import java.util.Set;
 
 /** Where a model instance is in its life, from the lease that plans it to its end. */
 public enum ModelInstanceState {
-    /** A lease has chosen its workers, and it waits for room. */
+    /** A lease has chosen the instance's workers, and the instance waits for room. */
     PLANNED,
     STARTING,
     RUNNING,
@@ -26,8 +26,8 @@ public enum ModelInstanceState {
     }
 
     /**
-     * Whether an instance in this state is on its way to running, planned or starting: a worker's reading of its free
-     * memory may not count all the memory it will take yet.
+     * Whether an instance in this state is on its way to running: planned or starting. A worker's reading of its free
+     * memory may not yet count all the memory that the instance will take.
      */
     public boolean isBeforeRunning() {
         return switch (this) {
@@ -36,7 +36,10 @@ public enum ModelInstanceState {
         };
     }
 
-    /** The states the domain model's state machine lets an instance in this state move to: a new state must say. */
+    /**
+     * The states that the domain model's state machine lets an instance in this state move to. A new state must name
+     * its next states.
+     */
     private Set<ModelInstanceState> nextStates() {
         return switch (this) {
             case PLANNED -> Set.of(STARTING);

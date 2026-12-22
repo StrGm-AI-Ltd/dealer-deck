@@ -94,8 +94,8 @@ public class JooqModelInstanceRepository implements ModelInstanceRepository {
         final var parts = multiset(select(MODEL_INSTANCE_WORKER.WORKER_ID, MODEL_INSTANCE_WORKER.ROLE, MODEL_INSTANCE_WORKER.MEMORY_BYTES,
                         MODEL_INSTANCE_WORKER.SHARE)
                 .from(MODEL_INSTANCE_WORKER)
-                // no ORDER BY: jOOQ aggregates these rows into JSON, whose input order PostgreSQL leaves unspecified, so
-                // ModelInstance orders its parts itself
+                // no ORDER BY: jOOQ aggregates these rows into JSON, whose input order PostgreSQL leaves unspecified,
+                // so ModelInstance orders its parts itself
                 .where(MODEL_INSTANCE_WORKER.MODEL_INSTANCE_ID.eq(MODEL_INSTANCE.ID)))
                 .convertFrom(partRows -> partRows.map(partRow -> new ModelInstancePart(
                         new WorkerId(partRow.value1()),
