@@ -1055,7 +1055,10 @@ final class ModelInstanceLifecycle {
      * before (D422), after the instance was recorded: the instance ends, as a whole if split (D416), without refusing
      * the worker. Its lease goes to a new instance of the same kind rather than fail (D425). The worker joins
      * {@code excludedWorkers} for the MAIN part only, since it may still help a split (D421), and the workers tried
-     * before stay left out, so two workers can't pass the lease back and forth. The lease fails only when none is left.
+     * before stay left out, so two workers can't pass the lease back and forth.
+     * <p>
+     * The next instance's start may be refused the same way, and come here again. Each time, one more worker is left
+     * out of the lease's MAIN part, so the moves end: after at most one per worker, the lease fails.
      */
     private void relocateAfterMissingFiles(
             final LiveModelInstance instance,
@@ -1065,85 +1068,60 @@ final class ModelInstanceLifecycle {
             final ExcludedWorkers excludedWorkers,
             final RuntimeException exception
     ) {
-        logStartFailure(new PartOnWorker(failedWorker, MAIN), profile, exception);
+        final var refusedPart = new PartOnWorker(failedWorker, MAIN);
+        logStartFailure(refusedPart, profile, exception);
         final var needs = requireNonNull(
                 profile.localNeeds(),
                 "a profile on offer here has its needs"
         );
         final var excludedWorkersNow = excludedWorkers.withMainPartOf(failedWorker.id());
-        // the parts go first, so the memory they held counts for the lease's next instance. The refusing worker
-        // launched nothing, so only a split's helpers are asked to stop; a one-worker instance has nothing to stop
         recordStopping(instance.id());
-        final var partsGone = stopPartsLeavingFailuresToReconciliation(
-                instance,
-                new PartOnWorker(failedWorker, MAIN)
-        );
+        // the parts go first, so the memory they held counts for the lease's next instance. The refusing worker
+        // launched nothing: a one-worker instance has nothing else to stop, and a split stops its helpers
+        final var partsGone = instance.parts().size() == 1
+                || stopPartsLeavingFailuresToReconciliation(instance, refusedPart);
         if (partsGone) {
             recordStopped(instance);
             log.info("Instance {} has stopped", instance.id());
         }
-        if (instance.parts().size() == 1) {
-            final var relocation = capacity.relocateFailedStart(
-                    instance,
-                    victims,
-                    profile.id(),
-                    workerModelName(profile),
-                    needs,
-                    excludedWorkersNow,
-                    now()
+        final var relocation = capacity.relocateFailedMainStart(
+                instance,
+                victims,
+                !partsGone,
+                profile.id(),
+                workerModelName(profile),
+                needs,
+                excludedWorkersNow,
+                now()
+        );
+        switch (relocation) {
+            case LeaseEnded() -> log.info(
+                    "Instance {} of {} ended with its lease",
+                    instance.id(),
+                    profile.id()
             );
-            switch (relocation) {
-                case LeaseEnded() -> log.info(
-                        "Instance {} of {} ended with its lease",
-                        instance.id(),
-                        profile.id()
-                );
-                case LeaseFailed(var lease) -> log.warn(
-                        "Lease {} on {} failed: no other worker can take it",
+            case LeaseFailed(var lease) -> log.warn(
+                    "Lease {} on {} failed: no new instance of it fits the workers left",
+                    lease.id(),
+                    profile.id()
+            );
+            case LeaseMoved(var lease, var nextInstance, var nextPlacement) -> {
+                log.info(
+                        "Lease {} on {} goes to worker {}",
                         lease.id(),
-                        profile.id()
+                        profile.id(),
+                        nextPlacement.worker().name()
                 );
-                case LeaseMoved(var lease, var nextInstance, var nextPlacement) -> {
-                    log.info(
-                            "Lease {} on {} goes to worker {}",
-                            lease.id(),
-                            profile.id(),
-                            nextPlacement.worker().name()
-                    );
-                    startModelInstance(nextInstance, nextPlacement, profile, excludedWorkersNow);
-                }
+                startModelInstance(nextInstance, nextPlacement, profile, excludedWorkersNow);
             }
-        } else {
-            final var relocation = capacity.relocateFailedSplitStart(
-                    instance,
-                    victims,
-                    !partsGone,
-                    profile.id(),
-                    workerModelName(profile),
-                    needs,
-                    excludedWorkersNow,
-                    now()
-            );
-            switch (relocation) {
-                case LeaseEnded() -> log.info(
-                        "Instance {} of {} ended with its lease",
-                        instance.id(),
-                        profile.id()
-                );
-                case LeaseFailed(var lease) -> log.warn(
-                        "Lease {} on {} failed: no other split is left for it",
+            case SplitMoved(var lease, var nextInstance, var nextVictims) -> {
+                log.info(
+                        "Lease {} on {} gets another split, without worker {} in its MAIN part",
                         lease.id(),
-                        profile.id()
+                        profile.id(),
+                        failedWorker.name()
                 );
-                case SplitMoved(var lease, var nextInstance, var nextVictims) -> {
-                    log.info(
-                            "Lease {} on {} gets another split, without worker {} in its MAIN part",
-                            lease.id(),
-                            profile.id(),
-                            failedWorker.name()
-                    );
-                    startSplitInstance(nextInstance, nextVictims, profile, excludedWorkersNow);
-                }
+                startSplitInstance(nextInstance, nextVictims, profile, excludedWorkersNow);
             }
         }
     }

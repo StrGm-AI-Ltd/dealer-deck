@@ -74,6 +74,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.assertj.core.groups.Tuple;
@@ -960,7 +961,7 @@ class LocalServerTest {
         await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut())
                 .containsOnlyOnce("Worker board-1 doesn't hold the files of qwen3-8b")
                 .containsOnlyOnce("Worker board-2 doesn't hold the files of qwen3-8b")
-                .contains("failed: no other worker can take it"));
+                .contains("failed: no new instance of it fits the workers left"));
         assertThat(workers.startRequests()).isEmpty();
     }
 
@@ -981,7 +982,7 @@ class LocalServerTest {
         await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut())
                 .containsOnlyOnce("Worker board-1 doesn't hold the files of qwen4-35b-a3b")
                 .containsOnlyOnce("Worker board-2 doesn't hold the files of qwen4-35b-a3b")
-                .contains("failed: no other split is left for it"));
+                .contains("failed: no new instance of it fits the workers left"));
     }
 
     /** A MAIN start refused for want of the files after its lease ended starts nothing else: no lease is left. */
@@ -1080,6 +1081,35 @@ class LocalServerTest {
     }
 
     /**
+     * While a split whose MAIN start was refused for want of the files stops its helper, its memory stays taken in
+     * DECK's view, so another lease can't take it in that moment. The view frees it and reserves the lease's next split
+     * in one step, under its lock.
+     */
+    @Test
+    void anotherLeaseCantTakeASplitsMemoryWhileItsHelperStops() {
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        workers.reportFreeMemory(BOARD_1, free(14));
+        workers.reportFreeMemory(BOARD_2, free(12));
+        server.reconcile();
+        workers.loseModelFilesSinceTheReport(BOARD_1);
+        final var refusalDuringTheStop = new AtomicReference<RuntimeException>();
+        workers.onNextStop(BOARD_2, () -> {
+            try {
+                server.acquireLease(LARGE, SESSION_B);
+            } catch (LeaseConflictException refusal) {
+                refusalDuringTheStop.set(refusal);
+            }
+        });
+
+        final var lease = server.acquireLease(HUGE, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(refusalDuringTheStop.get()).isInstanceOf(LeaseConflictException.class);
+        assertThat(partsOfTheRunningInstance())
+                .containsExactly(tuple(BOARD_2, MAIN), tuple(BOARD_1, HELPER));
+    }
+
+    /**
      * A split whose MAIN start is refused for want of the files, and whose helper's board then refuses the stop, is
      * left stopping, for reconciliation. It keeps its memory until its workers let it go, so on two boards its lease
      * fails: no other split has room.
@@ -1100,7 +1130,7 @@ class LocalServerTest {
         awaitState(lease.id(), EVICTED);
         await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut())
                 .contains("Worker board-2 couldn't stop instance")
-                .contains("failed: no other split is left for it"));
+                .contains("failed: no new instance of it fits the workers left"));
         final var instanceId = modelInstanceRepository.liveModelInstances().getFirst().id();
         assertThat(stateOf(instanceId)).isEqualTo(STOPPING);
 

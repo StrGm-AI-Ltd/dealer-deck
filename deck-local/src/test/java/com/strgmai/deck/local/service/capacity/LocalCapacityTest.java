@@ -168,20 +168,8 @@ class LocalCapacityTest {
                         )
                 ),
                 entry(
-                        "relocateFailedStart",
-                        () -> capacity.relocateFailedStart(
-                                given,
-                                List.of(),
-                                SMALL,
-                                SMALL_MODEL,
-                                SIX_GIB,
-                                ExcludedWorkers.NONE,
-                                NOW
-                        )
-                ),
-                entry(
-                        "relocateFailedSplitStart",
-                        () -> capacity.relocateFailedSplitStart(
+                        "relocateFailedMainStart",
+                        () -> capacity.relocateFailedMainStart(
                                 given,
                                 List.of(),
                                 false,
