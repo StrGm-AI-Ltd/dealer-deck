@@ -12,7 +12,7 @@ import java.io.IOException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** Clients authenticate with their API key (D85). The metrics key may read /metrics only. */
+/** Clients authenticate with their API key (D85). The metrics key may read only /metrics. */
 @Component
 public class AuthFilter extends OncePerRequestFilter {
     public static final String CLIENT_CONFIG_ATTRIBUTE = "dealer.client";

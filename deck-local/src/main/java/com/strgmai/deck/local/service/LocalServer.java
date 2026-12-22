@@ -119,7 +119,8 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         this.capacity = new LocalCapacity(
                 lock,
                 leaseStore,
-                new MemoryBytes(localProperties.splitOverhead().toBytes())
+                new MemoryBytes(localProperties.splitOverhead().toBytes()),
+                localProperties.reportRetention()
         );
         final var workerReadings = new WorkerReadings(capacity, workerPrograms);
         this.lifecycle = new ModelInstanceLifecycle(

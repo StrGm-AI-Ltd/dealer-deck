@@ -1,12 +1,12 @@
 package com.strgmai.deck.local.service;
 
+import static java.time.Instant.now;
 import static java.util.Optional.empty;
 
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
 import com.strgmai.deck.local.service.capacity.LocalCapacity;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
-import com.strgmai.types.FreeMemoryBytes;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -33,15 +33,15 @@ final class WorkerReadings {
 
     /**
      * Reads {@code worker}'s real free memory, the engines it runs and its models' files into the server's view, and
-     * returns its free memory (D408). A worker that gives no reading of its status or its models is forgotten, so it
-     * gets nothing placed on it until it gives one (D411, D419); that, and its return, are logged once each way.
+     * returns them (D408, D419). A worker that gives no reading of its status or its models is forgotten, so it gets
+     * nothing placed on it until it gives one (D411); that, and its return, are logged once each way.
      */
-    Optional<FreeMemoryBytes> read(final Worker worker) {
+    Optional<WorkerReport> read(final Worker worker) {
         try {
             final var reading = workerPrograms.reading(worker);
             final var modelFiles = workerPrograms.modelFiles(worker);
             final var freeMemory = reading.freeMemory();
-            capacity.reportReading(worker.id(), reading, modelFiles);
+            capacity.reportReading(worker.id(), reading, modelFiles, now());
             if (workersWithoutReading.remove(worker.id())) {
                 log.info(
                         "Worker {} gives a reading of its free memory and its models again",
@@ -49,9 +49,9 @@ final class WorkerReadings {
                 );
             }
             log.debug("Worker {} has {} bytes free", worker.name(), freeMemory);
-            return Optional.of(freeMemory);
+            return Optional.of(new WorkerReport(reading, modelFiles));
         } catch (WorkerUnavailableException exception) {
-            capacity.forgetReading(worker.id());
+            capacity.forgetReading(worker.id(), now());
             if (workersWithoutReading.add(worker.id())) {
                 log.warn(
                         "Worker {} gives no reading of its free memory or its models, "

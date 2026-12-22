@@ -3,9 +3,9 @@ package com.strgmai.deck.exception;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The upstream server, the server behind DECK that answers a chat (a provider, or a board's inference server), refused a
- * chat request. {@code upstreamErrorBody} is its error body, passed on unchanged, and blank when it sent none;
- * {@code retryAfter} is its {@code Retry-After}, if any.
+ * The upstream server refused a chat request. The upstream server is the server behind DECK that answers a chat: a
+ * provider, or a board's inference server. {@code upstreamErrorBody} is the server's error body, forwarded unchanged,
+ * and blank when the server sent none. {@code retryAfter} is its {@code Retry-After}, if any.
  */
 public class UpstreamRefusedException extends RuntimeException {
     /** What the upstream server's refusal means for the caller. */
@@ -14,7 +14,7 @@ public class UpstreamRefusedException extends RuntimeException {
         RATE_LIMITED,
         /** The forwarded credential was rejected. */
         CREDENTIAL_REJECTED,
-        /** The request itself was rejected, e.g. an unknown model or invalid content. */
+        /** The request itself was rejected. For example, the model was unknown, or the content was invalid. */
         REQUEST_REJECTED,
         /** Any other error. */
         UNAVAILABLE,
@@ -35,7 +35,7 @@ public class UpstreamRefusedException extends RuntimeException {
         this(reason, message, upstreamErrorBody, retryAfter, null);
     }
 
-    /** {@code cause}: the client's failure it translates, which says why the error couldn't be read, if it couldn't. */
+    /** {@code cause}: the client's failure that it translates. If the error couldn't be read, the cause says why. */
     public UpstreamRefusedException(
             final Reason reason,
             final String message,

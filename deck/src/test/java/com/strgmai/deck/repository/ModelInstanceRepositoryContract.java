@@ -26,8 +26,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 /**
- * What every {@link ModelInstanceRepository} does, the database's and the services' fake alike, so a service tested on
- * the fake behaves the same on the database: the rules the LOCAL server relies on.
+ * What every {@link ModelInstanceRepository} does, the database's and the services' fake alike. So a service tested on
+ * the fake behaves the same on the database. The contract holds the rules that the LOCAL server relies on.
  */
 abstract class ModelInstanceRepositoryContract {
     static final Instant NOW = Instant.parse("2026-12-11T12:00:00Z");
@@ -43,7 +43,9 @@ abstract class ModelInstanceRepositoryContract {
             "192.0.2.11:20000"
     );
 
-    /** The repository under test, with no instances, knowing profile {@link #PROFILE_ID} and worker {@link #BOARD_1}. */
+    /**
+     * The repository under test, with no instances, knowing profile {@link #PROFILE_ID} and worker {@link #BOARD_1}.
+     */
     abstract ModelInstanceRepository repository();
 
     private static ModelInstanceId newInstanceId() {

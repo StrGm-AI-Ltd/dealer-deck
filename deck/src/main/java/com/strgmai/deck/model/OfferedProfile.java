@@ -8,10 +8,14 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A model profile a DECK server offers: its model and context window, how its weights are stored, whether it's loaded,
- * its prices and its lease capacity. {@code provider}: the provider behind it, for a provider-backed server;
- * {@code leaseReductions}: what a lease on it takes from the server's other profiles; {@code maxLeases}: its lease
- * budget (null = unbounded); {@code speeds}: its prefill and decode speeds by context size, for a simulated server.
+ * A model profile that a DECK server offers: its model and context window, how its weights are stored, and whether it's
+ * loaded. It also has its prices and its lease capacity.
+ * <ul>
+ * <li>{@code provider}: the provider behind it, for a provider-backed server.</li>
+ * <li>{@code leaseReductions}: what a lease on it takes from the server's other profiles.</li>
+ * <li>{@code maxLeases}: its lease budget (null = unbounded).</li>
+ * <li>{@code speeds}: its prefill and decode speeds by context size, for a simulated server.</li>
+ * </ul>
  */
 public record OfferedProfile(
         ModelProfileId id,
@@ -28,7 +32,7 @@ public record OfferedProfile(
         List<SpeedPoint> speeds
 ) {
 
-    /** How the weights are stored, e.g. {@code q4_k_m}, and their bits per weight, if known. */
+    /** How the weights are stored, such as {@code q4_k_m}, and their bits per weight, if known. */
     public record Quantization(String format, @Nullable Double bitsPerWeight) {}
 
     /** A lease on the profile takes {@code leases} leases from profile {@code profileId}. */

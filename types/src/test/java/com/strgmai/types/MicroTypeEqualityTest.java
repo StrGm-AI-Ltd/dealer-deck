@@ -18,10 +18,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The microtypes' equality, which their records generate ({@link Record#equals(Object)} and {@link Record#hashCode()}):
- * two microtypes are equal when they're of the same type and hold the same value, never across types, and collections
- * match them by value. A hand-written {@code equals} or a second record component that broke this would fail here.
- * Different types are compared as {@code Object}s, which is how they meet at runtime; Error Prone's
+ * The microtypes' equality, which their records generate ({@link Record#equals(Object)} and {@link Record#hashCode()}).
+ * Two microtypes are equal when they're of the same type and hold the same value. They're never equal across types, and
+ * collections match them by value. If a hand-written {@code equals} or a second record component broke this equality,
+ * the tests here would fail.
+ *
+ * <p>Different types are compared as {@code Object}s, which is how they meet at runtime. Error Prone's
  * {@code EqualsIncompatibleType} rejects such a comparison between static types at compile time.
  */
 class MicroTypeEqualityTest {

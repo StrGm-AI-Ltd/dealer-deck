@@ -3,6 +3,9 @@ pluginManagement {
         gradlePluginPortal()
         mavenCentral()
     }
+    plugins {
+        id 'com.vaadin' version "${vaadinVersion}"
+    }
 }
 
 rootProject.name = 'dealer-deck'

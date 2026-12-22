@@ -49,18 +49,24 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The local DECK server, simulated (v0.5): three profiles over two workers. small-a and small-b use one
- * worker each; large needs both, so leasing it is blocked by both small leases. The profiles, their loading times and
- * their prices are in its database, which its own deployment migrations fill; their hardware is simulated here.
- * Loading, time to first token and the prefill and decode speeds, which fall as the context grows, are simulated and
- * scaled by {@code deck.time-factor}. A request streams at the speeds the profile advertises for its prompt's size.
+ * The local DECK server, simulated (v0.5): three profiles over two workers. small-a and small-b use one worker each.
+ * large needs both workers, so both small leases block a lease on it.
+ * <p>
+ * The profiles, their loading times and their prices are in the server's database. The server's own deployment
+ * migrations fill it.
+ * <p>
+ * The profiles' hardware is simulated here. Loading, the time to first token, and the prefill and decode speeds are
+ * simulated and scaled by {@code deck.time-factor}. The speeds fall as the context grows. A request streams at the
+ * speeds that the profile advertises for the size of the request's prompt.
  */
 @Component
 public class StubServer extends AbstractDeckServer {
 
     record Speed(int contextTokens, double prefillTps, double decodeTps) {}
 
-    /** A profile's simulated hardware: the workers it loads onto, its time to first token, its speeds, its weights. */
+    /**
+     * A profile's simulated hardware: the workers that it loads onto, its time to first token, its speeds, its weights.
+     */
     record Simulation(
             List<String> workers,
             long ttftMs,
@@ -85,12 +91,12 @@ public class StubServer extends AbstractDeckServer {
         }
     }
 
-    /** Each profile allows one lease, so a lease on one profile takes one lease from every profile it overlaps. */
+    /** Each profile allows one lease, so a lease on one profile takes one lease from every profile that it overlaps. */
     private static final int LEASES_PER_PROFILE = 1;
     /** The completion length when a request doesn't set {@code max_tokens}. */
     private static final int DEFAULT_MAX_TOKENS = 40;
     private static final double MILLIS_PER_SECOND = 1000.0;
-    /** A worker's loaded profile, while a profile is loading onto it, is {@code loading <profile id>}. */
+    /** While a profile is loading onto a worker, the worker's loaded profile is {@code loading <profile id>}. */
     private static final String LOADING_PREFIX = "loading ";
 
     private static final List<Speed> SMALL_SPEEDS = List.of(
@@ -98,7 +104,7 @@ public class StubServer extends AbstractDeckServer {
     private static final List<Speed> LARGE_SPEEDS = List.of(
             new Speed(4096, 400, 25), new Speed(32768, 280, 20), new Speed(131072, 150, 14));
 
-    /** The hardware the stub simulates, for the profiles its deployment migrations insert. */
+    /** The hardware that the stub simulates, for the profiles that its deployment migrations insert. */
     private static final Map<ModelProfileId, Simulation> SIMULATIONS = Map.of(
             new ModelProfileId("small-a"), new Simulation(List.of("w1"), 500, SMALL_SPEEDS, "q4_k_m", 4),
             new ModelProfileId("small-b"), new Simulation(List.of("w2"), 500, SMALL_SPEEDS, "q4_k_m", 4),
@@ -109,7 +115,10 @@ public class StubServer extends AbstractDeckServer {
 
     private final StubProperties stubProperties;
     private final ModelProfileRepository modelProfileRepository;
-    /** Waits out a simulated duration, in milliseconds: {@code Thread.sleep}, or a test's recorder, so timing is deterministic. */
+    /**
+     * Waits for a simulated duration in milliseconds, with {@code Thread.sleep}. A test uses a recorder instead, so
+     * its timing is deterministic.
+     */
     private final LongConsumer sleeper;
     /** Each worker's loaded profile, in the workers' order: w1, then w2. */
     private final Map<String, String> loaded = new LinkedHashMap<>();
@@ -143,7 +152,7 @@ public class StubServer extends AbstractDeckServer {
         return round(millis * stubProperties.timeFactor());
     }
 
-    /** A speed point as the profile advertises it: faster by the time factor the stub runs at. */
+    /** A speed point as the profile advertises it: faster by the time factor that the stub runs at. */
     private SpeedPoint advertisedSpeed(final Speed speed) {
         return new SpeedPoint(
                 speed.contextTokens(),
@@ -153,8 +162,8 @@ public class StubServer extends AbstractDeckServer {
     }
 
     /**
-     * The time to the first token: the profile's fixed latency, then the prompt's prefill at the profile's speed for its
-     * size, both scaled by the time factor.
+     * The time to the first token: the profile's fixed latency, then the prompt's prefill at the profile's speed for
+     * the prompt's size. The time factor scales both.
      */
     private long timeToFirstTokenMillis(
             final ProfileDef profileDef,
@@ -171,7 +180,10 @@ public class StubServer extends AbstractDeckServer {
         return round(MILLIS_PER_SECOND / speed.decodeTps() * stubProperties.timeFactor());
     }
 
-    /** How many tokens the stub streams: the request's {@code max_tokens}, or the default when it names none, between one and the words it has. */
+    /**
+     * How many tokens the stub streams: the request's {@code max_tokens}, or the default when the request names none.
+     * The count stays between one and the number of words that the stub has.
+     */
     private static int completionTokens(final ChatRequest chatRequest) {
         return (int) max(
                 1,
@@ -275,7 +287,7 @@ public class StubServer extends AbstractDeckServer {
     protected LeaseRecord grantLease(final ModelProfile profile, final SessionRef sessionRef) {
         requireLock();
         final var profileDef = profileDefOf(profile);
-        // each active lease keeps the profile it was granted, which may have left the offer since
+        // each active lease keeps the profile that it was granted for, which may have left the offer since
         final var blockers = leaseStore.activeLeases().stream()
                 .filter(other -> overlaps(profileDefOf(other.profile()), profileDef))
                 .map(LeaseRecord::id)

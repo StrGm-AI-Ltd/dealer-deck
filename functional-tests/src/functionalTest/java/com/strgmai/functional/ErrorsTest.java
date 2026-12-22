@@ -14,7 +14,10 @@ import tools.jackson.databind.json.JsonMapper;
 /** A failure before the stream starts is an error response, with the documented status and error body. */
 class ErrorsTest extends FunctionalTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    /** When the provider's stream is broken: after its headers, before its first whole event, within a keep-alive interval. */
+    /**
+     * When the provider's stream is broken: after its headers, before its first whole event, within a keep-alive
+     * interval.
+     */
     private static final Duration BREAK_AFTER = Duration.ofMillis(300);
 
     @Test
@@ -58,7 +61,7 @@ class ErrorsTest extends FunctionalTest {
         }
     }
 
-    /** A provider that refuses the connection is a 502: only one that times out is a 504. */
+    /** A provider that refuses the connection is a 502: only a provider that times out is a 504. */
     @Test
     void aProviderThatRefusesTheConnectionIsA502() throws Exception {
         STACK.providerProxy().disable();
@@ -66,7 +69,8 @@ class ErrorsTest extends FunctionalTest {
             assertThat(chat.status()).isEqualTo(502);
             final var error = errorOf(chat);
             assertThat(error.path("type").asString()).isEqualTo("upstream_error");
-            // a refused connection has no message of its own: it's named instead of reading "null"
+            // a refused connection has no message of its own, so the message names the failure instead of reading
+            // "null"
             assertThat(error.path("message").asString())
                     .startsWith("Provider fake unreachable: ")
                     .doesNotEndWith("null");
@@ -97,7 +101,10 @@ class ErrorsTest extends FunctionalTest {
         return errorOf(chat).path("type").asString();
     }
 
-    /** The error body's {@code error} object, which an error response carries as plain JSON, without the stream's headers. */
+    /**
+     * The error body's {@code error} object. An error response carries this object as plain JSON, without the stream's
+     * headers.
+     */
     private static JsonNode errorOf(final OpenedChat chat) throws Exception {
         assertThat(chat.header("Content-Type")).startsWith("application/json");
         assertThat(chat.header("X-Dealer-Server")).isNull();

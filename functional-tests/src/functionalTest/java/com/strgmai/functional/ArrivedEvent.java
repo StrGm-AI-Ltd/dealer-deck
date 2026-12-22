@@ -5,8 +5,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * One server-sent event as the client got it: its data lines (joined), whether it was only a comment (DEALER's
- * keep-alive), and when it arrived, measured from the moment the request was sent.
+ * One server-sent event as the client got it. The record holds the event's data lines (joined), and whether the event
+ * was only a comment (DEALER's keep-alive). The record also holds when the event arrived, measured from the moment that
+ * the request was sent.
  */
 record ArrivedEvent(String data, boolean keepAlive, Duration arrivedAfter) {
     private static final JsonMapper JSON = JsonMapper.builder().build();

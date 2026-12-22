@@ -8,8 +8,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * What DECK asks a worker to start. Starting an instance again with an equal request changes nothing.
  *
- * @param contextWindow the most tokens a main instance holds; a helper has none
- * @param share the fraction of the model's layers DECK plans for this part; llama.cpp's own fit decides the real one (D398)
+ * @param contextWindow the most tokens that a main instance holds; a helper has none
+ * @param share the fraction of the model's layers that DECK plans for this part; llama.cpp's own fit decides the real
+ *        fraction (D398)
  * @param helpers a split model's helpers, for its main instance
  */
 public record InstanceRequest(

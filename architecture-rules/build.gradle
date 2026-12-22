@@ -3,12 +3,6 @@ plugins {
     id 'io.spring.dependency-management'
 }
 
-dependencyManagement {
-    imports {
-        mavenBom 'org.springframework.boot:spring-boot-dependencies:4.1.3'
-    }
-}
-
 // The hexagonal architecture's rules (the code conventions' §15.26), which every hand-written module's ArchitectureTest
 // checks against its own main classes. ArchUnit's core library, from plain JUnit tests: its JUnit 5 engine is built on
 // JUnit Platform 1.x, which clashes with Spring Boot 4's JUnit 6 (#126).

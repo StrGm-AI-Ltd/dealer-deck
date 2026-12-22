@@ -6,15 +6,15 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * DECK's migrations, then the deployment's own, at startup. The deployment's keep their history in a table of their
- * own, so their version numbers can't clash with DECK's, and a migration that DECK adds later still runs (the design
- * note's D338).
+ * At startup, DECK's migrations run, then the deployment's own migrations. The deployment's migrations keep their
+ * history in a table of their own. So their version numbers can't clash with DECK's, and a migration that DECK adds
+ * later still runs (the design note's D338).
  */
 @Configuration(proxyBeanMethods = false)
 public class DatabaseMigrations {
     /** Where the deployment's migrations keep their history, beside DECK's own {@code flyway_schema_history}. */
     public static final String DEPLOYMENT_HISTORY_TABLE = "deployment_schema_history";
-    /** The deployment's first migration runs on a database DECK's migrations have already set up. */
+    /** The deployment's first migration runs on a database that DECK's migrations have already set up. */
     private static final String BEFORE_THE_FIRST_DEPLOYMENT_MIGRATION = "0";
 
     @Bean

@@ -7,7 +7,10 @@ import com.strgmai.types.SessionId;
 import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
-/** An eviction the scheduler started: whose lease, on which server and profile, for which client, and why. */
+/**
+ * An eviction that the scheduler started: whose lease, on which server and profile, which client's request evicted it,
+ * and why.
+ */
 public record Eviction(
         Instant createdAt,
         ClientName victimClient,

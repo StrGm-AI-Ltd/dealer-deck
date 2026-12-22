@@ -35,39 +35,41 @@ import org.testcontainers.utility.MountableFile;
  * tests in the JVM:
  * <ul>
  * <li>{@code deck-stub}: the stub DECK, which simulates its models;</li>
- * <li>{@code deck-openai}: an OpenAI-compatible DECK, whose provider is WireMock, reached through Toxiproxy;</li>
- * <li>{@code deck-local}: the LOCAL DECK, which runs models on its workers' boards: one board, {@code board}, a
- * WireMock that plays both its worker program and the llama.cpp server an instance runs on it;</li>
- * <li>{@code dealer}: DEALER, with the three DECK servers. It reaches the OpenAI-compatible one through Toxiproxy too, so
- * a test can break either connection;</li>
- * <li>{@code dealer-db}: DEALER's PostgreSQL, in the image the build pins;</li>
- * <li>{@code deck-stub-db}, {@code deck-openai-db} and {@code deck-local-db}: each DECK server's own PostgreSQL. The stub
- * ships its settings; the others get theirs, their profiles and the LOCAL server's worker from deployment migrations,
- * as an installation does.</li>
+ * <li>{@code deck-openai}: an OpenAI-compatible DECK. Its provider is WireMock, which the DECK reaches through
+ * Toxiproxy;</li>
+ * <li>{@code deck-local}: the LOCAL DECK, which runs models on its workers' boards. It has one board, {@code board}.
+ * The board is a WireMock that plays both the board's worker program and the llama.cpp server that an instance runs
+ * there;</li>
+ * <li>{@code dealer}: DEALER, with the three DECK servers. DEALER reaches the OpenAI-compatible DECK through Toxiproxy
+ * too, so a test can break either connection;</li>
+ * <li>{@code dealer-db}: DEALER's PostgreSQL, in the image that the build pins;</li>
+ * <li>{@code deck-stub-db}, {@code deck-openai-db} and {@code deck-local-db}: each DECK server's own PostgreSQL. The
+ * stub ships its settings. The other servers get their settings, their profiles and the LOCAL server's worker from
+ * deployment migrations. An installation gets them the same way.</li>
  * </ul>
- * Ryuk, Testcontainers' reaper, removes the containers when the JVM exits.
+ * When the JVM exits, Ryuk removes the containers. Ryuk is Testcontainers' reaper.
  */
 final class DealerDeckStack {
-    /** The Java runtime the boot jars run on: the JDK build the project is built with. */
+    /** The Java runtime that the boot jars run on: the JDK build that the project is built with. */
     private static final String JAVA_IMAGE = "eclipse-temurin:21.0.12.1_1-jre";
     private static final String WIREMOCK_IMAGE = "wiremock/wiremock:3.13.2";
     private static final String TOXIPROXY_IMAGE = "ghcr.io/shopify/toxiproxy:2.13.0";
-    /** The port each application listens on in its container. */
+    /** The port that each application listens on in its container. */
     private static final int APPLICATION_PORT = 8080;
     /**
-     * Toxiproxy's listening ports: towards the provider, which the OpenAI-compatible DECK's settings migration names
-     * too, and towards the OpenAI-compatible DECK.
+     * Toxiproxy's listening ports: towards the provider, and towards the OpenAI-compatible DECK. The OpenAI-compatible
+     * DECK's settings migration names the port towards the provider too.
      */
     private static final int PROVIDER_PROXY_PORT = 8666;
     private static final int DECK_OPENAI_PROXY_PORT = 8667;
     private static final Duration STARTUP_TIMEOUT = Duration.ofMinutes(2);
     private static final String HEAP_LIMIT = "-Xmx256m";
 
-    /** DEALER's database: its host on the network, and the database and user DEALER logs in with. */
+    /** DEALER's database: its host on the network, and the database and user that DEALER logs in with. */
     private static final String DATABASE_HOST = "dealer-db";
     private static final String DATABASE = "dealer";
     private static final String DATABASE_PASSWORD = "dealer-db-password";
-    /** Each DECK server's database, and the user it logs in with. */
+    /** Each DECK server's database, and the user that it logs in with. */
     private static final String DECK_DATABASE = "deck";
     private static final String DECK_DATABASE_PASSWORD = "deck-db-password";
     /** Where the OpenAI-compatible DECK's deployment migrations are, in its container. */
@@ -83,7 +85,7 @@ final class DealerDeckStack {
     static final String DECK_LOCAL_KEY = "deck-key-boards";
     /** The LOCAL DECK server's name: its profiles are {@code boards/<model>}. */
     static final String BOARDS = "boards";
-    /** The key the board's inference servers take, which the LOCAL server reads from its engine's key file. */
+    /** The key that the board's inference servers take. The LOCAL server reads the key from its engine's key file. */
     static final String INFERENCE_KEY = "the-inference-key";
     /** The board's status, as worker.yaml's example has it. */
     private static final String BOARD_STATUS = """
@@ -105,9 +107,15 @@ final class DealerDeckStack {
              "share": 1.0, "state": "running", "address": "%s", "failure": null,
              "createdAtMs": 1796774400000}""".formatted(INFERENCE_SERVER_ADDRESS);
     static final String METRICS_KEY = "metrics-key";
-    /** The provider credential DEALER holds for the OpenAI-compatible DECK, which forwards it to the provider. */
+    /**
+     * The provider credential that DEALER holds for the OpenAI-compatible DECK. The DECK forwards the credential to the
+     * provider.
+     */
     static final String PROVIDER_CREDENTIAL = "provider-secret";
-    /** The OpenAI-compatible DECK server's name, and its provider's: its profiles are {@code fake/<model>}. */
+    /**
+     * The OpenAI-compatible DECK server's name, and its provider's name. The server's profiles are
+     * {@code fake/<model>}.
+     */
     static final String FAKE = "fake";
     /** The provider's model without a lease limit (its deployment migration's profiles). */
     static final String STREAM_MODEL = "stream";
@@ -164,7 +172,10 @@ final class DealerDeckStack {
         return baseUri(deckOpenAi);
     }
 
-    /** Restarts the OpenAI-compatible DECK, which loses the leases it keeps in memory (#103), as a deploy or a crash would. */
+    /**
+     * Restarts the OpenAI-compatible DECK, as a deploy or a crash would. The DECK loses the leases that it keeps in
+     * memory (#103).
+     */
     void restartDeckOpenAi() {
         deckOpenAi.stop();
         deckOpenAi.start();
@@ -175,7 +186,7 @@ final class DealerDeckStack {
         return provider;
     }
 
-    /** The LOCAL DECK's board: its worker program, and the llama.cpp server an instance runs on it. */
+    /** The LOCAL DECK's board: its worker program, and the llama.cpp server that an instance runs on the board. */
     WireMock board() {
         return board;
     }
@@ -276,7 +287,7 @@ final class DealerDeckStack {
                         "--deck.server-name=" + BOARDS,
                         "--deck.api-key=" + DECK_LOCAL_KEY,
                         "--deck.local.readiness-interval=200ms",
-                        // the tests' stand-in board always reports the one instance it was asked to run
+                        // the tests' stand-in board always reports the one instance that it was asked to run
                         "--deck.local.reconcile-interval=1h"
                 )
         );
@@ -335,8 +346,9 @@ final class DealerDeckStack {
     }
 
     /**
-     * The board's worker program, as worker.yaml says it answers: it runs nothing at first, starts an instance when
-     * asked, and reports it running at once, at {@link #INFERENCE_SERVER_ADDRESS}. A test stubs the instance's chats.
+     * The board's worker program, which answers as worker.yaml says. At first, it runs nothing. When asked, it starts
+     * an instance and reports the instance running at once, at {@link #INFERENCE_SERVER_ADDRESS}. A test stubs the
+     * instance's chats.
      */
     private static void theBoardRunsWhatItsAskedTo(final WireMock board) {
         board.register(get(urlEqualTo("/instances")).willReturn(okJson("{\"instances\": []}")));

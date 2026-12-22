@@ -29,10 +29,11 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * What every DECK implementation shares: the leases, in {@link #leaseStore}, and the lease operations that don't depend
- * on how a server manages its capacity. One lock, {@link #lock}, guards the leases and a server's own capacity state, so
- * a capacity check and the grant it allows happen together. The lease store takes it itself, and so does a server's
- * capacity class; the server holds it around a grant, and around anything it does with both.
+ * What every DECK implementation shares: the leases in {@link #leaseStore}, and the lease operations that don't depend
+ * on how a server manages its capacity. {@link #lock} is the one lock that guards the leases and a server's own
+ * capacity state. So a capacity check and the grant that it allows happen together. The lease store takes the lock
+ * itself, and so does a server's capacity class. The server holds the lock around a grant, and around anything that it
+ * does with both.
  */
 public abstract class AbstractDeckServer implements DeckServer {
     private static final Logger log = LoggerFactory.getLogger(AbstractDeckServer.class);
@@ -40,11 +41,14 @@ public abstract class AbstractDeckServer implements DeckServer {
     protected final DeckProperties properties;
     protected final ObjectMapper mapper;
     /**
-     * Guards the leases and a subclass's own capacity state (e.g. which profile each simulated worker has loaded). A
-     * private object rather than this server's monitor, which any holder of the bean could lock.
+     * Guards the leases and a subclass's own capacity state (for example, which profile each simulated worker has
+     * loaded). It's a private object rather than this server's monitor, which any holder of the bean could lock.
      */
     protected final Object lock = new Object();
-    /** Every lease this server has granted, the only place a lease changes; it takes {@link #lock} itself. */
+    /**
+     * Every lease that this server has granted. It's the only place where a lease changes, and it takes {@link #lock}
+     * itself.
+     */
     protected final LeaseStore leaseStore = new LeaseStore(lock);
 
     protected AbstractDeckServer(final DeckProperties properties, final ObjectMapper mapper) {
@@ -54,16 +58,20 @@ public abstract class AbstractDeckServer implements DeckServer {
 
     /**
      * Relays the completion streaming from the server behind DECK as lease {@code leaseRecord}'s chat, whatever API the
-     * server speaks (D405): each event as its adapter hands it over. When the stream ends, the completion's usage is
-     * added to the lease once: the last the server reported, since a usage report is the completion's total so far and
-     * a server may report it on every chunk (#428), or an estimate from the characters when it reported none.
-     * {@code serverLabel} names the server in errors, e.g. "Provider nebius".
+     * server speaks (D405). It relays each event as the server's adapter hands it over.
+     * <p>
+     * When the stream ends, the completion's usage is added to the lease once. A server may report usage on every chunk
+     * (#428), and each report is the completion's total so far. So the usage added is the last report, or an estimate
+     * from the characters if the server reported none.
+     * <p>
+     * {@code serverLabel} names the server in errors, for example "Provider nebius".
      * <ul>
-     * <li>The adapter has already turned a server that refuses the chat into a {@link UpstreamRefusedException}, and one
-     * that can't be reached into a {@link UpstreamUnreachableException}, when it opened {@code upstreamChatStream}.</li>
-     * <li>A stream that breaks off, or ends before the completion does, is a {@link UpstreamStreamFailedException} before
-     * DECK has sent an event; after that, the status is sent, so it becomes an error event, and the stream ends without
-     * {@code [DONE]} (#116).</li>
+     * <li>When the adapter opened {@code upstreamChatStream}, it already turned a server that refuses the chat into an
+     * {@link UpstreamRefusedException}. It turned a server that can't be reached into an
+     * {@link UpstreamUnreachableException}.</li>
+     * <li>A stream can break off, or end before the completion does. Before DECK has sent an event, that failure is an
+     * {@link UpstreamStreamFailedException}. After DECK has sent an event, the status has been sent. So the failure
+     * becomes an error event, and the stream ends without {@code [DONE]} (#116).</li>
      * </ul>
      */
     protected ChatStream relayCompletion(
@@ -105,11 +113,12 @@ public abstract class AbstractDeckServer implements DeckServer {
                         exception.getMessage(),
                         exception
                 );
-                // TODO(#425): the error event in DEALER and DECK's own protocol, if they get one, rather than OpenAI's format
+                // TODO(#425): if DEALER and DECK get their own protocol, the error event in that protocol rather than
+                // OpenAI's format
                 out.write(DeckApiMapper.errorEvent(mapper, exception.getMessage(), "upstream_error").getBytes(UTF_8));
                 out.flush();
             } finally {
-                // no flush here: each event is flushed as it's written, and a flush with nothing sent would commit an
+                // no flush here: each event is flushed as it's written; with nothing sent, a flush would commit an
                 // empty 200 before a failure's 502 could replace it
                 if (reportedUsage != null) {
                     leaseStore.addUsage(
@@ -155,9 +164,9 @@ public abstract class AbstractDeckServer implements DeckServer {
     }
 
     /**
-     * Idempotent per session and profile: a session that already holds an active lease on the profile gets that
-     * lease back, so retrying an acquisition whose response was lost doesn't grant a second lease, which nothing
-     * would ever release (#65).
+     * Idempotent per session and profile: a session that already holds an active lease on the profile gets that lease
+     * back. So retrying an acquisition whose response was lost doesn't grant a second lease, which nothing would ever
+     * release (#65).
      */
     @Override
     public final LeaseAcquisition acquireLease(
@@ -169,21 +178,24 @@ public abstract class AbstractDeckServer implements DeckServer {
     }
 
     /**
-     * Profile {@code profileId}, which must be on offer now; throws {@link UnknownProfileException}
-     * if it isn't. It reads the database, so it runs before the lock is taken: on Java 21, a virtual thread that waits
-     * for I/O inside {@code synchronized} keeps its carrier thread, and every request waiting for the lock would wait
-     * for the database too.
+     * Profile {@code profileId}, which must be on offer now; throws {@link UnknownProfileException} if it isn't. This
+     * method reads the database, so it runs before the lock is taken. On Java 21, a virtual thread that waits for I/O
+     * inside {@code synchronized} keeps its carrier thread. Every request that waits for the lock would then wait for
+     * the database too.
      */
     protected abstract ModelProfile profileOnOffer(ModelProfileId profileId);
 
     /**
-     * Grants a new lease on {@code profile}, registered in {@link #leaseStore}, or throws if it has no capacity. The lease
-     * store runs it under the server's lock, so the capacity it checks can't change before the lease is stored; it never
-     * reads the database.
+     * Grants a new lease on {@code profile} and registers it in {@link #leaseStore}. Throws if there's no capacity for
+     * the lease. The lease store runs this method under the server's lock, so the capacity that the method checks can't
+     * change before the lease is stored. The method never reads the database.
      */
     protected abstract LeaseRecord grantLease(ModelProfile profile, SessionRef sessionRef);
 
-    /** Throws unless this thread holds the server's lock: {@link #grantLease} starts with it, since it must run under it. */
+    /**
+     * Throws unless this thread holds the server's lock. {@link #grantLease} starts with this check, since a grant must
+     * run under the lock.
+     */
     protected final void requireLock() {
         if (!Thread.holdsLock(lock)) {
             throw new IllegalStateException("A lease's grant must run under the server's lock");

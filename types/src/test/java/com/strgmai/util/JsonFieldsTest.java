@@ -6,7 +6,10 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** A field that's missing or of another type reads as empty, zero or false; one of the right type reads as its value. */
+/**
+ * A field that's missing or of another type reads as empty, zero or false. A field of the right type reads as its
+ * value.
+ */
 class JsonFieldsTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final JsonNode FIELDS = JSON.readTree("""

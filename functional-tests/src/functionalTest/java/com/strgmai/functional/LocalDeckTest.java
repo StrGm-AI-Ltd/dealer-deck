@@ -19,9 +19,10 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * #160: a chat through DEALER on a board's profile goes to the LOCAL DECK server, which starts the model on the board
- * through its worker program, waits for it to run, and relays the chat to the instance's inference server. The board is a
- * stand-in (WireMock), which plays both its worker program and the llama.cpp server.
+ * #160: a chat through DEALER on a board's profile goes to the LOCAL DECK server. The server starts the model on the
+ * board through the board's worker program, and waits for the model to run. Then the server relays the chat to the
+ * instance's inference server. The board is a stand-in (WireMock), which plays both its worker program and the
+ * llama.cpp server.
  */
 class LocalDeckTest extends FunctionalTest {
     private static final String BOARD_PROFILE = BOARDS + "/qwen3-8b";
@@ -66,8 +67,8 @@ class LocalDeckTest extends FunctionalTest {
     }
 
     /**
-     * A board's inference server that drops the connection reaches the client as DECK's 502, naming the worker, never the
-     * board's address.
+     * Suppose that a board's inference server drops the connection. The client gets DECK's 502, which names the worker,
+     * never the board's address.
      */
     @Test
     void aBoardThatDropsTheChatIsA502ThatNamesItsWorkerNotItsAddress() throws Exception {

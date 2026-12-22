@@ -11,8 +11,8 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Reads a stream of server-sent events ({@code text/event-stream}) one event at a time: the one place that knows how
- * the stream is framed, for every client that reads one. Close it to close the stream.
+ * Reads a stream of server-sent events ({@code text/event-stream}) one event at a time. This class is the one place
+ * that knows how the stream is framed, for every client that reads such a stream. Close the reader to close the stream.
  */
 public final class ServerSentEventReader implements AutoCloseable {
     /** The prefix of an event's data line. */

@@ -77,7 +77,12 @@ class SplitStartTest {
 
     private final Object lock = new Object();
     private final LeaseStore leaseStore = new LeaseStore(lock);
-    private final LocalCapacity capacity = new LocalCapacity(lock, leaseStore, gib(1));
+    private final LocalCapacity capacity = new LocalCapacity(
+            lock,
+            leaseStore,
+            gib(1),
+            Duration.ofSeconds(90)
+    );
     private final RecordsRefusingStarts records = new RecordsRefusingStarts();
     private final FakeWorkerPrograms workers = new FakeWorkerPrograms();
     private final WorkerReadings readings = new WorkerReadings(capacity, workers);
@@ -92,6 +97,7 @@ class SplitStartTest {
                     Duration.ofSeconds(5),
                     Duration.ofMinutes(1),
                     Duration.ofMinutes(10),
+                    Duration.ofSeconds(90),
                     DataSize.ofGigabytes(1),
                     Map.of(LLAMA_CPP, "http://{address}/v1")
             ),

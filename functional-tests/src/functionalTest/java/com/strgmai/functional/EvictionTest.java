@@ -16,8 +16,8 @@ import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
 
 /**
- * A higher-priority client evicts a lower-priority client's lease, but only once the requests in flight on it have
- * ended: a stream under way runs to its end.
+ * A higher-priority client evicts a lower-priority client's lease. The eviction happens only once the requests in
+ * flight on the lease have ended. A stream that's under way runs to its end.
  */
 class EvictionTest extends FunctionalTest {
     private static final String SINGLE_LEASE_PROFILE = FAKE + "/" + SINGLE_LEASE_MODEL;

@@ -15,7 +15,7 @@ import org.springframework.context.annotation.Import;
 
 /**
  * DEALER's database configuration, as its context builds it: Flyway at startup and jOOQ on PostgreSQL. jOOQ's test
- * slice leaves Flyway out, so the test imports it.
+ * slice leaves Flyway out, so the test imports Flyway.
  */
 @JooqTest
 @ImportAutoConfiguration(FlywayAutoConfiguration.class)

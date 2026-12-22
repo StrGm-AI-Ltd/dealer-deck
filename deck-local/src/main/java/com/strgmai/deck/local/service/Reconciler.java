@@ -134,7 +134,7 @@ final class Reconciler {
         try {
             inferenceServers = workerPrograms.inferenceServerInstances(worker);
         } catch (WorkerUnavailableException exception) {
-            capacity.forgetReading(worker.id());
+            capacity.forgetReading(worker.id(), now());
             if (unansweringWorkers.add(worker.id())) {
                 log.warn(
                         "Worker {} doesn't answer, so its records stay as they are until it does: {}",

@@ -17,7 +17,9 @@ class DatabaseMigrationsTest {
     private static final DeploymentMigrationsProperties NO_DEPLOYMENT = new DeploymentMigrationsProperties(
             List.of()
     );
-    /** A migration of DECK's that comes after the deployment's have run, in a location of its own. */
+    /**
+     * A migration of DECK's that comes after the deployment's migrations have run. It sits in a location of its own.
+     */
     private static final String LATER_MIGRATION = "classpath:db/test-later-migration";
     /** The later migration's version: after any of DECK's own. */
     private static final String LATER_VERSION = "1000";
@@ -75,7 +77,10 @@ class DatabaseMigrationsTest {
                 .fetch(DSL.field("version", String.class));
     }
 
-    /** The other tests' Flyway doesn't know the later migration, so it mustn't stay in the shared database's history. */
+    /**
+     * The other tests' Flyway doesn't know the later migration, so the later migration mustn't stay in the shared
+     * database's history.
+     */
     private static void forgetTheLaterMigration() {
         final var dslContext = TestDatabase.dslContext();
         dslContext.dropTableIfExists(DSL.name("deck", "later_migration"))

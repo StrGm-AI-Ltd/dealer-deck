@@ -5,8 +5,13 @@ import com.strgmai.worker.api.model.InferenceEngine;
 import java.util.Set;
 
 /**
- * What the worker has to offer now: its GPU's memory, free memory, bandwidth and performance, its inference link,
- * how fast its storage reads, and the engines it runs (D421).
+ * What the worker has to offer now:
+ * <ul>
+ * <li>its GPU's memory, free memory, bandwidth and performance;</li>
+ * <li>its inference link;</li>
+ * <li>how fast its storage reads;</li>
+ * <li>the engines that it runs (D421).</li>
+ * </ul>
  */
 public record WorkerResources(
         long memoryBytes,

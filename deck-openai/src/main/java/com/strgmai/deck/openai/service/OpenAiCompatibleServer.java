@@ -34,11 +34,15 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The DECK server backed by the OpenAI-compatible provider in its settings: Nebius Token Factory (D91, D92), or, until
- * the local DECK server (#160), a model server on the operator's own hardware, such as oMLX (D396). Its profiles are in its
- * database. The provider manages its own capacity, so profiles are always loaded and leases are granted at once, up to
- * each profile's maximum concurrency; a lease carries its session's usage. DECK stores no provider credentials in v0.5: it forwards the one
- * DEALER sends (D104).
+ * The DECK server backed by the OpenAI-compatible provider in its settings. The provider is Nebius Token Factory (D91,
+ * D92). Until the local DECK server (#160) is ready, it can also be a model server on the operator's own hardware,
+ * such as oMLX (D396).
+ * <p>
+ * The server's profiles are in its database. The provider manages its own capacity, so profiles are always loaded and
+ * leases are granted at once. Leases are granted up to each profile's maximum concurrency. A lease carries its
+ * session's usage.
+ * <p>
+ * DECK stores no provider credentials in v0.5: it forwards the credential that DEALER sends (D104).
  */
 @Component
 public class OpenAiCompatibleServer extends AbstractDeckServer {
@@ -92,7 +96,7 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
         );
     }
 
-    /** What DEALER is told this server is: its type in its settings. */
+    /** What this server tells DEALER that it is: its type in its settings. */
     private Implementation implementation() {
         return switch (upstreamSettings.serverType()) {
             case LOCAL -> LOCAL;
@@ -119,7 +123,7 @@ public class OpenAiCompatibleServer extends AbstractDeckServer {
         return leaseStore.register(profile, sessionRef, READY);
     }
 
-    /** Whether {@code profile}'s maximum concurrency, if it has one, is used up by {@code activeLeases}. */
+    /** Whether {@code activeLeases} reach {@code profile}'s maximum concurrency, if the profile has one. */
     private static boolean concurrencyInUse(
             final ModelProfile profile,
             final int activeLeases

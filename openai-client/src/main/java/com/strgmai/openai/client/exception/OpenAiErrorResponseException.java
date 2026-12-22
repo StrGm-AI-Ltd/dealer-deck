@@ -3,8 +3,8 @@ package com.strgmai.openai.client.exception;
 import org.jspecify.annotations.Nullable;
 
 /**
- * An OpenAI-compatible server answered a chat with an error status. {@code errorBody} is its error body, as it sent it,
- * and blank when it sent none; {@code retryAfter} is its {@code Retry-After}, if any.
+ * An OpenAI-compatible server answered a chat with an error status. {@code errorBody} is the error body, as the server
+ * sent it. It's blank when the server sent none. {@code retryAfter} is the server's {@code Retry-After}, if any.
  */
 public class OpenAiErrorResponseException extends RuntimeException {
     /** What the server's error status means. */
@@ -13,7 +13,7 @@ public class OpenAiErrorResponseException extends RuntimeException {
         RATE_LIMITED,
         /** The credential was rejected. */
         CREDENTIAL_REJECTED,
-        /** The request itself was rejected, e.g. an unknown model or invalid content. */
+        /** The request itself was rejected, for example for an unknown model or invalid content. */
         REQUEST_REJECTED,
         /** Any other error. */
         UNAVAILABLE,

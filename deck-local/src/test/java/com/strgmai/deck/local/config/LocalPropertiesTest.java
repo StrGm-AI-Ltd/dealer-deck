@@ -22,6 +22,14 @@ class LocalPropertiesTest {
             final DataSize splitOverhead,
             final Map<Engine, String> inferenceServerEndpoints
     ) {
+        return with(Duration.ofSeconds(90), splitOverhead, inferenceServerEndpoints);
+    }
+
+    private static LocalProperties with(
+            final Duration reportRetention,
+            final DataSize splitOverhead,
+            final Map<Engine, String> inferenceServerEndpoints
+    ) {
         final var aSecond = Duration.ofSeconds(1);
         return new LocalProperties(
                 aSecond,
@@ -32,6 +40,7 @@ class LocalPropertiesTest {
                 aSecond,
                 aSecond,
                 aSecond,
+                reportRetention,
                 splitOverhead,
                 inferenceServerEndpoints
         );
@@ -43,6 +52,18 @@ class LocalPropertiesTest {
         assertThatThrownBy(() -> with(DataSize.ofBytes(0), Map.of(LLAMA_CPP, "http://{address}/v1")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("deck.local.split-overhead must be positive, not 0B");
+    }
+
+    /** A worker's last report counts for some time once its readings fail: none, or less, is a mistake. */
+    @Test
+    void aReportRetentionThatIsntPositiveIsRefused() {
+        assertThatThrownBy(() -> with(
+                Duration.ZERO,
+                DataSize.ofGigabytes(1),
+                Map.of(LLAMA_CPP, "http://{address}/v1")
+        ))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("deck.local.report-retention must be positive, not PT0S");
     }
 
     @Test

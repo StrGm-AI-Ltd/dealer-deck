@@ -50,12 +50,14 @@ import org.junit.jupiter.api.Timeout;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * How DEALER relays a completion: DECK's events as they come, keep-alive comments while DECK is silent, a failure as
- * an error status before anything is sent and as an error event after (#116), and the request's end on its lease.
+ * How DEALER relays a completion. DEALER forwards DECK's events as they come, and writes keep-alive comments while
+ * DECK is silent. A failure becomes an error status before anything is sent, and an error event after that (#116). The
+ * relay also ends the request on its lease.
  */
-// 3 s: ten times the slowest test, and under PIT's own timeout for a test (1.25 times its normal time plus 4 s). A
-// relay a mutant starves, its reader never delivering DECK's stream, writes keep-alives until this interrupt ends it,
-// and its test fails, instead of PIT timing the mutant out and starting a new JVM for the next one
+// 3 s: ten times the slowest test, and under PIT's own timeout for a test (1.25 times its normal time plus 4 s).
+// Suppose a mutant starves a relay: the relay's reader never delivers DECK's stream. The relay then writes keep-alives
+// until this interrupt ends it, and the relay's test fails. So PIT doesn't mark the mutant as timed out, and doesn't
+// start a new JVM for the next mutant
 @Timeout(3)
 class ChatRelayTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -63,7 +65,10 @@ class ChatRelayTest {
     private static final LeaseId LEASE_ID = new LeaseId("lease-1");
     private static final ModelName MODEL_NAME = new ModelName("small-a");
     private static final LeaseId NEW_LEASE_ID = new LeaseId("lease-2");
-    /** How long a test waits for what normally takes milliseconds: under the class's timeout, so a failing wait ends the test. */
+    /**
+     * How long a test waits for what normally takes milliseconds: shorter than the class's timeout, so a failing wait
+     * ends the test.
+     */
     private static final long WAIT_MILLIS = 2000;
     private static final String KEEP_ALIVE = ": keep-alive\n\n";
     private static final String CHUNK = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"}}]}\n\n";
@@ -80,7 +85,7 @@ class ChatRelayTest {
             LEASE_ID
     );
     private final AtomicReference<RuntimeException> renderedFailure = new AtomicReference<>();
-    /** The profile the response's headers would name: the relay's, when its stream starts. */
+    /** The profile that the response's headers would name: the relay's profile, when its stream starts. */
     private final AtomicReference<ModelProfileId> startedOn = new AtomicReference<>();
     private final AtomicInteger starts = new AtomicInteger();
     /** How many bytes had been written when the hook ran: none, or the headers would come too late. */
@@ -157,7 +162,7 @@ class ChatRelayTest {
         });
         final var relayed = relayTo(relay(false));
         assertThat(relayed).startsWith(KEEP_ALIVE + KEEP_ALIVE).endsWith(CHUNK + DONE);
-        // the first keep-alive starts the stream: the headers are set just before it, and only then
+        // the first keep-alive starts the stream. The headers are set just before the first keep-alive, and only then
         assertThat(starts).hasValue(1);
         assertThat(writtenAtStart).hasValue(0);
         assertThat(startedOn.get()).isEqualTo(SMALL_A.profile().id());
@@ -247,7 +252,7 @@ class ChatRelayTest {
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
     }
 
-    /** #426: DECK's answer going silent says so, rather than that it broke off. */
+    /** #426: when DECK's answer goes silent, the error event says so, rather than saying that the stream failed. */
     @Test
     void aDeckStreamThatGoesSilentEndsWithAnErrorEventThatSaysSo() throws IOException {
         when(decks.openChatStream(any(), any(), any(), any()))
@@ -294,8 +299,9 @@ class ChatRelayTest {
     }
 
     /**
-     * DECK no longer has the lease (#118): the request is placed again, the completion relayed from the new lease, and
-     * the headers name the new one. The request ends on both: on the lost lease without usage, on the new one with it.
+     * DECK no longer has the lease (#118). The request is placed again, and the completion is relayed from the new
+     * lease. The headers name the new lease. The request ends on both leases: on the lost lease without usage, and on
+     * the new lease with usage.
      */
     @Test
     void aLostLeasesRequestIsPlacedAgainAndRelayedFromTheNewLease() throws IOException {
@@ -356,7 +362,10 @@ class ChatRelayTest {
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
     }
 
-    /** A lease lost again on the new placement tells the client to try later, with nothing written; the request ends on both. */
+    /**
+     * When the lease is lost again on the new placement, the client is told to try later, with nothing written. The
+     * request ends on both leases.
+     */
     @Test
     void aLeaseLostAgainTellsTheClientToTryLater() {
         final var newRequestPlacement = new RequestPlacement(
@@ -387,8 +396,8 @@ class ChatRelayTest {
     }
 
     /**
-     * A client that leaves while its request is placed again: the relay ends the request on the lost lease, and the
-     * reader ends the new placement once it arrives, without opening the completion. Nothing stays counted in flight.
+     * A client that leaves while its request is placed again. The relay ends the request on the lost lease. Once the
+     * new placement arrives, the reader ends it without opening the completion. Nothing stays counted in flight.
      */
     @Test
     void aClientThatLeavesWhileItsRequestIsPlacedAgainLeavesNothingInFlight() {
@@ -400,7 +409,7 @@ class ChatRelayTest {
         final var placedAgain = new CompletableFuture<Void>();
         when(decks.openChatStream(eq(SMALL_A.serverRef()), eq(LEASE_ID), any(), any()))
                 .thenThrow(lost(LEASE_ID));
-        // join() ignores the reader's interrupt, as a placement that DECK has already granted would arrive anyway
+        // join() ignores the reader's interrupt, because a placement that DECK has already granted would arrive anyway
         when(scheduler.replaceLostLease(eq(requestPlacement), any(), eq(MODEL_NAME), eq(Priority.DEFAULT_REQUEST))).thenAnswer(invocation -> {
             placedAgain.join();
             return newRequestPlacement;

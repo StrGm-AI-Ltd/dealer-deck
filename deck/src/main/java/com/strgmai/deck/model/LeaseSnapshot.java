@@ -9,8 +9,8 @@ import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A lease at one moment: its state, when it was created and became ready, its session's usage on it so far, and the
- * prices of its profile when it was granted.
+ * A lease at one moment: its state, and when it was created and became ready. It also holds its session's usage on it
+ * so far, and its profile's prices when the lease was granted.
  */
 public record LeaseSnapshot(
         LeaseId id,

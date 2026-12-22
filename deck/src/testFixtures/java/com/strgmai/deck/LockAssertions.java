@@ -10,14 +10,16 @@ import org.jspecify.annotations.Nullable;
 
 /** Checks that a call takes a server's lock itself: while the test holds the lock, the call waits for it. */
 public final class LockAssertions {
-    /** The most a check waits, so one that never blocks, or never finishes, fails rather than hangs. */
+    /**
+     * The longest time that a check waits. So a check that never blocks or never finishes fails, instead of hanging.
+     */
     private static final Duration WAIT_LIMIT = Duration.ofSeconds(10);
 
     private LockAssertions() {}
 
     /**
-     * Asserts that {@code call}, named {@code name}, waits for {@code lock} while this thread holds it, then finishes once
-     * the lock is free, without an exception.
+     * Asserts that {@code call} waits for {@code lock} while this thread holds it, then finishes once the lock is free,
+     * without an exception. {@code name} names the call.
      */
     public static void assertWaitsForTheServersLock(
             final Object lock,

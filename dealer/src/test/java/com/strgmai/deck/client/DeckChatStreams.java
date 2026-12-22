@@ -10,7 +10,10 @@ import java.time.Duration;
 import com.strgmai.util.IdleTimeoutException;
 import tools.jackson.databind.json.JsonMapper;
 
-/** DECK streams for DEALER's tests, whose constructor is the client's own. */
+/**
+ * DECK streams for DEALER's tests. The class sits in deck-client's package, so that it can call the package-private
+ * constructor that {@link DeckClient} uses.
+ */
 public final class DeckChatStreams {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -26,7 +29,10 @@ public final class DeckChatStreams {
         return new DeckChatStream(events, JSON);
     }
 
-    /** A stream that sends {@code events}, then goes silent for longer than {@code idleTimeout}, so it's cut off. */
+    /**
+     * A stream that sends {@code events}, then goes silent for longer than {@code idleTimeout}. So its next read throws
+     * {@link IdleTimeoutException}.
+     */
     public static DeckChatStream goingSilentAfter(
             final String events,
             final Duration idleTimeout
@@ -42,7 +48,7 @@ public final class DeckChatStreams {
         );
     }
 
-    /** A stream that sends {@code events}, then breaks off. */
+    /** A stream that sends {@code events}, then fails because its connection is reset. */
     public static DeckChatStream breakingAfter(final String events) {
         final InputStream broken = new InputStream() {
             @Override

@@ -33,7 +33,10 @@ import org.jooq.exception.DataAccessException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** The model instances DECK records before it starts them, and the rules the database keeps for them, on a real PostgreSQL. */
+/**
+ * The model instances that DECK records before it starts them, and the rules that the database keeps for them, on a
+ * real PostgreSQL.
+ */
 class JooqModelInstanceRepositoryTest {
     private static final Instant NOW = Instant.parse("2026-12-11T12:00:00Z");
     private static final Instant LATER = Instant.parse("2026-12-11T12:05:00Z");
@@ -175,7 +178,10 @@ class JooqModelInstanceRepositoryTest {
         assertThat(repository.liveModelInstances()).isEmpty();
     }
 
-    /** Inside a caller's transaction, the parts are checked when the caller commits, and a bad plan fails all of it. */
+    /**
+     * Inside a caller's transaction, the parts are checked when the caller commits. A bad plan fails the whole
+     * transaction.
+     */
     @Test
     void aBadPlanFailsTheCallersWholeTransactionWhenItCommits() {
         final var tooMuch = List.of(
@@ -199,7 +205,10 @@ class JooqModelInstanceRepositoryTest {
         assertThat(repository.liveModelInstances()).isEmpty();
     }
 
-    /** Several plans in one caller's transaction are each checked at its commit, once all their parts are in. */
+    /**
+     * Several plans in one caller's transaction are each checked when the transaction commits, once all their parts are
+     * in.
+     */
     @Test
     void twoPlansInOneCallersTransactionAreBothRecorded() {
         TestDatabase.dslContext().transaction(callersConfiguration -> {
@@ -397,7 +406,7 @@ class JooqModelInstanceRepositoryTest {
                 .execute()).hasMessageContaining("A model instance's profile never changes");
     }
 
-    /** An instance's parts are never changed, taken away or added to once it exists. */
+    /** Once an instance exists, its parts are never changed, taken away or added to. */
     @Test
     void anInstancesPartsNeverChange() {
         final var instanceId = repository.plan(newInstanceId(), BOARDS_QWEN, ON_BOARD_1, NOW).id();

@@ -13,7 +13,10 @@ import com.strgmai.architecture.VendorApiRule;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import org.junit.jupiter.api.Test;
 
-/** DECK's shared core and adapters follows the hexagonal architecture (the code conventions' §15.26), checked against its own main classes. */
+/**
+ * DECK's shared core and adapters follow the hexagonal architecture (the code conventions' §15.26), checked against
+ * their own main classes.
+ */
 class ArchitectureTest {
     private static final String ROOT_PACKAGE = "com.strgmai.deck";
     private static final JavaClasses MAIN_CLASSES = MainClasses.in(ROOT_PACKAGE);

@@ -11,9 +11,10 @@ import org.postgresql.ds.PGSimpleDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * The PostgreSQL that DEALER's database tests run against: one container for the whole test run, in the image the build
- * pins, migrated with DEALER's own Flyway migrations. A repository's tests use {@link #dslContext()}, with no Spring
- * context, and start from a known state with {@link #reset()}. A Spring test imports {@link TestDatabaseConfiguration}.
+ * The PostgreSQL that DEALER's database tests run against. It's one container for the whole test run, in the image that
+ * the build pins. The container is migrated with DEALER's own Flyway migrations. A repository's tests use
+ * {@link #dslContext()}, with no Spring context, and start from a known state with {@link #reset()}. A Spring test
+ * imports {@link TestDatabaseConfiguration}.
  */
 public final class TestDatabase {
     /** DEALER's schema, which its first migration creates. */

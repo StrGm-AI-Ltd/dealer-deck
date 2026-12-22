@@ -17,6 +17,7 @@ import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.WorkerModelName;
 import java.net.URI;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -52,7 +53,12 @@ class WorkerReadingsTest {
             "gives a reading of its free memory and its models again";
 
     private final Object lock = new Object();
-    private final LocalCapacity capacity = new LocalCapacity(lock, new LeaseStore(lock), gib(1));
+    private final LocalCapacity capacity = new LocalCapacity(
+            lock,
+            new LeaseStore(lock),
+            gib(1),
+            Duration.ofSeconds(90)
+    );
     private final FakeWorkerPrograms workers = new FakeWorkerPrograms();
     private final WorkerReadings readings = new WorkerReadings(capacity, workers);
 
@@ -65,7 +71,10 @@ class WorkerReadingsTest {
 
     @Test
     void aReadingIsTakenIntoTheServersView() {
-        assertThat(readings.read(BOARD)).contains(EIGHT_GIB_FREE);
+        final var report = readings.read(BOARD).orElseThrow();
+
+        assertThat(report.reading().freeMemory()).isEqualTo(EIGHT_GIB_FREE);
+        assertThat(report.modelFiles().holds(SMALL_MODEL)).isTrue();
 
         assertThat(capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB)).isPresent();
     }

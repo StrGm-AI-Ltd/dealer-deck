@@ -8,7 +8,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.json.JsonMapper;
 
-/** A microtype reads as its plain value: in text (URLs, headers, logs) and in JSON, where the wire format doesn't change. */
+/**
+ * A microtype reads as its plain value: in text (URLs, headers, logs) and in JSON, where the wire format doesn't
+ * change.
+ */
 class MicroTypeTextTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 

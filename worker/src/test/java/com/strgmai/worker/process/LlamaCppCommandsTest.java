@@ -72,7 +72,10 @@ class LlamaCppCommandsTest {
                 .containsExactly("setsid", "/opt/llama/rpc-server", "--host", "10.0.0.1", "--port", "50052", "--cache");
     }
 
-    /** D421: a helper takes llama.cpp's helper arguments, whatever the model, even one the configuration doesn't name. */
+    /**
+     * D421: a helper takes llama.cpp's helper arguments whatever the model, even a model that the configuration doesn't
+     * name.
+     */
     @Test
     void aHelperIsTheSameProgramWhateverTheModel() {
         final var properties = WorkerFixtures.properties(DIRECTORY);
