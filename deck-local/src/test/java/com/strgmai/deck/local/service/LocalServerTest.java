@@ -2472,10 +2472,13 @@ class LocalServerTest {
 
     /**
      * Waits until the captured output holds every one of {@code lines}. A lease's start thread writes some lines after
-     * the change of state that a test waits for, such as an instance's end after its record ends (#517), so a test
-     * can't read them at once. An earlier test's start thread may still run, and print into this test's output, so
-     * only a line that names the test's own lease or instance is sure to be the test's.
+     * the change of state that a test waits for. An instance's end, for one, is logged after its record ends (#517). So
+     * a test can't read those lines at once.
+     * <p>
+     * An earlier test's start thread may still run and print into this test's output. So only a line that names the
+     * test's own lease or instance surely comes from this test.
      */
+    // TODO(#484): each test's start threads end with the test, so a line without an id can't come from an earlier test
     private static void awaitLogged(final CapturedOutput output, final String... lines) {
         await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut()).contains(lines));
     }
