@@ -231,7 +231,7 @@ final class ModelInstanceLifecycle {
                 "a profile on offer here has its needs"
         );
         final var excludedWorkersNow = shortfall.addedTo(excludedWorkers);
-        final var relocation = capacity.relocateSplit(
+        final var relocationResult = capacity.relocateSplit(
                 instance,
                 victims,
                 profile.id(),
@@ -240,7 +240,7 @@ final class ModelInstanceLifecycle {
                 excludedWorkersNow,
                 now()
         );
-        switch (relocation) {
+        switch (relocationResult) {
             case LeaseEnded() -> log.info(
                     "Split instance {} of {} isn't started: its lease ended before its workers could take it",
                     instance.id(),
@@ -585,7 +585,7 @@ final class ModelInstanceLifecycle {
                 "a profile on offer here has its needs"
         );
         final var excludedWorkersNow = shortfall.addedTo(excludedWorkers);
-        final var relocation = capacity.relocate(
+        final var relocationResult = capacity.relocate(
                 instance,
                 placement,
                 profile.id(),
@@ -594,7 +594,7 @@ final class ModelInstanceLifecycle {
                 excludedWorkersNow,
                 now()
         );
-        switch (relocation) {
+        switch (relocationResult) {
             case LeaseEnded() -> log.info(
                     "Instance {} of {} isn't started: its lease ended before its worker could take it",
                     instance.id(),
@@ -1084,7 +1084,7 @@ final class ModelInstanceLifecycle {
             recordStopped(instance);
             log.info("Instance {} has stopped", instance.id());
         }
-        final var relocation = capacity.relocateFailedMainStart(
+        final var relocationResult = capacity.relocateFailedMainStart(
                 instance,
                 victims,
                 !partsGone,
@@ -1094,7 +1094,7 @@ final class ModelInstanceLifecycle {
                 excludedWorkersNow,
                 now()
         );
-        switch (relocation) {
+        switch (relocationResult) {
             case LeaseEnded() -> log.info(
                     "Instance {} of {} ended with its lease",
                     instance.id(),

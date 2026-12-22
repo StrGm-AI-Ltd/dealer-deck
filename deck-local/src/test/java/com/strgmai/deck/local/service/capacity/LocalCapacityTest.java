@@ -345,7 +345,7 @@ class LocalCapacityTest {
         final var first = (OnNewInstance) capacity.grant(profile(SMALL), SESSION, NOW);
         final var firstWorkerId = first.placement().worker().id();
 
-        final var relocation = capacity.relocate(
+        final var relocationResult = capacity.relocate(
                 first.instance(),
                 first.placement(),
                 SMALL,
@@ -355,12 +355,12 @@ class LocalCapacityTest {
                 LATER
         );
 
-        assertThat(relocation).isInstanceOfSatisfying(LeaseMoved.class, moved -> {
+        assertThat(relocationResult).isInstanceOfSatisfying(LeaseMoved.class, moved -> {
             assertThat(moved.lease()).isSameAs(first.lease());
             assertThat(moved.nextPlacement().worker().id()).isNotEqualTo(firstWorkerId);
             assertThat(moved.nextInstance().lease()).isSameAs(first.lease());
         });
-        final var moved = (LeaseMoved) relocation;
+        final var moved = (LeaseMoved) relocationResult;
         assertThat(capacity.relocate(
                 moved.nextInstance(),
                 moved.nextPlacement(),
@@ -1121,7 +1121,7 @@ class LocalCapacityTest {
         reportFreeMemory(BOARD_2, free(4));
         final var split = (OnNewSplitInstance) capacity.grant(profileNeeding(gib(16)), SESSION, NOW);
 
-        final var relocation = capacity.relocateSplit(
+        final var relocationResult = capacity.relocateSplit(
                 split.instance(),
                 split.victims(),
                 LARGE,
@@ -1131,7 +1131,7 @@ class LocalCapacityTest {
                 NOW
         );
 
-        assertThat(relocation).isInstanceOf(LeaseFailed.class);
+        assertThat(relocationResult).isInstanceOf(LeaseFailed.class);
         assertThat(capacity.idsWithOperationUnderWay()).isEmpty();
     }
 
@@ -1220,7 +1220,7 @@ class LocalCapacityTest {
         final var split = (OnNewSplitInstance) capacity.grant(profileNeeding(gib(20)), SESSION, NOW);
         capacity.releaseLease(split.lease().id(), NOW);
 
-        final var relocation = capacity.relocateSplit(
+        final var relocationResult = capacity.relocateSplit(
                 split.instance(),
                 split.victims(),
                 LARGE,
@@ -1230,7 +1230,7 @@ class LocalCapacityTest {
                 NOW
         );
 
-        assertThat(relocation).isInstanceOf(LeaseEnded.class);
+        assertThat(relocationResult).isInstanceOf(LeaseEnded.class);
     }
 
     /** A part on a worker DECK doesn't know is a bug: asking for its worker says so. */
