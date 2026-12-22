@@ -48,15 +48,15 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * DEALER, whole, over HTTP, with a stand-in DECK server (WireMock): its API, its errors, and how it relays a DECK
- * stream. Every response DEALER gives is checked against the DEALER document, and every request it sends DECK against
- * the DECK document: both sides of the contract.
+ * stream. The test checks both sides of the contract. Every response that DEALER gives is checked against the DEALER
+ * document. Every request that DEALER sends DECK is checked against the DECK document.
  */
 @SpringBootTest(classes = DealerApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "dealer.timers.keep-alive-seconds=1", "dealer.timers.tick-millis=100", "dealer.timers.deck-refresh-millis=200",
         "dealer.timers.min-lease-seconds=1", "dealer.timers.idle-seconds=60"})
 @Import(TestDatabaseConfiguration.class)
-// the context's DEALER keeps refreshing its DECK servers on a timer: closed after the class, it can't call the WireMock
-// that stops with it, or log into the next test class's output
+// the context's DEALER keeps refreshing its DECK servers on a timer. The context is closed after the class, so DEALER
+// can't call the WireMock that stops with the class. DEALER can't log into the next test class's output either
 @DirtiesContext
 class DealerIntegrationTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -120,8 +120,9 @@ class DealerIntegrationTest {
         );
         DECK.stubFor(get(urlPathMatching("/leases/.*")).willReturn(okJson(LEASE)));
         DECK.stubFor(delete(urlPathMatching("/leases/.*")).willReturn(aResponse().withStatus(204)));
-        // DEALER refreshes its DECK servers on a timer; one that ran while the stand-in had no stubs, between two tests,
-        // marked it unreachable but kept its profiles, so the profiles alone don't show a refresh since the stubs (#455)
+        // DEALER refreshes its DECK servers on a timer. Between two tests, a refresh ran while the stand-in had no
+        // stubs. That refresh marked the server unreachable but kept its profiles. So the profiles alone don't show a
+        // refresh since the stubs were added (#455)
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
             assertThat(send("GET", "/v1/models", AGENT_A_KEY, null).body()).contains("\"small-a\"");
             assertThat(deckServerReachable()).isTrue();
@@ -137,7 +138,9 @@ class DealerIntegrationTest {
                 .asBoolean();
     }
 
-    /** The consumer's side of the contract: every request DEALER sent DECK is one the DECK document allows. */
+    /**
+     * The consumer's side of the contract: every request that DEALER sent DECK is one that the DECK document allows.
+     */
     @AfterEach
     void everyRequestToDeckFollowsTheContract() {
         DECK.getAllServeEvents().forEach(served -> {
@@ -252,7 +255,7 @@ class DealerIntegrationTest {
                 .as("the metrics key reads /metrics only")
                 .isEqualTo(401);
         assertThat(send("GET", "/actuator/health", null, null).status()).isEqualTo(200);
-        // the documents, Swagger UI and the error page need no key: whatever they answer, it isn't a 401
+        // the documents, Swagger UI and the error page need no key: whatever they answer, the answer isn't a 401
         for (final var path : List.of("/openapi/dealer.yaml", "/swagger-ui/index.html", "/v3/api-docs", "/error", "/favicon.ico")) {
             assertThat(send("GET", path, null, null).status()).as(path).isNotEqualTo(401);
         }
@@ -282,8 +285,9 @@ class DealerIntegrationTest {
     }
 
     /**
-     * DECK no longer has the session's lease (#118): DEALER places the request again on a new lease, and the client gets
-     * the completion from it, with headers naming where it ran, and no sign of the lost lease.
+     * DECK no longer has the session's lease (#118). DEALER places the request again on a new lease. The client gets
+     * the completion from the new lease, with headers that name where the completion ran. The client sees no sign of
+     * the lost lease.
      */
     @Test
     void aLostLeasesRequestIsPlacedAgainWithoutTheClientNoticing() throws Exception {
@@ -424,7 +428,10 @@ class DealerIntegrationTest {
         assertThat(response.body()).isEqualTo(deckErrorBody);
     }
 
-    /** #116: a DECK answer without events is a completion that never came: a 502, before anything was sent. */
+    /**
+     * #116: a DECK answer without events is a completion that never came. The client gets a 502, before anything was
+     * sent.
+     */
     @Test
     void aDeckAnswerWithoutEventsIsA502() throws Exception {
         deckChatAnswers(events(""));

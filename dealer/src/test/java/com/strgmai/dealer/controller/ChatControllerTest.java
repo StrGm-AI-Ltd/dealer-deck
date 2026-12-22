@@ -14,8 +14,9 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * What only a direct call shows: the filter normally stops a request without a client key before the controller, and a
- * rejection keeps the exception that showed the request is at fault as its cause.
+ * What only a direct call shows. Normally, the filter stops a request without a client key before the request reaches
+ * the controller. And a rejection keeps an exception as its cause: the exception that showed that the request is at
+ * fault.
  */
 class ChatControllerTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();

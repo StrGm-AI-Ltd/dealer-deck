@@ -18,8 +18,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class DealerApiController implements ModelsApi, MetricsApi {
     private final ModelService modelService;
     private final StateService stateService;
-    // every model's `created`: DEALER's start time (this controller is created once, at startup), as no model has
-    // a creation date of its own
+    // every model's `created`: DEALER's start time, as no model has a creation date of its own. This controller is
+    // created once, at startup
     private final Instant startedAt = now();
 
     public DealerApiController(final ModelService modelService, final StateService stateService) {

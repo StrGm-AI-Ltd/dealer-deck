@@ -53,8 +53,8 @@ public class DeckRegistry {
     private final Map<ServerName, Boolean> reachable = new ConcurrentHashMap<>();
     private volatile List<ModelProfileRef> profiles = List.of();
     /**
-     * The releases and evictions DECK hasn't confirmed: DECK never expires a lease, so each is retried until DECK
-     * confirms it, or answers that the lease is already gone.
+     * The releases and evictions that DECK hasn't confirmed. DECK never expires a lease, so each one is retried until
+     * DECK confirms it, or answers that the lease is already gone.
      */
     private final Set<LeaseEnd> unconfirmedLeaseEnds = ConcurrentHashMap.newKeySet();
 
@@ -107,7 +107,7 @@ public class DeckRegistry {
                     log.info("DECK server {} is reachable again", serverRef.name());
                 }
             } catch (RuntimeException exception) {
-                // one server's failure, whatever it is, mustn't keep the others' profiles from being refreshed
+                // the other servers' profiles must be refreshed despite any failure of one server
                 if (!Boolean.FALSE.equals(reachable.put(serverRef.name(), false))) {
                     log.warn(
                             "DECK server {} can't be reached; keeping the profiles it last offered",
@@ -148,8 +148,9 @@ public class DeckRegistry {
     }
 
     /**
-     * A lease, as its server reports it. Throws {@link LeaseLostException} when the server doesn't know it,
-     * {@link DeckUnreachableException} when it can't be reached, and {@link DeckErrorException} when it refuses otherwise.
+     * A lease, as its server reports it. When the server doesn't know the lease, throws {@link LeaseLostException}.
+     * When the server can't be reached, throws {@link DeckUnreachableException}. When the server refuses otherwise,
+     * throws {@link DeckErrorException}.
      */
     public DeckLease lease(final DeckServerRef serverRef, final LeaseId leaseId) {
         try {
@@ -166,15 +167,19 @@ public class DeckRegistry {
         }
     }
 
-    /** Releases a lease on its server; if DECK can't confirm it, logs why and retries it (see {@link #retryLeaseEnds}). */
+    /**
+     * Releases a lease on its server. If DECK can't confirm the release, logs why and retries it (see
+     * {@link #retryLeaseEnds}).
+     */
     public void releaseLease(final DeckServerRef serverRef, final LeaseId leaseId) {
         endLease(new LeaseEnd(serverRef, leaseId, LeaseEnd.Kind.RELEASE));
     }
 
     /**
-     * Opens a streamed chat completion of {@code modelName} on {@code serverRef}, on lease {@code leaseId}. Throws
-     * {@link LeaseLostException} when the server no longer has the lease, {@link DeckUnreachableException} when it can't
-     * be reached, and {@link DeckErrorException} when it refuses the request otherwise.
+     * Opens a streamed chat completion of {@code modelName} on {@code serverRef}, on lease {@code leaseId}. When the
+     * server no longer has the lease, throws {@link LeaseLostException}. When the server can't be reached, throws
+     * {@link DeckUnreachableException}. When the server refuses the request otherwise, throws
+     * {@link DeckErrorException}.
      */
     public DeckChatStream openChatStream(
             final DeckServerRef serverRef,
@@ -196,7 +201,10 @@ public class DeckRegistry {
         }
     }
 
-    /** Evicts a lease on its server; if DECK can't confirm it, logs why and retries it (see {@link #retryLeaseEnds}). */
+    /**
+     * Evicts a lease on its server. If DECK can't confirm the eviction, logs why and retries it (see
+     * {@link #retryLeaseEnds}).
+     */
     public void evictLease(final DeckServerRef serverRef, final LeaseId leaseId) {
         endLease(new LeaseEnd(serverRef, leaseId, LeaseEnd.Kind.EVICT));
     }
@@ -207,7 +215,7 @@ public class DeckRegistry {
         }
     }
 
-    /** Retries each release or eviction DECK hasn't confirmed, until it does. */
+    /** Retries each release or eviction that DECK hasn't confirmed, until DECK confirms it. */
     @Scheduled(fixedDelayString = "${dealer.timers.deck-refresh-millis}")
     public void retryLeaseEnds() {
         unconfirmedLeaseEnds.forEach(leaseEnd -> {
@@ -224,9 +232,9 @@ public class DeckRegistry {
     }
 
     /**
-     * Asks DECK to end the lease. Whether DECK confirmed it: it ended the lease, or answered 404 because the lease is
-     * already gone. Any other failure leaves the lease held on DECK, and is logged: as a warning on the first attempt,
-     * then at debug level while it's retried.
+     * Asks DECK to end the lease. Whether DECK confirmed it: DECK ended the lease, or answered 404 because the lease is
+     * already gone. Any other failure leaves the lease held on DECK. Such a failure is logged as a warning on the first
+     * attempt, then at debug level while the lease end is retried.
      */
     private boolean confirmedByDeck(final LeaseEnd leaseEnd, final boolean firstAttempt) {
         final var serverName = leaseEnd.serverRef().name();

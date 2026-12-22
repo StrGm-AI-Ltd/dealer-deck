@@ -31,7 +31,7 @@ import org.jspecify.annotations.Nullable;
  * under its lock.
  */
 public final class Session {
-    /** The lease a session holds; its profile and id are set and cleared together. */
+    /** The lease that a session holds; its profile and id are set and cleared together. */
     public record HeldLease(ModelProfileRef profileRef, LeaseId id) {}
 
     private final ClientConfig clientConfig;
@@ -40,7 +40,7 @@ public final class Session {
     private @Nullable ModelName modelName;
     private @Nullable HeldLease heldLease;
     private SessionLeaseState leaseState = NONE;
-    /** When the session's lease, or its last one, became ready; null until a lease of the session first is. */
+    /** When the session's lease or its last lease became ready; null until a lease of the session is first ready. */
     private @Nullable Instant leaseReadyAt;
     private Instant lastActivity = now();
     private int inFlight;
@@ -50,7 +50,7 @@ public final class Session {
     private long promptTokens;
     private long cachedTokens;
     private long completionTokens;
-    // TODO(#104): a money amount with its currency, instead of a bare double whose currency only its name gives
+    // TODO(#104): a money amount with its currency, instead of a bare double. Only the name costUsd gives the currency
     private double costUsd;
 
     public Session(final ClientConfig clientConfig, final SessionId id) {
@@ -66,7 +66,7 @@ public final class Session {
         return id;
     }
 
-    /** The reference DECK knows the session by. */
+    /** The reference that DECK knows the session by. */
     public SessionRef ref() {
         return SessionRef.of(clientConfig.name(), id);
     }
@@ -93,7 +93,10 @@ public final class Session {
         }
     }
 
-    /** Whether a request for {@code modelName} can use the session's lease: it holds one for that model, not being evicted. */
+    /**
+     * Whether a request for {@code modelName} can use the session's lease: the session holds a lease for that model,
+     * and the lease isn't being evicted.
+     */
     public boolean canReuseLease(final ModelName modelName) {
         return heldLease != null && !evictPending && modelName.equals(this.modelName);
     }
@@ -118,7 +121,7 @@ public final class Session {
         return heldLease;
     }
 
-    /** Places the session's queued lease request on a lease DECK has just granted. */
+    /** Places the session's queued lease request on a lease that DECK has just granted. */
     public RequestPlacement placeOnLease(
             final LeaseRequest leaseRequest,
             final ModelProfileRef profileRef,
@@ -183,8 +186,9 @@ public final class Session {
     }
 
     /**
-     * DECK no longer has lease {@code lostLeaseId} (#118): clears it, if the session still holds it, and returns it.
-     * Null when the session holds another lease by now, which another of its requests placed after finding the loss.
+     * DECK no longer has lease {@code lostLeaseId} (#118). If the session still holds that lease, clears it and returns
+     * it. Null when the session holds another lease by now: another of the session's requests found the loss and placed
+     * the session on that lease.
      */
     public @Nullable HeldLease clearLostLease(final LeaseId lostLeaseId) {
         return heldLease != null && heldLease.id().equals(lostLeaseId) ? clearLease(LOST) : null;
@@ -196,19 +200,24 @@ public final class Session {
     }
 
     /**
-     * For a model switch: clears the session's lease once its requests have ended, and returns it for the caller to
-     * release on DECK, so the session never holds two leases (#64). Null while it has requests in flight.
+     * For a model switch: once the session's requests have ended, clears its lease and returns it for the caller to
+     * release on DECK. So the session never holds two leases (#64). Null while it has requests in flight.
      */
     public @Nullable HeldLease clearLeaseForSwitch() {
         return inFlight == 0 ? clearLease(RELEASED) : null;
     }
 
-    /** Clears the session's lease if it has been idle for longer than {@code idle}, and returns it, for release on DECK. */
+    /**
+     * If the session has been idle for longer than {@code idle}, clears its lease and returns it for release on DECK.
+     */
     public @Nullable HeldLease clearLeaseIfIdle(final Instant now, final Duration idle) {
         return inFlight == 0 && !evictPending && idleTime(now).compareTo(idle) > 0 ? clearLease(RELEASED_IDLE) : null;
     }
 
-    /** Whether the session's lease became ready less than {@code minLease} before {@code now}, so it may not be evicted yet. */
+    /**
+     * Whether the session's lease became ready less than {@code minLease} before {@code now}, so the lease may not be
+     * evicted yet.
+     */
     private boolean withinMinimumLease(final Instant now, final Duration minLease) {
         return leaseReadyAt != null && leaseReadyAt.plus(minLease).isAfter(now);
     }
@@ -218,7 +227,10 @@ public final class Session {
         return inFlight > 0 ? Duration.ZERO : Duration.between(lastActivity, now);
     }
 
-    /** How long the session's lease has been ready at {@code now}, or null while it holds none, or none is ready yet. */
+    /**
+     * How long the session's lease has been ready at {@code now}. Null while the session holds no lease, or while none
+     * of its leases is ready yet.
+     */
     private @Nullable Duration leaseAge(final Instant now) {
         return heldLease == null || leaseReadyAt == null ? null : Duration.between(leaseReadyAt, now);
     }

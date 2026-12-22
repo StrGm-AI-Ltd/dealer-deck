@@ -78,12 +78,14 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
- * The scheduler, with DECK stood in for: which profiles a request may use, how it's placed on a lease or queued, how a
- * higher-priority client evicts, how leases idle out, and what it reports. Its tests use no real time but short timers.
+ * The scheduler, with a stand-in for DECK. The tests cover which profiles a request may use, and how the request is
+ * placed on a lease or queued. They also cover how a higher-priority client evicts, how leases idle out, and what the
+ * scheduler reports. The tests use no real time, only short timers.
  */
-// 3 s: three times the slowest test (a one-second readiness timeout), and under PIT's own timeout for a test (1.25
-// times its normal time plus 4 s). A request a mutant leaves waiting forever, a broken dispatch or eviction, then fails
-// its test here, its thread interrupted, instead of PIT timing the mutant out and starting a new JVM for the next one
+// 3 s: three times the slowest test (a one-second readiness timeout). It's also under PIT's own timeout for a test
+// (1.25 times its normal time plus 4 s). Suppose a mutant breaks a dispatch or an eviction, and leaves a request
+// waiting forever. The request's thread is then interrupted, and the request fails its test here. So PIT doesn't time
+// the mutant out and start a new JVM for the next mutant
 @Timeout(3)
 @ExtendWith(OutputCaptureExtension.class)
 class SchedulerTest {
@@ -91,16 +93,16 @@ class SchedulerTest {
     private static final ModelName LARGE_MODEL = new ModelName("large");
     private static final Instant LONG_AGO = now().minusSeconds(3600);
     /**
-     * How long a test waits for what normally takes milliseconds. Under the class's timeout, so a wait that fails ends
-     * the test itself, before the timeout's interrupt can arrive in the middle of it.
+     * How long a test waits for what normally takes milliseconds. The wait is shorter than the class's timeout. So a
+     * wait that fails ends the test itself, before the timeout's interrupt can arrive in the middle of the test.
      */
     private static final Duration WAIT = Duration.ofSeconds(2);
     /**
-     * How often a wait checks its condition. At Awaitility's default, 100 ms, each wait lasted a tenth of a second at
-     * least, and PIT pays for it again for every mutant it runs the test against.
+     * How often a wait checks its condition. At Awaitility's default of 100 ms, each wait lasted at least a tenth of a
+     * second. PIT pays for that time again for every mutant that it runs the test against.
      */
     private static final Duration POLL_INTERVAL = Duration.ofMillis(5);
-    /** Twice the polls a one-second readiness timeout allows at the test's 5 ms interval. */
+    /** Twice the polls that a one-second readiness timeout allows at the test's 5 ms interval. */
     private static final int MAX_POLLS_IN_A_SECOND = 400;
 
     private final DeckRegistry decks = mock(DeckRegistry.class);
@@ -172,7 +174,10 @@ class SchedulerTest {
         assertThat(scheduler.candidateProfiles(AGENT_A, new ModelName("none"))).isEmpty();
     }
 
-    /** A virtual model asks for a context window: local profiles that fit, smallest first, then external ones if allowed. */
+    /**
+     * A virtual model asks for a context window: local profiles that fit, smallest first, then external ones if
+     * allowed.
+     */
     @Test
     void aVirtualModelIsEveryProfileWithAContextWindowLargeEnough() {
         assertThat(scheduler.candidateProfiles(AGENT_A, new ModelName("auto-32k")))
@@ -203,7 +208,7 @@ class SchedulerTest {
         assertThat(snapshot.leaseState()).isEqualTo(READY);
     }
 
-    /** A blocked or failing profile gives way to the next candidate. */
+    /** When a profile is blocked or failing, the next candidate takes its place. */
     @Test
     void aRequestTriesTheNextCandidateWhenOneIsBlockedOrFails() throws LeaseBlockedException {
         when(decks.acquireLease(SMALL_A, ref(AGENT_B, "s-1")))
@@ -216,8 +221,9 @@ class SchedulerTest {
     }
 
     /**
-     * Nothing placeable, and no client to outrank: the request waits in the queue until a dispatch can place it. The
-     * scheduler's tick dispatches, so the request is placed without another one arriving or ending.
+     * Suppose nothing is placeable, and there's no client to outrank. Then the request waits in the queue until a
+     * dispatch can place it. The scheduler's tick dispatches, so the request is placed without another request arriving
+     * or ending.
      */
     @Test
     void aRequestThatCantBePlacedWaitsInTheQueueUntilItCan() throws Exception {
@@ -241,8 +247,8 @@ class SchedulerTest {
     }
 
     /**
-     * Dispatch places the queue by client priority, then in the order the requests arrived: a higher priority that
-     * arrives later goes first, and of two equal ones, the one that arrived first.
+     * Dispatch places the queue by client priority, then in the order that the requests arrived. A higher priority that
+     * arrives later goes first. Of two requests with equal priority, the one that arrived first goes first.
      */
     @Test
     void theQueueIsPlacedByClientPriorityThenByArrival() throws Exception {
@@ -278,8 +284,8 @@ class SchedulerTest {
     }
 
     /**
-     * A higher client priority evicts the leases in its way, but only once their requests in flight end; the profile is
-     * reserved for it meanwhile, and the eviction is recorded.
+     * A higher client priority evicts the leases in its way, but only after their requests in flight end. Meanwhile,
+     * the profile is reserved for the higher-priority request. The eviction is recorded.
      */
     @Test
     void aHigherPriorityClientEvictsALeaseOnceItsRequestsEnd() throws Exception {
@@ -323,7 +329,8 @@ class SchedulerTest {
                 .thenThrow(new LeaseBlockedException(List.of(new LeaseId("lease-2"))))
                 .thenReturn(ready("lease-9"));
         try (var executor = new InterruptingExecutor()) {
-            // the eviction happens at once; the next dispatch, the scheduler's tick in production, places the request
+            // the eviction happens at once. The next dispatch places the request; in production, that dispatch is the
+            // scheduler's tick
             final var first = executor.submit(() -> placeRequest(VIP, "v-1", SMALL_A_MODEL));
             awaitAsserted(() -> verify(decks).evictLease(STUB, new LeaseId("lease-1")));
             scheduler.dispatch();
@@ -344,7 +351,7 @@ class SchedulerTest {
                 );
     }
 
-    /** Equal priority never evicts, and nor does a higher one within the victim's minimum lease. */
+    /** Equal priority never evicts. During the victim's minimum lease, a higher priority doesn't evict either. */
     @Test
     void anEqualPriorityOrAFreshLeaseIsNeverEvicted() throws Exception {
         scheduler = scheduler(1, 3600, 10);
@@ -364,7 +371,9 @@ class SchedulerTest {
         }
     }
 
-    /** A virtual tier asks for its exact window (32,768 tokens for auto-32k), and the fitting profiles come smallest first. */
+    /**
+     * A virtual tier asks for its exact window (32,768 tokens for auto-32k). The fitting profiles come smallest first.
+     */
     @Test
     void aTierAsksForItsExactWindowAndTheProfilesComeSmallestFirst() {
         final var almost = new ModelProfileRef(
@@ -403,9 +412,10 @@ class SchedulerTest {
     }
 
     /**
-     * A reservation holds back only its profile and those sharing its capacity on its server: a profile elsewhere is
-     * still placed, even one whose id it shares capacity with on its own server. The queue shows the reservation on its
-     * own request only, and it's cleared once that request is placed.
+     * A reservation holds back only its profile, and the profiles that share its capacity on its server. A profile on
+     * another server is still placed. The reserved profile may share capacity with a profile of the same id on its own
+     * server. Even then, the profile on the other server is placed. The queue shows the reservation only on its own
+     * request. The reservation is cleared once that request is placed.
      */
     @Test
     void aReservationHoldsBackOnlyItsProfileAndEndsWithItsRequest() throws Exception {
@@ -465,7 +475,10 @@ class SchedulerTest {
         }
     }
 
-    /** While a profile is reserved for a waiting request, the profiles that share its capacity are left for it too. */
+    /**
+     * While a profile is reserved for a waiting request, the profiles that share the reserved profile's capacity are
+     * left for the request too.
+     */
     @Test
     void aReservedProfilesNeighboursAreLeftForTheWaitingRequest() throws Exception {
         when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
@@ -483,9 +496,10 @@ class SchedulerTest {
     }
 
     /**
-     * agent-a's request is in flight on small-a and agent-b's on small-b, and VIP's lease requests for them wait for
-     * those requests to end, each profile reserved for its own: v-2's for small-b, queued first, then v-1's for small-a,
-     * which gets its lease once {@code smallAFree} is set.
+     * agent-a's request is in flight on small-a, and agent-b's request is in flight on small-b. VIP's lease requests
+     * for these profiles wait for those requests to end, and each profile is reserved for its own lease request.
+     * small-b is reserved for v-2, which is queued first. Then small-a is reserved for v-1, which gets its lease once
+     * {@code smallAFree} is set.
      */
     private ReservedRequests vipWaitsForBothSmallProfiles(
             final InterruptingExecutor executor,
@@ -512,13 +526,17 @@ class SchedulerTest {
         return new ReservedRequests(agentARequestPlacement, smallARequest);
     }
 
-    /** What {@link #vipWaitsForBothSmallProfiles} sets up: agent-a's placement, and VIP's request for small-a, waiting for it to end. */
+    /**
+     * What {@link #vipWaitsForBothSmallProfiles} sets up: agent-a's placement, and VIP's request for small-a. VIP's
+     * request waits for agent-a's placement to end.
+     */
     private record ReservedRequests(RequestPlacement agentARequestPlacement, Future<RequestPlacement> smallARequest) {
     }
 
     /**
-     * Placing a request ends its own reservation and leaves the others'. v-2 comes first in the queue, so it's still
-     * waiting when v-1 is placed. A reservation on small-a doesn't hold back small-b: the two share no capacity.
+     * Placing a request ends its own reservation and leaves the other requests' reservations. v-2 comes first in the
+     * queue, so it's still waiting when v-1 is placed. A reservation on small-a doesn't hold back small-b: the two
+     * profiles share no capacity.
      */
     @Test
     void placingAReservedRequestLeavesTheOtherReservationInPlace() throws Exception {
@@ -535,7 +553,10 @@ class SchedulerTest {
         }
     }
 
-    /** A request that's called off (its client has gone) gives up its own reservation, and leaves the others'. */
+    /**
+     * A request that's called off (its client has gone) gives up its own reservation, and leaves the other requests'
+     * reservations.
+     */
     @Test
     void aCalledOffRequestGivesUpOnlyItsOwnReservation() throws Exception {
         try (var executor = new InterruptingExecutor()) {
@@ -560,8 +581,9 @@ class SchedulerTest {
     }
 
     /**
-     * DECK no longer has the session's lease (#118): the request is placed on a new lease without being counted again,
-     * and in flight on both until its caller ends the lost placement. DECK has nothing left to release.
+     * DECK no longer has the session's lease (#118). The request is placed on a new lease without being counted again.
+     * The request is in flight on both leases until its caller ends the lost placement. DECK has nothing left to
+     * release.
      */
     @Test
     void aLostLeasesRequestIsPlacedOnANewLease() throws LeaseBlockedException {
@@ -586,8 +608,8 @@ class SchedulerTest {
     }
 
     /**
-     * Two requests on a lost lease: the first places the session on a new lease, and the second uses it, so DECK grants
-     * one. The loss is logged once, with what DECK said.
+     * Two requests on a lost lease. The first request places the session on a new lease, and the second request uses
+     * that lease. So DECK grants one new lease. The loss is logged once, with what DECK said.
      */
     @Test
     void twoRequestsOnALostLeaseShareTheNewOne(
@@ -618,8 +640,8 @@ class SchedulerTest {
     }
 
     /**
-     * While a lost lease's request waits for a new lease, the session reports its lease as lost, and holds none. A lease
-     * DECK reports as ended is logged as such.
+     * While a lost lease's request waits for a new lease, the session reports its lease as lost, and holds no lease. A
+     * lease that DECK reports as ended is logged as ended.
      */
     @Test
     void aSessionWhoseLostLeasesRequestWaitsReportsTheLeaseLost(
@@ -644,7 +666,10 @@ class SchedulerTest {
         }
     }
 
-    /** A request for another model releases the session's lease once its requests end, so it never holds two (#64). */
+    /**
+     * A request for another model releases the session's lease once its requests end, so the session never holds two
+     * leases (#64).
+     */
     @Test
     void aModelSwitchReleasesTheOldLeaseFirst() throws Exception {
         when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
@@ -655,7 +680,10 @@ class SchedulerTest {
         verify(decks).releaseLease(STUB, new LeaseId("lease-1"));
     }
 
-    /** A lease DECK reports as ended while its request waits for it to be ready is lost (#118), at once rather than at the timeout. */
+    /**
+     * Suppose DECK reports a lease as ended while the lease's request waits for the lease to be ready. The lease is
+     * lost (#118) at once, rather than at the timeout.
+     */
     @Test
     void aLeaseThatEndsWhileLoadingIsLost() throws LeaseBlockedException {
         scheduler = scheduler(30, 10, 1);
@@ -691,7 +719,10 @@ class SchedulerTest {
         verify(decks, times(2)).lease(STUB, new LeaseId("lease-1"));
     }
 
-    /** The wait asks DECK once per poll interval (5 ms here), not in a busy loop, and gives up at the readiness timeout. */
+    /**
+     * The wait asks DECK once per poll interval (5 ms here), not in a busy loop. The wait gives up at the readiness
+     * timeout.
+     */
     @Test
     void aLeaseThatNeverBecomesReadyOrAnInterruptedWaitEndsTheWait() throws Exception {
         when(decks.acquireLease(LARGE, ref(AGENT_A, "s-1")))
@@ -702,7 +733,8 @@ class SchedulerTest {
         assertThatThrownBy(() -> scheduler.awaitReady(requestPlacement))
                 .isInstanceOf(LeaseUnavailableException.class)
                 .hasMessage("Lease lease-1 never became ready");
-        // a one-second timeout at one poll per 5 ms is about 200 polls; without the pause, it would be many thousands
+        // a one-second timeout at one poll per 5 ms is about 200 polls; without the pause, there would be many
+        // thousands of polls
         verify(decks, atMost(MAX_POLLS_IN_A_SECOND)).lease(STUB, new LeaseId("lease-1"));
         currentThread().interrupt();
         try {
@@ -714,7 +746,10 @@ class SchedulerTest {
         }
     }
 
-    /** A wait interrupted while it pauses between polls (the request's client has gone) ends at once, not at the timeout. */
+    /**
+     * A wait can be interrupted while it pauses between polls, when the request's client has gone. Then the wait ends
+     * at once, not at the timeout.
+     */
     @Test
     void aWaitInterruptedBetweenPollsEndsAtOnce() throws Exception {
         scheduler = scheduler(30, 10, 1);
@@ -740,8 +775,8 @@ class SchedulerTest {
     }
 
     /**
-     * A queued request whose thread is interrupted (its client has gone) leaves the queue, gives up the profile reserved
-     * for it, and keeps its interrupt; its session can queue again.
+     * A queued request's thread can be interrupted, when the request's client has gone. The request then leaves the
+     * queue, gives up the profile reserved for it, and keeps its interrupt. Its session can queue again.
      */
     @Test
     void anInterruptedQueuedRequestLeavesTheQueueAndGivesUpItsReservation() throws Exception {
@@ -784,8 +819,8 @@ class SchedulerTest {
     }
 
     /**
-     * When a session's queued request is called off (its client has gone), the request waiting behind it tries again:
-     * it queues in its place, and gets the lease once one is free.
+     * When a session's queued request is called off (its client has gone), the request waiting behind it tries again.
+     * The waiting request queues in the called-off request's place, and gets the lease once a lease is free.
      */
     @Test
     void aRequestWaitingBehindACalledOffOneQueuesInItsPlace() throws Exception {
@@ -821,7 +856,10 @@ class SchedulerTest {
         }
     }
 
-    /** A request waiting behind its session's queued one stops when interrupted, and keeps its interrupt; the queued one stays. */
+    /**
+     * A request can wait behind its session's queued request. When the waiting request is interrupted, it stops and
+     * keeps its interrupt. The queued request stays.
+     */
     @Test
     void aRequestWaitingBehindItsSessionsQueuedOneStopsWhenInterrupted() throws Exception {
         when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1")))
@@ -852,8 +890,9 @@ class SchedulerTest {
     }
 
     /**
-     * #64: a request that arrives while its session's lease request is queued waits for it, then shares the lease it
-     * gets, instead of queuing a second one that nothing would ever release.
+     * #64: a request can arrive while its session's lease request is queued. The new request waits for the queued lease
+     * request, then shares the lease that the queued request gets. The new request doesn't queue for a second lease,
+     * which nothing would ever release.
      */
     @Test
     void aRequestThatArrivesWhileItsSessionIsQueuedSharesTheLeaseItGets() throws Exception {
@@ -910,9 +949,10 @@ class SchedulerTest {
     }
 
     /**
-     * Runs a test's concurrent requests, and interrupts any still waiting when the test ends, where an
-     * {@link ExecutorService}'s {@code close()} would wait for them: a request the test leaves queued, or that a broken
-     * placement leaves waiting forever, can't hold the test up. An interrupted request leaves the queue (#66).
+     * Runs a test's concurrent requests. When the test ends, the executor interrupts any requests still waiting, where
+     * an {@link ExecutorService}'s {@code close()} would wait for them. So a request can't block the test when the test
+     * leaves it queued, or when a broken placement leaves it waiting forever. An interrupted request leaves the queue
+     * (#66).
      */
     private static final class InterruptingExecutor implements AutoCloseable {
         private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();

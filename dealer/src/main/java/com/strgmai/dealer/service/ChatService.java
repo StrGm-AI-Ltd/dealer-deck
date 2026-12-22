@@ -11,7 +11,10 @@ import com.strgmai.types.SessionId;
 import java.time.Duration;
 import org.springframework.stereotype.Service;
 
-/** Routes a chat completion: to a profile that serves its model, on its session's lease, through that profile's DECK server. */
+/**
+ * Routes a chat completion: to a profile that serves its model, on its session's lease, through that profile's DECK
+ * server.
+ */
 @Service
 public class ChatService {
     private final Scheduler scheduler;
@@ -29,10 +32,10 @@ public class ChatService {
     }
 
     /**
-     * Places the request on a lease for its session, and returns the relay that streams the completion from the
-     * lease's DECK server: it waits for the lease to be ready, then opens the completion. Throws
-     * {@link ModelNotFoundException} when no profile serves the model for the client, and the scheduler's exceptions
-     * while the request is queued.
+     * Places the request on a lease for its session, and returns the relay that streams the completion from the lease's
+     * DECK server. The relay waits for the lease to be ready, then opens the completion. Throws
+     * {@link ModelNotFoundException} when no profile serves the model for the client. Also throws the scheduler's
+     * exceptions while the request is queued.
      */
     public ChatRelay openChatStream(
             final ClientConfig clientConfig,

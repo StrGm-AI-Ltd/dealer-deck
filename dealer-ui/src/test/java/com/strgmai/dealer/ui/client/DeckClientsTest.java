@@ -19,7 +19,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Each configured DECK server gets its own client, with its own URL and key, in the configuration's order. */
 class DeckClientsTest {
-    /** A port nothing listens on, so a connection to it is refused at once. */
+    /** A port that nothing listens on, so a connection to it is refused at once. */
     private static final String CLOSED_URL = "http://127.0.0.1:1";
 
     @RegisterExtension

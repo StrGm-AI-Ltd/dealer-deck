@@ -8,12 +8,12 @@ import java.time.Instant;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * A session's request for a lease, queued until dispatch can place it. A session queues one at a time, and its
- * other requests wait for its {@code requestPlacement} (#64).
+ * A session's request for a lease, queued until dispatch can place it. A session queues one lease request at a time.
+ * The session's other requests wait for the queued request's {@code requestPlacement} (#64).
  *
  * @param arrivalOrder orders lease requests of equal priority by arrival
- * @param requestPlacement completed with the request's placement when dispatch places it, or cancelled when the request's own
- *     thread gives up on it (its client has gone)
+ * @param requestPlacement completed with the request's placement when dispatch places the request. Cancelled when the
+ *     request's own thread stops waiting for the placement, because the request's client has gone
  */
 public record LeaseRequest(
         Session session,

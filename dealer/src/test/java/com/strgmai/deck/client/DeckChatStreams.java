@@ -10,7 +10,7 @@ import java.time.Duration;
 import com.strgmai.util.IdleTimeoutException;
 import tools.jackson.databind.json.JsonMapper;
 
-/** DECK streams for DEALER's tests, whose constructor is the client's own. */
+/** DECK streams for DEALER's tests. A stream's constructor is the client's own. */
 public final class DeckChatStreams {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
