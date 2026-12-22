@@ -14,8 +14,8 @@ worker's own key. DECK asks it to start, list and stop inference servers. Its AP
   - `GET /models` lists the configured models, each with the state of its files. The state is `present` if every file
     is on the disk, and `missing` if not. For a GGUF split into shards, every shard must be there, and the model's
     `file` names its first shard.
-  - The worker refuses a main instance whose file is missing, with a 409 whose `code` is `model_files_missing`. A
-    copy of the files removes that reason.
+  - The worker refuses a main instance whose file is missing, with a 409 whose `code` is `model_files_missing`. After
+    the files are copied to the board, the worker accepts the main instance.
   - At startup, the worker warns about each configured model whose files are missing.
 - **A helper is the same program whatever the model** (D421). So the worker's configuration lists only the models
   that it runs itself, and a helper starts for any model, with llama.cpp's own `helper-args`. A configured model whose
@@ -25,8 +25,8 @@ worker's own key. DECK asks it to start, list and stop inference servers. Its AP
   only if DECK's deployment also authorizes the engine there.
 - **DECK names a model, never a command.** A main instance's command comes from the worker's configuration, and a
   helper is the same program whatever the model. So a leaked key can't run anything else. A model's name has at most
-  128 characters: letters, digits, dots, underscores and hyphens. The limit exists because the name reaches the logs
-  and the state file.
+  128 characters: letters, digits, dots, underscores and hyphens. The worker refuses any other name, because the name
+  reaches the logs and the state file.
 - **A key that the worker doesn't bind stops the worker at startup,** instead of being ignored. Two examples are a
   model's `helper-args` from before 0.4.0, and a misspelt key.
 - **The worker never sets how a model's layers are placed** (D398).
@@ -34,9 +34,10 @@ worker's own key. DECK asks it to start, list and stop inference servers. Its AP
     `--n-cpu-moe`, `-sm` and similar arguments.
   - It keeps llama.cpp's `LLAMA_ARG_*` variables out of the servers' environment.
 
-  Any of those turns off llama.cpp's fit to the memory. Every layer then goes on the GPU, and a board can freeze.
+  Any of those arguments or variables turns off llama.cpp's fit to the memory. Every layer then goes on the GPU, and
+  a board can freeze.
   DECK's share of a split model is a plan, and the worker records and reports it as DECK sent it.
-- **The worker's instances keep running after the worker stops.** The worker keeps them in a file
+- **The worker's instances keep running after the worker stops.** The worker records them in a file
   (`worker.state-file`), with each running server's process id. After a restart, it finds them again, but only a
   process whose command line still names the instance's server and port. So it never takes another process that got
   the same id later. A server that ended while the worker was down is a failed instance.
@@ -86,10 +87,10 @@ worker:
 ```
 
 **rpc-server's cache (`-c`) can fill the disk.** With `-c`, a helper writes to `$LLAMA_CACHE/rpc/` each weight tensor
-over 10 MiB that it receives, and nothing ever deletes those files. That's from llama.cpp's `ggml-rpc.cpp`, checked at
-master `80d05b1`, not at the boards' build. A board now helps any model in the deployment, so its cache collects a share
-of each model. Set `-c` only where the disk holds those shares of every model. Also point the worker's `LLAMA_CACHE` at
-a directory of its own. (#465 counts model files, not this cache.)
+over 10 MiB that it receives, and nothing ever deletes those files. That behaviour comes from llama.cpp's
+`ggml-rpc.cpp`, checked at master `80d05b1`, not at the boards' build. A board now helps any model in the deployment, so
+its cache collects a share of each model. Set `-c` only where the disk holds those shares of every model. Also point the
+worker's `LLAMA_CACHE` at a directory of its own. (#465 counts model files, not this cache.)
 
 ### Upgrading to worker API 0.4.0
 1. Move each model's `helper-args` to `worker.llama-cpp.helper-args`, in the same step as the new worker. A 0.4.0
@@ -116,19 +117,19 @@ a directory of its own. (#465 counts model files, not this cache.)
 The boards run Alpine Linux with OpenRC. This hasn't been tried on them yet.
 
 1. **A Java 21 runtime built for musl:** Alpine's `openjdk21-jre-headless` package, or a Temurin JRE for Alpine. It
-   isn't checked yet which of the two the boards' repositories carry.
+   Nobody has checked yet which of the two the boards' repositories carry.
 2. **A user of its own,** `deck-worker`, in the `video` and `render` groups. The user owns three directories:
    - `/etc/deck-worker`: the keys and the configuration, which only this user can read;
    - `/var/lib/deck-worker`: the worker's state;
    - `/var/log/deck-worker`: the worker's own log and the servers' logs.
 3. **The jar:** `./gradlew :worker:bootJar` builds `worker/build/libs/worker.jar`. Copy it to `/opt/deck-worker/`. The
    boards have neither `scp` nor an SFTP server, so copy it over `ssh`:
-   `ssh root@<board> 'cat > /opt/deck-worker/worker.jar' < worker/build/libs/worker.jar`. Then extract the jar. That
-   lets the JVM keep an archive of its classes, which a jar inside the jar prevents:
+   `ssh root@<board> 'cat > /opt/deck-worker/worker.jar' < worker/build/libs/worker.jar`. Then extract the jar, so
+   that the JVM can keep an archive of its classes. A jar inside the jar prevents the archive:
    `cd /opt/deck-worker && java -Djarmode=tools -jar worker.jar extract --destination /opt/deck-worker/app`.
 4. **An OpenRC service** that runs the worker under `supervise-daemon`, as the boards' llama.cpp services do. The
-   JVM's memory is kept small, 98 MB on a board, because it comes out of what the models can use (see "Its memory"
-   below).
+   JVM's memory is kept small, because it comes out of what the models can use. On a board, it's 98 MB (see "Its
+   memory" below).
    ```sh
    #!/sbin/openrc-run
    supervisor=supervise-daemon
@@ -146,10 +147,14 @@ The boards run Alpine Linux with OpenRC. This hasn't been tried on them yet.
    depend() { need net; after chronyd ntpd cyan-skillfish-governor-smu; }
    ```
    `supervise-daemon` signals only the worker's own process, so the inference servers keep running when the service
-   restarts. The JVM writes its class archive (`worker.jsa`) when the service stops, and uses the archive from the next
-   start. So restart the service once after each deployment. If the archive is out of date, the JVM rebuilds it, and
-   the worker still starts. A `launch-prefix` such as `setsid` must replace itself with the server (`exec`), and never
-   fork it. Otherwise the worker would watch a process that has already ended.
+   restarts.
+
+   The JVM writes its class archive (`worker.jsa`) when the service stops, and uses the archive from the next start.
+   So restart the service once after each deployment. If the archive is out of date, the JVM rebuilds it, and the
+   worker still starts.
+
+   A `launch-prefix` such as `setsid` must replace itself with the server (`exec`), and never fork it. Otherwise the
+   worker would watch a process that has already ended.
 5. **The models:** each model needs its `max-context-window`. It's the most tokens of context that DECK may ask a main
    instance of the model for. It's the model's own limit, or less, to limit the memory that the model takes.
    - llama.cpp's fit to the board's memory never shrinks a context that it's given. So the worker refuses a start that
@@ -180,14 +185,9 @@ After an expert's measurements, these options weren't used:
 
 A native image (GraalVM) would bring the memory to an estimated 40–70 MB, but it needs a native build (#203).
 
-A board runs as many servers as its memory allows (D298). The services that start llama.cpp at boot (`rpc-worker`
-and `rpc-coordinator`) hold the GPUs' memory and port 50052. So they must be stopped while the worker manages a board.
-Until the local DECK server (#160) replaces those services, v0.5's DECK reaches the boards through them (D385, D396).
-So a test of the worker on the boards stops them only for the test, and starts them again afterwards:
-```sh
-rc-service rpc-coordinator stop   # on the board that answers
-rc-service rpc-worker stop        # on the other
-# ... run and test the worker ...
-rc-service rpc-worker start
-rc-service rpc-coordinator start
-```
+A board runs as many servers as its memory allows (D298). The services that start llama.cpp at boot (`rpc-worker` and
+`rpc-coordinator`) hold the GPUs' memory and port 50052. So those services must be stopped while the worker manages a
+board. Until the local DECK server (#160) replaces those services, v0.5's DECK reaches the boards through them (D385,
+D396). So a test of the worker on the boards stops those services only for the test, and starts them again afterwards:
+```sh rc-service rpc-coordinator stop   # on the board that answers rc-service rpc-worker stop        # on the other #
+... run and test the worker ... rc-service rpc-worker start rc-service rpc-coordinator start ```

@@ -24,7 +24,7 @@ turn and started its instance, and the first lease found too little memory on a 
 - Two calls one after the other on the test's thread don't decide the order of the threads that they start.
 - So a test either asserts what holds in every order, or waits for a sign. The sign shows that one thread is where it
   needs to be, and only then does the test start the next thread.
-- The sign must come from that thread only. So check what else in the test could give it. Here,
+- The sign must come only from that thread. So check what else in the test could give it. Here,
   reconciliation and a finished start read free memory too, but neither runs while the test waits.
 - No check catches such a test today. `ModelInstanceLifecycle` makes the starts' threads itself, so a test can't vary
   their order. #484 proposes a seam that would let `LocalServerTest` vary the order on every run.

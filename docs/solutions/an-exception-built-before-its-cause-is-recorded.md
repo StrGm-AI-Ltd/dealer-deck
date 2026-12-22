@@ -26,8 +26,8 @@ report the close's failure for any stream.
 - Once its close has returned, the watchdog completes a `CompletableFuture`. If the close throws an `IOException`, the
   watchdog completes the future exceptionally, with that exception.
 - A read that reports the timeout waits for the future: at most the idle timeout or 5 s, whichever is shorter.
-- If the close hasn't ended by then, the exception notes that instead.
-- 5 s keeps DECK's report well inside the minute between DECK's idle timeout and DEALER's (D406).
+- If the close hasn't ended by then, the exception says that the close was still running.
+- With 5 s, DECK's report comes long before DEALER's idle timeout, which is a minute after DECK's (D406).
 
 **Prevention:**
 - If one thread's action wakes another thread, everything that the woken thread reads must be written before the
@@ -35,5 +35,5 @@ report the close's failure for any stream.
   completing a future and signalling a condition.
 - In review, ask two questions about each field that a woken thread reads. Who writes it? Is it written before or after
   the action that wakes the thread?
-- To prove such a race, widen the window in the test double, and show that the test fails every time. Here the window is
-  a pause between waking the read and throwing. Keep the pause in the test, so that the fix stays proven.
+- To prove such a race, make the window wider in the test double, and show that the test fails every time. Here a pause
+  between waking the read and throwing makes the window wider. Keep the pause in the test, so that the fix stays proven.

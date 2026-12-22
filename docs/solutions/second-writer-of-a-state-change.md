@@ -16,8 +16,8 @@ failure needs a request within seconds after reconciliation finds the model runn
 5. Before #448, `ModelInstanceLifecycle.markRunning` took that as a failure.
 
 **Fix (#448):** if its update matches nothing, `markRunning` reads the record again. If the record is RUNNING at the
-address that the worker reports, `markRunning` accepts it: the instance is marked running, and its lease ready. Any
-other record still fails the start.
+address that the worker reports, `markRunning` accepts it. The instance is then marked running, and its lease is marked
+ready. Any other record still fails the start.
 
 **Prevention:**
 - If two writers can record the same transition, a conditional write that matches nothing reads the record again
