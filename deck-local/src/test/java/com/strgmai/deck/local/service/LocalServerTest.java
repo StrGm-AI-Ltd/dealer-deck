@@ -1012,7 +1012,8 @@ class LocalServerTest {
         awaitNoLiveInstances();
         awaitLogged(
                 output,
-                "Worker board-1 doesn't hold the files of qwen3-8b",
+                "Worker board-1 doesn't hold the files of qwen3-8b, so instance %s of %s couldn't start there"
+                        .formatted(instanceId, SMALL),
                 "Instance %s of %s ended with its lease".formatted(instanceId, SMALL)
         );
         assertThat(workers.startRequests()).isEmpty();
@@ -1044,7 +1045,8 @@ class LocalServerTest {
         awaitNoLiveInstances();
         awaitLogged(
                 output,
-                "Worker board-1 doesn't hold the files of qwen4-35b-a3b",
+                "Worker board-1 doesn't hold the files of qwen4-35b-a3b, so instance %s of %s couldn't start there"
+                        .formatted(instanceId, HUGE),
                 "Instance %s of %s ended with its lease".formatted(instanceId, HUGE)
         );
         assertThat(workers.startRequests())
@@ -1651,8 +1653,10 @@ class LocalServerTest {
         assertThat(workers.refusedStarts()).isEqualTo(1);
         assertThat(output.getOut()).contains(
                 "ERROR",
-                "Worker board-1 refused to start qwen3-8b for boards/qwen3-8b: the worker has no model qwen3-8b (simulated). "
-                        + "DECK gives boards/qwen3-8b's main parts to its other workers only until it restarts"
+                ("Worker board-1 refused to start instance %s of qwen3-8b for boards/qwen3-8b: "
+                        + "the worker has no model qwen3-8b (simulated). "
+                        + "DECK gives boards/qwen3-8b's main parts to its other workers only until it restarts")
+                        .formatted(workers.refusedStartInstanceIds().getFirst())
         );
         awaitReady(small.id());
         awaitReady(large.id());
@@ -1689,8 +1693,9 @@ class LocalServerTest {
         assertThat(workers.refusedStarts()).isEqualTo(1);
         assertThat(output.getOut()).contains(
                 "ERROR",
-                "Worker board-1 refused DECK's key, so an instance of boards/qwen3-8b couldn't start: "
-                        + "check its key file /etc/deck/board-1.key against the worker's key"
+                ("Worker board-1 refused DECK's key, so instance %s of boards/qwen3-8b "
+                        + "couldn't start: check its key file /etc/deck/board-1.key against the worker's key")
+                        .formatted(workers.refusedStartInstanceIds().getFirst())
         );
     }
 

@@ -124,7 +124,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Set<WorkerId> failingNextLoad = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> unreachableAtNextStart = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingKeyAtStarts = ConcurrentHashMap.newKeySet();
-    private final AtomicInteger refusedStarts = new AtomicInteger();
+    private final List<ModelInstanceId> refusedStartInstanceIds = new CopyOnWriteArrayList<>();
     private final Map<WorkerId, FreeMemoryBytes> reportedFreeMemory = new ConcurrentHashMap<>();
     private final Map<WorkerId, SimulatedMemory> simulatedMemory = new ConcurrentHashMap<>();
     private final Set<WorkerId> withoutStatus = ConcurrentHashMap.newKeySet();
@@ -221,7 +221,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             throw new WorkerUnreachableException(worker.name(), "unreachable (simulated)", SIMULATED_FAULT);
         }
         if (refusingKeyAtStarts.contains(worker.id())) {
-            refusedStarts.incrementAndGet();
+            refusedStartInstanceIds.add(instanceId);
             throw new WorkerKeyRefusedException(worker.name(), SIMULATED_FAULT);
         }
         if (startRequest.role() == MAIN
@@ -234,7 +234,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             );
         }
         if (startRequest.role() == HELPER && refusingHelperStarts.contains(worker.id())) {
-            refusedStarts.incrementAndGet();
+            refusedStartInstanceIds.add(instanceId);
             throw new InferenceServerStartRefusedException(
                     worker.name(),
                     "the worker's engine refused the helper's arguments (simulated)",
@@ -242,7 +242,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             );
         }
         if (startRequest.role() == MAIN && refusingStarts.contains(worker.id())) {
-            refusedStarts.incrementAndGet();
+            refusedStartInstanceIds.add(instanceId);
             throw new InferenceServerStartRefusedException(
                     worker.name(),
                     "the worker has no model " + startRequest.model() + " (simulated)",
@@ -603,7 +603,12 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     /** How many starts the workers have refused, as invalid or for DECK's key. */
     int refusedStarts() {
-        return refusedStarts.get();
+        return refusedStartInstanceIds.size();
+    }
+
+    /** The instances whose starts the workers have refused, as invalid or for DECK's key, in order. */
+    List<ModelInstanceId> refusedStartInstanceIds() {
+        return List.copyOf(refusedStartInstanceIds);
     }
 
     void failNextLoad(final WorkerId workerId) {
