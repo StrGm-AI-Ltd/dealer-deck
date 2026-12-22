@@ -18,15 +18,15 @@ class ArchitectureTest {
     private static final String ROOT_PACKAGE = "com.strgmai.dealer";
     private static final JavaClasses MAIN_CLASSES = MainClasses.in(ROOT_PACKAGE);
 
-    // the violations already known are frozen in src/test/archunit_store: a new one fails
+    // the violations already known are frozen in src/test/archunit_store: a new violation fails the build
     // TODO(#436): DEALER's services use DeckRegistry and deck-client's stream directly, not ports
-    // TODO(#62): its domain model holds the configuration's records
+    // TODO(#62): DEALER's domain model holds the configuration's records
     @Test
     void dependenciesPointInwards() {
         freeze(LayerRule.rule(ROOT_PACKAGE)).check(MAIN_CLASSES);
     }
 
-    // the violations already known are frozen in src/test/archunit_store: a new one fails
+    // the violations already known are frozen in src/test/archunit_store: a new violation fails the build
     // TODO(#62): Session, DealerSnapshot and DeckServerRef hold the configuration's records
     @Test
     void theDomainModelIsPlainJava() {

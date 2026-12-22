@@ -5,7 +5,9 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.context.annotation.Bean;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** Points a Spring test's DEALER at {@link TestDatabase}'s PostgreSQL: {@code @Import(TestDatabaseConfiguration.class)}. */
+/**
+ * Points a Spring test's DEALER at {@link TestDatabase}'s PostgreSQL: {@code @Import(TestDatabaseConfiguration.class)}.
+ */
 @TestConfiguration(proxyBeanMethods = false)
 public class TestDatabaseConfiguration {
 

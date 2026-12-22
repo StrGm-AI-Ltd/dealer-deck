@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 
-/** The models DEALER offers: its virtual {@code auto-*} tiers, then every DECK profile. */
+/** The models that DEALER offers: its virtual {@code auto-*} tiers, then every DECK profile. */
 @Service
 public class ModelService {
     private final DeckRegistry decks;
@@ -20,7 +20,7 @@ public class ModelService {
     public List<ListedModel> models() {
         final var tierModels = AutoTier.ALL.stream()
                 .map(tier -> new ListedModel(tier.modelName(), "dealer", null, null, tier.contextWindow(), true));
-        // TODO(#62): list only the profiles the requesting client may use, not every profile for every client
+        // TODO(#62): list only the profiles that the requesting client may use, not every profile for every client
         // a profile is listed by its id, which clients may request as a model name
         final var profileModels = decks.profiles().stream()
                 .map(profileRef -> new ListedModel(new ModelName(profileRef.profile().id().value()),

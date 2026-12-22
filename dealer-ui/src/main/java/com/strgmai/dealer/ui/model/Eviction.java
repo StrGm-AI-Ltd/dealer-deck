@@ -7,7 +7,10 @@ import com.strgmai.types.SessionId;
 import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
-/** An eviction: when, whose session lost its lease on which DECK server and profile, for which client, and why. */
+/**
+ * An eviction: when it happened, whose session lost its lease, and on which DECK server and profile. It also says which
+ * client's request evicted the lease, and why.
+ */
 public record Eviction(
         Instant createdAt,
         ClientName victimClient,

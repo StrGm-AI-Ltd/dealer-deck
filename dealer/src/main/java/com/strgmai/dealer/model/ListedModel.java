@@ -6,8 +6,8 @@ import com.strgmai.types.ServerName;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A model DEALER offers: a virtual {@code auto-*} tier, owned by DEALER, or a DECK profile, listed by its id and owned
- * by its DECK server.
+ * A model that DEALER offers: a virtual {@code auto-*} tier or a DECK profile. DEALER owns the tiers. DEALER lists a
+ * DECK profile by its id, and the profile's DECK server owns it.
  */
 public record ListedModel(
         ModelName modelName,

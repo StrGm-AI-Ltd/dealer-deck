@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.Test;
 
-/** The setup every repository's tests share: a migrated PostgreSQL, and a reset to a known state. */
+/** The setup that every repository's tests share: a migrated PostgreSQL, and a reset to a known state. */
 class TestDatabaseTest {
     private static final String PROBE_TABLE = SCHEMA + ".reset_probe";
 

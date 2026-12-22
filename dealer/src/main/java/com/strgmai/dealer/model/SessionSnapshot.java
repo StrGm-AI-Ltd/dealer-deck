@@ -12,11 +12,12 @@ import java.time.Duration;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A session's state at one moment, as the scheduler reports it: its lease, if it holds one, its requests in flight
- * and its usage. {@code modelName} is the model of its lease, or of its last one; {@code leaseAge} is how long its lease has
- * been ready, and {@code idle} how long it has had no request in flight.
+ * A session's state at one moment, as the scheduler reports it: its requests in flight, its usage, and its lease, if
+ * the session holds one. {@code modelName} is the model of the session's lease, or of its last one. {@code leaseAge} is
+ * how long the lease has been ready, and {@code idle} is how long the session has had no request in flight.
  */
-// TODO(#104): costUsd becomes a money amount with its currency, instead of a bare double whose currency only its name gives
+// TODO(#104): costUsd becomes a money amount with its currency, instead of a bare double. Only the name costUsd gives
+// the currency
 public record SessionSnapshot(
         ClientName clientName,
         SessionId sessionId,

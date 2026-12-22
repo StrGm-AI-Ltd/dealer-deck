@@ -16,7 +16,7 @@ import com.strgmai.types.ServerName;
 import com.strgmai.types.TokenPrices;
 import java.util.List;
 
-/** The clients, DECK servers and profiles DEALER's unit tests share. */
+/** The clients, DECK servers and profiles that DEALER's unit tests share. */
 public final class DealerFixtures {
     public static final ClientConfig AGENT_A = new ClientConfig(
             new ClientName("agent-a"),

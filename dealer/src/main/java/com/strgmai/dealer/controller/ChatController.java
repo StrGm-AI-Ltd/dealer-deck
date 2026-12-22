@@ -114,8 +114,8 @@ public class ChatController {
                 priority,
                 chatRequest
         );
-        // the headers are set as the stream starts, so they name the lease the completion runs on, also when a lost lease's
-        // request was placed again on another one (#118)
+        // the headers are set as the stream starts, so they name the lease that the completion runs on. If a lost
+        // lease's request was placed again on another lease (#118), the headers name that other lease
         final StreamingResponseBody responseBody = out -> chatRelay.relayTo(out, chatErrorEvents::errorEvent, () -> {
             servletResponse.setHeader("X-Dealer-Server", chatRelay.serverName().value());
             servletResponse.setHeader("X-Dealer-Profile", chatRelay.profileId().value());

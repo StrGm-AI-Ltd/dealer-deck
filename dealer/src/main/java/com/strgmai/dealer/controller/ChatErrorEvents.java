@@ -14,9 +14,9 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Writes a failure as the error event DEALER sends once a completion's stream has started (#116): the documented error
- * body, as the event's data, on one line. OpenAI's SDKs raise an error on such an event. Before the stream starts, the
- * same failures are error responses, from {@link ApiExceptionHandler}.
+ * Writes a failure as the error event that DEALER sends once a completion's stream has started (#116). The event's data
+ * is the documented error body, on one line. OpenAI's SDKs raise an error on such an event. Before the stream starts,
+ * the same failures are error responses, from {@link ApiExceptionHandler}.
  */
 @Component
 public class ChatErrorEvents {
@@ -45,7 +45,9 @@ public class ChatErrorEvents {
         return serverError("Internal server error");
     }
 
-    /** DECK's own error body, on one line, or an error naming DECK's status when the body isn't one. */
+    /**
+     * DECK's own error body, on one line. If the body isn't an error body, an error that names DECK's status instead.
+     */
     private String deckErrorBody(final DeckErrorException deckError) {
         try {
             final var deckErrorBody = mapper.readTree(deckError.deckErrorBody());
@@ -53,7 +55,8 @@ public class ChatErrorEvents {
                 return mapper.writeValueAsString(deckErrorBody);
             }
         } catch (JacksonException exception) {
-            // the document says DECK's errors are JSON: this one breaks it, so the event names DECK's status instead
+            // the document says that DECK's errors are JSON. This error breaks the document's rule, so the event names
+            // DECK's status instead
             log.warn(
                     "DECK's error body for status {} isn't JSON",
                     deckError.deckErrorStatus(),

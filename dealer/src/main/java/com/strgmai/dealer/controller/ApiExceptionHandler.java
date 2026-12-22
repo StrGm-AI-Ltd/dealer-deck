@@ -43,8 +43,9 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.exc.StreamReadException;
 
 /**
- * Every error DEALER returns has the documented OpenAI-style body, including the ones Spring MVC raises (an
- * unreadable body, a bad header, an unknown path, a wrong method) and unexpected failures, which become a 500.
+ * Every error that DEALER returns has the documented OpenAI-style body. The errors that Spring MVC raises have this
+ * body too: an unreadable body, a bad header, an unknown path or a wrong method. Unexpected failures become a 500, with
+ * this body too.
  */
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
@@ -74,10 +75,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * A chat stream that failed before it sent anything has its headers set but not sent (#116). Spring clears the
-     * content type and the buffer before an exception handler runs, but leaves the other headers in place, and the
-     * stream's {@code X-Dealer-Server} and {@code X-Dealer-Profile} would name a server for a request that failed:
-     * reset them all, so the error response carries only its own.
+     * A chat stream that failed before it sent anything has its headers set but not sent (#116). Before an exception
+     * handler runs, Spring clears the content type and the buffer, but leaves the other headers in place. The stream's
+     * {@code X-Dealer-Server} and {@code X-Dealer-Profile} would then name a server for a request that failed. So this
+     * method resets all the headers, and the error response carries only its own headers.
      */
     private static void resetUnsentStream(final HttpServletResponse response) {
         if (!response.isCommitted()) {
@@ -105,7 +106,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return errorResponse(SERVICE_UNAVAILABLE, "server_error", message(exception), null);
     }
 
-    /** DECK's stream broke off, or ended before the completion did, before anything was sent (#116). */
+    /** Before anything was sent, DECK's stream failed, or ended before the completion did (#116). */
     @ExceptionHandler(DeckStreamFailedException.class)
     public ResponseEntity<Object> handle(
             final DeckStreamFailedException exception,
@@ -142,8 +143,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Anything else: a 500, without the exception's details, which are logged. A response already committed, such as
-     * a stream under way, has sent its status and part of its body, so no error body can follow it (#116).
+     * Anything else: a 500, without the exception's details, which are logged. A stream under way is an example of a
+     * response that is already committed. Such a response has sent its status and part of its body, so no error body
+     * can follow it (#116).
      */
     @ExceptionHandler(Exception.class)
     public @Nullable ResponseEntity<Object> handle(
@@ -181,7 +183,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return invalidRequest(status, "The request body is missing or unreadable", null);
     }
 
-    /** Where in the body the value Jackson couldn't read is, e.g. {@code messages[0].role}; null if Jackson didn't say. */
+    /**
+     * Where the value that Jackson couldn't read is in the body, for example {@code messages[0].role}. Null if Jackson
+     * didn't say.
+     */
     private static @Nullable String fieldPathOf(final JacksonException exception) {
         final var fieldPath = new StringBuilder();
         exception.getPath().forEach(reference -> {
@@ -262,7 +267,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return invalidRequest(status, message(exception), null);
     }
 
-    /** Every other exception Spring MVC raises, e.g. an unknown path (404) or a wrong method (405). */
+    /** Every other exception that Spring MVC raises, for example an unknown path (404) or a wrong method (405). */
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(
             final Exception exception,
