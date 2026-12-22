@@ -12,8 +12,9 @@ import java.net.URI;
 import org.junit.jupiter.api.Test;
 
 /**
- * Each rule against small sample packages: one that keeps it passes, one that breaks it fails, naming the class that
- * broke it. These are the rules' standing probes (the code conventions' §15.26).
+ * Each rule against small sample packages. A package that keeps the rule passes. A package that breaks the rule fails,
+ * and the failure names the class that broke the rule. These tests are the rules' standing probes (the code
+ * conventions' §15.26).
  */
 class ArchitectureRulesTest {
     private static final String SAMPLES = "com.strgmai.samples";
@@ -124,7 +125,7 @@ class ArchitectureRulesTest {
         assertBreaks(VendorApiRule.rule(), "vendor.broken", "ChatApi");
     }
 
-    /** The main classes leave out tests (the samples here are all test classes) and Gradle's test fixtures. */
+    /** The main classes leave out tests and Gradle's test fixtures. The samples here are all test classes. */
     @Test
     void mainClassesLeaveOutTestsAndTestFixtures() {
         assertThat(MainClasses.in(SAMPLES)).isEmpty();

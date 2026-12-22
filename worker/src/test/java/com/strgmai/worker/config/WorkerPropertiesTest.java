@@ -29,7 +29,10 @@ class WorkerPropertiesTest {
     @EnableConfigurationProperties(WorkerProperties.class)
     static class WorkerConfiguration {}
 
-    /** A key the worker doesn't bind stops it, such as a model's helper-args from before D421; application.yml binds. */
+    /**
+     * A key that the worker doesn't bind stops the worker. One example is a model's helper-args from before D421.
+     * application.yml binds.
+     */
     @Test
     void aKeyTheWorkerDoesntBindStopsItsStart() {
         final var qwen = "worker.models.[qwen3-8b].";
@@ -69,7 +72,10 @@ class WorkerPropertiesTest {
         assertThat(new PortRange(8100, 8100).last()).isEqualTo(8100);
     }
 
-    /** Spring binds a configured address to the type, as it does at the worker's start, which a host name then stops. */
+    /**
+     * Spring binds a configured address to the type, as it does at the worker's start. A host name then stops the
+     * worker's start.
+     */
     @Test
     void aConfiguredAddressIsAnIpLiteral() {
         final var binder = new Binder(

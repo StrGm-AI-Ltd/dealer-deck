@@ -38,17 +38,18 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * The instances this worker runs: starting, stopping and listing them, as DECK asks.
+ * The instances that this worker runs: starting, stopping and listing them, as DECK asks.
  * <ul>
- * <li>A start returns at once; a starting instance becomes {@code running} once its inference server answers, or
- * {@code failed} if the server stops first.</li>
- * <li>A stop asks the server to stop, and kills it after the grace period; the instance is gone once the server has
- * ended.</li>
- * <li>The instances are kept in a file, with their processes, so the worker finds them again after it restarts: a
- * process that ended meanwhile is a failed instance.</li>
+ * <li>A start returns at once. A starting instance becomes {@code running} once its inference server answers. If the
+ * server stops first, the instance becomes {@code failed}.</li>
+ * <li>A stop asks the server to stop, and kills it after the grace period. Once the server has ended, the instance is
+ * gone.</li>
+ * <li>The instances are kept in a file with their processes, so the worker finds the instances again after it restarts.
+ * A process that ended meanwhile is a failed instance.</li>
  * </ul>
- * One lock guards the instances. It's a {@code ReentrantLock}, not {@code synchronized}: the file is written under it,
- * and on Java 21 a virtual thread that waits for I/O inside {@code synchronized} keeps its carrier thread.
+ * One lock guards the instances. The lock is a {@code ReentrantLock}, not {@code synchronized}, because the file is
+ * written under the lock. On Java 21, a virtual thread that waits for I/O inside {@code synchronized} keeps its carrier
+ * thread.
  */
 @Service
 public class InstanceService {
@@ -105,7 +106,10 @@ public class InstanceService {
         }
     }
 
-    /** An instance the worker kept from an earlier run: its process, if it still runs, or the reason it doesn't. */
+    /**
+     * An instance that the worker kept from an earlier run: its process if the process still runs, or the reason that
+     * it doesn't.
+     */
     private void findAgain(final StoredInstance stored) {
         final var process = mapNullable(
                 stored.pid(),
@@ -154,9 +158,9 @@ public class InstanceService {
 
     /** Starts the instance, or returns it unchanged if it exists and was started the same way. */
     public StartedInstance start(final ModelInstanceId instanceId, final InstanceRequest request) {
-        // a helper is the same program whatever the model, so only a main instance needs it in the configuration (D421).
-        // Its files are read before the lock, but missing ones refuse only a new instance: a repeat of a running one
-        // returns it unchanged
+        // a helper is the same program whatever the model, so only a main instance needs its model in the configuration
+        // (D421). The model's files are read before the lock. Missing files refuse only a new instance: a repeat of a
+        // running instance returns that instance unchanged
         final Optional<Path> missingFile = request.role() == MAIN
                 ? modelFileService.missingFile(configuredMainModel(request).file())
                 : empty();
@@ -185,8 +189,8 @@ public class InstanceService {
     }
 
     /**
-     * The configured model a main instance's request names; throws if the configuration doesn't name it, or the request
-     * has no context window or more than the model's maximum.
+     * The configured model that a main instance's request names. Throws if the configuration doesn't name the model.
+     * Also throws if the request has no context window, or a context window above the model's maximum.
      */
     private WorkerModel configuredMainModel(final InstanceRequest request) {
         final var model = properties.models().get(request.model());
@@ -218,8 +222,8 @@ public class InstanceService {
     }
 
     /**
-     * Starts the instance's server, and records the instance before watching the server: a server that ends at once
-     * then finds its instance, and fails it.
+     * Starts the instance's server, and records the instance before watching the server. So a server that ends at once
+     * finds its instance, and fails it.
      */
     private InstanceRecord launch(
             final ModelInstanceId instanceId,
@@ -278,7 +282,7 @@ public class InstanceService {
                 ));
     }
 
-    /** Once the process ends: a stopping instance is gone, and any other has failed. */
+    /** Once the process ends, a stopping instance is gone, and any other instance has failed. */
     private void watchExit(
             final InstanceRecord instanceRecord,
             final InferenceServerProcess process
@@ -286,7 +290,8 @@ public class InstanceService {
         process.onExit()
                 .thenAccept(exit -> ended(instanceRecord, process, exit))
                 .exceptionally(failure -> {
-                    // e.g. the state file couldn't be saved: the instance's end is in memory, and the next save keeps it
+                    // for example, the state file couldn't be saved. The instance's end is in memory, and the next save
+                    // keeps it
                     log.error(
                             "Instance {}'s end couldn't be recorded",
                             instanceRecord.id(),
@@ -327,7 +332,10 @@ public class InstanceService {
         }
     }
 
-    /** Asks the starting instance's server, at each interval, whether it's ready, until it is or stops starting. */
+    /**
+     * At each interval, asks the starting instance's server whether it's ready, until the server is ready or the
+     * instance stops starting.
+     */
     private void awaitReady(
             final InstanceRecord instanceRecord,
             final InferenceServerProcess process
@@ -408,7 +416,7 @@ public class InstanceService {
         }
     }
 
-    /** Asks the process to stop, and kills it if it hasn't after the grace period. */
+    /** Asks the process to stop. If the process hasn't stopped after the grace period, kills it. */
     private void stopProcess(final InferenceServerProcess process) {
         process.stop();
         Thread.ofVirtual().name("kill-" + process.pid()).start(() -> {

@@ -5,7 +5,9 @@ import java.nio.file.Path;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** A worker's disk for the tests: it holds the model files a test puts on it, and none it loses. */
+/**
+ * A worker's disk for the tests. It holds the model files that a test puts on it, but not the ones that the test loses.
+ */
 public final class FakeModelFileStore implements ModelFileStore {
     private final Set<Path> modelFiles = ConcurrentHashMap.newKeySet();
 

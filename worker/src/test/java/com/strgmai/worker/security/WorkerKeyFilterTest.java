@@ -26,7 +26,10 @@ class WorkerKeyFilterTest {
     @TempDir
     private Path directory;
 
-    /** A refused call is a warning an operator sees, with where it came from, but never the key it presented. */
+    /**
+     * A refused call is a warning that an operator sees. The warning says where the call came from, but never the key
+     * that the call presented.
+     */
     @Test
     void aRefusedCallIsLoggedWithoutTheKey(final CapturedOutput output) throws Exception {
         Files.writeString(directory.resolve("worker.key"), "the-worker-key");

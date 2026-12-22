@@ -15,7 +15,7 @@ public record ModelInstanceId(UUID value) implements MicroType<UUID> {
         requireNonNull(value, "value");
     }
 
-    /** Parses an id from its text, such as a path variable; Spring's conversion finds it by name. */
+    /** Parses an id from its text, such as a path variable. Spring's conversion finds the method by name. */
     public static ModelInstanceId valueOf(final String text) {
         return new ModelInstanceId(UUID.fromString(text));
     }

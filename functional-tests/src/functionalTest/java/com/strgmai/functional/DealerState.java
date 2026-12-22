@@ -35,7 +35,7 @@ final class DealerState {
                 .orElse(JSON.missingNode());
     }
 
-    /** The leases the OpenAI-compatible DECK holds for a session. */
+    /** The leases that the OpenAI-compatible DECK holds for a session. */
     static long deckOpenAiLeasesOf(final String client, final String sessionId) {
         final var sessionRef = client + "/" + sessionId;
         return get(
@@ -48,7 +48,10 @@ final class DealerState {
                 .count();
     }
 
-    /** Ends a lease on the OpenAI-compatible DECK directly, as DECK's own API or another router could; DECK's status. */
+    /**
+     * Ends a lease on the OpenAI-compatible DECK directly, as DECK's own API or another router could. Returns DECK's
+     * status.
+     */
     static int releaseOnDeckOpenAi(final String leaseId) {
         final var request = HttpRequest.newBuilder(
                 DealerDeckStack.stack().deckOpenAi().resolve("/leases/" + leaseId)

@@ -19,7 +19,10 @@ import java.net.URI;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
-/** The worker API (worker.yaml): its status, its models and their files, and the instances DECK starts, lists and stops. */
+/**
+ * The worker API (worker.yaml): its status, its models and their files, and the instances that DECK starts, lists and
+ * stops.
+ */
 @RestController
 public class WorkerApiController implements StatusApi, ModelsApi, InstancesApi {
     private final InstanceService instanceService;

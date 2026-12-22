@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
 
 /** WireMock stubs of the provider's chat completions endpoint, one upstream model at a time. */
 final class ProviderStubs {
-    /** The usage every streamed completion reports. */
+    /** The usage that every streamed completion reports. */
     static final long PROMPT_TOKENS = 1000;
     static final long CACHED_TOKENS = 200;
     static final long COMPLETION_TOKENS = 500;
@@ -24,7 +24,9 @@ final class ProviderStubs {
 
     private ProviderStubs() {}
 
-    /** The model streams a completion of {@code contentChunks} chunks, its bytes spread evenly over {@code duration}. */
+    /**
+     * The model streams a completion of {@code contentChunks} chunks, its bytes spread evenly over {@code duration}.
+     */
     static void streams(final String model, final int contentChunks, final Duration duration) {
         register(
                 model,
@@ -56,8 +58,8 @@ final class ProviderStubs {
     }
 
     /**
-     * The model answers 200 at once, then trickles its completion in pieces of about ten bytes, so no whole event
-     * arrives for a second or two: long enough to break the stream before its first event.
+     * The model answers 200 at once, then sends its completion slowly, in pieces of about ten bytes. So no whole event
+     * arrives for a second or two. That's long enough to break the stream before its first event.
      */
     static void trickles(final String model, final Duration duration) {
         register(

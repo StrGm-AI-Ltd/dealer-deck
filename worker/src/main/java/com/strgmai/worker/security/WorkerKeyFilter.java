@@ -24,9 +24,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Every worker endpoint requires the worker's own key, which only its DECK server has, except the API document. The
- * key is read from its file once, at startup, and compared in constant time. The exemption matches the raw path whole,
- * so a {@code ..}, a {@code ;} or an encoded character can't make another request look like the document.
+ * Every worker endpoint requires the worker's own key, except the API document. Only the worker's DECK server has the
+ * key. At startup, the key is read once from its file. The key is compared in constant time. The exemption matches the
+ * raw path whole, so a {@code ..}, a {@code ;} or an encoded character can't make another request look like the
+ * document.
  */
 @Component
 public class WorkerKeyFilter extends OncePerRequestFilter {
@@ -66,7 +67,7 @@ public class WorkerKeyFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(final HttpServletRequest request) {
-        // an error dispatch is already skipped by OncePerRequestFilter, so /error needs no exemption of its own
+        // OncePerRequestFilter already skips an error dispatch, so /error needs no exemption of its own
         final var method = request.getMethod();
         final var reads = "GET".equals(method) || "HEAD".equals(method);
         return reads && DOCUMENTS.contains(request.getRequestURI());
@@ -82,7 +83,7 @@ public class WorkerKeyFilter extends OncePerRequestFilter {
                 request.getHeader(HttpHeaders.AUTHORIZATION)
         );
         if (presentedKey == null || !MessageDigest.isEqual(workerKey, presentedKey.getBytes(UTF_8))) {
-            // never the key itself: only that one was missing or wrong
+            // never the key itself: only that the key was missing or wrong
             log.warn(
                     "Refused {} {} from {}: {} worker key",
                     request.getMethod(),

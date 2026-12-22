@@ -11,9 +11,9 @@ import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.CompositeArchRule;
 
 /**
- * The core (services, domain model, domain exceptions) knows no infrastructure: no web or servlet types, no jOOQ, no
- * Jackson, and no adapter's own failure, which the adapter translates (the code conventions' §15.11, §15.15, §15.17).
- * Outside the adapters, nothing uses a low-level HTTP client (§15.15).
+ * The core (services, domain model, domain exceptions) knows no infrastructure (the code conventions' §15.11, §15.15,
+ * §15.17). It uses no web or servlet types, no jOOQ and no Jackson. It also knows no adapter's own failure, which the
+ * adapter translates. Outside the adapters, nothing uses a low-level HTTP client (§15.15).
  */
 public final class CoreIsolationRule {
     private static final ArchRule CORE_KNOWS_NO_INFRASTRUCTURE = CompositeArchRule

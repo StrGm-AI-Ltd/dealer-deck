@@ -46,7 +46,10 @@ class LlamaCppArgumentsTest {
                 .doesNotThrowAnyException();
     }
 
-    /** A model's arguments come after the worker's, and llama.cpp takes the last value: they mustn't override them. */
+    /**
+     * A model's arguments come after the worker's arguments, and llama.cpp takes the last value. So a model's arguments
+     * mustn't override the worker's arguments.
+     */
     @Test
     void aModelsArgumentsMustntSetWhatTheWorkerSets() {
         LlamaCppArguments.MAIN_ARGS_THE_WORKER_SETS.forEach(
@@ -54,7 +57,10 @@ class LlamaCppArgumentsTest {
         );
     }
 
-    /** D421: the helpers' arguments are llama.cpp's, not a model's, and they mustn't override what the worker sets. */
+    /**
+     * D421: the helpers' arguments are llama.cpp's arguments, not a model's. They mustn't override what the worker
+     * sets.
+     */
     @Test
     void theHelpersArgumentsMustntSetWhatTheWorkerSets() {
         LlamaCppArguments.HELPER_ARGS_THE_WORKER_SETS.forEach(
@@ -96,7 +102,9 @@ class LlamaCppArgumentsTest {
                 .hasMessageContaining("-ngl");
     }
 
-    /** Helper arguments that break llama.cpp's rules stop the worker at startup too, when the launcher is made (D421). */
+    /**
+     * Helper arguments that break llama.cpp's rules stop the worker at startup too, when the launcher is made (D421).
+     */
     @Test
     void helperArgumentsThatBreakTheRulesStopTheWorker() {
         final var properties = WorkerFixtures.properties(directory);

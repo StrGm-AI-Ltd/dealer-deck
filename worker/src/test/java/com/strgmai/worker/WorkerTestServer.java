@@ -23,8 +23,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * A worker running in the test, on its fake llama.cpp servers: its files in one directory, and a client that checks
- * every request and response against worker.yaml.
+ * A worker that runs in the test, on its fake llama.cpp servers. It has its files in one directory, and a client that
+ * checks every request and response against worker.yaml.
  */
 public final class WorkerTestServer {
     public static final String WORKER_KEY = "worker-key";
@@ -107,7 +107,7 @@ public final class WorkerTestServer {
         return properties;
     }
 
-    /** Kills every fake server this worker started that's still running. */
+    /** Kills every fake server that this worker started and that's still running. */
     public void killItsServers() {
         ProcessHandle.allProcesses()
                 .filter(process -> process.info().commandLine().map(command -> command.contains(directory.toString())).orElse(false))

@@ -1,6 +1,6 @@
 package com.strgmai.samples.layers.kept.service;
 
-/** A service that reaches the boards, and what it stores, through its ports. */
+/** A service that uses its ports to reach the boards and what it stores. */
 public final class Planner {
     private final Boards boards;
     private final BoardHistory boardHistory;

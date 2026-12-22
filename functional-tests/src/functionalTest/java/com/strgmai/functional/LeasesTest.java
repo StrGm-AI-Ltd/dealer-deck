@@ -16,8 +16,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 /**
- * A session keeps its lease across requests, shares one lease between concurrent requests, loses it once idle, and gets a
- * new one, unnoticed, when DECK no longer has it.
+ * A session keeps its lease across requests, and its concurrent requests share one lease. Once idle, the session loses
+ * its lease. When DECK no longer has the lease, the session gets a new one, unnoticed.
  */
 class LeasesTest extends FunctionalTest {
     /** How often a retrying agent sends a request: well within the stack's idle timeout, so the session never idles. */
@@ -66,7 +66,10 @@ class LeasesTest extends FunctionalTest {
                 assertThat(DealerState.session(AGENT_A, sessionId).path("lease_state").asString()).isEqualTo("released_idle"));
     }
 
-    /** #118: a lease DECK has ended while the session still holds it costs the agent nothing; its next request gets a new lease. */
+    /**
+     * #118: suppose that DECK has ended a lease while the session still holds it. The lease costs the agent nothing:
+     * the agent's next request gets a new lease.
+     */
     @Test
     void aLeaseDeckHasEndedIsReplacedWithoutTheAgentNoticing() throws Exception {
         ProviderStubs.streams(STREAM_MODEL, 3, Duration.ofMillis(50));
@@ -83,9 +86,9 @@ class LeasesTest extends FunctionalTest {
     }
 
     /**
-     * #118 with #103: a DECK restart loses its leases. An agent keeps working through it: its requests fail while DECK is
-     * down, and keep the session from idling, so the session still holds the lost lease when DECK is back. Its first
-     * request then completes, on a new lease.
+     * #118 with #103: a DECK restart loses DECK's leases. An agent keeps working through the restart. While DECK is
+     * down, the agent's requests fail, but they keep the session from idling. So the session still holds the lost lease
+     * when DECK is back. Then the agent's first request completes, on a new lease.
      */
     @Test
     void aDeckRestartCostsTheSessionNoFailedRequestOnceDeckIsBack() throws Exception {

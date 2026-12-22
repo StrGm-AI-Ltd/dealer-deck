@@ -6,8 +6,8 @@ import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
 /**
- * An instance as the worker keeps it between runs, with its process while it runs, so the worker finds the process
- * again after it restarts.
+ * An instance as the worker keeps it between runs. While its process runs, the stored instance includes the process. So
+ * the worker finds the process again after the worker itself restarts.
  *
  * @param pid its inference server's process id, while the server runs
  */

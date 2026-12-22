@@ -6,7 +6,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
-/** A model's file as a worker's configuration names it, and its files, as llama.cpp's gguf-split names a model's shards. */
+/**
+ * A model's file as a worker's configuration names it, and its files. The files follow the names that llama.cpp's
+ * gguf-split gives a model's shards.
+ */
 class ModelFileTest {
     /** A first shard names every shard of the model. */
     @Test
@@ -30,8 +33,8 @@ class ModelFileTest {
     }
 
     /**
-     * Any shard but the first, a count of none, or a number above the count can't name a model llama.cpp could load:
-     * creating one throws, so a worker configured with it doesn't start.
+     * Any shard but the first, a count of none, or a number above the count can't name a model that llama.cpp could
+     * load. Creating such a model file throws, so a worker configured with such a file doesn't start.
      */
     @Test
     void onlyAFirstShardOfAtLeastOneNamesAModel() {

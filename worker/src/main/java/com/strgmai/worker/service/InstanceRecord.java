@@ -17,9 +17,10 @@ import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
 /**
- * An instance this worker runs. Its id, request, port and creation never change; its state, failure and process do,
- * and only {@link InstanceService} changes or reads them, under its lock: this class isn't thread-safe on its own.
- * Its process is forgotten once it ends, so the id it had is never mistaken for it later.
+ * An instance that this worker runs. Its id, request, port and creation never change. Its state, failure and process do
+ * change. Only {@link InstanceService} changes or reads them, under the service's lock. This class isn't thread-safe on
+ * its own. Once the process ends, the instance forgets it, so the id that the process had is never mistaken for that
+ * process later.
  */
 final class InstanceRecord {
     private final ModelInstanceId id;
@@ -72,14 +73,16 @@ final class InstanceRecord {
         return process;
     }
 
-    /** A starting instance is ready; one stopped, or failed, meanwhile stays so. */
+    /** A starting instance is ready. An instance that stopped or failed meanwhile keeps its state. */
     void markRunning() {
         if (state == STARTING) {
             state = RUNNING;
         }
     }
 
-    /** The inference server couldn't start, or stopped by itself; its process, if it had one, has ended. */
+    /**
+     * The inference server couldn't start, or stopped by itself. If the server had a process, that process has ended.
+     */
     void markFailed(final String reason) {
         state = FAILED;
         failure = reason;
@@ -90,7 +93,10 @@ final class InstanceRecord {
         state = STOPPING;
     }
 
-    /** The instance as it is now; {@code host} is where it listens, which its address names while it's running. */
+    /**
+     * The instance as it is now. {@code host} is where the instance listens. The instance's address names the host
+     * while the instance is running.
+     */
     InstanceSnapshot snapshot(final IpAddress host) {
         return new InstanceSnapshot(
                 id,

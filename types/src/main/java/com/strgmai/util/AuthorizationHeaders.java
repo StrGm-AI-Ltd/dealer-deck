@@ -3,8 +3,9 @@ package com.strgmai.util;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The values of {@code Authorization} headers: the one place that knows how an API key or a provider credential is
- * presented, so another authentication scheme changes only this class. Both are bearer tokens today (RFC 6750).
+ * The values of {@code Authorization} headers. This class is the one place that knows how an API key or a provider
+ * credential is presented. So another authentication scheme changes only this class. Both are bearer tokens today
+ * (RFC 6750).
  */
 public final class AuthorizationHeaders {
     private static final String BEARER_PREFIX = "Bearer ";
@@ -16,7 +17,7 @@ public final class AuthorizationHeaders {
         return BEARER_PREFIX + apiKey;
     }
 
-    /** The API key an {@code Authorization} header presents, or null if it's missing or uses another scheme. */
+    /** The API key that an {@code Authorization} header presents, or null if it's missing or uses another scheme. */
     public static @Nullable String apiKeyIn(final @Nullable String authorization) {
         return authorization != null && authorization.startsWith(BEARER_PREFIX) ? authorization.substring(BEARER_PREFIX.length()) : null;
     }
