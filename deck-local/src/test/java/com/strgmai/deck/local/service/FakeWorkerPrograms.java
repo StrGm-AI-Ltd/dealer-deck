@@ -601,12 +601,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         missingModelFiles.remove(workerId);
     }
 
-    /** How many starts the workers have refused, as invalid or for DECK's key. */
-    int refusedStarts() {
-        return refusedStartInstanceIds.size();
-    }
-
-    /** The instances whose starts the workers have refused, as invalid or for DECK's key, in order. */
+    /** The ids of the instances whose starts the workers have refused, as invalid or for DECK's key, in order. */
     List<ModelInstanceId> refusedStartInstanceIds() {
         return List.copyOf(refusedStartInstanceIds);
     }

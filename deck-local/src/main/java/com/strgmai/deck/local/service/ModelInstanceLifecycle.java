@@ -1050,10 +1050,9 @@ final class ModelInstanceLifecycle {
         }
         if (failedPart == null) {
             log.warn(
-                    "Instance {} of {} on {} workers failed to start: {}",
+                    "Instance {} of {} failed to start: {}",
                     instance.id(),
                     profile.id(),
-                    instance.parts().size(),
                     exception.getMessage(),
                     exception
             );
@@ -1180,12 +1179,12 @@ final class ModelInstanceLifecycle {
         final var worker = failedPart.worker();
         switch (exception) {
             case InferenceServerStartRefusedException refusal -> log.error(
-                    "Worker {} refused to start instance {} of {} for {}: {}. DECK gives {}'s {} parts to its "
-                            + "other workers only until it restarts: fix the worker's configuration or the profile, "
+                    "Worker {} refused to start {} for instance {} of {}: {}. Until DECK restarts, it gives {}'s {} "
+                            + "parts only to its other workers: fix the worker's configuration or the profile, "
                             + "then restart DECK",
                     worker.name(),
-                    instanceId,
                     profile.upstreamModelName(),
+                    instanceId,
                     profile.id(),
                     refusal.reason(),
                     profile.id(),
@@ -1205,7 +1204,7 @@ final class ModelInstanceLifecycle {
             );
             case WorkerKeyRefusedException keyRefusal -> log.error(
                     "Worker {} refused DECK's key, so instance {} of {} couldn't start: "
-                            + "check its key file {} against the worker's key",
+                            + "check DECK's key file {} for this worker against the worker's key",
                     worker.name(),
                     instanceId,
                     profile.id(),
