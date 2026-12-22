@@ -172,7 +172,6 @@ class LocalCapacityTest {
                         () -> capacity.relocateFailedStart(
                                 given,
                                 List.of(),
-                                false,
                                 SMALL,
                                 SMALL_MODEL,
                                 SIX_GIB,

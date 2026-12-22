@@ -266,13 +266,14 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             final ModelInstanceId instanceId
     ) {
         answerOrThrow(worker);
+        // a worker that refuses the stop, or fails it, was still asked
+        stopRequestWorkers.add(worker.id());
         if (refusingStops.contains(worker.id())) {
             throw new WorkerUnavailableException(worker.name(), "stop refused (simulated)");
         }
         if (failingStopsUnexpectedly.contains(worker.id())) {
             throw new IllegalStateException("stop failed unexpectedly (simulated)");
         }
-        stopRequestWorkers.add(worker.id());
         if (ignoringStops.contains(worker.id()) || ignoredStops.contains(instanceId)) {
             return;
         }

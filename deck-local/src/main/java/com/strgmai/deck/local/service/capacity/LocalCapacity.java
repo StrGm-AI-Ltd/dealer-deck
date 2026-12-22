@@ -851,7 +851,7 @@ public final class LocalCapacity {
 
     /**
      * {@code instance}'s MAIN start was refused because its worker doesn't hold the model's files (D422), after the
-     * instance was recorded: it stops, or leaves the view if nothing may run there ({@code mayRun}), and its victims
+     * instance was recorded: it leaves the view, since its one part was refused and nothing of it runs, and its victims
      * are left as reconciliation finds them. Its lease, if it still has one, gets a new one-worker instance on a worker
      * {@code excludedWorkers} don't leave out, or fails if none is left (D425): a copy of the files would lift the
      * refusal, so the lease isn't failed while another worker can take it.
@@ -859,7 +859,6 @@ public final class LocalCapacity {
     public Relocation relocateFailedStart(
             final LiveModelInstance instance,
             final List<LiveModelInstance> victims,
-            final boolean mayRun,
             final ModelProfileId profileId,
             final WorkerModelName modelName,
             final LocalProfileNeeds needs,
@@ -868,7 +867,7 @@ public final class LocalCapacity {
     ) {
         synchronized (lock) {
             final var lease = instance.lease();
-            endFailedStart(instance, victims, mayRun, now);
+            endFailedStart(instance, victims, false, now);
             return moveLease(lease, profileId, modelName, needs, excludedWorkers, now);
         }
     }

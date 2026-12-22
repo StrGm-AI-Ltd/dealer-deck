@@ -1040,13 +1040,11 @@ class LocalServerTest {
     }
 
     /**
-     * A MAIN start refused for want of the files, whose worker then refuses the stop, is left stopping for
-     * reconciliation, and its lease moves all the same (D425).
+     * A board that refuses a MAIN start for want of the files launched nothing, so it isn't asked to stop the instance.
+     * The instance ends at once, and the lease moves, though the board wouldn't answer a stop.
      */
     @Test
-    void aMainStartRefusedForFilesGoneWhoseStopIsRefusedIsLeftToReconciliation(
-            final CapturedOutput output
-    ) {
+    void aBoardThatRefusedAStartForFilesGoneIsntAskedToStopIt() {
         workers.loseModelFilesSinceTheReport(BOARD_1);
         workers.refuseStops(BOARD_1);
 
@@ -1054,31 +1052,18 @@ class LocalServerTest {
 
         awaitReady(lease.id());
         assertThat(boardsRunningInstances(SMALL)).containsExactly(BOARD_2);
-        final var leftStopping = modelInstanceRepository.liveModelInstances().stream()
-                .filter(instance -> instance.state() == STOPPING)
-                .toList();
-        assertThat(leftStopping).singleElement()
-                .satisfies(instance -> assertThat(instance.parts())
-                        .extracting(ModelInstancePart::workerId)
-                        .containsExactly(BOARD_1));
-        assertThat(output.getOut()).contains("Worker board-1 couldn't stop instance");
-
-        workers.allowStops(BOARD_1);
-        await().atMost(WAIT).until(() -> {
-            server.reconcile();
-            return stateOf(leftStopping.getFirst().id()) == STOPPED;
-        });
+        assertThat(modelInstanceRepository.liveModelInstances())
+                .extracting(ModelInstance::state)
+                .containsExactly(RUNNING);
+        assertThat(workers.stopRequestWorkers()).doesNotContain(BOARD_1);
     }
 
     /**
-     * A split whose MAIN start is refused for want of the files, and whose MAIN worker then refuses the stop, is left
-     * stopping, for reconciliation. It keeps its memory until its workers let it go, so on two boards its lease fails:
-     * no other split has room.
+     * A split whose MAIN board refuses the start for want of the files, and wouldn't answer a stop, isn't asked to stop
+     * it. Only the helper is stopped, so the memory is free, and on two boards the lease runs with the roles swapped.
      */
     @Test
-    void aSplitWhoseStopIsRefusedAfterItsMainStartIsRefusedForFilesKeepsItsMemory(
-            final CapturedOutput output
-    ) {
+    void aSplitRunsWithTheRolesSwappedThoughTheBoardThatRefusedItsMainPartWontStop() {
         offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
         workers.reportFreeMemory(BOARD_1, free(14));
         workers.reportFreeMemory(BOARD_2, free(12));
@@ -1088,14 +1073,38 @@ class LocalServerTest {
 
         final var lease = server.acquireLease(HUGE, SESSION_A).lease();
 
+        awaitReady(lease.id());
+        assertThat(partsOfTheRunningInstance())
+                .containsExactly(tuple(BOARD_2, MAIN), tuple(BOARD_1, HELPER));
+        assertThat(workers.stopRequestWorkers()).containsExactly(BOARD_2);
+    }
+
+    /**
+     * A split whose MAIN start is refused for want of the files, and whose helper's board then refuses the stop, is
+     * left stopping, for reconciliation. It keeps its memory until its workers let it go, so on two boards its lease
+     * fails: no other split has room.
+     */
+    @Test
+    void aSplitWhoseHelperStopIsRefusedAfterItsMainStartIsRefusedForFilesKeepsItsMemory(
+            final CapturedOutput output
+    ) {
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        workers.reportFreeMemory(BOARD_1, free(14));
+        workers.reportFreeMemory(BOARD_2, free(12));
+        server.reconcile();
+        workers.loseModelFilesSinceTheReport(BOARD_1);
+        workers.refuseStops(BOARD_2);
+
+        final var lease = server.acquireLease(HUGE, SESSION_A).lease();
+
         awaitState(lease.id(), EVICTED);
         await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut())
-                .contains("Worker board-1 couldn't stop instance")
+                .contains("Worker board-2 couldn't stop instance")
                 .contains("failed: no other split is left for it"));
         final var instanceId = modelInstanceRepository.liveModelInstances().getFirst().id();
         assertThat(stateOf(instanceId)).isEqualTo(STOPPING);
 
-        workers.allowStops(BOARD_1);
+        workers.allowStops(BOARD_2);
         await().atMost(WAIT).until(() -> {
             server.reconcile();
             return stateOf(instanceId) == STOPPED;
@@ -1103,21 +1112,42 @@ class LocalServerTest {
     }
 
     /**
-     * A MAIN start refused for want of the files, whose stop then fails in a way DECK doesn't expect, doesn't leave its
-     * lease loading: the instance is left to reconciliation, and the lease moves (D425).
+     * A split whose MAIN start is refused for want of the files, and whose helper's stop then fails in a way DECK
+     * doesn't expect, doesn't leave its lease loading: the instance is left to reconciliation, and the lease fails.
      */
     @Test
-    void aStopThatFailsUnexpectedlyAfterAMainStartRefusedForFilesGoneStillMovesTheLease(
+    void aStopThatFailsUnexpectedlyAfterAMainStartRefusedForFilesGoneDoesntLeaveTheLeaseLoading(
             final CapturedOutput output
     ) {
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        workers.reportFreeMemory(BOARD_1, free(14));
+        workers.reportFreeMemory(BOARD_2, free(12));
+        server.reconcile();
         workers.loseModelFilesSinceTheReport(BOARD_1);
-        workers.failStopsUnexpectedly(BOARD_1);
+        workers.failStopsUnexpectedly(BOARD_2);
+
+        final var lease = server.acquireLease(HUGE, SESSION_A).lease();
+
+        awaitState(lease.id(), EVICTED);
+        await().atMost(WAIT).untilAsserted(() -> assertThat(output.getOut())
+                .contains("couldn't be stopped; reconciliation will ask again"));
+    }
+
+    /**
+     * A board that refuses a start, as for a model its configuration doesn't name, launched nothing, so it isn't asked
+     * to stop the instance: the instance ends at once, though the board wouldn't answer a stop.
+     */
+    @Test
+    void aBoardThatRefusedAStartIsntAskedToStopIt() {
+        disable(BOARD_2);
+        workers.refuseStarts(BOARD_1);
+        workers.refuseStops(BOARD_1);
 
         final var lease = server.acquireLease(SMALL, SESSION_A).lease();
 
-        awaitReady(lease.id());
-        assertThat(boardsRunningInstances(SMALL)).containsExactly(BOARD_2);
-        assertThat(output.getOut()).contains("couldn't be stopped; reconciliation will ask again");
+        awaitState(lease.id(), EVICTED);
+        awaitNoLiveInstances();
+        assertThat(workers.stopRequestWorkers()).isEmpty();
     }
 
     /**

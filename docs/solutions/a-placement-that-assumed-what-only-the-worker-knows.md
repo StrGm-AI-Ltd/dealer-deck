@@ -24,6 +24,9 @@ which kept the board out of the whole profile, helper parts included, though it 
   409 that still comes moves the lease to another worker, or to another split in which that worker may still help
   (D425). The workers tried stay out of the lease's MAIN part, so the lease ends when none is left. A refusal keeps a
   worker out only of the role it refused (D424).
+- **A refused part isn't stopped** (#489's review). A worker refuses a start, with a 400 or a 409
+  `model_files_missing`, before it launches anything. DECK had still asked that worker to stop the part. If the worker
+  didn't answer, the instance stayed stopping and held the board's memory, and on two boards a split lease failed.
 
 **Prevention:** when a decision depends on a fact that a remote component owns (files on its disk, the engines it runs,
 its free memory), the component reports the fact, the decider reads it before deciding, and the action checks it again
