@@ -11,8 +11,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * An in-memory {@link WorkerRepository}, for the services' unit tests: the workers a test adds, by name, as the
- * database lists them ({@code WorkerRepositoryContract}). Thread-safe.
+ * An in-memory {@link WorkerRepository}, for the services' unit tests. It lists the workers that a test adds, by name,
+ * as the database lists them ({@code WorkerRepositoryContract}). The fake is thread-safe.
  */
 public class FakeWorkerRepository implements WorkerRepository {
     private final Map<WorkerId, Worker> workersById = new LinkedHashMap<>();

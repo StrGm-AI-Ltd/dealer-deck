@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 /** A priority's bounds, order, default and text. Its equality is in {@link MicroTypeEqualityTest}. */
 class PriorityTest {
-    /** The default the DEALER API documents for {@code X-Request-Priority}. */
+    /** The default that the DEALER API documents for {@code X-Request-Priority}. */
     private static final int DOCUMENTED_DEFAULT_REQUEST_PRIORITY = 50;
     private static final int LOW = 20;
     private static final int HIGH = 80;

@@ -10,9 +10,16 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import com.tngtech.archunit.lang.ArchRule;
 
 /**
- * The domain model is plain Java (the code conventions' §15.26): it depends only on the JDK (to ArchUnit, primitives
- * and arrays of them are in java.lang), JSpecify, the shared microtypes, other domain types, the domain exceptions and
- * the API documents' enums (D132). No Spring, Jackson, jOOQ, configuration or adapter.
+ * The domain model is plain Java (the code conventions' §15.26). It depends only on the following:
+ * <ul>
+ * <li>the JDK (ArchUnit counts primitives, and arrays of them, as part of java.lang);</li>
+ * <li>JSpecify;</li>
+ * <li>the shared microtypes;</li>
+ * <li>other domain types;</li>
+ * <li>the domain exceptions;</li>
+ * <li>the API documents' enums (D132).</li>
+ * </ul>
+ * No Spring, Jackson, jOOQ, configuration or adapter.
  */
 public final class DomainModelRule {
     private static final ArchRule DOMAIN_MODEL_IS_PLAIN_JAVA = classes()

@@ -32,8 +32,9 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.exc.StreamReadException;
 
 /**
- * Every error the worker returns has the documented body, including the ones Spring MVC raises (an unreadable body,
- * an id that isn't a UUID, an unknown path, a wrong method) and unexpected failures, which become a 500.
+ * Every error that the worker returns has the documented body, including unexpected failures, which become a 500. The
+ * errors that Spring MVC raises have the same body. They include an unreadable body, an id that isn't a UUID, an
+ * unknown path and a wrong method.
  */
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
@@ -62,9 +63,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * A main instance whose model files aren't on the disk: a 409 with a code of its own, since it's the worker's state
-     * that conflicts, and a copy of the files lifts it. A DECK that doesn't know the code fails the start without
-     * refusing the worker, as it does for any 409.
+     * A main instance whose model files aren't on the disk: a 409 with a code of its own. It's a 409 because the
+     * worker's state conflicts, not the request. It has a code of its own because a copy of the files ends the
+     * conflict, unlike the other refused starts. A DECK that doesn't know the code fails the start without refusing the
+     * worker, as it does for any 409.
      */
     @ExceptionHandler(ModelFilesMissingException.class)
     public ResponseEntity<Object> handle(final ModelFilesMissingException exception) {
@@ -137,7 +139,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return errorResponse(status, INVALID_REQUEST, message, field);
     }
 
-    /** The top-level field the body couldn't be read at, such as a helper's malformed address, if Jackson says. */
+    /**
+     * The top-level field where the body couldn't be read, if Jackson names the field. One example is a helper's
+     * malformed address.
+     */
     private static @Nullable String fieldIn(final HttpMessageNotReadableException exception) {
         return exception.getCause() instanceof JacksonException jacksonException && !jacksonException.getPath().isEmpty()
                 ? jacksonException.getPath().getFirst().getPropertyName()
@@ -163,7 +168,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         );
     }
 
-    /** Every other exception Spring MVC raises, e.g. an unknown path (404) or a wrong method (405). */
+    /** Every other exception that Spring MVC raises, for example an unknown path (404) or a wrong method (405). */
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(
             final Exception exception,

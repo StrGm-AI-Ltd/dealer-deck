@@ -9,7 +9,10 @@ public final class TokenEstimates {
 
     private TokenEstimates() {}
 
-    /** A rough estimate of the tokens in {@code chars} characters: {@value #CHARS_PER_TOKEN} characters per token, and at least one. */
+    /**
+     * A rough estimate of the tokens in {@code chars} characters: {@value #CHARS_PER_TOKEN} characters per token, and
+     * at least one.
+     */
     public static long fromChars(final long chars) {
         return max(1, chars / CHARS_PER_TOKEN);
     }

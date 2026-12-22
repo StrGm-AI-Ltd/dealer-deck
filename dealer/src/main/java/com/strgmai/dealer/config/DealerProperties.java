@@ -19,7 +19,10 @@ public record DealerProperties(
         List<DeckServerConfig> servers
 ) {
 
-    /** A client: its API key, priority (1–100; only this can evict) and whether it may use external servers (D79). */
+    /**
+     * A client: its API key, its priority (1–100) and whether it may use external servers (D79). Only this priority
+     * decides evictions. A request's own priority only orders the client's requests (D59).
+     */
     // TODO(#62): clients move to the database, and their DECK servers and model profiles replace externalRouting
     public record ClientConfig(
             ClientName name,
@@ -30,8 +33,9 @@ public record DealerProperties(
     }
 
     /**
-     * A DECK server. The operator classifies it as local or external (D94). DEALER holds its DECK key and, for
-     * external servers, the provider credential it forwards in v0.5 (D104), read from an environment variable.
+     * A DECK server. The operator classifies it as local or external (D94). DEALER holds the server's DECK key. For an
+     * external server, DEALER also holds the provider credential that it forwards in v0.5 (D104). DEALER reads the
+     * credential from an environment variable.
      */
     public record DeckServerConfig(
             ServerName name,
@@ -42,10 +46,17 @@ public record DealerProperties(
     ) {}
 
     /**
-     * M ({@code minLeaseSeconds}): how long a lease is ready before it can be evicted; N ({@code idleSeconds}): how
-     * long a lease idles before it's released; how long a request waits for its lease to be ready, and how often it
-     * asks DECK meanwhile; how often idle leases are released and the queue is dispatched ({@code tickMillis}); and
-     * how often DEALER refreshes every DECK server's model profiles.
+     * DEALER has the following timers:
+     * <ul>
+     * <li>{@code minLeaseSeconds} (M): how long a lease is ready before it can be evicted.</li>
+     * <li>{@code idleSeconds} (N): how long a lease can be idle before it's released.</li>
+     * <li>{@code readinessTimeoutSeconds}: how long a request waits for its lease to be ready.</li>
+     * <li>{@code readinessPollMillis}: how often a waiting request asks DECK whether its lease is ready.</li>
+     * <li>{@code tickMillis}: how often idle leases are released and the queue is dispatched.</li>
+     * <li>{@code deckRefreshMillis}: how often DEALER refreshes every DECK server's model profiles.</li>
+     * <li>{@code keepAliveSeconds}: how long a chat's stream may be silent before DEALER writes a keep-alive
+     * comment.</li>
+     * </ul>
      */
     public record Timers(
             int minLeaseSeconds,
@@ -59,9 +70,11 @@ public record DealerProperties(
 
     /**
      * DEALER's calls to DECK: the lease and model-profile calls ({@code deck*}), and a forwarded chat request
-     * ({@code chat*}, #426): how long its answer may send nothing, once it has started, before it's cut off
-     * ({@code chatIdleSeconds}), and the most it may take, which also bounds the wait for the answer to start
-     * ({@code chatMaxMinutes}). Both are longer than DECK's own, so DECK reports a failure behind it first.
+     * ({@code chat*}, #426). Once the answer to the chat request has started, {@code chatIdleSeconds} is how long the
+     * answer may send nothing before DEALER closes it. {@code chatMaxMinutes} is the longest time the chat request may
+     * take, and it also bounds the wait for the answer to start. Both timeouts are longer than DECK's own timeouts. So
+     * if the inference server or provider behind DECK fails, DECK reports the failure before DEALER's timeout ends the
+     * chat request.
      */
     public record Timeouts(
             int deckConnectSeconds,

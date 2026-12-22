@@ -17,7 +17,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
-/** A main instance is ready once llama-server answers /health with 200; a helper once rpc-server accepts a connection. */
+/**
+ * A main instance is ready once llama-server answers /health with 200. A helper is ready once rpc-server accepts a
+ * connection.
+ */
 class InferenceServerProbeTest {
     private static final IpAddress LOCALHOST = new IpAddress("127.0.0.1");
 

@@ -5,8 +5,8 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A DECK server's state: what it is, its provider, if it has one, what it has spent, and its profiles and workers (a
- * server without workers has none).
+ * A DECK server's state: what the server is, its provider and what it has spent. It also holds the server's profiles
+ * and workers. A server may have no provider, and a server without workers has none.
  */
 // TODO(#104): money amounts with their currency, instead of a bare double in an implied currency
 public record DeckServerState(

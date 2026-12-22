@@ -38,9 +38,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The OpenAI-compatible DECK server, whole, over HTTP, with a stand-in provider (WireMock): what it asks the provider,
- * how it relays the provider's stream, and how each of the provider's failures reaches DEALER. Every response DECK
- * gives is checked against the DECK document.
+ * The whole OpenAI-compatible DECK server, over HTTP, with a stand-in provider (WireMock). The test covers what the
+ * server asks the provider, and how the server relays the provider's stream. The test also covers how each of the
+ * provider's failures reaches DEALER. Every response that DECK gives is checked against the DECK document.
  */
 @SpringBootTest(classes = DeckOpenAiApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "deck.server-name=nebius", "deck.api-key=" + DeckOpenAiIntegrationTest.DECK_KEY})
@@ -50,7 +50,10 @@ class DeckOpenAiIntegrationTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().version(HTTP_1_1).build();
     private static final String CREDENTIAL = "Bearer provider-key";
-    /** The provider's name for the model, which never leaves DECK, and its definition's, which DECK's chunks carry. */
+    /**
+     * The provider's name for the model, and its definition's name. The provider's name never leaves DECK, and DECK's
+     * chunks carry the definition's name.
+     */
     private static final String UPSTREAM_MODEL = "Qwen/Qwen3-30B";
     private static final String DEFINITION = "Qwen3-30B-Instruct";
     private static final String CHUNK = chunk(UPSTREAM_MODEL);
@@ -63,8 +66,9 @@ class DeckOpenAiIntegrationTest {
             .build();
 
     /**
-     * The provider in the server's settings is the stand-in, whose address is known only once it has started: this
-     * deployment's first migration is written here, and its profiles come from {@code db/test-profiles}.
+     * The provider in the server's settings is the stand-in. The stand-in's address is known only once it has started,
+     * so this deployment's first migration is written here. The deployment's profiles come from
+     * {@code db/test-profiles}.
      */
     @DynamicPropertySource
     static void theProviderIsTheStandIn(final DynamicPropertyRegistry registry) throws IOException {
@@ -206,7 +210,7 @@ class DeckOpenAiIntegrationTest {
                 .isPositive();
     }
 
-    /** The provider's refusal keeps its body and Retry-After, under the status its reason maps to. */
+    /** The provider's refusal keeps its body and Retry-After, under the status that its reason maps to. */
     @Test
     void theProvidersRefusalsMapToTheirStatuses() throws Exception {
         final var rateLimit = "{\"error\": {\"message\": \"Rate limit reached\", \"type\": \"rate_limit\"}}";

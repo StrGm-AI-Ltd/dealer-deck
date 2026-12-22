@@ -7,8 +7,8 @@ spring:
     virtual:
       enabled: true
   # A chat's streamed answer includes the wait for its lease to be ready (dealer.timers.readiness-timeout-seconds, 11
-  # minutes) and the chat itself (dealer.timeouts.chat-max-minutes, 62), so that DEALER's own limits, not this one,
-  # end it with an error event (#426).
+  # minutes). It also includes the chat itself (dealer.timeouts.chat-max-minutes, 62). This limit covers both, so that
+  # DEALER's own limits end the answer with an error event, instead of this one (#426).
   mvc:
     async:
       request-timeout: 75m
@@ -33,7 +33,8 @@ dealer:
   timers:
     min-lease-seconds: 15
     idle-seconds: 10
-    # at least the LOCAL DECK server's load timeout (10 minutes): DECK, not DEALER's waiting, limits a load
+    # at least the LOCAL DECK server's load timeout (10 minutes), so that DECK's timeout ends a slow load before DEALER
+    # stops waiting
     readiness-timeout-seconds: 660
     readiness-poll-millis: 150
     tick-millis: 500

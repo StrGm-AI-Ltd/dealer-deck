@@ -25,7 +25,10 @@ class ModelFileServiceTest {
 
     private final FakeModelFileStore modelFileStore = new FakeModelFileStore();
 
-    /** Each configured model, by name, says whether all its files are on the disk: a file put there since shows at once. */
+    /**
+     * Each configured model, by name, says whether all its files are on the disk. A file put there since the last call
+     * shows at once.
+     */
     @Test
     void eachModelSaysWhetherAllItsFilesAreOnTheDisk() {
         final var service = new ModelFileService(
@@ -45,7 +48,10 @@ class ModelFileServiceTest {
         );
     }
 
-    /** At its start, the worker warns of each configured model whose files aren't all on the disk, naming the missing one. */
+    /**
+     * At its start, the worker warns of each configured model whose files aren't all on the disk. The warning names the
+     * missing file.
+     */
     @Test
     void theWorkerWarnsAtItsStartOfEachModelMissingAFile(final CapturedOutput output) {
         WorkerFixtures.modelFiles(directory).forEach(modelFileStore::put);
@@ -62,7 +68,10 @@ class ModelFileServiceTest {
                         .formatted(directory.resolve("models/qwen4-35b-a3b-00002-of-00002.gguf")));
     }
 
-    /** A GGUF split into shards is there only when every shard is: the missing second shard is the one named. */
+    /**
+     * A GGUF split into shards is there only when every shard is there. The missing second shard is the file that's
+     * named.
+     */
     @Test
     void aModelSplitIntoShardsNeedsEveryShard() {
         WorkerFixtures.modelFiles(directory).forEach(modelFileStore::put);

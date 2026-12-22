@@ -15,14 +15,18 @@ import java.util.concurrent.LinkedBlockingQueue;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
-/** A streamed answer that keeps sending may take as long as it needs; one that goes silent is cut off (#426). */
+/**
+ * A streamed answer that keeps sending may take as long as it needs. A streamed answer that goes silent is cut off
+ * (#426).
+ */
 class IdleTimeoutInputStreamTest {
     private static final Duration IDLE_TIMEOUT = Duration.ofMillis(300);
     /** Shorter than the idle timeout: the gap between chunks of a server that keeps sending. */
     private static final long SHORT_GAP_MILLIS = 100;
     /**
-     * How long a failing close waits, once it has woken the read, before it throws: long enough for the read to win the
-     * race without the fix, and shorter than the read's wait for the close, the idle timeout here.
+     * How long a failing close waits before it throws, once it has woken the read. The delay is long enough for the
+     * read to win the race without the fix. It's also shorter than the read's wait for the close, which is the idle
+     * timeout here.
      */
     private static final Duration CLOSE_FAILURE_DELAY = Duration.ofMillis(100);
 
@@ -68,7 +72,10 @@ class IdleTimeoutInputStreamTest {
         }
     }
 
-    /** A stream that reports its end when it's closed, rather than failing, still fails: it didn't end, it was cut off. */
+    /**
+     * Suppose that closing a stream makes it report its end, rather than fail. The stream still fails, because it
+     * didn't end: it was cut off.
+     */
     @Test
     void aStreamThatEndsWhenClosedStillFails() throws IOException {
         final var server = new ChunkedStream();
@@ -81,7 +88,10 @@ class IdleTimeoutInputStreamTest {
         }
     }
 
-    /** The read that closing the stream wakes reports the close's failure, even when the close fails after it. */
+    /**
+     * Closing the stream wakes a read. That read reports the close's failure, even when the close fails after waking
+     * it.
+     */
     @Test
     void aFailureToCloseTheStreamIsReportedWithTheTimeout() throws IOException {
         final var server = new ChunkedStream();
@@ -100,8 +110,8 @@ class IdleTimeoutInputStreamTest {
     }
 
     /**
-     * A read on an interrupted thread doesn't wait for a close that hasn't ended: it reports the timeout without the
-     * note a wait would add, and stays interrupted.
+     * A read on an interrupted thread doesn't wait for a close that hasn't ended. The read reports the timeout without
+     * the note that a wait would add, and the thread stays interrupted.
      */
     @Test
     void anInterruptedReadDoesntWaitForTheCloseAndStaysInterrupted() throws IOException {
@@ -128,8 +138,8 @@ class IdleTimeoutInputStreamTest {
     }
 
     /**
-     * A close that hasn't ended holds the read only up to its wait, and the timeout notes it instead of the close's
-     * failure.
+     * A close that hasn't ended holds the read only up to the read's wait. Then the timeout notes that the close hadn't
+     * ended, instead of the close's failure.
      */
     @Test
     void aCloseThatHasntEndedIsNotedAndHoldsTheReadOnlyUpToItsWait() throws IOException {
@@ -172,7 +182,10 @@ class IdleTimeoutInputStreamTest {
         }
     }
 
-    /** A read waits for the close at most 5 s, however long the idle timeout: inside D406's minute between the hops. */
+    /**
+     * A read waits for the close at most 5 s, however long the idle timeout is. So the wait stays inside D406's minute
+     * between the hops.
+     */
     @Test
     void theWaitForTheCloseIsTheIdleTimeoutOrFiveSecondsWhicheverIsShorter() {
         assertThat(IdleTimeoutInputStream.closeWaitFor(IDLE_TIMEOUT)).isEqualTo(IDLE_TIMEOUT);
@@ -195,7 +208,10 @@ class IdleTimeoutInputStreamTest {
         assertThat(server.closed).isFalse();
     }
 
-    /** A stream cut off fails at once, without waiting on the stream underneath, whatever that would do. */
+    /**
+     * A stream that was cut off fails at once. It doesn't wait on the stream underneath, whatever the stream underneath
+     * would do.
+     */
     @Test
     void aStreamCutOffFailsAtOnceWithoutWaitingOnTheStreamUnderneath() throws IOException {
         final var server = new ChunkedStream();
@@ -247,8 +263,8 @@ class IdleTimeoutInputStreamTest {
     }
 
     /**
-     * A server's streamed answer, sent chunk by chunk: a read waits for the next chunk, and closing the stream from another
-     * thread wakes it, as the JDK's HTTP client does.
+     * A server's streamed answer, sent chunk by chunk. A read waits for the next chunk. As in the JDK's HTTP client,
+     * closing the stream from another thread wakes the read.
      */
     private static final class ChunkedStream extends InputStream {
         private static final byte[] END = new byte[0];
@@ -257,12 +273,15 @@ class IdleTimeoutInputStreamTest {
         private byte[] chunk = new byte[0];
         private int chunkPosition;
         volatile boolean closed;
-        /** Whether a read that closing wakes reports the stream's end, rather than failing. */
+        /** When a close wakes a read, whether the read reports the stream's end, rather than failing. */
         volatile boolean endOnClose;
         volatile @Nullable IOException closeFailure;
-        /** How long a failing close waits, once it has woken a read, before it throws {@link #closeFailure}. */
+        /** How long a failing close waits before it throws {@link #closeFailure}, once it has woken a read. */
         volatile Duration closeFailureDelay = Duration.ZERO;
-        /** A close that has woken a read waits for this before it ends, if set: a close that hasn't ended yet. */
+        /**
+         * If set, a close that has woken a read waits for this latch before it ends. The latch models a close that
+         * hasn't ended yet.
+         */
         volatile @Nullable CountDownLatch closeHeldUntil;
 
         void send(final String text) {

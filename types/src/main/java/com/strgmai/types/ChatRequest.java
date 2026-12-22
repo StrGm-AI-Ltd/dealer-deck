@@ -6,8 +6,9 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * A chat completion request in the OpenAI format, as DEALER and DECK route it: the request's {@code json}, as the
- * client sent it, which they pass on with the fields they set (the model, the usage report), and the fields they act on.
+ * A chat completion request in the OpenAI format, as DEALER and DECK route it. It holds the request's {@code json}, as
+ * the client sent it, and the fields that DEALER and DECK act on. They forward the JSON with the fields that they set:
+ * the model and the usage report.
  * <ul>
  * <li>{@code model}: the model it names, or null when it names none.</li>
  * <li>{@code stream}: whether it asks to stream; DEALER and DECK only stream.</li>
@@ -16,7 +17,7 @@ import tools.jackson.databind.ObjectMapper;
  * <li>{@code promptChars}: the characters of its messages' content, for a token estimate.</li>
  * </ul>
  */
-// TODO(#425): a chat request in DEALER and DECK's own protocol, if they get one, rather than in OpenAI's format
+// TODO(#425): if DEALER and DECK get a protocol of their own, a chat request in that protocol, not in OpenAI's format
 public record ChatRequest(
         String json,
         @Nullable ModelName model,

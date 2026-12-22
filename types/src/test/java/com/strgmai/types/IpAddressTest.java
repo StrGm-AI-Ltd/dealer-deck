@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** An IP address is an IPv4 or IPv6 literal, never a host name, and checking it never looks one up. */
+/** An IP address is an IPv4 or IPv6 literal, never a host name. Checking an address never looks up a host name. */
 class IpAddressTest {
     @ParameterizedTest
     @ValueSource(strings = {"192.0.2.11", "10.0.0.1", "0.0.0.0", "255.255.255.255", "2001:db8::1", "::1", "::ffff:192.0.2.11"})

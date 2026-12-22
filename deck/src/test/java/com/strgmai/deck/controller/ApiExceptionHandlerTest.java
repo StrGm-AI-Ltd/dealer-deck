@@ -40,8 +40,9 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The handler's answers to Spring MVC's own errors that DECK's current API can't raise over HTTP (it has no constrained
- * parameters, no required parameters or headers), which still get the documented body, so a future endpoint does too.
+ * The handler's answers to Spring MVC's own errors that DECK's current API can't raise over HTTP. The API has no
+ * constrained parameters, and no required parameters or headers. These errors still get the documented body, so a
+ * future endpoint gets it too.
  */
 @ExtendWith(OutputCaptureExtension.class)
 class ApiExceptionHandlerTest {
@@ -138,7 +139,7 @@ class ApiExceptionHandlerTest {
         assertThat(errorBody(binding).getError().getMessage()).isEqualTo("Bad binding");
     }
 
-    /** Jackson's path into the body names the field, an array's item by its index. */
+    /** Jackson's path into the body names the field, and names an array's item by its index. */
     @Test
     void aBodyItemOfTheWrongTypeIsNamedByItsPath() {
         JacksonException mismatch = null;
@@ -209,7 +210,7 @@ class ApiExceptionHandlerTest {
         assertThat(errorBody(withoutDetail).getError().getType()).isEqualTo("server_error");
     }
 
-    /** A failure once a stream has sent its status can't become an error body; the handler writes none. */
+    /** Once a stream has sent its status, a failure can't become an error body. The handler writes no error body. */
     @Test
     void aFailureAfterTheResponseWasCommittedWritesNoBody() throws IOException {
         final var response = new MockHttpServletResponse();
@@ -217,7 +218,10 @@ class ApiExceptionHandlerTest {
         assertThat(handler.handle(new IllegalStateException("broken"), response)).isNull();
     }
 
-    /** An operator learns from DECK's log that the server behind it failed: its message, never its error body. */
+    /**
+     * An operator learns from DECK's log that the server behind DECK failed. The log shows the failure's message, never
+     * its error body.
+     */
     @Test
     void anUpstreamServersFailuresAreLoggedWithoutItsErrorBody(final CapturedOutput output) {
         final var unreachable = "Inference server on worker board-1 unreachable: ConnectException";

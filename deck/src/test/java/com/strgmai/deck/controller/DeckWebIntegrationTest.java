@@ -65,9 +65,15 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * DECK's web layer over HTTP, on a real server: every endpoint, the errors each documented status stands for, the
- * key every endpoint but the documents and health requires, and how a stream ends. Every response DECK gives is checked
- * against the DECK document, the contract between DECK and its clients.
+ * DECK's web layer over HTTP, on a real server. The test covers:
+ * <ul>
+ * <li>every endpoint;</li>
+ * <li>the errors that each documented status stands for;</li>
+ * <li>the key that every endpoint requires, except the documents and health;</li>
+ * <li>how a stream ends.</li>
+ * </ul>
+ * Every response that DECK gives is checked against the DECK document. The document is the contract between DECK and
+ * its clients.
  */
 @SpringBootTest(classes = DeckWebTestApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.config.import=classpath:deck-defaults.yml", "deck.server-name=test", "deck.api-key=" + DeckWebIntegrationTest.DECK_KEY,
@@ -195,7 +201,7 @@ class DeckWebIntegrationTest {
                 .isEqualTo(200);
     }
 
-    /** The documents, Swagger UI, health and the error page need no key: whatever they answer, it isn't a 401. */
+    /** The documents, Swagger UI, health and the error page need no key. Their answer is never a 401. */
     @Test
     void thePathsOutsideTheApiAreNotFiltered() throws Exception {
         for (final var path : List.of("/swagger-ui/index.html", "/v3/api-docs", "/error", "/favicon.ico")) {
@@ -438,7 +444,7 @@ class DeckWebIntegrationTest {
         assertThat(refused.errorType()).isEqualTo("upstream_error");
     }
 
-    /** DECK's own wait for a lease's instance ran out: a 503, with when to ask again. */
+    /** DECK's own wait for a lease's instance timed out: a 503, with the time to ask again. */
     @Test
     void aLeaseWhoseInstanceDidntRunInTimeIsA503WithRetryAfter() throws Exception {
         when(server.openChatStream(any(), any(), any()))
@@ -455,7 +461,7 @@ class DeckWebIntegrationTest {
                 .isEqualTo("Lease " + LEASE_ID + "'s instance didn't run within 600 s");
     }
 
-    /** The provider's refusal keeps its own body and Retry-After, under the status its reason maps to. */
+    /** The provider's refusal keeps its own body and Retry-After, under the status that its reason maps to. */
     @Test
     void aProvidersRefusalIsPassedOnUnderTheStatusItsReasonMapsTo() throws Exception {
         final var providerBody = "{\"error\": {\"message\": \"Rate limit reached\", \"type\": \"rate_limit\"}}";
@@ -519,7 +525,10 @@ class DeckWebIntegrationTest {
         assertThat(garbled.errorType()).isEqualTo("upstream_error");
     }
 
-    /** #116: a provider stream that breaks before DECK sent anything is a 502, with JSON, not the stream's headers. */
+    /**
+     * #116: if a provider stream breaks before DECK has sent anything, the answer is a 502 with JSON, not the stream's
+     * headers.
+     */
     @Test
     void aStreamThatFailsBeforeSendingAnythingIsA502() throws Exception {
         when(server.openChatStream(any(), any(), any())).thenReturn(out -> {
@@ -533,7 +542,9 @@ class DeckWebIntegrationTest {
                 .isEqualTo("Provider nebius's stream broke off");
     }
 
-    /** After an event, the 200 is sent: the handler adds nothing to the stream, which just ends. */
+    /**
+     * After an event, the 200 has already been sent. The handler adds nothing to the stream, and the stream just ends.
+     */
     @Test
     void aStreamThatFailsAfterAnEventJustEnds() throws Exception {
         when(server.openChatStream(any(), any(), any())).thenReturn(out -> {

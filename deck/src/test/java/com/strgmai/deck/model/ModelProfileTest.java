@@ -10,9 +10,9 @@ import com.strgmai.types.TokenPrices;
 import com.strgmai.types.WorkerModelName;
 import org.junit.jupiter.api.Test;
 
-/** A model profile: the name its workers give its model. */
+/** A model profile: the name that its workers give its model. */
 class ModelProfileTest {
-    /** A LOCAL profile's upstream model name is its workers' name for the model (D403), if it can be one. */
+    /** A LOCAL profile's upstream model name is its workers' name for the model (D403), if that name can be one. */
     @Test
     void aProfilesWorkerModelNameIsItsUpstreamModelNameIfAWorkerCouldHaveIt() {
         assertThat(profileWithUpstreamName("qwen3-8b").workerModelName()).contains(new WorkerModelName("qwen3-8b"));

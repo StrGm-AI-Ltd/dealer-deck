@@ -16,7 +16,10 @@ class DiskModelFileStoreTest {
 
     private final DiskModelFileStore modelFileStore = new DiskModelFileStore();
 
-    /** A file on the disk is held, from the moment it's put there; one that isn't, or a directory under its name, isn't. */
+    /**
+     * A file on the disk is held from the moment that it's put there. A missing file isn't held, and neither is a
+     * directory under its name.
+     */
     @Test
     void aFileOnTheDiskIsHeldAndADirectoryIsnt() throws IOException {
         final var modelFile = directory.resolve("qwen3-8b.gguf");
@@ -31,7 +34,7 @@ class DiskModelFileStoreTest {
         assertThat(modelFileStore.holds(directoryUnderAModelFilesName)).isFalse();
     }
 
-    /** A file the worker can't read, which llama-server couldn't load, isn't held. */
+    /** A file that the worker can't read isn't held, since llama-server couldn't load it. */
     @Test
     void aFileTheWorkerCantReadIsntHeld() throws IOException {
         final var modelFile = Files.writeString(directory.resolve("qwen3-8b.gguf"), "GGUF");

@@ -1,5 +1,6 @@
--- One board, the stand-in on the test network (DealerDeckStack's "board"), whose worker program and llama.cpp server
--- WireMock plays, and one profile it runs: Qwen3-8B on llama.cpp, in 6 GiB of the board's 14.
+-- One board, and one profile that the board runs. The board is the stand-in on the test network (DealerDeckStack's
+-- "board"). WireMock plays the board's worker program and its llama.cpp server. The profile is Qwen3-8B on llama.cpp,
+-- in 6 GiB of the board's 14 GiB.
 INSERT INTO deck.model_definition (id, name)
 VALUES ('019b0c30-0000-7000-8000-000000000401', 'Qwen3-8B');
 

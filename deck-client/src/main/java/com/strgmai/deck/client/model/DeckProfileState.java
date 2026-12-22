@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * A model profile's state on its DECK server.
  * <ul>
- * <li>{@code loadingTime}: how long loading it takes, if DECK says.</li>
+ * <li>{@code loadingTime}: how long it takes to load the profile, if DECK says.</li>
  * <li>{@code activeLeases}, and {@code maxLeases}: its budget of leases, or null when it has none.</li>
  * <li>{@code reductions}: what a lease on it takes from the other profiles' budgets.</li>
  * </ul>

@@ -19,7 +19,10 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** The worker's status: its configured figures, and its GPU's free memory now, no more than the system has available. */
+/**
+ * The worker's status: its configured figures, and its GPU's free memory now. The free memory is no more than the
+ * system has available.
+ */
 class WorkerStatusServiceTest {
     private static final long GIB = 1L << 30;
 
@@ -68,7 +71,10 @@ class WorkerStatusServiceTest {
                 );
     }
 
-    /** On unified memory, the GPU's counters don't see what the system uses: what it has available caps the free memory. */
+    /**
+     * On unified memory, the GPU's counters don't include what the system uses. So what the system has available caps
+     * the free memory.
+     */
     @Test
     void theFreeMemoryIsNoMoreThanTheSystemHasAvailable() throws IOException {
         final var gttUsed = Files.writeString(

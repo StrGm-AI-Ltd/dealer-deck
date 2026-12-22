@@ -41,11 +41,16 @@ import org.springframework.web.client.ResourceAccessException;
 /** The DEALER UI reads DEALER's state with the metrics key, and maps it to its own records. */
 class DealerClientTest {
     private static final String METRICS_KEY = "metrics-key";
-    /** An address in a range no network routes (RFC 5737's TEST-NET-1), so a connection to it is never accepted. */
+    /**
+     * An address in a range that no network routes (RFC 5737's TEST-NET-1), so a connection to it is never accepted.
+     */
     private static final String UNROUTABLE_URL = "http://192.0.2.1:80";
-    /** Generous, so a slow machine (a cold, instrumented JVM under PIT) doesn't time out a test that isn't about timeouts. */
+    /**
+     * Generous, so that a test that isn't about timeouts doesn't reach this timeout on a slow machine, such as a cold,
+     * instrumented JVM under PIT.
+     */
     private static final int TIMEOUT_SECONDS = 10;
-    /** The timeout tests' own: short, against an answer that would come much later, or never. */
+    /** The timeout tests' own timeout: short, against an answer that would come much later, or never. */
     private static final int SHORT_TIMEOUT_SECONDS = 1;
     private static final int SLOW_ANSWER_MILLIS = 8000;
     /** Two sessions, one with a lease and one without; a queued request; an eviction whose victim had no profile. */
@@ -70,7 +75,10 @@ class DealerClientTest {
             .options(wireMockConfig().dynamicPort())
             .build();
 
-    /** A test that stubs a response the document doesn't allow, on purpose, to see how the client copes, turns this off. */
+    /**
+     * A test turns this flag off when it stubs a response that the document doesn't allow. The test does so on purpose,
+     * to see how the client copes.
+     */
     private boolean responsesFollowTheContract = true;
 
     static UiProperties properties(final String dealerUrl, final List<Endpoint> decks) {
@@ -91,7 +99,10 @@ class DealerClientTest {
         );
     }
 
-    /** A first call loads the HTTP stack and warms up WireMock, so a timing check measures only the call it's about. */
+    /**
+     * A first call loads the HTTP stack and warms up WireMock, so a timing check measures only the call that it's
+     * about.
+     */
     private static void warmUp() {
         DEALER.stubFor(get("/metrics/state").willReturn(okJson(STATE)));
         new DealerClient(properties(DEALER.baseUrl(), List.of())).state();

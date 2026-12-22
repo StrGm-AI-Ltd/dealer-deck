@@ -11,8 +11,8 @@ public record TokenPrices(double inputPerMTok, double cachedInputPerMTok, double
     private static final double TOKENS_PER_MILLION = 1_000_000.0;
 
     /**
-     * What a completion's tokens cost: the prompt tokens not cached at the input price, the cached ones at the cached
-     * input price, and the completion tokens at the output price.
+     * What a completion's tokens cost. Prompt tokens that aren't cached are priced at the input price, and cached
+     * prompt tokens at the cached input price. Completion tokens are priced at the output price.
      */
     public double costUsd(
             final long promptTokens,

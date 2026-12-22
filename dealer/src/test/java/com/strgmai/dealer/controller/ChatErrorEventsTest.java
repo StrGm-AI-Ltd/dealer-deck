@@ -14,7 +14,9 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.json.JsonMapper;
 
-/** A failure once a stream has started, as the error event DEALER writes: the documented body, on one line (#116). */
+/**
+ * A failure after a stream has started, as the error event that DEALER writes: the documented body, on one line (#116).
+ */
 @ExtendWith(OutputCaptureExtension.class)
 class ChatErrorEventsTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -28,7 +30,7 @@ class ChatErrorEventsTest {
         return "data: {\"error\":{\"message\":\"" + message + "\",\"type\":\"server_error\",\"code\":null,\"param\":null}}\n\n";
     }
 
-    /** DECK's error body is passed on, on one line, as an event's data must be. */
+    /** DECK's error body is forwarded on one line, as an event's data must be. */
     @Test
     void decksOwnErrorBodyIsPassedOnOnOneLine() {
         final var deckErrorBody = "{\n  \"error\": {\"message\": \"Provider nebius error 500\", \"type\": \"upstream_error\"}\n}";
@@ -36,7 +38,10 @@ class ChatErrorEventsTest {
                 .isEqualTo("data: {\"error\":{\"message\":\"Provider nebius error 500\",\"type\":\"upstream_error\"}}\n\n");
     }
 
-    /** A body that isn't DECK's documented error is named by DECK's status; one that isn't JSON at all is logged, with why. */
+    /**
+     * When a body isn't DECK's documented error, the event names DECK's status. When a body isn't JSON at all, DEALER
+     * logs a warning that the body isn't JSON, with the parser's exception.
+     */
     @Test
     void aDeckBodyThatIsntAnErrorIsNamedByDecksStatus(final CapturedOutput output) {
         assertThat(errorEvent(new DeckErrorException(500, "{\"message\": \"no error object\"}")))
