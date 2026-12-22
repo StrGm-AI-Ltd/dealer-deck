@@ -486,6 +486,49 @@ class WorkerChoiceTest {
         assertThat(splitOf(choice, gib(14))).isEmpty();
     }
 
+    /**
+     * A board left out of the MAIN part takes no MAIN part, though its report holds the model's files again. That can
+     * happen when a reconciliation reads the files back after a start found them gone. The board still helps a split,
+     * because a helper gets its share over the link (D419, D421).
+     */
+    @Test
+    void aBoardLeftOutOfTheMainPartTakesOnlyAHelperPartThoughItHoldsTheFiles() {
+        final var leftOut = board(1);
+        final var other = board(2);
+        final var choice = choiceOver(
+                Map.of(leftOut, gib(12), other, gib(10)),
+                Set.of(leftOut, other)
+        );
+        final var excludedWorkers = ExcludedWorkers.NONE.withMainPartOf(leftOut.id());
+        final var fourteenGib = new LocalProfileNeeds(LLAMA_CPP, gib(14));
+        final var eightGib = new LocalProfileNeeds(LLAMA_CPP, gib(8));
+
+        assertThat(splitOf(choice, gib(14)).orElseThrow())
+                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                .containsExactly(tuple(leftOut.id(), MAIN), tuple(other.id(), HELPER));
+        assertThat(choice.splitFor(LARGE, LARGE_MODEL, fourteenGib, gib(1), excludedWorkers)
+                .orElseThrow()
+                .parts())
+                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                .containsExactly(tuple(other.id(), MAIN), tuple(leftOut.id(), HELPER));
+        assertThat(choice.placementFor(LARGE, LARGE_MODEL, eightGib, excludedWorkers))
+                .hasValueSatisfying(chosen -> assertThat(chosen.worker()).isEqualTo(other));
+    }
+
+    /** A running instance on a disabled board doesn't keep its profile offered: it takes no new lease. */
+    @Test
+    void aRunningInstanceOnADisabledBoardIsntServing() {
+        final var instance = idle(1, EARLIER, part(1, gib(6)));
+        final var active = choiceWith(Map.of(board(1), gib(10)), List.of(instance));
+        final var disabled = choiceWith(
+                Map.of(board(1, DISABLED, LLAMA_CPP_KEYS), gib(10)),
+                List.of(instance)
+        );
+
+        assertThat(active.hasServingInstanceOf(SMALL)).isTrue();
+        assertThat(disabled.hasServingInstanceOf(SMALL)).isFalse();
+    }
+
     /** A snapshot of {@code freeMemory}'s boards, each with that much free by its last reading, and {@code instances}. */
     private static WorkerChoice choiceWith(
             final Map<Worker, MemoryBytes> freeMemory,
