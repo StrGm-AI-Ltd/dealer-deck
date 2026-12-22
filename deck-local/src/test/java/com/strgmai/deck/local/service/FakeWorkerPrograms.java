@@ -1,6 +1,7 @@
 package com.strgmai.deck.local.service;
 
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
+import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static com.strgmai.worker.api.model.InstanceState.FAILED;
 import static com.strgmai.worker.api.model.InstanceState.RUNNING;
@@ -108,6 +109,8 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Map<WorkerId, Map<ModelInstanceId, FakeServer>> serversByWorker = new ConcurrentHashMap<>();
     private final Set<WorkerId> unreachable = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingStarts = ConcurrentHashMap.newKeySet();
+    /** The workers that refuse every HELPER start, as for helper arguments their engine doesn't take. */
+    private final Set<WorkerId> refusingHelperStarts = ConcurrentHashMap.newKeySet();
     /** The workers whose disks lack the files of every model, which report them missing and refuse every main start. */
     private final Set<WorkerId> missingModelFiles = ConcurrentHashMap.newKeySet();
     /** The models in every worker's configuration, by the names the tests' profiles give them (D403). */
@@ -226,6 +229,14 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             throw new ModelFilesMissingException(
                     worker.name(),
                     "the files of " + startRequest.model() + " aren't on it (simulated)",
+                    SIMULATED_FAULT
+            );
+        }
+        if (startRequest.role() == HELPER && refusingHelperStarts.contains(worker.id())) {
+            refusedStarts.incrementAndGet();
+            throw new InferenceServerStartRefusedException(
+                    worker.name(),
+                    "the worker's engine refused the helper's arguments (simulated)",
                     SIMULATED_FAULT
             );
         }
@@ -532,6 +543,11 @@ final class FakeWorkerPrograms implements WorkerPrograms {
      */
     void refuseStarts(final WorkerId workerId) {
         refusingStarts.add(workerId);
+    }
+
+    /** {@code worker} refuses every HELPER start, and still takes MAIN starts. */
+    void refuseHelperStarts(final WorkerId workerId) {
+        refusingHelperStarts.add(workerId);
     }
 
     void allowStarts(final WorkerId workerId) {

@@ -76,6 +76,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 import org.assertj.core.api.InstanceOfAssertFactories;
+import org.assertj.core.groups.Tuple;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -804,6 +805,67 @@ class LocalServerTest {
 
         awaitState(lease.id(), EVICTED);
         awaitNoLiveInstances();
+    }
+
+    /**
+     * A board that refuses a split's HELPER start ends that split and its lease (D416). It's kept out of the profile's
+     * HELPER parts only (D424): the next split helps from another board, and the board that refused still takes the
+     * MAIN part once it's the board left with the most room.
+     */
+    @Test
+    void aBoardThatRefusesAHelperStartIsKeptOutOfTheProfilesHelperPartsOnly(
+            final CapturedOutput output
+    ) {
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        addWorker(BOARD_3, "board-3", gib(14));
+        workers.reportFreeMemory(BOARD_1, free(14));
+        workers.reportFreeMemory(BOARD_2, free(12));
+        workers.reportFreeMemory(BOARD_3, free(10));
+        server.reconcile();
+        workers.refuseHelperStarts(BOARD_2);
+
+        final var refused = server.acquireLease(HUGE, SESSION_A).lease();
+
+        awaitState(refused.id(), EVICTED);
+        awaitNoLiveInstances();
+        final var helped = server.acquireLease(HUGE, SESSION_B).lease();
+        awaitReady(helped.id());
+        assertThat(partsOfTheRunningInstance())
+                .containsExactly(tuple(BOARD_1, MAIN), tuple(BOARD_3, HELPER));
+
+        disable(BOARD_1);
+        await().atMost(WAIT).until(() -> {
+            server.reconcile();
+            return modelInstanceRepository.liveModelInstances().isEmpty();
+        });
+        final var ledByTheBoardThatRefused = server.acquireLease(HUGE, SESSION_C).lease();
+
+        awaitReady(ledByTheBoardThatRefused.id());
+        assertThat(partsOfTheRunningInstance())
+                .containsExactly(tuple(BOARD_2, MAIN), tuple(BOARD_3, HELPER));
+        assertThat(output.getOut()).containsOnlyOnce("refused to start");
+    }
+
+    /**
+     * A model that one board could hold alone is split over the others once every such board has refused its MAIN
+     * part (D419, D424). The board that refused may still help, so the split takes it as a helper.
+     */
+    @Test
+    void aModelOneBoardCouldHoldIsSplitOnceThatBoardRefusedItsMainPart() {
+        disable(BOARD_2);
+        addWorker(BOARD_3, "board-3", gib(8));
+        server.reconcile();
+        workers.refuseStarts(BOARD_1);
+
+        final var refused = server.acquireLease(LARGE, SESSION_A).lease();
+
+        awaitState(refused.id(), EVICTED);
+        awaitNoLiveInstances();
+        final var split = server.acquireLease(LARGE, SESSION_B).lease();
+
+        awaitReady(split.id());
+        assertThat(partsOfTheRunningInstance())
+                .containsExactly(tuple(BOARD_3, MAIN), tuple(BOARD_1, HELPER));
     }
 
     /**
@@ -2276,6 +2338,15 @@ class LocalServerTest {
         return modelInstanceRepository.liveModelInstances().stream()
                 .filter(instance -> instance.profileId().equals(profileId))
                 .map(instance -> instance.parts().getFirst().workerId())
+                .toList();
+    }
+
+    /** The workers and roles of the parts of the one instance that runs. */
+    private List<Tuple> partsOfTheRunningInstance() {
+        return modelInstanceRepository.liveModelInstances().stream()
+                .filter(instance -> instance.state() == RUNNING)
+                .flatMap(instance -> instance.parts().stream())
+                .map(part -> tuple(part.workerId(), part.role()))
                 .toList();
     }
 
