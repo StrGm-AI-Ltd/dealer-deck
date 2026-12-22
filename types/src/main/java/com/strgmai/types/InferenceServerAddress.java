@@ -7,9 +7,11 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import java.util.regex.Pattern;
 
 /**
- * The host and port an inference server listens on: a main instance's HTTP server, or a helper's llama.cpp RPC server,
- * which takes no scheme. An IPv6 host goes in brackets. Creating one in another form, or with a port outside 1 to 65535,
- * throws. For example, {@code 192.0.2.11:8100}.
+ * The host and port that an inference server listens on. The server is a main instance's HTTP server, or a helper's
+ * llama.cpp RPC server. The address has no scheme, because a helper's llama.cpp RPC server takes none.
+ *
+ * <p>An IPv6 host goes in brackets. Creating an address in another form throws. So does creating one with a port
+ * outside 1 to 65535. For example, {@code 192.0.2.11:8100}.
  */
 public record InferenceServerAddress(String value) implements MicroType<String> {
     /** worker.yaml's pattern: a host name, an IPv4 address or a bracketed IPv6 one, then a colon and the port. */

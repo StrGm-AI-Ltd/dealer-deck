@@ -12,9 +12,10 @@ import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
 /**
- * A model's file, as a worker's configuration names it: a GGUF file, or the first shard of one split into shards, which
- * llama.cpp's gguf-split names {@code <name>-00001-of-00003.gguf}. llama.cpp loads such a model only from its first
- * shard, so creating one from any other shard, a count of none, or a number above the count throws.
+ * A model's file, as a worker's configuration names it: a GGUF file, or the first shard of a GGUF split into shards.
+ * llama.cpp's gguf-split names the first shard {@code <name>-00001-of-00003.gguf}. llama.cpp loads such a model only
+ * from its first shard. So creating this record throws for any other shard, a count of none, or a number above the
+ * count.
  */
 public record ModelFile(Path value) implements MicroType<Path> {
     private static final Pattern SHARD_FILE_NAME = Pattern.compile(
@@ -41,7 +42,7 @@ public record ModelFile(Path value) implements MicroType<Path> {
         return new ModelFile(Path.of(path));
     }
 
-    /** The model's files: this file, or, if it's a first shard, every shard. */
+    /** The model's files: this file, or every shard if this file is a first shard. */
     public List<Path> files() {
         final var shardMatch = SHARD_FILE_NAME.matcher(value.getFileName().toString());
         if (!shardMatch.matches()) {

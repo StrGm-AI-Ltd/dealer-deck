@@ -9,13 +9,14 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What worker.yaml requires of a start request, checked by hand: a bean validator would load hundreds of classes into
- * a board's memory for these few fields. A field that breaks a rule is a 400 that names it.
+ * What worker.yaml requires of a start request. The worker checks the rules by hand: a bean validator would load
+ * hundreds of classes into a board's memory for these few fields. A field that breaks a rule is a 400 that names the
+ * field.
  */
 final class InstanceStartChecks {
     private InstanceStartChecks() {}
 
-    /** {@code instanceStart}, once it meets worker.yaml's rules; throws for the first field that doesn't. */
+    /** {@code instanceStart}, once it meets worker.yaml's rules; throws for the first field that breaks a rule. */
     static InstanceStart checked(final InstanceStart instanceStart) {
         require(instanceStart.getRole() != null, "role", "is required");
         require(instanceStart.getModel() != null, "model", "is required");

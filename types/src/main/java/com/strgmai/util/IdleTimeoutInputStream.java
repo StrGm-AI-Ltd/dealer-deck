@@ -18,19 +18,23 @@ import java.util.concurrent.TimeoutException;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A stream that's closed once no data has arrived for its idle timeout: a read waiting at that moment, and every read
- * after it, throws an {@link IdleTimeoutException}. It's for a streamed answer: a server that goes silent is noticed,
- * while one that keeps sending may take as long as it needs (#426). The JDK's HTTP client has no timeout between reads,
- * and Spring's read timeout is a deadline on the whole response. Close it to stop its watch.
+ * A stream that's closed once no data has arrived for its idle timeout. Then a read that's waiting at that moment
+ * throws an {@link IdleTimeoutException}, and so does every later read.
  *
- * <p>No lock: the reading thread writes {@link #lastDataNanos}, the watchdog reads it, and each field another thread
- * reads is volatile. A check that races with a read at worst waits one more idle timeout. A read that reports the
- * timeout first waits, up to {@link #closeWait}, for {@link #watchdogCloseOutcome}: why the watchdog's close failed.
+ * <p>The stream is for a streamed answer. A server that goes silent is noticed, but a server that keeps sending may
+ * take as long as it needs (#426). The JDK's HTTP client has no timeout between reads, and Spring's read timeout is a
+ * deadline on the whole response. Close the stream to stop its watch.
+ *
+ * <p>The class uses no lock. The reading thread writes {@link #lastDataNanos}, and the watchdog reads it. Each field
+ * that another thread reads is volatile. If a check races with a read, the check waits at most one more idle timeout.
+ *
+ * <p>Before a read reports the timeout, it waits for {@link #watchdogCloseOutcome}, which tells why the watchdog's
+ * close failed. The read waits up to {@link #closeWait}.
  */
 public final class IdleTimeoutInputStream extends FilterInputStream {
     /**
-     * The most a read waits for the watchdog's close, however long the idle timeout: DECK then reports its cause well
-     * inside the minute between its idle timeout and DEALER's (D406).
+     * The most that a read waits for the watchdog's close, however long the idle timeout is. So DECK reports the
+     * timeout's cause well inside the minute between DECK's idle timeout and DEALER's (D406).
      */
     private static final Duration MAX_CLOSE_WAIT = Duration.ofSeconds(5);
     /** One daemon thread watches every stream: a check compares two times, and at most closes the stream. */
@@ -47,9 +51,10 @@ public final class IdleTimeoutInputStream extends FilterInputStream {
     private volatile boolean timedOut;
     private volatile boolean closed;
     /**
-     * How the watchdog's close of the stream underneath ended: completed once it returned, or exceptionally with the
-     * {@link IOException} it threw. Closing the stream wakes a read waiting on it, which waits for this before it
-     * reports the timeout, so it reports the close's failure too.
+     * How the watchdog's close of the stream underneath ended. The outcome is completed once the close returned, or
+     * completed exceptionally with the {@link IOException} that the close threw. Closing the stream wakes a read that's
+     * waiting on the stream. That read waits for this outcome before it reports the timeout, so the read reports the
+     * close's failure too.
      */
     private final CompletableFuture<@Nullable Void> watchdogCloseOutcome = new CompletableFuture<>();
     private volatile ScheduledFuture<?> nextCheck;
@@ -106,7 +111,8 @@ public final class IdleTimeoutInputStream extends FilterInputStream {
     }
 
     /**
-     * Notes that data arrived. A stream the watchdog closed fails, even when closing it made the read end the stream.
+     * Notes that data arrived. A stream that the watchdog closed fails, even when the close made the read end the
+     * stream.
      */
     private int afterRead(final int result) throws IOException {
         if (timedOut) {
@@ -119,8 +125,8 @@ public final class IdleTimeoutInputStream extends FilterInputStream {
     }
 
     /**
-     * A stream the watchdog has closed fails without reading the stream underneath, whatever that would do: once the
-     * watchdog's close has ended, or after {@link #closeWait}.
+     * A stream that the watchdog has closed fails without reading the stream underneath, whatever the stream underneath
+     * would do. It fails once the watchdog's close has ended, or after {@link #closeWait}.
      */
     private void failIfTimedOut() throws IdleTimeoutException {
         if (timedOut) {
@@ -129,8 +135,8 @@ public final class IdleTimeoutInputStream extends FilterInputStream {
     }
 
     /**
-     * The timeout, built once the watchdog's close of the stream underneath has ended. It waits up to
-     * {@link #closeWait}, and carries the close's failure, or a note that the close hadn't ended.
+     * The timeout, built once the watchdog's close of the stream underneath has ended. The method waits up to
+     * {@link #closeWait}. The timeout carries the close's failure, or a note that the close hadn't ended.
      */
     private IdleTimeoutException idleTimeoutExceptionOnceClosed(final @Nullable IOException readFailure) {
         final var exception = new IdleTimeoutException(idleTimeout);
@@ -145,15 +151,15 @@ public final class IdleTimeoutInputStream extends FilterInputStream {
     }
 
     /**
-     * Why the watchdog's close failed, a note if it hadn't ended within {@link #closeWait}, or null if it returned. A
-     * read on an interrupted thread doesn't wait, and stays interrupted.
+     * Why the watchdog's close failed. The result is a note if the close hadn't ended within {@link #closeWait}, or
+     * null if the close returned. A read on an interrupted thread doesn't wait, and the thread stays interrupted.
      */
     private @Nullable IOException watchdogCloseFailure() {
         try {
             watchdogCloseOutcome.get(closeWait.toNanos(), NANOSECONDS);
             return null;
         } catch (ExecutionException exception) {
-            // the watchdog completes it exceptionally only with the IOException its close threw
+            // the watchdog completes the outcome exceptionally only with the IOException that its close threw
             return (IOException) exception.getCause();
         } catch (TimeoutException exception) {
             return new IOException("Closing the stream underneath hadn't ended after %s".formatted(closeWait));
@@ -164,8 +170,8 @@ public final class IdleTimeoutInputStream extends FilterInputStream {
     }
 
     /**
-     * The watchdog's check: it closes the stream if it has been silent for the idle timeout, or checks again when it would
-     * have been.
+     * The watchdog's check. If the stream has been silent for the idle timeout, the check closes the stream. Otherwise,
+     * the check runs again when the stream would have been silent for the idle timeout.
      */
     private void check() {
         if (closed) {
@@ -181,10 +187,11 @@ public final class IdleTimeoutInputStream extends FilterInputStream {
         try {
             in.close();
         } catch (IOException exception) {
-            // the read that reports the timeout reports it too
+            // the read that reports the timeout reports this failure too
             watchdogCloseOutcome.completeExceptionally(exception);
         } finally {
-            // a close that returned, or threw something else, has no failure to report; a completed outcome stays
+            // a close that returned, or threw something else, has no failure to report. An outcome that's already
+            // completed stays as it is.
             watchdogCloseOutcome.complete(null);
         }
     }

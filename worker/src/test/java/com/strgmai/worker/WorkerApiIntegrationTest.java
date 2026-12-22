@@ -22,8 +22,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
 
 /**
- * The worker, whole, over HTTP, on fake llama.cpp servers: DECK starts, lists and stops inference servers with the
- * worker's key only, and a model split across workers answers at one address. Every response is checked against
+ * The whole worker, over HTTP, on fake llama.cpp servers. DECK starts, lists and stops inference servers with the
+ * worker's key only. A model split across workers answers at one address. Every response is checked against
  * worker.yaml.
  */
 @SpringBootTest(classes = WorkerApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -45,7 +45,7 @@ class WorkerApiIntegrationTest {
         WORKER.killItsServers();
     }
 
-    /** A helper's model name is held to worker.yaml's pattern, since no configuration bounds it any more (D421). */
+    /** A helper's model name must match worker.yaml's pattern, since no configuration bounds it any more (D421). */
     @Test
     void aHelperWithAModelNameOutsideThePatternIsRefusedAndNothingIsRecorded() {
         final var path = instancePath(6);
@@ -157,9 +157,9 @@ class WorkerApiIntegrationTest {
     }
 
     /**
-     * Only worker.yaml, and the schemas it refers to, need no key. A path dressed up as one under the documents' folder is
-     * refused by the key check itself, as is any other document: neither {@code ..}, a path parameter ({@code ;}) nor an
-     * encoded character carries a request past it.
+     * Only worker.yaml and the schemas that it refers to need no key. The key check itself refuses a path that is
+     * disguised as a path under the documents' folder, as it refuses any other document. Neither {@code ..}, a path
+     * parameter ({@code ;}) nor an encoded character carries a request past the key check.
      */
     @Test
     void onlyTheWorkersOwnDocumentsNeedNoKey() {
@@ -352,7 +352,10 @@ class WorkerApiIntegrationTest {
                 .isEqualTo("model_files_missing");
     }
 
-    /** The models say whether their files are on the worker's disk: Qwen3.8-27B is in the configuration, its file isn't. */
+    /**
+     * The models say whether their files are on the worker's disk. Qwen3.8-27B is in the configuration, but its file
+     * isn't on the disk.
+     */
     @Test
     void theModelsSayWhetherTheirFilesAreOnTheDisk() {
         final var models = call(port, "GET", "/models", null);

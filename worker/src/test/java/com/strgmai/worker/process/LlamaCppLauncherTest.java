@@ -31,7 +31,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** The launcher starts real processes, here the fake servers, and finds them again by their id and start time. */
+/**
+ * The launcher starts real processes, and finds them again by their id and start time. Here, the processes are the fake
+ * servers.
+ */
 class LlamaCppLauncherTest {
     private static final Duration WAIT = Duration.ofSeconds(10);
     private static final ModelInstanceId INSTANCE = new ModelInstanceId(
@@ -137,7 +140,10 @@ class LlamaCppLauncherTest {
         assertThat(new ProcessExit(null).failure()).isEqualTo("The inference server stopped");
     }
 
-    /** D398: llama.cpp reads its arguments from LLAMA_ARG_ variables too, so the servers never get the worker's. */
+    /**
+     * D398: llama.cpp reads its arguments from LLAMA_ARG_ variables too, so the servers never get the worker's
+     * LLAMA_ARG_ variables.
+     */
     @Test
     void theServersNeverGetLlamaCppsArgumentVariables() {
         final var environment = new HashMap<>(

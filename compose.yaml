@@ -1,8 +1,9 @@
-# The databases for local runs: `docker compose up -d --wait`. DEALER's logs in with DEALER_DB_PASSWORD, and each DECK
-# server's with DECK_DB_PASSWORD: the stub's on 5433, the Nebius server's on 5434.
+# The databases for local runs: `docker compose up -d --wait`. DEALER logs in to its database with DEALER_DB_PASSWORD.
+# Each DECK server logs in to its own database with DECK_DB_PASSWORD. The stub's database is on port 5433, and the
+# Nebius server's database is on 5434.
 services:
   dealer-db:
-    # the tag the build pins in build.gradle (postgresImage): keep the two the same
+    # the tag that the build pins in build.gradle (postgresImage): keep the two tags the same
     image: postgres:18.7
     environment:
       POSTGRES_DB: dealer

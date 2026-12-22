@@ -3,9 +3,9 @@ package com.strgmai.types;
 import com.fasterxml.jackson.annotation.JsonValue;
 
 /**
- * A value of one specific kind, such as a lease id or a session id, with a type of its own, so the compiler rejects
- * one where another is expected. It serializes as its plain value, so a microtype changes no JSON, and its
- * {@code toString()} is that value too, for URLs, headers and logs.
+ * A value of one specific kind that has a type of its own, such as a lease id or a session id. So the compiler rejects
+ * a value of one kind where another kind is expected. A microtype serializes as its plain value, so it changes no JSON.
+ * Its {@code toString()} is that plain value too, for URLs, headers and logs.
  *
  * @param <T> the type of the plain value
  */

@@ -1,6 +1,8 @@
-# Security checks that run on every change: CodeQL scans the code of each pull request and of main, and again every
-# week; and main's Gradle dependencies are sent to GitHub's dependency graph, so Dependabot can alert on known
-# vulnerabilities in them and propose fixes. GitHub's secret scanning, with push protection, runs outside CI.
+# Security checks that run on every change:
+#  - CodeQL scans the code of each pull request and of main, and again every week;
+#  - main's Gradle dependencies are sent to GitHub's dependency graph, so Dependabot can alert on known vulnerabilities
+#    in them and propose fixes.
+# GitHub's secret scanning runs outside CI, with push protection.
 name: Security
 
 on:
@@ -49,6 +51,6 @@ jobs:
       - uses: gradle/actions/dependency-submission@v6.4.1
         with:
           # Spring's dependency-management plugin resolves detached configurations of its own, only to work out Maven
-          # exclusions, without the build's version rules. They aren't what anything runs with, and reported the
-          # versions the build replaces as vulnerable (#186).
+          # exclusions. These configurations don't use the build's version rules. Nothing runs with them, and they
+          # reported the versions that the build replaces as vulnerable (#186).
           dependency-graph-exclude-configurations: 'detachedConfiguration.*'

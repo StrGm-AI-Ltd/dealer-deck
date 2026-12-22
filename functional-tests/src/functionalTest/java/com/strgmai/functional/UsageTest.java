@@ -20,8 +20,8 @@ import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
 /**
- * DEALER always asks DECK for usage and counts it in the session's totals; the client gets the usage chunk only when
- * it asks for it ({@code stream_options.include_usage}).
+ * DEALER always asks DECK for usage, and counts the usage in the session's totals. The client gets the usage chunk only
+ * when the client asks for it ({@code stream_options.include_usage}).
  */
 class UsageTest extends FunctionalTest {
     @Test

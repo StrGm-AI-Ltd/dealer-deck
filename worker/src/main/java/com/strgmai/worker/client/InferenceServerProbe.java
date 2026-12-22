@@ -17,10 +17,10 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 /**
- * Asks an inference server whether it's ready. {@code llama-server} answers {@code /health} with 200 once its model
- * has loaded, and 503 before; {@code rpc-server} is ready once it accepts a connection.
+ * Asks an inference server whether it's ready. Once its model has loaded, {@code llama-server} answers {@code /health}
+ * with 200. Before that, it answers with 503. {@code rpc-server} is ready once it accepts a connection.
  */
-// TODO(#204): how each engine says it's ready, e.g. QuarkStar's
+// TODO(#204): how each engine says it's ready, for example QuarkStar's
 @Component
 public class InferenceServerProbe implements ReadinessProbe {
     private static final Logger log = LoggerFactory.getLogger(InferenceServerProbe.class);
@@ -30,8 +30,8 @@ public class InferenceServerProbe implements ReadinessProbe {
 
     public InferenceServerProbe(final WorkerProperties properties) {
         this.properties = properties;
-        // HttpURLConnection, not the JDK's HttpClient, which loads the whole TLS stack and a thread of its own for a plain
-        // http:// call: about 7 MB of a board's memory
+        // HttpURLConnection, not the JDK's HttpClient. For a plain http:// call, HttpClient loads the whole TLS stack
+        // and a thread of its own: about 7 MB of a board's memory
         final var requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(properties.probeTimeout());
         requestFactory.setReadTimeout(properties.probeTimeout());

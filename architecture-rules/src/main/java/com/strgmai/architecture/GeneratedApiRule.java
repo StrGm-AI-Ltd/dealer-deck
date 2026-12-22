@@ -13,9 +13,9 @@ import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.CompositeArchRule;
 
 /**
- * OpenAPI Generator's code stays at the edges (the code conventions' §15.11, D144): its models only in controllers,
- * mappers and clients, its server interfaces only in controllers, its client interfaces only in clients. Its enums are
- * shared by every layer (D132).
+ * OpenAPI Generator's code stays at the edges (the code conventions' §15.11, D144). Its models are used only in
+ * controllers, mappers and clients. Its server interfaces are used only in controllers, and its client interfaces only
+ * in clients. Its enums are shared by every layer (D132).
  */
 public final class GeneratedApiRule {
     private static final ArchRule GENERATED_API_AT_THE_EDGES = CompositeArchRule
