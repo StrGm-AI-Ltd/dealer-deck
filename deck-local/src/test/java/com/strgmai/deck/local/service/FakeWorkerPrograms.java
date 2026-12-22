@@ -142,6 +142,8 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Set<WorkerId> ignoringStops = ConcurrentHashMap.newKeySet();
     private final Set<ModelInstanceId> ignoredStops = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingStops = ConcurrentHashMap.newKeySet();
+    /** The workers whose stops fail in a way the worker client doesn't turn into an unavailable worker. */
+    private final Set<WorkerId> failingStopsUnexpectedly = ConcurrentHashMap.newKeySet();
     private final Map<WorkerId, Runnable> beforeNextList = new ConcurrentHashMap<>();
     private final Map<WorkerId, AtomicInteger> silentCalls = new ConcurrentHashMap<>();
     private final List<InferenceServerStartRequest> startRequests = new CopyOnWriteArrayList<>();
@@ -255,6 +257,9 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         answerOrThrow(worker);
         if (refusingStops.contains(worker.id())) {
             throw new WorkerUnavailableException(worker.name(), "stop refused (simulated)");
+        }
+        if (failingStopsUnexpectedly.contains(worker.id())) {
+            throw new IllegalStateException("stop failed unexpectedly (simulated)");
         }
         stopRequestWorkers.add(worker.id());
         if (ignoringStops.contains(worker.id()) || ignoredStops.contains(instanceId)) {
@@ -496,6 +501,11 @@ final class FakeWorkerPrograms implements WorkerPrograms {
 
     void allowStops(final WorkerId workerId) {
         refusingStops.remove(workerId);
+    }
+
+    /** {@code worker}'s stops fail with an exception DECK doesn't expect from a worker, as a bug's would. */
+    void failStopsUnexpectedly(final WorkerId workerId) {
+        failingStopsUnexpectedly.add(workerId);
     }
 
     /** Runs {@code action} when {@code worker} is next asked for its inference servers, before it answers. */

@@ -851,8 +851,8 @@ public final class LocalCapacity {
      * {@code instance}'s MAIN start was refused because its worker doesn't hold the model's files (D422), after the
      * instance was recorded: it stops, or leaves the view if nothing may run there ({@code mayRun}), and its victims
      * are left as reconciliation finds them. Its lease, if it still has one, gets a new one-worker instance on a worker
-     * other than {@code excludedWorkers}, or fails if none is left: a copy of the files would lift the refusal, so the
-     * lease isn't failed while another worker can take it.
+     * {@code excludedWorkers} don't leave out, or fails if none is left (D425): a copy of the files would lift the
+     * refusal, so the lease isn't failed while another worker can take it.
      */
     public Relocation relocateFailedStart(
             final LiveModelInstance instance,
@@ -872,8 +872,8 @@ public final class LocalCapacity {
     }
 
     /**
-     * {@code lease}, if any, gets a new instance on a worker other than {@code excludedWorkers}, or fails. Under the
-     * lock.
+     * {@code lease}, if any, gets a new instance on a worker {@code excludedWorkers} don't leave out, or fails. Under
+     * the lock.
      */
     private Relocation moveLease(
             final @Nullable LeaseRecord lease,
@@ -956,7 +956,8 @@ public final class LocalCapacity {
     /**
      * A split {@code instance}'s MAIN start was refused because its worker doesn't hold the model's files (D422), after
      * the instance was recorded and its helpers started: as {@link #relocateFailedStart}, its lease gets a new split on
-     * workers other than {@code excludedWorkers}, or fails if none is left.
+     * workers {@code excludedWorkers} don't leave out, in the roles they don't leave them out of, or fails if none is
+     * left (D425).
      */
     public SplitRelocation relocateFailedSplitStart(
             final LiveModelInstance instance,
@@ -976,7 +977,8 @@ public final class LocalCapacity {
     }
 
     /**
-     * {@code lease}, if any, gets a new split on workers other than {@code excludedWorkers}, or fails. Under the lock.
+     * {@code lease}, if any, gets a new split on workers {@code excludedWorkers} don't leave out, in the roles they
+     * don't leave them out of, or fails. Under the lock.
      */
     private SplitRelocation moveLeaseToASplit(
             final @Nullable LeaseRecord lease,
