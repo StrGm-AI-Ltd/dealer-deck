@@ -156,8 +156,9 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
     /**
      * Whether {@code profile} can be placed here: it says which engine it needs and how much memory, its upstream model
      * name can be a worker's (D403), and an instance of it that can serve runs (D423), or one worker that may take a
-     * part, holds its model's files and hasn't refused it could hold it, or a split could with its MAIN part on such a
-     * worker (D409, D419, D421). One that can't is hidden. Until reconciliation has found the workers, none is hidden
+     * part, holds its model's files and hasn't refused its MAIN part could hold it, or a split could with its MAIN part
+     * on such a worker and its HELPER parts on workers that haven't refused one (D409, D419, D421, D424). One that
+     * can't is hidden. Until reconciliation has found the workers, none is hidden
      * for want of one.
      */
     // TODO(#433): marked as needing several workers
@@ -241,8 +242,8 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
         } else {
             log.warn(
                     "Profile {} isn't offered: the workers that may run {}, by their own report and the deployment's "
-                            + "record, and haven't refused it can't hold it, even split with its MAIN part on one "
-                            + "holding the files of {}",
+                            + "record, can't hold it in the roles they haven't refused, even split with its MAIN part "
+                            + "on one holding the files of {}",
                     profile.id(),
                     needs.engine(),
                     modelName

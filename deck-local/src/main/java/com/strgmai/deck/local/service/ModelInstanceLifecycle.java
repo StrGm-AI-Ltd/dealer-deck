@@ -995,9 +995,10 @@ final class ModelInstanceLifecycle {
      * A start, or a wait for one, that failed; a split instance ends as a whole (D416). Its stop is recorded first, then
      * its lease fails, so a lease seen failed never has its instance recorded as starting (#399), then its parts are
      * stopped, MAIN first. Its memory stays taken until its workers have let it go: one that doesn't say so in time leaves
-     * it stopping, for reconciliation. Its victims are left to reconciliation too. A failure on {@code failedWorker} is
-     * logged as a start's failure there, so a worker that refused the start isn't asked to start the profile again while
-     * the server runs; one that names no worker, say a record that can't be written, is logged as it is. A MAIN start
+     * it stopping, for reconciliation. Its victims are left to reconciliation too. A failure on {@code failedPart}'s
+     * worker is logged as a start's failure there. So a worker that refused the start isn't asked again for the
+     * profile's parts in that role while the server runs (D424). A failure that names no worker, say a record that
+     * can't be written, is logged as it is. A MAIN start
      * refused for want of the model's files moves the lease instead, leaving out {@code excludedWorkers}, the workers
      * its placements have left out so far (D425).
      */
@@ -1142,7 +1143,6 @@ final class ModelInstanceLifecycle {
             }
         }
     }
-
 
     /**
      * Keeps {@code failedPart}'s worker out of {@code profile}'s parts in that part's role while the server runs, when

@@ -923,8 +923,9 @@ class LocalCapacityTest {
 
     /**
      * A profile no 14 GiB board can hold alone can be placed if a split over the boards could hold it, by their size, with
-     * 1 GiB of overhead for the second board (D409): 27 GiB fits two boards, 28 doesn't. A board that refused the profile
-     * doesn't count for its split, though the boards could still hold it.
+     * 1 GiB of overhead for the second board (D409): 27 GiB fits two boards, 28 doesn't. A board that refused only the
+     * profile's MAIN part still helps its split; one that refused both roles doesn't count for it, though the boards
+     * could still hold it (D424).
      */
     @Test
     void aProfileOnlyASplitCanHoldCanBePlacedOverTheBoardsThatHaventRefusedIt() {

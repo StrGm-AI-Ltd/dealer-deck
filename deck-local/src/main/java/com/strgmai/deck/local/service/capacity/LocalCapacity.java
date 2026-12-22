@@ -254,9 +254,10 @@ public final class LocalCapacity {
     /**
      * Whether an instance of {@code profileId}, whose model is {@code modelName} and which needs {@code needs}, can be
      * placed here: an instance of it that can serve runs (D423); or one worker that may take a part, holds the model's
-     * files and hasn't refused to start it could hold it; or, when no worker that may take a part and hasn't refused it
-     * could hold it alone, with or without the files, a split over such workers could, with its MAIN part on one
-     * holding the files (D409, D419, D421). Until reconciliation has found the workers, any can.
+     * files and hasn't refused its MAIN part could hold it; or, when no worker that may take a part and hasn't refused
+     * its MAIN part could hold it alone, with or without the files, a split could. That split has its MAIN part on such
+     * a worker holding the files, and its HELPER parts on workers that haven't refused one (D409, D419, D421, D424).
+     * Until reconciliation has found the workers, any can.
      */
     public boolean canPlace(
             final ModelProfileId profileId,
@@ -605,9 +606,10 @@ public final class LocalCapacity {
 
     /**
      * A lease on a new instance split over several workers (D409), for a profile no one worker that may take a part and
-     * hasn't refused it could ever hold, with or without the model's files: a model one worker could hold isn't split,
-     * since a split slows every token (D270, D420). Granted if {@link WorkerChoice#splitFor} finds workers with room
-     * for it. Under the lock.
+     * hasn't refused its MAIN part could ever hold, with or without the model's files. A model one worker could hold
+     * isn't split, since a split slows every token (D270, D420). Once every such worker has refused its MAIN part, the
+     * model is split over the others (D424). Granted if {@link WorkerChoice#splitFor} finds workers with room for it.
+     * Under the lock.
      */
     private Optional<Grant> grantOnSplitInstance(
             final ModelProfile profile,

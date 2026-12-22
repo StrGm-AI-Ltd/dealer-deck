@@ -2346,7 +2346,6 @@ class LocalServerTest {
     private static final class HeldPlan extends FakeModelInstanceRepository {
         private final AtomicBoolean planMayBeRecorded = new AtomicBoolean();
 
-
         void letPlanBeRecorded() {
             planMayBeRecorded.set(true);
         }
@@ -2366,7 +2365,6 @@ class LocalServerTest {
     /** A repository that holds a new instance's start once its plan is recorded, until the test lets it go on. */
     private static final class HeldAfterPlan extends FakeModelInstanceRepository {
         private final AtomicBoolean startMayGoOn = new AtomicBoolean();
-
 
         void letStartGoOn() {
             startMayGoOn.set(true);

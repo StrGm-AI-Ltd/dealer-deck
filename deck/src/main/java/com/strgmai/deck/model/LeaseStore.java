@@ -87,7 +87,6 @@ public final class LeaseStore {
         }
     }
 
-
     /** Lease {@code leaseId}. It must still be active, as a chat on it needs. */
     public LeaseRecord activeLease(final LeaseId leaseId) {
         synchronized (lock) {
