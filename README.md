@@ -1,32 +1,35 @@
 # DEALER + DECK
 
-**Infrastructure for agent fleets.** DEALER is one OpenAI-compatible endpoint that routes agent sessions
-across a DECK of LLM servers (local hardware and cloud models) by client priority, availability and cost.
-When local capacity is taken by a more important client, DEALER evicts lower-priority sessions between
-their requests and, where the client's policy allows it, moves them to the cloud.
+**Infrastructure for agent fleets.** DEALER is one OpenAI-compatible endpoint. It routes agent sessions across a
+DECK of LLM servers, on local hardware and in the cloud, by client priority, availability and cost. When a more
+important client needs the local capacity, DEALER evicts lower-priority sessions between their requests. If a
+client's policy allows it, DEALER moves the evicted sessions to the cloud.
 
 > *ACE tells you which cards win; DEALER deals them from the DECK.*
 
-v0.5 was built at a hackathon. The local DECK server is a **simulated stub**; the external DECK server is
-**real** and runs on **Nebius Token Factory**.
+v0.5 was built at a hackathon. Its local DECK server is a **simulated stub**. Its external DECK server is **real**,
+and runs on **Nebius Token Factory**.
 
 ## How DEALER + DECK uses Nebius Token Factory
 
-- **Nebius Token Factory is the provider behind the external DECK server** (the `deck-openai`
-  module). It serves `nebius/…` profiles, here `nebius/Qwen/Qwen3-30B-A3B-Instruct-2507` with a 262k
-  context window, through Nebius's OpenAI-compatible API (`https://api.tokenfactory.nebius.com/v1/`).
-- **It's the overflow capacity behind local hardware.** In the demo, when a priority-80 client needs the
-  local hardware, DEALER evicts two priority-50 agents. Agent A, whose client allows external routing, is
-  re-placed on Nebius and keeps working on real tokens. Agent B is local-only, so it waits for the
-  hardware instead. The cloud is used only where the operator's policy allows it.
-- **Real usage and cost.** The external DECK server forces `stream_options.include_usage`, records prompt,
-  cached and completion tokens per lease, and prices them with the model's per-1M-token prices. DEALER
-  shows tokens and cost per session in the DEALER UI.
-- **Budgets for expensive models.** Each Nebius profile can have a maximum concurrency (`max_concurrency`): at
-  most N sessions on it at once. Over budget, DECK refuses the lease with the leases in the way, and DEALER
-  queues or evicts by client priority, exactly as it does for local hardware.
-- **Credentials.** In v0.5, DEALER holds `NEBIUS_API_KEY` and sends it with each request; the external
-  DECK server forwards it and stores nothing. Locking provider credentials inside DECK is planned for v2.
+- **Nebius Token Factory is the provider behind the external DECK server** (the `deck-openai` module). That server
+  offers `nebius/…` profiles through Nebius's OpenAI-compatible API (`https://api.tokenfactory.nebius.com/v1/`). Here
+  the profile is `nebius/Qwen/Qwen3-30B-A3B-Instruct-2507`, with a context window of 262k tokens.
+- **Nebius gives extra capacity when the local hardware is full.** In the demo, a priority-80 client needs the local
+  hardware, so DEALER evicts two priority-50 agents.
+  - Agent A's client allows external routing, so DEALER moves agent A to Nebius. Agent A then continues on
+    real tokens.
+  - Agent B may run only locally, so agent B waits for the hardware.
+
+  The cloud is used only where the operator's policy allows it.
+- **Real usage and cost.** The external DECK server sets `stream_options.include_usage` on every request. It records
+  the prompt, cached and completion tokens of each lease, and prices them with the model's prices per million tokens.
+  The DEALER UI shows the tokens and the cost of each session.
+- **Budgets for expensive models.** Each Nebius profile can have a maximum concurrency (`max_concurrency`): the most
+  sessions it serves at once. If the budget is full, DECK refuses the lease, and names the leases that block it. DEALER
+  then queues or evicts by client priority, exactly as it does for local hardware.
+- **Credentials.** In v0.5, DEALER holds `NEBIUS_API_KEY` and sends it with each request. The external DECK server
+  forwards the key and stores nothing. Keeping provider credentials inside DECK is planned for v2.
 
 ## Architecture
 
@@ -48,30 +51,39 @@ v0.5 was built at a hackathon. The local DECK server is a **simulated stub**; th
 ```
 
 - **DEALER** knows nothing about hardware. It routes and evicts in profile and lease terms only.
-- **DECK** is one interface with two implementations: the external server (Nebius in v0.5) and the
-  local server (a stub in v0.5; real BC-250 boards and a Mac in v1). The external implementation talks to any
-  OpenAI-compatible provider, so it can also front a server on your own hardware, such as oMLX, which it reports
-  as `local`. A DECK server publishes capacity-aware
-  model profiles (readiness, loading time, limitations, context windows, prefill and decode speeds by context
-  size, quantization, prices, budgets) and grants leases.
-- **The DEALER UI** is a separate app that reads both services' metrics REST APIs. The servers define no UI.
+- **DECK** is one interface with two implementations:
+  - the external server: Nebius in v0.5;
+  - the local server: a stub in v0.5, and real BC-250 boards and a Mac in v1.
+
+  The external implementation talks to any OpenAI-compatible provider. So it can also give access to a server on
+  your own hardware, such as oMLX, and then it reports the server as `local`. A DECK server publishes model profiles
+  that show its capacity, and grants leases on them. Each profile shows:
+  - its readiness and its loading time;
+  - its limitations and its context window;
+  - its prefill and decode speeds by context size;
+  - its quantization, its prices and its budgets.
+- **The DEALER UI** is a separate app. It reads the metrics REST APIs of both services. The servers have no UI.
 
 ## API first
 
-Both APIs are defined in OpenAPI 3.0 before any code, in one place: the `api` module
-([`dealer.yaml`](api/src/main/resources/static/openapi/dealer.yaml),
-[`deck.yaml`](api/src/main/resources/static/openapi/deck.yaml) and the shared OpenAI chat schemas in
-[`common.yaml`](api/src/main/resources/static/openapi/common.yaml)).
+Both APIs are defined in OpenAPI 3.0 before any code. They're all in one place, the `api` module:
+- [`dealer.yaml`](api/src/main/resources/static/openapi/dealer.yaml);
+- [`deck.yaml`](api/src/main/resources/static/openapi/deck.yaml);
+- the shared OpenAI chat schemas, in [`common.yaml`](api/src/main/resources/static/openapi/common.yaml).
 
-- The build validates the documents and generates the Spring server interfaces and models that DEALER
-  and DECK implement, plus the Spring HTTP-interface clients that DEALER (to call DECK) and the DEALER
-  UI (to read metrics) use. Nothing is hand-written twice.
-- DEALER and the DECK servers show their documents in Swagger UI: DEALER at <http://localhost:8080/swagger-ui.html>,
-  the DECK servers at `:8081` and `:8082`. The worker serves only its document, at `/openapi/worker.yaml`, to stay
-  light on the boards.
-- One exception: the streaming chat endpoints are fully described in the documents, but the code that
-  streams server-sent events is hand-written (over the generated models), because the generated Spring
-  interfaces return a single object.
+The build and the servers use these documents:
+
+- The build validates the documents and generates code from them:
+  - the Spring server interfaces and models that DEALER and DECK implement;
+  - the Spring HTTP-interface clients that DEALER uses to call DECK, and that the DEALER UI uses to read metrics.
+
+  Nothing is hand-written twice.
+- DEALER and the DECK servers show their documents in Swagger UI. DEALER's is at
+  <http://localhost:8080/swagger-ui.html>, and the DECK servers' are at `:8081` and `:8082`. The worker serves only
+  its document, at `/openapi/worker.yaml`, so that it stays light on the boards.
+- There's one exception to the generated code: the streaming chat endpoints. The documents describe them fully, but
+  the code that streams server-sent events is hand-written, on top of the generated models. The reason is that the
+  generated Spring interfaces return a single object.
 
 ## Quick start
 
@@ -84,18 +96,23 @@ export DECK_DB_PASSWORD=...     # any password for the DECK servers' local datab
 ./demo.sh
 ```
 
-`demo.sh` builds the project, starts the databases of DEALER and of both DECK servers (`compose.yaml`), the stub DECK, the Nebius DECK, DEALER and
-the DEALER UI, and runs the scenario. Open <http://localhost:8090> to watch it. The services keep running afterwards; Ctrl-C
-stops them.
+`demo.sh` builds the project, and starts these services:
+- the databases of DEALER and of both DECK servers (`compose.yaml`);
+- the stub DECK and the Nebius DECK;
+- DEALER and the DEALER UI.
+
+Then it runs the scenario. Open <http://localhost:8090> to watch it. After the scenario, the services keep running
+until you press Ctrl-C.
 
 **The scenario** (about 80 seconds, `scripts/scenario.sh`):
-1. `agent-a` (priority 50, external routing allowed) and `agent-b` (priority 50, local only) loop on the
-   virtual model `auto-32k`. DEALER places them on the stub's `small-a` and `small-b`.
-2. `vip` (priority 80, local only) asks for `large` by name. Only the stub offers it, and it needs both
-   workers. DEALER evicts both agents between requests and reserves the capacity for `vip`, so neither
-   agent can take it back.
-3. `agent-a` is re-placed on Nebius Token Factory and continues on real tokens. `agent-b` waits.
-4. `vip` stops. After its lease idles out, `agent-b` resumes on the stub.
+1. `agent-a` and `agent-b` send requests in a loop to the virtual model `auto-32k`. Both have priority 50, but only
+   `agent-a` may use external servers. DEALER places the two agents on the stub's `small-a` and `small-b`.
+2. `vip` (priority 80, local only) asks for `large` by name. Only the stub offers `large`, and `large` needs both
+   workers. DEALER evicts both agents between requests, and reserves the capacity for `vip`. So neither agent can take
+   the capacity back.
+3. DEALER moves `agent-a` to Nebius Token Factory, and `agent-a` continues on real tokens. `agent-b` waits.
+4. `vip` stops. When `vip`'s lease has been idle long enough, DEALER releases it, and `agent-b` resumes on the
+   stub.
 
 Talk to DEALER yourself:
 
@@ -105,8 +122,8 @@ curl -N http://localhost:8080/v1/chat/completions \
   -d '{"model":"auto-32k","stream":true,"messages":[{"role":"user","content":"Hello"}]}'
 ```
 
-Any OpenAI SDK works the same way: set the base URL to `http://localhost:8080/v1`, the API key to a
-client key, and send the `X-Session-Id` header.
+Any OpenAI SDK works the same way. Set the base URL to `http://localhost:8080/v1` and the API key to a client key,
+and send the `X-Session-Id` header.
 
 ## Build and run each service
 
@@ -127,10 +144,10 @@ java -jar dealer/build/libs/dealer.jar                                  # :8080 
 | `api` | The OpenAPI documents (the single source of truth) and the code generated from them |
 | `deck-client` | DECK's client (`com.strgmai.deck.client`): one `DeckClient` per DECK server, used by DEALER and the DEALER UI |
 | `dealer` | The router (Spring Boot 4, Java 21), with its PostgreSQL database: Flyway migrations, and jOOQ in its `repository` package |
-| `deck` | What every DECK server shares (`com.strgmai.deck`): the DECK API's web layer, the `DeckServer` interface, the lease store, and each server's own PostgreSQL database: Flyway migrations, and jOOQ in its `repository` package |
+| `deck` | What every DECK server shares (`com.strgmai.deck`): the DECK API's web layer, the `DeckServer` interface and the lease store. It also has each server's own PostgreSQL database, with Flyway migrations, and jOOQ in its `repository` package |
 | `deck-openai` | The DECK server backed by an OpenAI-compatible provider: Nebius by default, or a local server such as oMLX |
 | `deck-stub` | The simulated local DECK server |
-| `deck-local` | The LOCAL DECK server, which runs models on the boards through their workers (#160, #171): an instance for each lease, on the board with the fewest instances that has room, after stopping idle instances if none has; a model no board can hold alone split across several boards; each started and stopped through the boards' worker programs, reconciled with the boards at startup and on a timer, and chatting through its inference server |
+| `deck-local` | The LOCAL DECK server, which runs models on the boards through their workers (#160, #171). It starts an instance for each lease, on the board that has room and the fewest instances. If no board has room, it first stops idle instances. It splits a model that no board can hold alone across several boards. It starts and stops each instance through the boards' worker programs. It reconciles its records with the boards at startup and on a timer. Each chat goes through the instance's inference server |
 | `worker` | The program on each board that starts, lists and stops llama.cpp's inference servers when its DECK server asks (`worker.yaml`; see `worker/README.md`) |
 | `dealer-ui` | The DEALER UI (Vaadin 25) |
 | `functional-tests` | End-to-end tests of DEALER and both DECK servers, run from their boot jars in containers |
@@ -143,59 +160,70 @@ java -jar dealer/build/libs/dealer.jar                                  # :8080 
 ./gradlew functionalTest    # end-to-end: DEALER and both DECK servers in containers (needs Docker)
 ```
 
-`build` fails when a module's tests cover less than 90% of its lines or 80% of its branches (JaCoCo). Generated
-code and the application classes are left out.
+`build` fails if a module's tests cover less than 90% of its lines or 80% of its branches (JaCoCo). The check
+leaves out generated code and the application classes.
 
-DEALER's database tests run on a real PostgreSQL in a container (Testcontainers), in the image the build pins, with
-DEALER's own migrations applied: one container serves the whole test run. A repository's tests use `TestDatabase`,
-without a Spring context; a Spring test imports `TestDatabaseConfiguration`. `DatabaseAccessTest` (ArchUnit) fails
-the build when a class outside the `repository` package uses jOOQ.
+DEALER's database tests run on a real PostgreSQL in a container (Testcontainers). The container uses the image that
+the build pins, with DEALER's own migrations applied, and one container serves the whole test run.
+- A repository's tests use `TestDatabase`, without a Spring context.
+- A Spring test imports `TestDatabaseConfiguration`.
+- `DatabaseAccessTest` (ArchUnit) fails the build if a class outside the `repository` package uses jOOQ.
 
-PIT keeps each module's results in `build/pitHistory.txt` (PIT's history plugin), and reuses a mutant's result
-while neither its class nor the tests that cover it have changed: a rerun with nothing changed takes seconds, not
-minutes. `./gradlew clean` starts it afresh. CI keeps the history between runs.
+PIT keeps each module's results in `build/pitHistory.txt` (PIT's history plugin). If neither a mutant's class nor the
+tests that cover it have changed, PIT reuses the mutant's result. So a second run with no changes takes seconds, not
+minutes. `./gradlew clean` deletes the history. CI keeps the history between runs.
 
-The functional tests run the boot jars with Testcontainers on one Docker network. WireMock stands in for the
-provider, and Toxiproxy breaks connections. They check what only the whole system shows:
+The functional tests run the boot jars with Testcontainers, on one Docker network. WireMock acts as the provider,
+and Toxiproxy breaks connections. The tests check what only the whole system shows:
 - events stream as they're produced;
 - DEALER keeps a silent stream alive;
 - a client that leaves frees its lease;
 - usage, leases and evictions;
 - the errors before and during a stream.
 
-CI runs all three on every pull request, and uploads the coverage to Codecov, which fails a pull request whose new
-or changed lines are less than 90% covered.
+CI runs the three Gradle tasks above on every pull request, and uploads the coverage to Codecov. Codecov fails a pull
+request if the tests cover less than 90% of its new or changed lines.
 
 ## Configuration
 
 - **DEALER** (`dealer/src/main/resources/application.yml`):
-  - `dealer.clients`: name, API key, priority (1–100; only client priority evicts) and
-    `external-routing` (off by default: may this client's sessions run on external servers?);
-  - `dealer.servers`: each DECK server's URL, egress class (`local` or `external`, set by the operator,
-    not by the server), DECK key and, for external servers, the environment variable holding the
-    provider credential;
+  - `dealer.clients`: each client's name, API key, priority and `external-routing`.
+    - The priority goes from 1 to 100. Only client priority can evict.
+    - `external-routing` says whether the client's sessions may run on external servers. It's off by default.
+  - `dealer.servers`: for each DECK server:
+    - its URL;
+    - its egress class, `local` or `external`, which the operator sets, not the server;
+    - its DECK key;
+    - for an external server, the environment variable that holds the provider credential.
   - `dealer.timers`:
     - the minimum lease time before a lease can be evicted;
     - the idle time after which a lease is released;
     - how long a request waits for its lease to be ready, and how often it asks DECK meanwhile;
     - how often idle leases are released and the queue is dispatched;
     - how often DEALER refreshes the DECK servers' model profiles;
-    - how long DECK may be silent before DEALER writes a keep-alive comment to the client: a write is
-      also how DEALER notices that a client has gone, and frees its lease;
-  - `dealer.timeouts`: the connect and read timeouts of DEALER's calls to DECK; and for a forwarded chat, how long its
-    answer may send nothing before it's cut off, and the most the whole chat may take. Both are longer than DECK's own,
-    so DECK reports a failure behind it first (#426);
+    - how long DECK may be silent before DEALER writes a keep-alive comment to the client. A write is also how
+      DEALER notices that a client has gone, and then DEALER frees the client's lease;
+  - `dealer.timeouts`:
+    - the connect and read timeouts of DEALER's calls to DECK;
+    - for a forwarded chat, how long its answer may send nothing before DEALER stops it, and the most time that the
+      whole chat may take. Both are longer than DECK's own timeouts, so that DECK reports a failure behind it first
+      (#426);
   - `dealer.eviction-history`: how many eviction events `/metrics/state` keeps;
-  - `spring.datasource`: DEALER's PostgreSQL, from `DEALER_DB_URL` (default
-    `jdbc:postgresql://localhost:5432/dealer`), `DEALER_DB_USERNAME` (default `dealer`) and `DEALER_DB_PASSWORD`,
-    which has no default. Flyway applies the migrations in `dealer/src/main/resources/db/migration` at startup, and
-    the build generates jOOQ's classes from them, against a PostgreSQL container.
+  - `spring.datasource`: DEALER's PostgreSQL. It reads three environment variables:
+    - `DEALER_DB_URL`, by default `jdbc:postgresql://localhost:5432/dealer`;
+    - `DEALER_DB_USERNAME`, by default `dealer`;
+    - `DEALER_DB_PASSWORD`, which has no default.
+
+    At startup, Flyway applies the migrations in `dealer/src/main/resources/db/migration`. The build generates jOOQ's
+    classes from the same migrations, against a PostgreSQL container.
 - **DECK** (`application.yml` in `deck-stub`, `deck-openai` and `deck-local`, and the shared `deck-defaults.yml`):
   - the DECK key;
   - how many recent leases `/metrics/state` reports;
   - for the stub: its time factor, and how long a chat request waits for a lease that's still loading;
-  - under `deck.upstream`: the timeouts of a chat request to the provider: to connect, how long its answer may send
-    nothing before it's cut off, and the most the whole chat may take (#426);
+  - under `deck.upstream`, the timeouts of a chat request to the provider (#426):
+    - to connect;
+    - how long the answer may send nothing before DECK stops it;
+    - the most time that the whole chat may take;
   - under `deck.local`, for the LOCAL server: the timeouts of its calls to the workers' programs, how often it asks
     about a starting or stopping instance, how long a load and a stop may take, a chat's idle timeout and cap with a
     board's inference server, how often it reconciles its records with the boards, the memory a model split over several
@@ -203,20 +231,29 @@ or changed lines are less than 90% covered.
     inference servers answer chats: a template whose `{address}` becomes the address a worker reports, e.g.
     `http://{address}/v1`, so the scheme and the path are the deployment's.
 
-  A DECK server's profiles and their prices are in its database, which the deployment's own migrations fill
-  (`DECK_DEPLOYMENTMIGRATIONS_LOCATIONS`): first its settings, then its models (a copy of the definitions it serves),
-  its profiles and their prices. `deck-openai/deployment-example` has the Nebius server's, and the stub ships its own
-  (`deck-stub/src/main/resources/db/stub-deployment`). Give every row a fixed id, as the examples do, so a database
-  rebuilt from the migrations has the same ones. A profile's id in DECK's API is its name. A profile without a price
-  in force isn't offered; to change a price, add a migration that inserts the new one, from the date it starts. A
-  server that offers no profile at startup logs a warning.
+  A DECK server's profiles and their prices are in its database. The deployment's own migrations fill the database
+  (`DECK_DEPLOYMENTMIGRATIONS_LOCATIONS`), in this order:
+  1. the server's settings;
+  2. its models, a copy of the definitions that the server serves;
+  3. its profiles;
+  4. the profiles' prices.
 
-  `deck-openai` sends its requests to the provider in its settings (`upstream_provider` and `upstream_base_url`), and
-  reports the server's type from them. To serve a local oMLX model instead, for example, until the local DECK server
-  is built (#160): like every DECK server, it needs a database of its own (`DECK_DB_URL`) and deployment migrations, a
-  `LOCAL` server's settings with oMLX as its provider, and its profile, like the example's, with oMLX's name for the
-  model as its `upstream_model_name` and the number of requests oMLX serves at once as its `max_concurrency` (v0.5's
-  example used 1). Without a `max_concurrency`, DECK grants leases on the profile without limit.
+  `deck-openai/deployment-example` has the Nebius server's migrations, and the stub ships its own
+  (`deck-stub/src/main/resources/db/stub-deployment`). Give every row a fixed id, as the examples do. Then a database
+  that's rebuilt from the migrations has the same ids. A profile's id in DECK's API is its name.
+
+  A profile without a price in force isn't offered. To change a price, add a migration that inserts the new price,
+  from the date it starts. A server that offers no profile at startup logs a warning.
+
+  `deck-openai` sends its requests to the provider named in its settings (`upstream_provider` and
+  `upstream_base_url`), and reports the server's type from those settings. For example, it can serve a local
+  oMLX model instead, until the local DECK server is built (#160). Like every DECK server, it needs a database of its
+  own (`DECK_DB_URL`) and deployment migrations. For oMLX, it also needs:
+  - a `LOCAL` server's settings, with oMLX as the provider;
+  - a profile like the example's. Its `upstream_model_name` is oMLX's name for the model. Its `max_concurrency` is
+    the number of requests that oMLX serves at once; v0.5's example used 1.
+
+  If a profile has no `max_concurrency`, DECK grants leases on it without limit.
 
   ```sql
   INSERT INTO deck.deck_settings (server_type, currency, upstream_provider, upstream_base_url)
@@ -231,55 +268,73 @@ or changed lines are less than 90% covered.
 - **DEALER UI** (`dealer-ui/src/main/resources/application.yml`): DEALER's and each DECK server's URL and key,
   how often the page refreshes, and the timeouts of its calls.
 
-Every timeout, interval and limit has its default in these files, and can be overridden like any other key,
-e.g. `--dealer.timers.readiness-timeout-seconds=120`, without a rebuild.
+Every timeout, interval and limit has its default in these files. You can override it like any other key, without a
+rebuild: for example, `--dealer.timers.readiness-timeout-seconds=120`.
 
 All keys in the configuration files are demo values. Override them with environment variables
 (`DECK_STUB_KEY`, `DECK_NEBIUS_KEY`, `DEALER_METRICS_KEY`) outside a demo. The database passwords have no default:
 set `DEALER_DB_PASSWORD` and `DECK_DB_PASSWORD`.
 
-**Each DECK server's settings** come from the deployment's own Flyway migrations, which run after DECK's, with a history
-table of their own (`deployment_schema_history`). A server without settings doesn't start. Point
-`DECK_DEPLOYMENTMIGRATIONS_LOCATIONS` at them, e.g. `filesystem:/etc/deck/migrations`; a real deployment keeps them in a
-private repository. The stub ships its own; `deck-openai/deployment-example` has the Nebius server's, for local runs.
+**Each DECK server's settings** come from the deployment's own Flyway migrations. They run after DECK's migrations,
+with a history table of their own (`deployment_schema_history`). A server without settings doesn't start. Set
+`DECK_DEPLOYMENTMIGRATIONS_LOCATIONS` to the migrations' location, for example `filesystem:/etc/deck/migrations`. A
+real deployment keeps its migrations in a private repository.
 
 ## What the stub simulates
 
-Two workers and three profiles: `small-a` and `small-b` (one worker each, 32k context) and `large`
-(both workers, 131k context). Leasing `large` is blocked by both small leases, and switching between
-them takes a simulated load time. Prefill and decode speeds fall as the context grows; a request streams at
-the speeds its profile advertises for the prompt's size. The text is canned:
-the stub demonstrates scheduling, not model quality.
+The stub has two workers and three profiles:
+- `small-a` and `small-b` each use one worker, with a context window of 32k tokens;
+- `large` uses both workers, with a context window of 131k tokens.
+
+Both small leases block a lease on `large`, and a switch between the profiles takes a simulated load time. Prefill
+and decode speeds fall as the context grows. A request streams at the speeds that its profile advertises for the
+prompt's size. The stub's answers are canned text: the stub shows scheduling, not model quality.
 
 ## Prior art, and what's different
 
-Each piece exists somewhere: LiteLLM routes across providers with budgets and fallbacks; llm-d schedules
-inference on Kubernetes; Pi's router extensions pick models per request; NVIDIA NeMo Switchyard routes
-between models. DEALER + DECK combines them for **agent fleets**: sticky sessions on leases, per-client
-priority that can evict between requests, a capacity-aware contract between the router and servers that
-own hardware, and a per-client policy deciding who may overflow to the cloud.
+Each piece exists somewhere:
+- LiteLLM routes across providers, with budgets and fallbacks;
+- llm-d schedules inference on Kubernetes;
+- Pi's router extensions choose a model for each request;
+- NVIDIA NeMo Switchyard routes between models.
+
+DEALER + DECK combines these pieces for **agent fleets**:
+- sessions that stay on their leases;
+- a priority for each client, which can evict between requests;
+- a contract that shows the servers' capacity, between the router and the servers that own hardware;
+- a policy for each client, which decides whether the client's work may move to the cloud.
 
 ## Status and next steps
 
 - **v0.5 (this release):** everything above.
-- **v1:** the real local DECK server on BC-250 boards and a Mac, OAuth2 and a client database, full lease
-  rules, load shedding, a quality-aware `auto` rule using ACE results.
-- **v2:** provider credentials locked inside DECK, mid-session switching, mid-stream eviction.
+- **v1:**
+  - the real local DECK server, on BC-250 boards and a Mac;
+  - OAuth2, and a database of clients;
+  - the full rules for leases;
+  - load shedding;
+  - an `auto` rule that uses ACE's results to choose models by quality.
+- **v2:**
+  - provider credentials kept inside DECK;
+  - moving a session to another server or profile in the middle of the session;
+  - evicting a lease in the middle of a stream.
 
-The full design, with its decision record, is in the
+The full design, with its decision record, is on the
 [Design wiki page](https://github.com/StrGm-AI-Ltd/dealer-deck/wiki/Design).
 
 ## License
 
 DEALER + DECK is source-available under [the Prosperity Public License 3.0.0](LICENSE.md). It isn't open source.
 
-- **Free for noncommercial use:** personal research, study, hobby projects and amateur pursuits, and use by charities,
-  educational institutions, public research organizations and government institutions, as the license lists them.
+- **Free for noncommercial use,** as the license lists it:
+  - personal research, study, hobby projects and amateur pursuits;
+  - use by charities, educational institutions, public research organizations and government institutions.
 - **A thirty-day trial for commercial use:** one trial per company, for all its personnel.
 - **After the trial, commercial use needs a commercial license:** see [strgm-ai.com](https://strgm-ai.com).
 
-Versions published before this change, up to and including commit [`4641f4c`](https://github.com/StrGm-AI-Ltd/dealer-deck/commit/4641f4c) on `main`, carry the
-Apache License 2.0 in a `LICENSE` file, from the first commit on, which still applies to copies of them.
+The versions published up to and including commit
+[`4641f4c`](https://github.com/StrGm-AI-Ltd/dealer-deck/commit/4641f4c) on `main` carry the Apache License 2.0 in a
+`LICENSE` file. That license is in every commit from the first one to `4641f4c`, and it still applies to copies of
+those versions.
 
-Third-party files keep their own licenses: Gradle's wrapper (`gradlew`, `gradlew.bat` and `gradle/wrapper/`) is
+Third-party files keep their own licenses. Gradle's wrapper (`gradlew`, `gradlew.bat` and `gradle/wrapper/`) is
 under the Apache License 2.0, and each dependency is under its own license.
