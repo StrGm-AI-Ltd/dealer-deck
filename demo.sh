@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One command for the v0.5 demo. It builds, then starts DEALER's database and both DECK servers (stub + Nebius). Next,
 # it starts DEALER and the DEALER UI, and runs the scenario. Then it keeps everything running for questions. Ctrl-C
-# stops it all.
+# stops it all. Every service runs with the demo profile, whose keys are published (README.md, Configuration).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -33,11 +33,13 @@ wait_for() { for _ in $(seq 1 120); do curl -sf -o /dev/null "$1" && return 0; s
 echo "Building..."
 ./gradlew -q :deck-stub:bootJar :deck-openai:bootJar :dealer:bootJar
 docker compose up -d --wait dealer-db deck-stub-db deck-openai-db
-start deck-stub "$JAVA" -jar deck-stub/build/libs/deck-stub.jar --deck.time-factor="${TIME_FACTOR:-0.5}"
+DEMO=--spring.profiles.active=demo
+start deck-stub "$JAVA" -jar deck-stub/build/libs/deck-stub.jar "$DEMO" --deck.time-factor="${TIME_FACTOR:-0.5}"
 # the Nebius server's settings come from a deployment migration, as an installation's do
-DECK_DEPLOYMENTMIGRATIONS_LOCATIONS=filesystem:deck-openai/deployment-example start deck-nebius "$JAVA" -jar deck-openai/build/libs/deck-openai.jar
-start dealer "$JAVA" -jar dealer/build/libs/dealer.jar
-start dealer-ui ./gradlew -q :dealer-ui:bootRun
+DECK_DEPLOYMENTMIGRATIONS_LOCATIONS=filesystem:deck-openai/deployment-example \
+  start deck-nebius "$JAVA" -jar deck-openai/build/libs/deck-openai.jar "$DEMO"
+start dealer "$JAVA" -jar dealer/build/libs/dealer.jar "$DEMO"
+start dealer-ui ./gradlew -q :dealer-ui:bootRun --args="$DEMO"
 wait_for http://localhost:8081/actuator/health
 wait_for http://localhost:8082/actuator/health
 wait_for http://localhost:8080/actuator/health

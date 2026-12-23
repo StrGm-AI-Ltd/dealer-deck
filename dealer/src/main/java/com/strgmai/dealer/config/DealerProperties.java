@@ -8,7 +8,11 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-/** DEALER's configuration; {@code evictionHistory} is how many eviction events {@code /metrics/state} keeps. */
+/**
+ * DEALER's configuration; {@code evictionHistory} is how many eviction events {@code /metrics/state} keeps. No key has
+ * a default, and a blank key stops DEALER at startup (#413). A request with an empty bearer key would match a blank
+ * metrics key or client key. A blank DECK key would fail every call to its server.
+ */
 @ConfigurationProperties("dealer")
 public record DealerProperties(
         String metricsKey,
@@ -18,6 +22,11 @@ public record DealerProperties(
         List<ClientConfig> clients,
         List<DeckServerConfig> servers
 ) {
+    public DealerProperties {
+        if (metricsKey.isBlank()) {
+            throw new IllegalArgumentException("dealer.metrics-key must not be blank");
+        }
+    }
 
     /**
      * A client: its API key, its priority (1–100) and whether it may use external servers (D79). Only this priority
@@ -30,6 +39,11 @@ public record DealerProperties(
             Priority priority,
             boolean externalRouting
     ) {
+        public ClientConfig {
+            if (key.isBlank()) {
+                throw new IllegalArgumentException("dealer.clients has a blank key for " + name);
+            }
+        }
     }
 
     /**
@@ -43,7 +57,13 @@ public record DealerProperties(
             ServerType egress,
             String key,
             @Nullable String providerCredentialEnv
-    ) {}
+    ) {
+        public DeckServerConfig {
+            if (key.isBlank()) {
+                throw new IllegalArgumentException("dealer.servers has a blank key for " + name);
+            }
+        }
+    }
 
     /**
      * DEALER has the following timers:

@@ -10,7 +10,10 @@ server:
   port: 8082
 deck:
   server-name: nebius
-  api-key: ${DECK_NEBIUS_KEY:deck-key-nebius}
+  # DEALER's key for this server. Without its variable, the key is empty, and an empty key stops the server at startup.
+  # Keep the empty default (the colon): without it, Spring Boot would bind the text "${DECK_NEBIUS_KEY}" as the key.
+  # application-demo.yml has the demo's key.
+  api-key: ${DECK_NEBIUS_KEY:}
   # The timeouts of a chat request to the OpenAI-compatible provider behind this server. The provider, its address and
   # the server's type are in the server's settings. The server's profiles and their prices are in its database. The
   # deployment's own migrations insert the settings, profiles and prices (deployment-example).

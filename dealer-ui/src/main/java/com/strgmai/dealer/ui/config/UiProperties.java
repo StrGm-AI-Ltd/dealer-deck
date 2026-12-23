@@ -11,5 +11,12 @@ public record UiProperties(
         int connectTimeoutSeconds,
         int readTimeoutSeconds
 ) {
-    public record Endpoint(String name, String url, String key) {}
+    /** A server that the UI reads. Its key has no default, and a blank one stops the UI at startup (#413). */
+    public record Endpoint(String name, String url, String key) {
+        public Endpoint {
+            if (key.isBlank()) {
+                throw new IllegalArgumentException("ui has a blank key for " + name);
+            }
+        }
+    }
 }

@@ -29,7 +29,10 @@ management:
       exposure:
         include: health
 dealer:
-  metrics-key: ${DEALER_METRICS_KEY:metrics-key}
+  # No key here has a default. Without its variable, a key is empty, and an empty key stops DEALER at startup.
+  # Keep each empty default (the colon): without it, Spring Boot would bind the placeholder's own text as the key.
+  # application-demo.yml has the demo's keys.
+  metrics-key: ${DEALER_METRICS_KEY:}
   timers:
     min-lease-seconds: 15
     idle-seconds: 10
@@ -49,26 +52,15 @@ dealer:
     chat-idle-seconds: 360
     chat-max-minutes: 62
   eviction-history: 50
-  clients:
-    - name: agent-a
-      key: key-agent-a
-      priority: 50
-      external-routing: true
-    - name: agent-b
-      key: key-agent-b
-      priority: 50
-      external-routing: false
-    - name: vip
-      key: key-vip
-      priority: 80
-      external-routing: false
+  # The clients and their keys are the deployment's: none by default. The demo profile has three (application-demo.yml).
+  clients: []
   servers:
     - name: stub
       url: http://localhost:8081
       egress: local
-      key: ${DECK_STUB_KEY:deck-key-stub}
+      key: ${DECK_STUB_KEY:}
     - name: nebius
       url: http://localhost:8082
       egress: external
-      key: ${DECK_NEBIUS_KEY:deck-key-nebius}
+      key: ${DECK_NEBIUS_KEY:}
       provider-credential-env: NEBIUS_API_KEY

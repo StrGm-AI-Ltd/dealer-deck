@@ -1,0 +1,4 @@
+# The demo profile (--spring.profiles.active=demo), for the quick start in README.md. Its keys are published in this
+# repository, so anyone can use a server that runs it. Use this profile only for a demo on your own computer.
+# The variable that application.yml reads the key from. An environment variable of the same name still wins.
+DECK_LOCAL_KEY: deck-key-local
