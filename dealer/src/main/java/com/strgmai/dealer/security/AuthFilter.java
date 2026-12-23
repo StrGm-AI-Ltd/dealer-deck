@@ -48,7 +48,7 @@ public class AuthFilter extends OncePerRequestFilter {
             request.setAttribute(CLIENT_CONFIG_ATTRIBUTE, clientConfig.get());
             chain.doFilter(request, response);
         } else if (properties.metricsKey().matches(presentedKey)
-                && RequestPaths.isIn(request.getRequestURI(), "/metrics")) {
+                && RequestPaths.isPlainPathUnder(request.getRequestURI(), "/metrics")) {
             chain.doFilter(request, response);
         } else {
             response.setStatus(UNAUTHORIZED.value());

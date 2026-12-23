@@ -15,30 +15,34 @@ class RequestPathsTest {
             "/swagger-ui/index.html",
             "/v3/api-docs",
             "/v3/api-docs/swagger-config",
-            "/openapi/dealer.yaml",
-            "/error",
-            "/favicon.ico"
+            "/v3/api-docs.yaml",
+            "/openapi/dealer.yaml"
     })
-    void theDocumentsHealthAndTheErrorPageAreOpen(final String rawPath) {
+    void healthSwaggerUiAndTheDocumentsAreOpen(final String rawPath) {
         assertThat(RequestPaths.isOpen(rawPath)).isTrue();
     }
 
-    /** A path that only starts with an open one's text, or reaches the API through a dot segment, isn't open. */
+    /**
+     * A path that only starts with an open one's text, or isn't plain, isn't open. A direct request for the error page
+     * isn't either: an error dispatch reaches it without the filter.
+     */
     @ParameterizedTest
     @ValueSource(strings = {
             "/v1/models",
+            "/error",
+            "/favicon.ico",
             "/actuator",
             "/actuator/env",
             "/actuatorx/health",
             "/openapix/dealer.yaml",
             "/swagger-uix",
-            "/errors",
             "/actuator/health/../../v1/models",
             "/openapi/../v1/models",
+            "/openapi/.well-known",
             "/openapi/%2e%2e/v1/models",
             "/actuator/health;x/../../v1/models",
             "/openapi//dealer.yaml",
-            "/openapi/..\\v1\\models"
+            "/openapi/\\..\\..\\v1\\models"
     })
     void anyOtherPathNeedsAKey(final String rawPath) {
         assertThat(RequestPaths.isOpen(rawPath)).isFalse();
@@ -46,8 +50,8 @@ class RequestPathsTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/metrics", "/metrics/state"})
-    void aPathUnderTheTreeIsInIt(final String rawPath) {
-        assertThat(RequestPaths.isIn(rawPath, "/metrics")).isTrue();
+    void aPlainPathUnderTheTreeIsInIt(final String rawPath) {
+        assertThat(RequestPaths.isPlainPathUnder(rawPath, "/metrics")).isTrue();
     }
 
     @ParameterizedTest
@@ -58,7 +62,7 @@ class RequestPathsTest {
             "/metrics/%73tate",
             "/v1/models"
     })
-    void aPathOutsideTheTreeOrDressedUpIsntInIt(final String rawPath) {
-        assertThat(RequestPaths.isIn(rawPath, "/metrics")).isFalse();
+    void aPathOutsideTheTreeOrNotPlainIsntInIt(final String rawPath) {
+        assertThat(RequestPaths.isPlainPathUnder(rawPath, "/metrics")).isFalse();
     }
 }

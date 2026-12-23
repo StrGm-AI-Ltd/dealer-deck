@@ -201,29 +201,34 @@ class DeckWebIntegrationTest {
                 .isEqualTo(200);
     }
 
-    /** The documents, Swagger UI, health and the error page need no key. Their answer is never a 401. */
+    /** The documents and Swagger UI need no key. Their answer is never a 401. */
     @Test
-    void thePathsOutsideTheApiAreNotFiltered() throws Exception {
-        for (final var path : List.of("/swagger-ui/index.html", "/v3/api-docs", "/error", "/favicon.ico")) {
-            assertThat(sendOutsideTheApi("GET", path, null, null).status())
-                    .as(path)
-                    .isNotEqualTo(401);
-        }
+    void thePathsOutsideTheApiAreNotFiltered() {
+        final var openPaths = List.of(
+                "/swagger-ui.html",
+                "/swagger-ui/index.html",
+                "/v3/api-docs",
+                "/v3/api-docs.yaml"
+        );
+        assertThat(openPaths).allSatisfy(path -> {
+            final var status = sendOutsideTheApi("GET", path, null, null).status();
+            assertThat(status).as(path).isNotEqualTo(401);
+        });
     }
 
-    /** A path dressed up as an open one still needs DEALER's key (#530). */
+    /** A path that isn't plain, or only starts with an open path's text, still needs DEALER's key (#530). */
     @Test
-    void aPathDressedUpAsAnOpenOneNeedsTheKey() throws Exception {
-        final var dressedUpPaths = List.of(
+    void aPathThatIsntPlainNeedsTheKey() {
+        final var notPlainPaths = List.of(
                 "/actuator/health/../../model-profiles",
                 "/openapi/../leases",
-                "/actuatorx"
+                "/actuatorx",
+                "/error"
         );
-        for (final var path : dressedUpPaths) {
-            assertThat(sendOutsideTheApi("GET", path, null, null).status())
-                    .as(path)
-                    .isEqualTo(401);
-        }
+        assertThat(notPlainPaths).allSatisfy(path -> {
+            final var status = sendOutsideTheApi("GET", path, null, null).status();
+            assertThat(status).as(path).isEqualTo(401);
+        });
     }
 
     @Test

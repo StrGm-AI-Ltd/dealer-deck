@@ -303,6 +303,10 @@ stay out of the jars: no setting on a real deployment can turn them on. A servic
 to, with `--spring.config.additional-location`, as `demo.sh` does. Each file also keeps its service on this computer
 (`server.address: 127.0.0.1`).
 
+Without a key, DEALER and each DECK server answer only their health (`/actuator/health`), Swagger UI
+(`/swagger-ui.html`) and their API documents (`/openapi/...`, `/v3/api-docs`). A path is matched whole, and one with
+`..`, `;`, `%`, a backslash or `//` always needs a key (#530).
+
 **Each DECK server's settings** come from the deployment's own Flyway migrations. They run after DECK's migrations,
 with a history table of their own (`deployment_schema_history`). A server without settings doesn't start. Set
 `DECK_DEPLOYMENTMIGRATIONS_LOCATIONS` to the migrations' location, for example `filesystem:/etc/deck/migrations`. A
