@@ -28,7 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
         properties = {"deck.api-key=" + DeckStubIntegrationTest.DECK_KEY, "deck.time-factor=0.01"})
 @Import(TestDatabaseConfiguration.class)
 class DeckStubIntegrationTest {
-    static final String DECK_KEY = "deck-key";
+    static final String DECK_KEY = "deck-key-of-at-least-32-characters";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().version(HTTP_1_1).build();
 

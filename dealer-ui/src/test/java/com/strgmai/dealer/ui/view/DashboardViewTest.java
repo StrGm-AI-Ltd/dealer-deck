@@ -28,6 +28,7 @@ import com.strgmai.dealer.ui.model.DealerSnapshot;
 import com.strgmai.dealer.ui.model.Eviction;
 import com.strgmai.dealer.ui.model.LeaseRequestSnapshot;
 import com.strgmai.dealer.ui.model.SessionSnapshot;
+import com.strgmai.types.ApiKey;
 import com.strgmai.types.ClientName;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
@@ -63,6 +64,9 @@ import tools.jackson.databind.json.JsonMapper;
  * browser's own timer is the one thing that only a browser shows; the test checks the script that starts it.
  */
 class DashboardViewTest {
+    /** DEALER's metrics key, as an {@link ApiKey}. */
+    private static final ApiKey METRICS_API_KEY =
+            new ApiKey("metrics-key-of-at-least-32-characters");
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Instant EVICTED_AT = Instant.ofEpochSecond(1795545071);
     private static final Instant LATER_EVICTED_AT = EVICTED_AT.plusSeconds(90);
@@ -208,7 +212,7 @@ class DashboardViewTest {
                 dealerClient,
                 deckClients,
                 new UiProperties(
-                        new Endpoint("dealer", "http://dealer", "metrics-key"),
+                        new Endpoint("dealer", "http://dealer", METRICS_API_KEY),
                         List.of(),
                         750,
                         1,

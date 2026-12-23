@@ -6,6 +6,7 @@ import static java.util.stream.Collectors.mapping;
 import static java.util.stream.Collectors.toList;
 
 import com.strgmai.dealer.api.model.ServerType;
+import com.strgmai.types.ApiKey;
 import com.strgmai.types.ClientName;
 import com.strgmai.types.Priority;
 import com.strgmai.types.ServerName;
@@ -16,13 +17,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * DEALER's configuration; {@code evictionHistory} is how many eviction events {@code /metrics/state} keeps. No key has
- * a default, and a blank key stops DEALER at startup (#413). A request with an empty bearer key would match a blank
- * metrics key or client key. A blank DECK key would fail every call to its server. Each client's key is its own: two
- * clients with one key, or a client with the metrics key, stop DEALER too.
+ * a default (#413): a missing or short key stops DEALER at startup, since {@link ApiKey} refuses it. Each client's key
+ * is its own: two clients with one key, or a client with the metrics key, stop DEALER too.
  */
 @ConfigurationProperties("dealer")
 public record DealerProperties(
-        String metricsKey,
+        ApiKey metricsKey,
         Timers timers,
         Timeouts timeouts,
         int evictionHistory,
@@ -30,9 +30,6 @@ public record DealerProperties(
         List<DeckServerConfig> servers
 ) {
     public DealerProperties {
-        if (metricsKey.isBlank()) {
-            throw new IllegalArgumentException("dealer.metrics-key must not be blank");
-        }
         // a request is served as the first client with its key, so a shared key would serve one client as another
         final var clientNamesByKey = clients.stream()
                 .collect(groupingBy(
@@ -69,13 +66,13 @@ public record DealerProperties(
     // TODO(#62): clients move to the database, and their DECK servers and model profiles replace externalRouting
     public record ClientConfig(
             ClientName name,
-            String key,
+            ApiKey key,
             Priority priority,
             boolean externalRouting
     ) {
         public ClientConfig {
             // a list entry without its key binds it as null
-            if (key == null || key.isBlank()) {
+            if (key == null) {
                 throw new IllegalArgumentException("dealer.clients has no key for " + name);
             }
         }
@@ -90,11 +87,11 @@ public record DealerProperties(
             ServerName name,
             String url,
             ServerType egress,
-            String key,
+            ApiKey key,
             @Nullable String providerCredentialEnv
     ) {
         public DeckServerConfig {
-            if (key == null || key.isBlank()) {
+            if (key == null) {
                 throw new IllegalArgumentException("dealer.servers has no key for " + name);
             }
         }

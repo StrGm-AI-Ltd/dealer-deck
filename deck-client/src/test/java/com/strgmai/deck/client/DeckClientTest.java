@@ -36,6 +36,7 @@ import com.strgmai.deck.client.model.DeckProfile;
 import com.strgmai.deck.client.model.DeckProfileState;
 import com.strgmai.deck.client.model.DeckProfileState.Reduction;
 import com.strgmai.deck.client.model.DeckWorker;
+import com.strgmai.types.ApiKey;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
@@ -77,7 +78,7 @@ class DeckClientTest {
     private static final int SLOW_ANSWER_MILLIS = 8000;
     /** An address in a range no network routes (RFC 5737's TEST-NET-1), so a connection to it is never accepted. */
     private static final String UNROUTABLE_URL = "http://192.0.2.1:80";
-    private static final String DECK_KEY = "deck-key";
+    private static final String DECK_KEY = "deck-key-of-at-least-32-characters";
     private static final String PROVIDER_CREDENTIAL = "provider-secret";
     private static final LeaseId LEASE_ID = new LeaseId("lease-1");
     private static final ModelName CHAT_MODEL = new ModelName("stub/small-a");
@@ -95,7 +96,7 @@ class DeckClientTest {
             .build();
 
     private final DeckClient deckClient = new DeckClient(
-            new DeckEndpoint(DECK.baseUrl(), DECK_KEY, PROVIDER_CREDENTIAL),
+            new DeckEndpoint(DECK.baseUrl(), new ApiKey(DECK_KEY), PROVIDER_CREDENTIAL),
             TIMEOUTS,
             JSON
     );
@@ -311,7 +312,7 @@ class DeckClientTest {
     @Test
     void aServerThatCantBeReachedIsADeckConnectionException() {
         final var unreachable = new DeckClient(
-                new DeckEndpoint("http://127.0.0.1:1", DECK_KEY, null),
+                new DeckEndpoint("http://127.0.0.1:1", new ApiKey(DECK_KEY), null),
                 TIMEOUTS,
                 JSON
         );
@@ -330,7 +331,7 @@ class DeckClientTest {
                 get("/leases/lease-1").willReturn(okJson(LEASE).withFixedDelay(SLOW_ANSWER_MILLIS))
         );
         final var impatient = new DeckClient(
-                new DeckEndpoint(DECK.baseUrl(), DECK_KEY, null),
+                new DeckEndpoint(DECK.baseUrl(), new ApiKey(DECK_KEY), null),
                 new DeckTimeouts(TIMEOUT, SHORT, TIMEOUT, TIMEOUT, TIMEOUT),
                 JSON
         );
@@ -351,7 +352,7 @@ class DeckClientTest {
                         )
         );
         final var impatient = new DeckClient(
-                new DeckEndpoint(DECK.baseUrl(), DECK_KEY, null),
+                new DeckEndpoint(DECK.baseUrl(), new ApiKey(DECK_KEY), null),
                 new DeckTimeouts(TIMEOUT, TIMEOUT, TIMEOUT, TIMEOUT, SHORT),
                 JSON
         );
@@ -369,7 +370,7 @@ class DeckClientTest {
         DECK.stubFor(get("/leases/lease-1").willReturn(okJson(LEASE)));
         deckClient.lease(LEASE_ID);
         final var nowhere = new DeckClient(
-                new DeckEndpoint(UNROUTABLE_URL, DECK_KEY, null),
+                new DeckEndpoint(UNROUTABLE_URL, new ApiKey(DECK_KEY), null),
                 new DeckTimeouts(SHORT, TIMEOUT, SHORT, TIMEOUT, TIMEOUT),
                 JSON
         );
@@ -523,7 +524,7 @@ class DeckClientTest {
     /** A chat with a client whose chats may send nothing for a second, and may take ten seconds. */
     private static DeckChatStream openSlowChat() {
         final var deckClient = new DeckClient(
-                new DeckEndpoint(DECK.baseUrl(), DECK_KEY, null),
+                new DeckEndpoint(DECK.baseUrl(), new ApiKey(DECK_KEY), null),
                 new DeckTimeouts(
                         TIMEOUT,
                         TIMEOUT,
@@ -574,7 +575,7 @@ class DeckClientTest {
                         )
         );
         final var withoutCredential = new DeckClient(
-                new DeckEndpoint(DECK.baseUrl(), DECK_KEY, null),
+                new DeckEndpoint(DECK.baseUrl(), new ApiKey(DECK_KEY), null),
                 TIMEOUTS,
                 JSON
         );

@@ -4,4 +4,4 @@
 server:
   address: 127.0.0.1
 # The variables that application.yml reads the keys from. An environment variable of the same name still wins.
-DECK_NEBIUS_KEY: deck-key-nebius
+DECK_NEBIUS_KEY: demo-deck-nebius-key-published-in-this-repository

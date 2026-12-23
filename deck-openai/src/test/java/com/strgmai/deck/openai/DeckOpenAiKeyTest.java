@@ -12,6 +12,9 @@ class DeckOpenAiKeyTest {
 
     @Test
     void theDemoHasTheQuickStartsKey() {
-        DeckKeyChecks.theDemoHasTheQuickStartsKey("deck-openai", "deck-key-nebius");
+        DeckKeyChecks.theDemoHasTheQuickStartsKey(
+                "deck-openai",
+                "demo-deck-nebius-key-published-in-this-repository"
+        );
     }
 }

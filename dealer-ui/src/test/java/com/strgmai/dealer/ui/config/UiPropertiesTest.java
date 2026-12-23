@@ -3,6 +3,7 @@ package com.strgmai.dealer.ui.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.strgmai.dealer.ui.config.UiProperties.Endpoint;
+import com.strgmai.types.ApiKey;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
@@ -34,14 +35,16 @@ class UiPropertiesTest {
         uiContextRunner.run(context -> assertThat(context)
                 .getFailure()
                 .rootCause()
-                .hasMessage("ui has no key for dealer"));
+                .hasMessage(
+                        "An API key needs at least 32 characters, for example from `openssl rand -hex 32`"
+                ));
     }
 
     /** A DECK server set without its key stops the UI, as a list entry binds a missing key as null. */
     @Test
     void aDeckServerWithoutAKeyStopsTheUi() {
         uiContextRunner.withPropertyValues(
-                        "DEALER_METRICS_KEY=the-metrics-key",
+                        "DEALER_METRICS_KEY=the-metrics-key-of-at-least-32-characters",
                         "ui.decks[0].name=boards",
                         "ui.decks[0].url=http://deck-local:8084"
                 )
@@ -59,10 +62,14 @@ class UiPropertiesTest {
                 )
                 .run(context -> {
                     final var properties = context.getBean(UiProperties.class);
-                    assertThat(properties.dealer().key()).isEqualTo("metrics-key");
+                    assertThat(properties.dealer().key())
+                            .isEqualTo(new ApiKey("demo-metrics-key-published-in-this-repository"));
                     assertThat(properties.decks())
                             .extracting(Endpoint::key)
-                            .containsExactly("deck-key-stub", "deck-key-nebius");
+                            .containsExactly(
+                                    new ApiKey("demo-deck-stub-key-published-in-this-repository"),
+                                    new ApiKey("demo-deck-nebius-key-published-in-this-repository")
+                            );
                     assertThat(context.getEnvironment().getProperty("server.address"))
                             .isEqualTo("127.0.0.1");
                 });

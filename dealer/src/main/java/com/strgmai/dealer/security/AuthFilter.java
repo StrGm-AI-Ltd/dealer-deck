@@ -44,12 +44,13 @@ public class AuthFilter extends OncePerRequestFilter {
     ) throws ServletException, IOException {
         final var apiKey = AuthorizationHeaders.apiKeyIn(request.getHeader("Authorization"));
         final var clientConfig = properties.clients().stream()
-                .filter(candidate -> candidate.key().equals(apiKey))
+                .filter(candidate -> candidate.key().matches(apiKey))
                 .findFirst();
         if (clientConfig.isPresent()) {
             request.setAttribute(CLIENT_CONFIG_ATTRIBUTE, clientConfig.get());
             chain.doFilter(request, response);
-        } else if (properties.metricsKey().equals(apiKey) && request.getRequestURI().startsWith("/metrics")) {
+        } else if (properties.metricsKey().matches(apiKey)
+                && request.getRequestURI().startsWith("/metrics")) {
             chain.doFilter(request, response);
         } else {
             response.setStatus(UNAUTHORIZED.value());

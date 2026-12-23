@@ -51,6 +51,7 @@ import com.strgmai.dealer.model.SessionSnapshot;
 import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.client.model.DeckLease;
 import com.strgmai.deck.client.model.DeckProfile;
+import com.strgmai.types.ApiKey;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
@@ -120,7 +121,7 @@ class SchedulerTest {
         return new Scheduler(
                 decks,
                 new DealerProperties(
-                        "metrics-key",
+                        new ApiKey("metrics-key-of-at-least-32-characters"),
                         new Timers(minLeaseSeconds, 10, readinessTimeoutSeconds, 5, 500, 1000, 5),
                         new Timeouts(5, 10, 5, 300, 5),
                         evictionHistory,
@@ -425,7 +426,7 @@ class SchedulerTest {
                         new ServerName("stub-2"),
                         "http://stub-2",
                         LOCAL,
-                        "deck-key",
+                        new ApiKey("deck-key-of-at-least-32-characters"),
                         null
                 )
         );
@@ -921,7 +922,7 @@ class SchedulerTest {
         final var idleScheduler = new Scheduler(
                 decks,
                 new DealerProperties(
-                        "metrics-key",
+                        new ApiKey("metrics-key-of-at-least-32-characters"),
                         new Timers(10, 0, 1, 5, 500, 1000, 5),
                         new Timeouts(5, 10, 5, 300, 5),
                         10,

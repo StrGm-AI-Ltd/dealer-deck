@@ -4,21 +4,21 @@
 server:
   address: 127.0.0.1
 # The variables that application.yml reads the keys from. An environment variable of the same name still wins.
-DEALER_METRICS_KEY: metrics-key
-DECK_STUB_KEY: deck-key-stub
-DECK_NEBIUS_KEY: deck-key-nebius
+DEALER_METRICS_KEY: demo-metrics-key-published-in-this-repository
+DECK_STUB_KEY: demo-deck-stub-key-published-in-this-repository
+DECK_NEBIUS_KEY: demo-deck-nebius-key-published-in-this-repository
 dealer:
   clients:
     - name: agent-a
-      key: key-agent-a
+      key: demo-agent-a-key-published-in-this-repository
       priority: 50
       external-routing: true
     - name: agent-b
-      key: key-agent-b
+      key: demo-agent-b-key-published-in-this-repository
       priority: 50
       external-routing: false
     - name: vip
-      key: key-vip
+      key: demo-vip-key-published-in-this-repository
       priority: 80
       external-routing: false
   # the demo's two DECK servers, the stub and the Nebius server, on this computer

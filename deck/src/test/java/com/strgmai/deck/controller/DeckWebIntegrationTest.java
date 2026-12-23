@@ -80,7 +80,7 @@ import tools.jackson.databind.json.JsonMapper;
         "deck.deployment-migrations.locations=classpath:db/test-deployment"})
 @Import(TestDatabaseConfiguration.class)
 class DeckWebIntegrationTest {
-    static final String DECK_KEY = "deck-key";
+    static final String DECK_KEY = "deck-key-of-at-least-32-characters";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().version(HTTP_1_1).build();
     private static final LeaseId LEASE_ID = new LeaseId("lease-1");

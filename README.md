@@ -121,12 +121,14 @@ Talk to DEALER yourself:
 
 ```bash
 curl -N http://localhost:8080/v1/chat/completions \
-  -H 'Authorization: Bearer key-agent-a' -H 'X-Session-Id: my-session' -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer demo-agent-a-key-published-in-this-repository' \
+  -H 'X-Session-Id: my-session' -H 'Content-Type: application/json' \
   -d '{"model":"auto-32k","stream":true,"messages":[{"role":"user","content":"Hello"}]}'
 ```
 
 Any OpenAI SDK works the same way. Set the base URL to `http://localhost:8080/v1` and the API key to a client key,
-and send the `X-Session-Id` header. The demo's client keys are `key-agent-a`, `key-agent-b` and `key-vip`.
+and send the `X-Session-Id` header. The demo's client keys are in `demo/dealer.yml`, such as
+`demo-agent-a-key-published-in-this-repository`.
 
 ## Build and run each service
 
@@ -287,9 +289,11 @@ No key has a default. Each service reads its keys from environment variables:
 - DEALER: `DEALER_METRICS_KEY`, and the DECK servers' keys that it sends;
 - the DEALER UI: `DEALER_METRICS_KEY`, and the DECK servers' keys.
 
-Without its variable, a key is empty. A service with an empty key doesn't start, so it never accepts a key that's
-published here (#413). DEALER's clients and their keys are in `dealer.clients`, which is empty until the deployment
-sets it. The database passwords have no default either: set `DEALER_DB_PASSWORD` and `DECK_DB_PASSWORD`.
+Each key needs at least 32 characters, for example from `openssl rand -hex 32`. Without its variable, a key is empty. A
+service with an empty or shorter key doesn't start, so it never accepts a key that's published here (#413, #527). The
+LOCAL server's keys for the boards' workers and inference servers are files, which the worker and the LOCAL server check
+themselves. DEALER's clients and their keys are in `dealer.clients`, which is empty until the deployment sets it. The
+database passwords have no default either: set `DEALER_DB_PASSWORD` and `DECK_DB_PASSWORD`.
 
 The demo's settings are in `demo/`, one file for each service that the quick start runs. They set the demo's keys,
 DEALER's three clients, and the demo's two DECK servers. Their keys are published in this repository, so the files

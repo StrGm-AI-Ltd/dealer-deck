@@ -4,4 +4,4 @@
 server:
   address: 127.0.0.1
 # The variables that application.yml reads the keys from. An environment variable of the same name still wins.
-DECK_STUB_KEY: deck-key-stub
+DECK_STUB_KEY: demo-deck-stub-key-published-in-this-repository

@@ -3,6 +3,7 @@ package com.strgmai.util;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import com.strgmai.types.ApiKey;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -10,7 +11,7 @@ import org.junit.jupiter.api.Test;
  * them.
  */
 class AuthorizationHeadersTest {
-    private static final String API_KEY = "deck-key-stub";
+    private static final String API_KEY = "deck-key-stub-of-at-least-32-characters";
     private static final String PROVIDER_CREDENTIAL = "provider-key";
 
     @Test
@@ -32,6 +33,7 @@ class AuthorizationHeadersTest {
     @Test
     void bothAreBearerTokens() {
         assertEquals("Bearer " + API_KEY, AuthorizationHeaders.forApiKey(API_KEY));
+        assertEquals("Bearer " + API_KEY, AuthorizationHeaders.forApiKey(new ApiKey(API_KEY)));
         assertEquals(
                 "Bearer " + PROVIDER_CREDENTIAL,
                 AuthorizationHeaders.forProviderCredential(PROVIDER_CREDENTIAL)
