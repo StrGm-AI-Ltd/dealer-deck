@@ -76,6 +76,44 @@ subprojects {
     }
 }
 
+// No key in a module's own configuration has a value or a default (#413, #529). A key reads its variable with an
+// empty default, `${VAR:}`: without the colon, Spring Boot binds the placeholder's own text, which is published here.
+// The demo's keys are in demo/, outside the jars. `check` runs this in every Java module. A refused line is named by
+// its file, line and property, never its value, in case the value is a real key.
+subprojects {
+    def keyDefaults = tasks.register('checkKeyDefaults') {
+        description = 'Refuses a value or a default on any key in src/main/resources/application*.yml (#529)'
+        def configurationFiles = fileTree('src/main/resources') { include 'application*.yml', 'application*.yaml' }
+        def moduleDirectory = projectDir.toPath()
+        inputs.files(configurationFiles)
+        doLast {
+            // a property whose name ends in "key", as a map entry or a list item's first entry, and its value
+            def keyEntry = ~/(?i)^\s*(?:-\s+)?([\w.-]*key)\s*:\s*(\S.*?)?\s*(?:\s#.*)?$/
+            def emptyDefault = ~/["']?\$\{[A-Za-z0-9_]+:\}["']?/
+            def refusedLines = configurationFiles.files.sort().collectMany { file ->
+                file.readLines().withIndex().findResults { line, index ->
+                    def keyMatch = line =~ keyEntry
+                    if (!keyMatch.matches() || keyMatch.group(2) == null || keyMatch.group(2) ==~ emptyDefault) {
+                        return null
+                    }
+                    "${moduleDirectory.relativize(file.toPath())}:${index + 1}: ${keyMatch.group(1)}"
+                }
+            }
+            if (refusedLines) {
+                throw new GradleException(
+                        'A key has a value or a default, which would be published with the code. Write ${VAR:}, and '
+                                + 'keep the demo\'s keys in demo/ (#413):\n' + refusedLines.join('\n')
+                )
+            }
+        }
+    }
+    plugins.withId('java') {
+        tasks.named('check') {
+            dependsOn keyDefaults
+        }
+    }
+}
+
 // NullAway checks the hand-written code's null safety at compile time: packages are @NullMarked (JSpecify), so a
 // type is non-null unless it's declared @Nullable. Two of Error Prone's checks guard the microtypes (the types
 // module): comparing a LeaseId with a String, or looking one up in a collection of the other, compiles but is

@@ -288,8 +288,9 @@ No key has a default. Each service reads its keys from environment variables:
 - the DEALER UI: `DEALER_METRICS_KEY`, and the DECK servers' keys.
 
 Without its variable, a key is empty. A service with an empty key doesn't start, so it never accepts a key that's
-published here (#413). DEALER's clients and their keys are in `dealer.clients`, which is empty until the deployment
-sets it. The database passwords have no default either: set `DEALER_DB_PASSWORD` and `DECK_DB_PASSWORD`.
+published here (#413). The build refuses a value or a default on any key in a module's `application.yml`
+(`checkKeyDefaults`, run by `check`). DEALER's clients and their keys are in `dealer.clients`, which is empty until
+the deployment sets it. The database passwords have no default either: set `DEALER_DB_PASSWORD` and `DECK_DB_PASSWORD`.
 
 The demo's settings are in `demo/`, one file for each service that the quick start runs. They set the demo's keys,
 DEALER's three clients, and the demo's two DECK servers. Their keys are published in this repository, so the files
