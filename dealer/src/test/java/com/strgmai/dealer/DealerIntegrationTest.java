@@ -191,7 +191,10 @@ class DealerIntegrationTest {
                 httpResponse.body(),
                 httpResponse.headers()
         );
-        if (path.startsWith("/v1/") || path.startsWith("/metrics/")) {
+        // a path dressed up with a dot segment is none of the document's paths (#530)
+        final var documented = (path.startsWith("/v1/") || path.startsWith("/metrics/"))
+                && !path.contains("/..");
+        if (documented) {
             ApiContract.DEALER.assertResponse(
                     method,
                     path,
@@ -266,6 +269,18 @@ class DealerIntegrationTest {
         for (final var path : List.of("/openapi/dealer.yaml", "/swagger-ui/index.html", "/v3/api-docs", "/error", "/favicon.ico")) {
             assertThat(send("GET", path, null, null).status()).as(path).isNotEqualTo(401);
         }
+        // a path dressed up as an open one, or as /metrics, still needs a client's key (#530)
+        final var dressedUpPaths = List.of(
+                "/actuator/health/../../v1/models",
+                "/openapi/../v1/models",
+                "/actuatorx"
+        );
+        for (final var path : dressedUpPaths) {
+            assertThat(send("GET", path, null, null).status()).as(path).isEqualTo(401);
+        }
+        assertThat(send("GET", "/metrics/../v1/models", METRICS_KEY, null).status())
+                .as("the metrics key reads /metrics only, not a path dressed up as it")
+                .isEqualTo(401);
     }
 
     @Test

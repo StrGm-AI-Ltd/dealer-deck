@@ -211,6 +211,21 @@ class DeckWebIntegrationTest {
         }
     }
 
+    /** A path dressed up as an open one still needs DEALER's key (#530). */
+    @Test
+    void aPathDressedUpAsAnOpenOneNeedsTheKey() throws Exception {
+        final var dressedUpPaths = List.of(
+                "/actuator/health/../../model-profiles",
+                "/openapi/../leases",
+                "/actuatorx"
+        );
+        for (final var path : dressedUpPaths) {
+            assertThat(sendOutsideTheApi("GET", path, null, null).status())
+                    .as(path)
+                    .isEqualTo(401);
+        }
+    }
+
     @Test
     void theModelProfilesAreTheServersProfiles() throws Exception {
         when(server.modelProfiles())

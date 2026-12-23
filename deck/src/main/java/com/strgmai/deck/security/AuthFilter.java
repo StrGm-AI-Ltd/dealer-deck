@@ -4,6 +4,7 @@ import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.util.AuthorizationHeaders;
+import com.strgmai.util.RequestPaths;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -23,10 +24,7 @@ public class AuthFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(final HttpServletRequest request) {
-        final var path = request.getRequestURI();
-        return path.startsWith("/actuator") || path.startsWith("/swagger-ui") || path.startsWith("/v3/api-docs") || path.startsWith("/openapi/") || path.equals("/error") || path.equals(
-                "/favicon.ico"
-        );
+        return RequestPaths.isOpen(request.getRequestURI());
     }
 
     @Override
