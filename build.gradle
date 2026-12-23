@@ -10,6 +10,8 @@ buildscript {
             classpath('org.jsoup:jsoup:1.23.2')
             classpath('com.github.jknack:handlebars:4.5.2')
         }
+        // the YAML parser of the key-default check (checkKeyDefaults), which a plugin brings anyway
+        classpath('org.yaml:snakeyaml:2.6')
     }
 }
 
@@ -77,39 +79,99 @@ subprojects {
 }
 
 // No key in a module's own configuration has a value or a default (#413, #529). A key reads its variable with an
-// empty default, `${VAR:}`: without the colon, Spring Boot binds the placeholder's own text, which is published here.
-// The demo's keys are in demo/, outside the jars. `check` runs this in every Java module. A refused line is named by
-// its file, line and property, never its value, in case the value is a real key.
-subprojects {
-    def keyDefaults = tasks.register('checkKeyDefaults') {
-        description = 'Refuses a value or a default on any key in src/main/resources/application*.yml (#529)'
-        def configurationFiles = fileTree('src/main/resources') { include 'application*.yml', 'application*.yaml' }
-        def moduleDirectory = projectDir.toPath()
-        inputs.files(configurationFiles)
-        doLast {
-            // a property whose name ends in "key", as a map entry or a list item's first entry, and its value
-            def keyEntry = ~/(?i)^\s*(?:-\s+)?([\w.-]*key)\s*:\s*(\S.*?)?\s*(?:\s#.*)?$/
-            def emptyDefault = ~/["']?\$\{[A-Za-z0-9_]+:\}["']?/
-            def refusedLines = configurationFiles.files.sort().collectMany { file ->
-                file.readLines().withIndex().findResults { line, index ->
-                    def keyMatch = line =~ keyEntry
-                    if (!keyMatch.matches() || keyMatch.group(2) == null || keyMatch.group(2) ==~ emptyDefault) {
-                        return null
-                    }
-                    "${moduleDirectory.relativize(file.toPath())}:${index + 1}: ${keyMatch.group(1)}"
-                }
+// empty default, `${VAR:}`: without the colon, Spring Boot binds the placeholder's own text, which is public in this
+// repository. The demo's keys are in demo/, outside the jars. The check parses every YAML file and every
+// application*.properties under a module's main resources, so a flow-style map, a quoted name or a value on the next
+// line can't hide a key. A refused entry is named by its file, line and property, never its value, in case the value is
+// a real key. checkKeyDefaultsRule runs the rule on samples that it must refuse and must allow.
+ext.refusedKeyEntries = { File file ->
+    // a property whose name ends in "key", in any case; "key-file" and "inference-key-file" are paths
+    def isKeyName = { String name -> name.toLowerCase(Locale.ROOT).endsWith('key') }
+    def isAllowedValue = { String value -> value.isEmpty() || value ==~ /\$\{[A-Za-z0-9_]+:\}/ }
+    def refusedEntries = []
+    if (file.name.endsWith('.properties')) {
+        file.readLines('UTF-8').eachWithIndex { line, index ->
+            def entry = line =~ /^\s*([^#!=:\s][^=:\s]*)\s*[=:]\s*(.*?)\s*$/
+            if (entry.matches() && isKeyName(entry.group(1)) && !isAllowedValue(entry.group(2))) {
+                refusedEntries << "${index + 1}: ${entry.group(1)}"
             }
-            if (refusedLines) {
-                throw new GradleException(
-                        'A key has a value or a default, which would be published with the code. Write ${VAR:}, and '
-                                + 'keep the demo\'s keys in demo/ (#413):\n' + refusedLines.join('\n')
-                )
+        }
+        return refusedEntries
+    }
+    def visit
+    visit = { org.yaml.snakeyaml.nodes.Node node ->
+        if (node instanceof org.yaml.snakeyaml.nodes.SequenceNode) {
+            node.value.each { visit(it) }
+        }
+        if (node instanceof org.yaml.snakeyaml.nodes.MappingNode) {
+            node.value.each { entry ->
+                def name = entry.keyNode instanceof org.yaml.snakeyaml.nodes.ScalarNode ? entry.keyNode.value : ''
+                def valueNode = entry.valueNode
+                def refusedValue = valueNode instanceof org.yaml.snakeyaml.nodes.ScalarNode
+                        && valueNode.tag != org.yaml.snakeyaml.nodes.Tag.NULL
+                        && !isAllowedValue(valueNode.value)
+                if (isKeyName(name) && refusedValue) {
+                    refusedEntries << "${entry.keyNode.startMark.line + 1}: ${name}"
+                }
+                visit(valueNode)
             }
         }
     }
-    plugins.withId('java') {
+    file.withReader('UTF-8') { reader ->
+        new org.yaml.snakeyaml.Yaml().composeAll(reader).each { visit(it) }
+    }
+    refusedEntries
+}
+
+// The rule's own samples: every entry marked "# refused" must be refused, and nothing else
+tasks.register('checkKeyDefaultsRule') {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = 'Runs the key-default rule on its samples in gradle/key-defaults (#529)'
+    def samples = fileTree('gradle/key-defaults')
+    doLast {
+        def failures = samples.files.sort().collectMany { sample ->
+            def marked = sample.readLines('UTF-8').withIndex()
+                    .findAll { line, index -> line.contains('# refused') }
+                    .collect { line, index -> index + 1 }
+            def refused = refusedKeyEntries(sample).collect { it.split(':')[0] as int }
+            if (marked == refused) {
+                return []
+            }
+            ["${sample.name}: expected refused lines ${marked}, but the rule refused ${refused}"]
+        }
+        if (failures) {
+            throw new GradleException('The key-default rule is wrong on its samples:\n' + failures.join('\n'))
+        }
+    }
+}
+
+subprojects {
+    plugins.withType(JavaPlugin).configureEach {
+        def checkKeyDefaults = tasks.register('checkKeyDefaults') {
+            group = LifecycleBasePlugin.VERIFICATION_GROUP
+            description = 'Refuses a value or a default on any key in the main resources\' configuration (#529)'
+            dependsOn ':checkKeyDefaultsRule'
+            def configurationFiles = project.fileTree('src/main/resources') {
+                include '**/*.yml', '**/*.yaml', '**/application*.properties'
+                exclude 'static/**'
+            }
+            def repositoryRoot = rootDir.toPath()
+            doLast {
+                def refusedLines = configurationFiles.files.sort().collectMany { file ->
+                    def relativePath = repositoryRoot.relativize(file.toPath())
+                    rootProject.refusedKeyEntries(file).collect { refusedEntry -> "${relativePath}:${refusedEntry}" }
+                }
+                if (refusedLines) {
+                    throw new GradleException(
+                            'A key has a value or a default, which ships in the jar and is public in this repository. '
+                                    + 'Write ${VAR:}, and keep the demo\'s keys in demo/ (#413):\n'
+                                    + refusedLines.join('\n')
+                    )
+                }
+            }
+        }
         tasks.named('check') {
-            dependsOn keyDefaults
+            dependsOn checkKeyDefaults
         }
     }
 }

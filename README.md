@@ -167,6 +167,10 @@ java -jar dealer/build/libs/dealer.jar --spring.config.additional-location=file:
 `build` fails if a module's tests cover less than 90% of its lines or 80% of its branches (JaCoCo). The check
 leaves out generated code and the application classes.
 
+`build` also fails if a key in a module's configuration has a value or a default (`checkKeyDefaults`, run by `check`,
+#529). The check reads every YAML file and every `application*.properties` under a module's main resources. The rule's
+own samples, in `gradle/key-defaults`, show what it refuses and what it allows.
+
 DECK's LOCAL server tests start each lease's work after a random delay of up to 10 ms. So a test that assumes the
 order of two starts fails in about half the runs, not almost never. A failed test logs the delays' seed. To repeat its delays, run
 `DECK_TEST_THREAD_SEED=<seed> ./gradlew :deck-local:test --rerun`.
@@ -288,9 +292,8 @@ No key has a default. Each service reads its keys from environment variables:
 - the DEALER UI: `DEALER_METRICS_KEY`, and the DECK servers' keys.
 
 Without its variable, a key is empty. A service with an empty key doesn't start, so it never accepts a key that's
-published here (#413). The build refuses a value or a default on any key in a module's `application.yml`
-(`checkKeyDefaults`, run by `check`). DEALER's clients and their keys are in `dealer.clients`, which is empty until
-the deployment sets it. The database passwords have no default either: set `DEALER_DB_PASSWORD` and `DECK_DB_PASSWORD`.
+published here (#413). DEALER's clients and their keys are in `dealer.clients`, which is empty until the deployment
+sets it. The database passwords have no default either: set `DEALER_DB_PASSWORD` and `DECK_DB_PASSWORD`.
 
 The demo's settings are in `demo/`, one file for each service that the quick start runs. They set the demo's keys,
 DEALER's three clients, and the demo's two DECK servers. Their keys are published in this repository, so the files
