@@ -15,15 +15,16 @@ public final class AuthorizationHeaders {
 
     /** How one of our services presents its API key to another: DEALER to DECK, the DEALER UI to both. */
     public static String forApiKey(final ApiKey apiKey) {
-        return forApiKey(apiKey.value());
+        return BEARER_PREFIX + apiKey.value();
     }
 
     /**
      * How the LOCAL DECK server presents a key read from a file on the boards: a worker's key, or an inference key.
-     * Those keys stay text: the worker and the LOCAL server check their files themselves.
+     * Those keys stay text, checked only for being non-empty.
      */
-    public static String forApiKey(final String apiKey) {
-        return BEARER_PREFIX + apiKey;
+    // TODO(#537): the boards' file keys get a type of their own
+    public static String forBoardKey(final String boardKey) {
+        return BEARER_PREFIX + boardKey;
     }
 
     /** The API key that an {@code Authorization} header presents, or null if it's missing or uses another scheme. */

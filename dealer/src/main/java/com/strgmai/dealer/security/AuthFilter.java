@@ -42,14 +42,14 @@ public class AuthFilter extends OncePerRequestFilter {
             final HttpServletResponse response,
             final FilterChain chain
     ) throws ServletException, IOException {
-        final var apiKey = AuthorizationHeaders.apiKeyIn(request.getHeader("Authorization"));
+        final var presentedKey = AuthorizationHeaders.apiKeyIn(request.getHeader("Authorization"));
         final var clientConfig = properties.clients().stream()
-                .filter(candidate -> candidate.key().matches(apiKey))
+                .filter(candidate -> candidate.key().matches(presentedKey))
                 .findFirst();
         if (clientConfig.isPresent()) {
             request.setAttribute(CLIENT_CONFIG_ATTRIBUTE, clientConfig.get());
             chain.doFilter(request, response);
-        } else if (properties.metricsKey().matches(apiKey)
+        } else if (properties.metricsKey().matches(presentedKey)
                 && request.getRequestURI().startsWith("/metrics")) {
             chain.doFilter(request, response);
         } else {

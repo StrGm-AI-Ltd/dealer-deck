@@ -14,11 +14,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /**
  * DEALER's configuration; {@code evictionHistory} is how many eviction events {@code /metrics/state} keeps. No key has
- * a default (#413): a missing or short key stops DEALER at startup, since {@link ApiKey} refuses it. Each client's key
- * is its own: two clients with one key, or a client with the metrics key, stop DEALER too.
+ * a default (#413): a missing or short key stops DEALER at startup. Each record binds its key as text, so that a
+ * refused key is never printed (#534). Each client's key is its own: two clients with one key, or a client with the
+ * metrics key, stop DEALER too.
  */
 @ConfigurationProperties("dealer")
 public record DealerProperties(
@@ -29,6 +31,26 @@ public record DealerProperties(
         List<ClientConfig> clients,
         List<DeckServerConfig> servers
 ) {
+    /** The configuration's form: the metrics key bound as text. */
+    @ConstructorBinding
+    public DealerProperties(
+            final @Nullable String metricsKey,
+            final Timers timers,
+            final Timeouts timeouts,
+            final int evictionHistory,
+            final List<ClientConfig> clients,
+            final List<DeckServerConfig> servers
+    ) {
+        this(
+                ApiKey.fromConfiguration(metricsKey, "dealer.metrics-key is missing"),
+                timers,
+                timeouts,
+                evictionHistory,
+                clients,
+                servers
+        );
+    }
+
     public DealerProperties {
         // a request is served as the first client with its key, so a shared key would serve one client as another
         final var clientNamesByKey = clients.stream()
@@ -70,11 +92,20 @@ public record DealerProperties(
             Priority priority,
             boolean externalRouting
     ) {
-        public ClientConfig {
-            // a list entry without its key binds it as null
-            if (key == null) {
-                throw new IllegalArgumentException("dealer.clients has no key for " + name);
-            }
+        /** The configuration's form: the key bound as text. A list entry without its key binds it as null. */
+        @ConstructorBinding
+        public ClientConfig(
+                final ClientName name,
+                final @Nullable String key,
+                final Priority priority,
+                final boolean externalRouting
+        ) {
+            this(
+                    name,
+                    ApiKey.fromConfiguration(key, "dealer.clients has no key for " + name),
+                    priority,
+                    externalRouting
+            );
         }
     }
 
@@ -90,10 +121,22 @@ public record DealerProperties(
             ApiKey key,
             @Nullable String providerCredentialEnv
     ) {
-        public DeckServerConfig {
-            if (key == null) {
-                throw new IllegalArgumentException("dealer.servers has no key for " + name);
-            }
+        /** The configuration's form: the key bound as text. A list entry without its key binds it as null. */
+        @ConstructorBinding
+        public DeckServerConfig(
+                final ServerName name,
+                final String url,
+                final ServerType egress,
+                final @Nullable String key,
+                final @Nullable String providerCredentialEnv
+        ) {
+            this(
+                    name,
+                    url,
+                    egress,
+                    ApiKey.fromConfiguration(key, "dealer.servers has no key for " + name),
+                    providerCredentialEnv
+            );
         }
     }
 

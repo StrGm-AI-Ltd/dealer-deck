@@ -25,7 +25,7 @@ PROMPTS=(
   "In two sentences, when is a database index a bad idea?"
 )
 
-# a demo key in demo/dealer.yml, which are all named the same way
+# One of the demo's keys in demo/dealer.yml. They're all named the same way.
 demo_key() { printf 'demo-%s-key-published-in-this-repository' "$1"; }
 
 auth_header() { # api-key: the one place that the script writes how an API key is presented

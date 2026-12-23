@@ -18,7 +18,7 @@ class AuthorizationHeadersTest {
     void anApiKeyReadsBackFromItsHeader() {
         assertEquals(
                 API_KEY,
-                AuthorizationHeaders.apiKeyIn(AuthorizationHeaders.forApiKey(API_KEY))
+                AuthorizationHeaders.apiKeyIn(AuthorizationHeaders.forApiKey(new ApiKey(API_KEY)))
         );
     }
 
@@ -32,8 +32,8 @@ class AuthorizationHeadersTest {
     /** The scheme that the DEALER and DECK documents declare, and the one that OpenAI-compatible providers expect. */
     @Test
     void bothAreBearerTokens() {
-        assertEquals("Bearer " + API_KEY, AuthorizationHeaders.forApiKey(API_KEY));
         assertEquals("Bearer " + API_KEY, AuthorizationHeaders.forApiKey(new ApiKey(API_KEY)));
+        assertEquals("Bearer " + API_KEY, AuthorizationHeaders.forBoardKey(API_KEY));
         assertEquals(
                 "Bearer " + PROVIDER_CREDENTIAL,
                 AuthorizationHeaders.forProviderCredential(PROVIDER_CREDENTIAL)

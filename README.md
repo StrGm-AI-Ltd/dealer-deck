@@ -289,11 +289,13 @@ No key has a default. Each service reads its keys from environment variables:
 - DEALER: `DEALER_METRICS_KEY`, and the DECK servers' keys that it sends;
 - the DEALER UI: `DEALER_METRICS_KEY`, and the DECK servers' keys.
 
-Each key needs at least 32 characters, for example from `openssl rand -hex 32`. Without its variable, a key is empty. A
-service with an empty or shorter key doesn't start, so it never accepts a key that's published here (#413, #527). The
-LOCAL server's keys for the boards' workers and inference servers are files, which the worker and the LOCAL server check
-themselves. DEALER's clients and their keys are in `dealer.clients`, which is empty until the deployment sets it. The
-database passwords have no default either: set `DEALER_DB_PASSWORD` and `DECK_DB_PASSWORD`.
+Each key needs at least 32 characters, for example from `openssl rand -hex 32`. That's a length, not a test of
+randomness: a long guessable key still starts a service. Without its variable, a key is empty, and a service with an
+empty or shorter key doesn't start. Since no key has a default, a deployment that forgets a key never falls back to one
+that's published here (#413). A key that's refused is never printed in the report of the failed start. The LOCAL
+server's keys for the boards' workers and inference servers are files: for now, the worker and the LOCAL server check
+only that they aren't empty (#537). DEALER's clients and their keys are in `dealer.clients`, which is empty until the
+deployment sets it. The database passwords have no default either: set `DEALER_DB_PASSWORD` and `DECK_DB_PASSWORD`.
 
 The demo's settings are in `demo/`, one file for each service that the quick start runs. They set the demo's keys,
 DEALER's three clients, and the demo's two DECK servers. Their keys are published in this repository, so the files

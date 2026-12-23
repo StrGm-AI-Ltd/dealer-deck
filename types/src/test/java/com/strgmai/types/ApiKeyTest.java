@@ -7,12 +7,13 @@ import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.json.JsonMapper;
 
 /** An API key of our services: long enough, never printed, and compared in constant time (#527). */
 class ApiKeyTest {
     private static final String KEY = "0123456789abcdef0123456789abcdef";
 
-    /** A blank, short or guessable key never starts a server, and the message never repeats it. */
+    /** A blank or short key never starts a server, and the message never repeats it. */
     @ParameterizedTest
     @ValueSource(strings = {
             "",
@@ -20,7 +21,7 @@ class ApiKeyTest {
             "changeme",
             "0123456789abcdef0123456789abcde"
     })
-    void aKeyShorterThan32CharactersIsRefused(final String value) {
+    void aBlankOrShortKeyIsRefused(final String value) {
         assertThatThrownBy(() -> new ApiKey(value))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(
@@ -43,6 +44,27 @@ class ApiKeyTest {
         assertThat(apiKey.matches(KEY.toUpperCase(Locale.ROOT))).isFalse();
         assertThat(apiKey.matches("")).isFalse();
         assertThat(apiKey.matches(null)).isFalse();
+    }
+
+    /** A record that holds a key is written to JSON without it. */
+    @Test
+    void aKeyIsNeverWrittenToJson() {
+        record Holder(String name, ApiKey key) {}
+        final var holder = new Holder("agent-a", new ApiKey(KEY));
+        final var json = JsonMapper.builder().build().writeValueAsString(holder);
+        assertThat(json).isEqualTo("{\"name\":\"agent-a\"}");
+    }
+
+    /** A key bound from configuration: a missing one gets its holder's message, and a short one the rule's. */
+    @Test
+    void aKeyFromConfigurationIsRefusedWhenMissingOrShort() {
+        assertThatThrownBy(() -> ApiKey.fromConfiguration(null, "deck.api-key is missing"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("deck.api-key is missing");
+        assertThatThrownBy(() -> ApiKey.fromConfiguration("changeme", "deck.api-key is missing"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("An API key needs at least 32 characters");
+        assertThat(ApiKey.fromConfiguration(KEY, "deck.api-key is missing").value()).isEqualTo(KEY);
     }
 
     /** A record that holds a key prints without it, so a key never reaches a log. */

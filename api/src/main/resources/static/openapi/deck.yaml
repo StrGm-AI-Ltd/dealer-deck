@@ -431,7 +431,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: DEALER's key for this DECK server
+      description: DEALER's key for this DECK server, of at least 32 characters
   parameters:
     LeaseId:
       name: leaseId

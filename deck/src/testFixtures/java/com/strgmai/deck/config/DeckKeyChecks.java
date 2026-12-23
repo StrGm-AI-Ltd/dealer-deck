@@ -13,8 +13,8 @@ import org.springframework.core.env.StandardEnvironment;
  * server's real application.yml, as the server does at startup.
  */
 public final class DeckKeyChecks {
-    /** What {@link com.strgmai.types.ApiKey} says of an empty or short key. */
-    private static final String SHORT_KEY =
+    /** What {@link ApiKey} says of an empty or short key. */
+    private static final String SHORT_KEY_MESSAGE =
             "An API key needs at least 32 characters, for example from `openssl rand -hex 32`";
 
     private DeckKeyChecks() {}
@@ -44,12 +44,12 @@ public final class DeckKeyChecks {
         deckContextRunner().run(context -> assertThat(context)
                 .getFailure()
                 .rootCause()
-                .hasMessage(SHORT_KEY));
+                .hasMessage(SHORT_KEY_MESSAGE));
         deckContextRunner().withPropertyValues(keyVariable + "=")
                 .run(context -> assertThat(context)
                         .getFailure()
                         .rootCause()
-                        .hasMessage(SHORT_KEY));
+                        .hasMessage(SHORT_KEY_MESSAGE));
         final var deploymentsKey = "the-deployments-key-of-at-least-32-characters";
         deckContextRunner().withPropertyValues(keyVariable + "=" + deploymentsKey)
                 .run(context -> assertThat(context.getBean(DeckProperties.class).apiKey())

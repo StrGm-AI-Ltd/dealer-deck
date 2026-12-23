@@ -13,7 +13,8 @@ deck:
   # the stub's settings ship with it: a LOCAL server, pricing in US dollars
   deployment-migrations:
     locations: classpath:db/stub-deployment
-  # DEALER's key for this server. Without its variable, the key is empty, and an empty key stops the server at startup.
+  # DEALER's key for this server. Without its variable, the key is empty. A key that's empty or shorter than 32
+  # characters stops the server at startup.
   # Keep the empty default (the colon): without it, Spring Boot would bind the text "${DECK_STUB_KEY}" as the key.
   # demo/deck-stub.yml has the demo's key.
   api-key: ${DECK_STUB_KEY:}

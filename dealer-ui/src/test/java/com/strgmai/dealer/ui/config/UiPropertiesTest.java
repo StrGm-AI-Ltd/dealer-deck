@@ -1,13 +1,19 @@
 package com.strgmai.dealer.ui.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.strgmai.dealer.ui.config.UiProperties.Endpoint;
 import com.strgmai.types.ApiKey;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.core.env.StandardEnvironment;
 
 /**
@@ -73,5 +79,27 @@ class UiPropertiesTest {
                     assertThat(context.getEnvironment().getProperty("server.address"))
                             .isEqualTo("127.0.0.1");
                 });
+    }
+
+    /** A real key, only shorter than the rule allows: a deployment that upgrades could hold one. */
+    private static final String SHORT_REAL_KEY = "a-real-but-short-key-123";
+
+    /** A short key stops the UI's start, and Spring Boot's report of the failed start never prints it (#534). */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aShortKeyStopsTheStartWithoutBeingPrinted(final CapturedOutput output) {
+        final var application = new SpringApplication(UiPropertiesBinding.class);
+        application.setWebApplicationType(WebApplicationType.NONE);
+        final var environment = new StandardEnvironment();
+        environment.getPropertySources()
+                .remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+        application.setEnvironment(environment);
+        assertThatThrownBy(() -> application.run("--DEALER_METRICS_KEY=" + SHORT_REAL_KEY))
+                .hasRootCauseMessage(
+                        "An API key needs at least 32 characters, for example from `openssl rand -hex 32`"
+                );
+        assertThat(output.toString())
+                .contains("APPLICATION FAILED TO START")
+                .doesNotContain(SHORT_REAL_KEY);
     }
 }

@@ -98,6 +98,7 @@ public class InferenceServerRegistry implements InferenceServerChats {
     }
 
     /** The engine's key, read from {@code keyFile} at each chat. */
+    // TODO(#537): the inference key gets a type of its own
     private static String inferenceKey(
             final ModelInstanceId instanceId,
             final WorkerName workerName,

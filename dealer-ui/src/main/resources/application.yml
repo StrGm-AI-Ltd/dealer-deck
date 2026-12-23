@@ -9,9 +9,9 @@ ui:
   refresh-millis: 1000
   connect-timeout-seconds: 2
   read-timeout-seconds: 5
-  # No key has a default. Without its variable, the key is empty, and an empty key stops the UI at startup. Keep the
-  # empty default (the colon): without it, Spring Boot would bind the text "${DEALER_METRICS_KEY}" as the key.
-  # demo/dealer-ui.yml has the demo's keys.
+  # No key has a default. Without its variable, the key is empty. A key that's empty or shorter than 32 characters stops
+  # the UI at startup. Keep the empty default (the colon): without it, Spring Boot would bind the text
+  # "${DEALER_METRICS_KEY}" as the key. demo/dealer-ui.yml has the demo's keys.
   dealer:
     name: dealer
     url: http://localhost:8080
