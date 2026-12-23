@@ -89,6 +89,26 @@ class DeckRegistryTest {
         );
     }
 
+    /** DECK servers have no default (#413): without any, DEALER offers no models, and says so at startup. */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void withoutDeckServersDealerWarnsAtStartup(final CapturedOutput output) {
+        final var registry = new DeckRegistry(
+                new DealerProperties(
+                        "metrics-key",
+                        new Timers(10, 10, 5, 5, 500, 1000, 5),
+                        new Timeouts(1, 2, 1, 60, 1),
+                        10,
+                        List.of(),
+                        List.of()
+                ),
+                JSON
+        );
+        assertThat(registry.profiles()).isEmpty();
+        assertThat(output)
+                .contains("DEALER has no DECK servers (dealer.servers), so it offers no models");
+    }
+
     private ModelProfileRef smallA(final DeckRegistry registry) {
         return registry.profiles().getFirst();
     }

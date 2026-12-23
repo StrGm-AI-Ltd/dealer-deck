@@ -50,10 +50,21 @@ public final class DeckKeyChecks {
                         .isEqualTo("the-deployments-key"));
     }
 
-    /** The demo profile gives the server the quick start's key. */
-    public static void theDemoProfileHasTheQuickStartsKey(final String demoKey) {
-        deckContextRunner().withPropertyValues("spring.profiles.active=demo")
-                .run(context -> assertThat(context.getBean(DeckProperties.class).apiKey())
-                        .isEqualTo(demoKey));
+    /**
+     * The demo's settings, in {@code demo/<module>.yml} outside the jar, give the server the quick start's key. They
+     * keep the server on this computer.
+     */
+    public static void theDemoHasTheQuickStartsKey(final String module, final String demoKey) {
+        deckContextRunner().withPropertyValues(demoSettings(module))
+                .run(context -> {
+                    assertThat(context.getBean(DeckProperties.class).apiKey()).isEqualTo(demoKey);
+                    assertThat(context.getEnvironment().getProperty("server.address"))
+                            .isEqualTo("127.0.0.1");
+                });
+    }
+
+    /** The setting that loads a module's demo settings, as demo.sh does, from the module's own directory. */
+    public static String demoSettings(final String module) {
+        return "spring.config.additional-location=file:../demo/" + module + ".yml";
     }
 }

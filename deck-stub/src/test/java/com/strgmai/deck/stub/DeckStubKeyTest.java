@@ -11,7 +11,7 @@ class DeckStubKeyTest {
     }
 
     @Test
-    void theDemoProfileHasTheQuickStartsKey() {
-        DeckKeyChecks.theDemoProfileHasTheQuickStartsKey("deck-key-stub");
+    void theDemoHasTheQuickStartsKey() {
+        DeckKeyChecks.theDemoHasTheQuickStartsKey("deck-stub", "deck-key-stub");
     }
 }

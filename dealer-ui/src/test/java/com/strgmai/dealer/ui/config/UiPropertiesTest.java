@@ -10,7 +10,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.StandardEnvironment;
 
 /**
- * The keys that the UI sends come from its deployment, or from the demo profile. Its application.yml has none
+ * The keys that the UI sends come from its deployment, or from the demo's settings. Its application.yml has none
  * (#413).
  */
 class UiPropertiesTest {
@@ -28,26 +28,13 @@ class UiPropertiesTest {
     @EnableConfigurationProperties(UiProperties.class)
     static class UiPropertiesBinding {}
 
-    /** Without DEALER's metrics key, or a DECK server's key, the UI doesn't start. */
+    /** Without DEALER's metrics key, the UI doesn't start. */
     @Test
-    void theUiDoesntStartWithoutItsKeys() {
+    void theUiDoesntStartWithoutItsKey() {
         uiContextRunner.run(context -> assertThat(context)
                 .getFailure()
                 .rootCause()
                 .hasMessage("ui has no key for dealer"));
-        uiContextRunner.withPropertyValues("DEALER_METRICS_KEY=the-metrics-key")
-                .run(context -> assertThat(context)
-                        .getFailure()
-                        .rootCause()
-                        .hasMessage("ui has no key for stub"));
-        uiContextRunner.withPropertyValues(
-                        "DEALER_METRICS_KEY=the-metrics-key",
-                        "DECK_STUB_KEY=the-stub-key"
-                )
-                .run(context -> assertThat(context)
-                        .getFailure()
-                        .rootCause()
-                        .hasMessage("ui has no key for nebius"));
     }
 
     /** A DECK server set without its key stops the UI, as a list entry binds a missing key as null. */
@@ -64,16 +51,20 @@ class UiPropertiesTest {
                         .hasMessage("ui has no key for boards"));
     }
 
-    /** The demo profile has the quick start's keys. */
+    /** The demo's settings, outside the jar, have the quick start's keys and servers, on this computer. */
     @Test
-    void theDemoProfileHasTheQuickStartsKeys() {
-        uiContextRunner.withPropertyValues("spring.profiles.active=demo")
+    void theDemoHasTheQuickStartsKeys() {
+        uiContextRunner.withPropertyValues(
+                        "spring.config.additional-location=file:../demo/dealer-ui.yml"
+                )
                 .run(context -> {
                     final var properties = context.getBean(UiProperties.class);
                     assertThat(properties.dealer().key()).isEqualTo("metrics-key");
                     assertThat(properties.decks())
                             .extracting(Endpoint::key)
                             .containsExactly("deck-key-stub", "deck-key-nebius");
+                    assertThat(context.getEnvironment().getProperty("server.address"))
+                            .isEqualTo("127.0.0.1");
                 });
     }
 }

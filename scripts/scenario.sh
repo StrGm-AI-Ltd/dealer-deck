@@ -6,7 +6,7 @@
 #    workers. So DEALER evicts both agents between requests, and reserves the capacity for vip.
 #  - agent-a is re-placed on Nebius Token Factory. agent-b may not leave local hardware, so agent-b waits.
 #  - vip stops. After vip's lease idles out, agent-b resumes on the stub.
-# DEALER runs with the demo profile (README.md), which has these three clients and their keys.
+# DEALER runs with the demo's settings (demo/dealer.yml), which have these three clients and their keys.
 
 # VIP_MODEL is the model that vip asks for. By default, it's `large` (the stub's). Against a local oMLX DECK server,
 # it's that server's model, for example omlx/Qwen3.8-27B-graft.

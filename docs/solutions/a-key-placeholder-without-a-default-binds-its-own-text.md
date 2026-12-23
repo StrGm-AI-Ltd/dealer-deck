@@ -22,10 +22,11 @@ empty key. The properties records refuse a blank key at startup. That covers:
 - DEALER's metrics key, each client's key, and each DECK key that DEALER sends;
 - each key that the DEALER UI sends.
 
-DEALER's clients are empty by default. A `demo` profile (`application-demo.yml` in each module) sets the demo's keys
-and clients for the quick start.
+DEALER's clients and DECK servers are empty by default. The demo's keys, clients and servers are in `demo/`, outside
+the jars, so no setting on a real deployment can turn them on. `demo.sh` loads them with
+`--spring.config.additional-location`, and each keeps its service on 127.0.0.1.
 
 **Prevention:** each module has a test that binds its real `application.yml`, as the server does at startup. Without
-the key's variable, the test expects the server not to start. With the `demo` profile, it expects the demo's keys. A
+the key's variable, the test expects the server not to start. With the demo's file, it expects the demo's keys. A
 default that comes back, or a placeholder that loses its empty default, fails that test. Each `application.yml` says
 why the empty default must stay.

@@ -101,7 +101,7 @@ export DECK_DB_PASSWORD=...     # any password for the DECK servers' local datab
 - the stub DECK and the Nebius DECK;
 - DEALER and the DEALER UI.
 
-Each service runs with the `demo` profile, which has published keys and three clients (see
+Each service runs with the demo's settings in `demo/`, which have published keys and three clients (see
 [Configuration](#configuration)).
 
 Then it runs the scenario. Open <http://localhost:8090> to watch it. After the scenario, the services keep running
@@ -134,12 +134,12 @@ and send the `X-Session-Id` header. The demo's client keys are `key-agent-a`, `k
 ./gradlew build                                   # validates the OpenAPI documents, generates code, builds everything (needs Docker)
 docker compose up -d --wait                       # the databases: DEALER's on :5432, the stub's on :5433, Nebius's on :5434
                                                   # (needs DEALER_DB_PASSWORD and DECK_DB_PASSWORD)
-# the demo profile's keys are published: use it only for a demo on your own computer (see Configuration)
-java -jar deck-stub/build/libs/deck-stub.jar --spring.profiles.active=demo          # :8081
-DECK_DEPLOYMENTMIGRATIONS_LOCATIONS=filesystem:deck-openai/deployment-example \
-  java -jar deck-openai/build/libs/deck-openai.jar --spring.profiles.active=demo    # :8082
-java -jar dealer/build/libs/dealer.jar --spring.profiles.active=demo                # :8080 (needs NEBIUS_API_KEY)
-./gradlew :dealer-ui:bootRun --args=--spring.profiles.active=demo                  # :8090
+# each service with the demo's settings (see Configuration), from the repository's root
+java -jar deck-stub/build/libs/deck-stub.jar --spring.config.additional-location=file:demo/deck-stub.yml     # :8081
+DECK_DEPLOYMENTMIGRATIONS_LOCATIONS=filesystem:deck-openai/deployment-example java -jar \
+  deck-openai/build/libs/deck-openai.jar --spring.config.additional-location=file:demo/deck-openai.yml       # :8082
+java -jar dealer/build/libs/dealer.jar --spring.config.additional-location=file:demo/dealer.yml              # :8080
+./gradlew :dealer-ui:bootRun --args="--spring.config.additional-location=file:$PWD/demo/dealer-ui.yml"       # :8090
 ```
 
 | Module | What it is |
@@ -198,7 +198,7 @@ request if the tests cover less than 90% of its new or changed lines.
   - `dealer.clients`: each client's name, API key, priority and `external-routing`. There are none by default.
     - The priority goes from 1 to 100. Only client priority can evict.
     - `external-routing` says whether the client's sessions may run on external servers. It's off by default.
-  - `dealer.servers`: for each DECK server:
+  - `dealer.servers`: for each DECK server. There are none by default.
     - its URL;
     - its egress class, `local` or `external`, which the operator sets, not the server;
     - its DECK key;
@@ -291,9 +291,11 @@ Without its variable, a key is empty. A service with an empty key doesn't start,
 published here (#413). DEALER's clients and their keys are in `dealer.clients`, which is empty until the deployment
 sets it. The database passwords have no default either: set `DEALER_DB_PASSWORD` and `DECK_DB_PASSWORD`.
 
-The `demo` profile (`--spring.profiles.active=demo`) sets demo keys and three clients for the quick start. Each module
-keeps them in its `application-demo.yml`. These keys are published in this repository, so anyone can use a service
-that runs with the profile. Use it only for a demo on your own computer.
+The demo's settings are in `demo/`, one file for each service that the quick start runs. They set the demo's keys,
+DEALER's three clients, and the demo's two DECK servers. Their keys are published in this repository, so the files
+stay out of the jars: no setting on a real deployment can turn them on. A service loads its file only when it's asked
+to, with `--spring.config.additional-location`, as `demo.sh` does. Each file also keeps its service on this computer
+(`server.address: 127.0.0.1`).
 
 **Each DECK server's settings** come from the deployment's own Flyway migrations. They run after DECK's migrations,
 with a history table of their own (`deployment_schema_history`). A server without settings doesn't start. Set

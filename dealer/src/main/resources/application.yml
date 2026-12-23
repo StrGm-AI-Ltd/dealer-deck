@@ -29,9 +29,9 @@ management:
       exposure:
         include: health
 dealer:
-  # No key here has a default. Without its variable, a key is empty, and an empty key stops DEALER at startup.
-  # Keep each empty default (the colon): without it, Spring Boot would bind the placeholder's own text as the key.
-  # application-demo.yml has the demo's keys.
+  # No key has a default. Without its variable, the key is empty, and an empty key stops DEALER at startup. Keep the
+  # empty default (the colon): without it, Spring Boot would bind the text "${DEALER_METRICS_KEY}" as the key.
+  # demo/dealer.yml has the demo's keys.
   metrics-key: ${DEALER_METRICS_KEY:}
   timers:
     min-lease-seconds: 15
@@ -52,15 +52,7 @@ dealer:
     chat-idle-seconds: 360
     chat-max-minutes: 62
   eviction-history: 50
-  # The clients and their keys are the deployment's: none by default. The demo profile has three (application-demo.yml).
+  # The clients and their keys are the deployment's: none by default. demo/dealer.yml has the demo's three.
   clients: []
-  servers:
-    - name: stub
-      url: http://localhost:8081
-      egress: local
-      key: ${DECK_STUB_KEY:}
-    - name: nebius
-      url: http://localhost:8082
-      egress: external
-      key: ${DECK_NEBIUS_KEY:}
-      provider-credential-env: NEBIUS_API_KEY
+  # The DECK servers and their keys are the deployment's: none by default. demo/dealer.yml has the demo's two.
+  servers: []

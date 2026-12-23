@@ -1,6 +1,0 @@
-# The demo profile (--spring.profiles.active=demo), for the quick start in README.md. Its keys are published in this
-# repository, so anyone can use a server that runs it. Use this profile only for a demo on your own computer.
-# The variables that application.yml reads the keys from. An environment variable of the same name still wins.
-DEALER_METRICS_KEY: metrics-key
-DECK_STUB_KEY: deck-key-stub
-DECK_NEBIUS_KEY: deck-key-nebius
