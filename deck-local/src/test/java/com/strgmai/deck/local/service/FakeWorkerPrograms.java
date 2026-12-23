@@ -29,9 +29,9 @@ import com.strgmai.deck.local.model.WorkerReading;
 import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
+import com.strgmai.types.ConfigurationRevision;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.FreeMemoryBytes;
-import com.strgmai.types.ConfigurationRevision;
 import com.strgmai.types.IpAddress;
 import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelInstanceId;
@@ -609,7 +609,9 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         missingModelFiles.remove(workerId);
     }
 
-    /** {@code worker}'s program reports {@code revision} from now on, as after it restarts with a new configuration. */
+    /**
+     * {@code workerId}'s program reports {@code revision} from now on, as after it restarts with a new configuration.
+     */
     void reportConfigurationRevision(
             final WorkerId workerId,
             final ConfigurationRevision revision

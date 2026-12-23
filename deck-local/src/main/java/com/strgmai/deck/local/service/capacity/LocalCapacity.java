@@ -93,8 +93,12 @@ public final class LocalCapacity {
      * changed configuration, or until the server restarts (D424, D426).
      */
     private final Map<WorkerId, Set<Refusal>> refusals = new HashMap<>();
-    /** Each worker's configuration revision, as its program last reported it (D426); a worker before 0.5.0 has none. */
-    private final Map<WorkerId, ConfigurationRevision> reportedRevisions = new HashMap<>();
+    /**
+     * What each worker's program last reported of its configuration revision, which may be none (D426). It outlives
+     * {@code reportRetention} on purpose, and ends only when the server restarts. A worker that restarts with a fixed
+     * configuration may give no reading for a while, and its next reading must still show the change.
+     */
+    private final Map<WorkerId, ReportedRevision> reportedConfigurationRevisions = new HashMap<>();
     /** Each worker's real free memory, as its program last read it (D408); none for a worker that didn't give a reading. */
     private final Map<WorkerId, FreeMemoryBytes> reportedFreeMemory = new HashMap<>();
     /** The engines each worker's program last reported running (D421), kept and dropped with its models' report. */
@@ -307,7 +311,8 @@ public final class LocalCapacity {
 
     /**
      * {@code worker} refused to start a part of {@code profileId} in {@code role}: it isn't given that profile's parts
-     * in that role any more, a one-worker instance counting as a MAIN part (D424).
+     * in that role, a one-worker instance counting as a MAIN part (D424). The refusal lasts until the worker reports a
+     * change of its configuration revision, or until the server restarts (D426).
      */
     public void refuse(
             final WorkerId workerId,
@@ -365,9 +370,10 @@ public final class LocalCapacity {
 
     /**
      * {@code workerId}'s program reports {@code reading}, its real free memory and the engines it runs, and its models'
-     * files as {@code modelFiles}, all read at {@code now} (D408, D419, D421). A configuration revision other than the
-     * one the worker reported before ends its refusals, since their cause may be fixed (D426). A reading without a
-     * revision, from a worker before 0.5.0, changes nothing.
+     * files as {@code modelFiles}, all read at {@code now} (D408, D419, D421). If what it reports of its configuration
+     * revision changed since its last reading, its refusals end, since their cause may be fixed (D426). That covers a
+     * new revision, and a revision that appears or goes, since only a restart of the worker changes it. The first
+     * reading since the server started has nothing to compare with, and ends nothing.
      */
     public void reportReading(
             final WorkerId workerId,
@@ -380,44 +386,62 @@ public final class LocalCapacity {
             reportedFreeMemory.put(workerId, reading.freeMemory());
             reportedEngines.put(workerId, reading.engines());
             reportedModelFiles.put(workerId, modelFiles);
-            final var revision = reading.configurationRevision();
-            if (revision != null) {
-                final var lastRevision = reportedRevisions.put(workerId, revision);
-                if (lastRevision != null && !lastRevision.equals(revision)) {
-                    endRefusals(workerId, lastRevision, revision);
-                }
+            final var revision = new ReportedRevision(reading.configurationRevision());
+            final var previousRevision = reportedConfigurationRevisions.put(workerId, revision);
+            if (previousRevision != null && !previousRevision.equals(revision)) {
+                endRefusals(workerId, previousRevision, revision);
             }
         }
     }
 
-    /** {@code workerId}'s configuration changed from {@code lastRevision} to {@code revision}: its refusals end. */
+    /**
+     * {@code workerId}'s configuration changed from {@code previousRevision} to {@code revision}: its refusals end.
+     * Under the lock.
+     */
     private void endRefusals(
             final WorkerId workerId,
-            final ConfigurationRevision lastRevision,
-            final ConfigurationRevision revision
+            final ReportedRevision previousRevision,
+            final ReportedRevision revision
     ) {
         // a worker's set holds at least one refusal, or the worker has none
         final var endedRefusals = refusals.remove(workerId);
         if (endedRefusals == null) {
             return;
         }
+        final var endedParts = endedRefusals.stream()
+                .map(refusal -> "%s's %s parts".formatted(
+                        refusal.profileId(),
+                        refusal.role().getValue()
+                ))
+                .sorted()
+                .collect(joining(", "));
         log.info(
                 "Worker {} reports a changed configuration, revision {} after {}, so its refusals end: DECK may give "
                         + "it {} again",
-                worker(workerId)
-                        .map(Worker::name)
-                        .map(Object::toString)
-                        .orElse(workerId.toString()),
+                workerName(workerId),
                 revision,
-                lastRevision,
-                endedRefusals.stream()
-                        .map(refusal -> "%s's %s parts".formatted(
-                                refusal.profileId(),
-                                refusal.role().getValue()
-                        ))
-                        .sorted()
-                        .collect(joining(", "))
+                previousRevision,
+                endedParts
         );
+    }
+
+    /** {@code workerId}'s name, or its id if the server doesn't know it any more. Under the lock. */
+    private String workerName(final WorkerId workerId) {
+        return worker(workerId)
+                .map(Worker::name)
+                .map(Object::toString)
+                .orElse(workerId.toString());
+    }
+
+    /**
+     * What a worker's reading said of its configuration revision: the revision, or none, from a worker before
+     * worker.yaml 0.5.0. Its text is the revision, or "none".
+     */
+    private record ReportedRevision(@Nullable ConfigurationRevision configurationRevision) {
+        @Override
+        public String toString() {
+            return configurationRevision == null ? "none" : configurationRevision.toString();
+        }
     }
 
     /**
@@ -438,10 +462,7 @@ public final class LocalCapacity {
             log.info(
                     "Worker {} has given no reading since {}, more than {} ago, so its last report of its engines and "
                             + "models goes too: the profiles it held stop counting it until it reports again",
-                    worker(workerId)
-                            .map(Worker::name)
-                            .map(Object::toString)
-                            .orElse(workerId.toString()),
+                    workerName(workerId),
                     lastReportedAt,
                     reportRetention
             );

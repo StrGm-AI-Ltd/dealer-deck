@@ -81,8 +81,8 @@ public final class WorkerApiMapper {
                         resources.fp16Teraflops()),
                 new NetworkLink(resources.linkAddress(), resources.linkBytesPerSecond()),
                 new StorageStatus(resources.storageReadBytesPerSecond()),
-                engines)
-                .configurationRevision(resources.configurationRevision().value());
+                engines,
+                resources.configurationRevision());
     }
 
     public static ErrorResponse errorResponse(

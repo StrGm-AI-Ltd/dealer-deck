@@ -14,9 +14,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Reads workers' real free memory, the engines they run and their models' files into the server's view (D408, D419,
- * D421): placement counts each worker's last reading, and a worker that gives none gets nothing placed on it until it
- * does (D411).
+ * Reads workers' real free memory, the engines they run, their configuration revisions and their models' files into the
+ * server's view (D408, D419, D421, D426). Placement counts each worker's last reading, and a worker that gives none
+ * gets nothing placed on it until it does (D411). A change of a worker's revision ends its refusals.
  */
 final class WorkerReadings {
     private static final Logger log = LoggerFactory.getLogger(WorkerReadings.class);

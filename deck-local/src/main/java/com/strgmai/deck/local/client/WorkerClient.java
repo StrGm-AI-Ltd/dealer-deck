@@ -2,7 +2,6 @@ package com.strgmai.deck.local.client;
 
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
-import static com.strgmai.util.Nulls.mapNullable;
 import static com.strgmai.worker.api.model.ModelFileState.MISSING;
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
@@ -147,9 +146,22 @@ public final class WorkerClient {
                 requireField(link.getBytesPerSecond(), "link.bytesPerSecond"),
                 requireField(storage.getReadBytesPerSecond(), "storage.readBytesPerSecond"),
                 enginesOf(workerStatus),
-                // none from a worker before worker.yaml 0.5.0; a malformed one is outside worker.yaml, as above
-                mapNullable(workerStatus.getConfigurationRevision(), ConfigurationRevision::new)
+                configurationRevisionOf(workerStatus)
         );
+    }
+
+    /**
+     * The worker's configuration revision (D426). A worker before worker.yaml 0.5.0 doesn't report one, though 0.5.0
+     * requires it, and has none. A revision that isn't a token of safe characters fails the answer's reading, as a
+     * value outside worker.yaml.
+     */
+    private static @Nullable ConfigurationRevision configurationRevisionOf(
+            final WorkerStatus workerStatus
+    ) {
+        // null when the worker leaves the field out, though the generated getter is declared non-null
+        final @Nullable ConfigurationRevision configurationRevision =
+                workerStatus.getConfigurationRevision();
+        return configurationRevision;
     }
 
     /**

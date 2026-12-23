@@ -70,7 +70,7 @@ class WorkerStatusServiceTest {
                                 662_500_000L,
                                 1_500_000_000L,
                                 Set.of(LLAMA_CPP),
-                                ConfigurationRevisions.of(
+                                ConfigurationRevisions.revisionOf(
                                         properties.models(),
                                         properties.llamaCpp().helperArgs()
                                 )

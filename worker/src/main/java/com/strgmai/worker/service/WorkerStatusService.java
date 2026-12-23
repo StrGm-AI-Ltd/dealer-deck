@@ -37,7 +37,7 @@ public class WorkerStatusService {
 
     public WorkerStatusService(final WorkerProperties properties) {
         this.properties = properties;
-        this.configurationRevision = ConfigurationRevisions.of(
+        this.configurationRevision = ConfigurationRevisions.revisionOf(
                 properties.models(),
                 properties.llamaCpp().helperArgs()
         );

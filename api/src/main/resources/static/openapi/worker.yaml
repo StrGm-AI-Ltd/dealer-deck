@@ -407,6 +407,18 @@ components:
         A model's name as DECK and its workers use it: a LOCAL profile's upstream model name (D403), which a worker's
         configuration gives each model it runs itself. Letters, digits, dots, underscores and hyphens, at most 128.
       example: qwen4-35b-a3b
+    ConfigurationRevision:
+      type: string
+      pattern: '^[A-Za-z0-9._-]{1,64}$'
+      maxLength: 64
+      description: >-
+        A token for the settings that this worker's starts depend on: its models (`worker.models`) and its helpers'
+        arguments (`worker.llama-cpp.helper-args`). The worker works it out once, when it starts, and the same settings
+        always give the same revision. When the revision changes, DECK ends the worker's refusals, since their cause
+        may be fixed (D426). Compare two revisions for equality only: a later worker may change their form. Letters,
+        digits, dots, underscores and hyphens, at most 64. A worker before 0.5.0 doesn't report it, and DECK then keeps
+        that worker's refusals until DECK restarts, or until the worker reports one.
+      example: 3f9c2a7b1d04
     InferenceServerAddress:
       type: string
       pattern: '^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$'
@@ -558,7 +570,7 @@ components:
     WorkerStatus:
       type: object
       description: What this worker has to offer
-      required: [gpu, link, storage, engines]
+      required: [gpu, link, storage, engines, configurationRevision]
       properties:
         gpu:
           $ref: '#/components/schemas/GpuStatus'
@@ -575,15 +587,7 @@ components:
           items:
             $ref: '#/components/schemas/InferenceEngine'
         configurationRevision:
-          type: string
-          pattern: '^[0-9a-f]{12}$'
-          description: >-
-            A short hash of the settings that this worker's starts depend on: its models (`worker.models`) and its
-            helpers' arguments (`worker.llama-cpp.helper-args`). The worker works it out once, when it starts, and the
-            same settings always give the same revision. When the revision changes, DECK ends the worker's refusals,
-            since their cause may be fixed (D426). A worker before 0.5.0 doesn't report it, and DECK keeps that
-            worker's refusals until DECK restarts.
-          example: 3f9c2a7b1d04
+          $ref: '#/components/schemas/ConfigurationRevision'
     InferenceEngine:
       type: string
       enum: [llama_cpp]

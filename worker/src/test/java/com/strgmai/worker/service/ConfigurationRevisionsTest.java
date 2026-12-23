@@ -6,10 +6,13 @@ import com.strgmai.types.ConfigurationRevision;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.config.WorkerProperties.WorkerModel;
 import com.strgmai.worker.model.ModelFile;
+import java.lang.reflect.RecordComponent;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -37,9 +40,9 @@ class ConfigurationRevisionsTest {
         otherOrder.put(QWEN_35B, QWEN_35B_MODEL);
         otherOrder.put(QWEN_8B, QWEN_8B_MODEL);
 
-        assertThat(ConfigurationRevisions.of(oneOrder, HELPER_ARGS))
-                .isEqualTo(ConfigurationRevisions.of(otherOrder, HELPER_ARGS))
-                .isEqualTo(ConfigurationRevisions.of(
+        assertThat(ConfigurationRevisions.revisionOf(oneOrder, HELPER_ARGS))
+                .isEqualTo(ConfigurationRevisions.revisionOf(otherOrder, HELPER_ARGS))
+                .isEqualTo(ConfigurationRevisions.revisionOf(
                         Map.copyOf(oneOrder),
                         List.copyOf(HELPER_ARGS)
                 ));
@@ -54,26 +57,69 @@ class ConfigurationRevisionsTest {
                 revisionOf(model("qwen3-8b.gguf", 65536, JINJA)),
                 revisionOf(model("qwen3-8b-q8.gguf", 32768, JINJA)),
                 revisionOf(model("qwen3-8b.gguf", 32768, List.of())),
-                ConfigurationRevisions.of(
+                ConfigurationRevisions.revisionOf(
                         Map.of(QWEN_8B, QWEN_8B_MODEL, QWEN_35B, QWEN_35B_MODEL),
                         HELPER_ARGS
                 ),
-                ConfigurationRevisions.of(Map.of(), HELPER_ARGS),
-                ConfigurationRevisions.of(Map.of(QWEN_8B, QWEN_8B_MODEL), List.of())
+                ConfigurationRevisions.revisionOf(Map.of(), HELPER_ARGS),
+                ConfigurationRevisions.revisionOf(Map.of(QWEN_8B, QWEN_8B_MODEL), List.of())
         )).doesNotContain(revision).doesNotHaveDuplicates();
+    }
+
+    /**
+     * Every setting of a configured model is in the revision: a model that differs in any one component gives another
+     * revision. Suppose a later change adds a component, such as an engine under #204. This test then fails until the
+     * revision covers it, or until the test says why it stays out.
+     */
+    @Test
+    void everyComponentOfAConfiguredModelIsInTheRevision() throws ReflectiveOperationException {
+        final var components = WorkerModel.class.getRecordComponents();
+        final var constructor = WorkerModel.class.getDeclaredConstructor(
+                Arrays.stream(components)
+                        .map(RecordComponent::getType)
+                        .toArray(Class<?>[]::new)
+        );
+        for (final var changed : components) {
+            final var arguments = new Object[components.length];
+            for (var componentIndex = 0; componentIndex < components.length; componentIndex++) {
+                final var component = components[componentIndex];
+                final var value = component.getAccessor().invoke(QWEN_8B_MODEL);
+                arguments[componentIndex] = component == changed
+                        ? anotherValue(component, value)
+                        : value;
+            }
+            assertThat(revisionOf(constructor.newInstance(arguments)))
+                    .as("a model that differs only in %s", changed.getName())
+                    .isNotEqualTo(revisionOf(QWEN_8B_MODEL));
+        }
+    }
+
+    /** A value of {@code component}'s type other than {@code value}; a type this test doesn't know fails it. */
+    private static Object anotherValue(final RecordComponent component, final Object value) {
+        return switch (value) {
+            case ModelFile file -> new ModelFile(
+                    file.value().resolveSibling("other-" + file.value().getFileName())
+            );
+            case Integer number -> number + 1;
+            case List<?> list -> Stream.concat(list.stream(), Stream.of("--other")).toList();
+            default -> throw new AssertionError(
+                    "WorkerModel.%s is a %s: say how to change it here, and put it in the revision"
+                            .formatted(component.getName(), component.getType().getSimpleName())
+            );
+        };
     }
 
     /** Each value goes after its length, so values that split differently don't give the same text. */
     @Test
     void argumentsThatSplitDifferentlyGiveDifferentRevisions() {
-        assertThat(ConfigurationRevisions.of(Map.of(), List.of("-c", "-v")))
-                .isNotEqualTo(ConfigurationRevisions.of(Map.of(), List.of("-c -v")))
-                .isNotEqualTo(ConfigurationRevisions.of(Map.of(), List.of("-c", "", "-v")));
+        assertThat(ConfigurationRevisions.revisionOf(Map.of(), List.of("-c", "-v")))
+                .isNotEqualTo(ConfigurationRevisions.revisionOf(Map.of(), List.of("-c -v")))
+                .isNotEqualTo(ConfigurationRevisions.revisionOf(Map.of(), List.of("-c", "", "-v")));
     }
 
     /** The revision of a worker that runs only {@code qwenModel}, as {@code qwen3-8b}, with {@code -c} for helpers. */
     private static ConfigurationRevision revisionOf(final WorkerModel qwenModel) {
-        return ConfigurationRevisions.of(Map.of(QWEN_8B, qwenModel), HELPER_ARGS);
+        return ConfigurationRevisions.revisionOf(Map.of(QWEN_8B, qwenModel), HELPER_ARGS);
     }
 
     private static WorkerModel model(

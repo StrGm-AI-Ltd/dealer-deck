@@ -1220,8 +1220,8 @@ class LocalServerTest {
         workers.reportConfigurationRevision(BOARD_1, new ConfigurationRevision("3f9c2a7b1d04"));
         disable(BOARD_2);
         workers.refuseStarts(BOARD_1);
-        final var refused = server.acquireLease(SMALL, SESSION_A).lease();
-        awaitState(refused.id(), EVICTED);
+        final var refusedLease = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitState(refusedLease.id(), EVICTED);
         awaitThreadsEnded();
         server.reconcile();
         assertThatThrownBy(() -> server.acquireLease(SMALL, SESSION_B))

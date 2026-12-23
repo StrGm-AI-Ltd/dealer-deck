@@ -180,11 +180,12 @@ class WorkerClientTest {
     }
 
     /**
-     * A worker before worker.yaml 0.5.0 reports no configuration revision, and DECK keeps its refusals until DECK
-     * restarts (D426). A revision in another form is an answer outside worker.yaml.
+     * A worker before worker.yaml 0.5.0 reports no configuration revision, though 0.5.0 requires one. It reads as
+     * having none (D426). A revision with other characters is an answer outside worker.yaml.
      */
     @Test
-    void aRevisionIsOptionalButMustHaveItsForm() {
+    void aWorkerBefore050HasNoRevisionAndAnyOtherFormBreaksTheContract() {
+        responsesFollowTheContract = false;
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000,
                          "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
@@ -193,7 +194,6 @@ class WorkerClientTest {
                  "engines": ["llama_cpp"]}""")));
         assertThat(workerClient.workerResources().configurationRevision()).isNull();
 
-        responsesFollowTheContract = false;
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000,
                          "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},

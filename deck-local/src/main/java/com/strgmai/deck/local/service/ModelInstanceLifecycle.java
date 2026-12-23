@@ -1148,10 +1148,10 @@ final class ModelInstanceLifecycle {
     }
 
     /**
-     * Keeps {@code failedPart}'s worker out of {@code profile}'s parts in that part's role until it reports a changed
-     * configuration or the server restarts (D426), when
-     * it refused the start for a reason the same start would meet again, such as a model its configuration doesn't name
-     * (#410, D424): those parts go to other workers, or the profile is hidden if none is left. A refusal for missing
+     * Suppose {@code failedPart}'s worker refused the start for a reason the same start would meet again, such as a
+     * model that its configuration doesn't name. Then the worker is kept out of {@code profile}'s parts in that part's
+     * role (#410, D424). Those parts go to other workers, or the profile is hidden if none is left. The refusal lasts
+     * until the worker reports a changed configuration, or until the server restarts (D426). A refusal for missing
      * model files isn't one, since a copy of the files lifts it (D422).
      */
     private void refuseIfTheSameStartWouldFailAgain(
@@ -1180,8 +1180,8 @@ final class ModelInstanceLifecycle {
             case InferenceServerStartRefusedException refusal -> log.error(
                     "Worker {} refused to start {} for instance {} of {}: {}. Until the worker reports a changed "
                             + "configuration or DECK restarts, DECK gives {}'s {} parts only to its other workers. "
-                            + "To fix it, change the worker's configuration and restart the worker, or change the "
-                            + "profile and restart DECK",
+                            + "To fix it, change the worker's configuration and restart the worker, or replace the "
+                            + "profile with a new one and restart DECK",
                     worker.name(),
                     profile.upstreamModelName(),
                     instanceId,

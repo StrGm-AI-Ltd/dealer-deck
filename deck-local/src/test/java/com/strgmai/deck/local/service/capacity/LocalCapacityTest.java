@@ -70,6 +70,9 @@ import java.util.UUID;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /** Where a new instance goes, which free instance a lease reuses, and what the view keeps when reconciliation refreshes it. */
 class LocalCapacityTest {
@@ -107,6 +110,8 @@ class LocalCapacityTest {
             new ConfigurationRevision("3f9c2a7b1d04");
     private static final ConfigurationRevision SECOND_REVISION =
             new ConfigurationRevision("a1b2c3d4e5f6");
+    private static final LocalProfileNeeds TWENTY_SEVEN_GIB =
+            new LocalProfileNeeds(LLAMA_CPP, gib(27));
     private static final InferenceServerAddress ADDRESS = new InferenceServerAddress("192.0.2.11:20000");
 
     /** The server's lock, which the view takes itself. */
@@ -940,36 +945,97 @@ class LocalCapacityTest {
         assertThat(capacity.couldEverHold(twentySevenGib)).isTrue();
     }
 
-    /**
-     * A board's refusals last until it reports a changed configuration (D426). The first revision DECK reads, the same
-     * revision again, and a reading without one, from a worker before 0.5.0, keep them. Another revision ends them.
-     */
-    @Test
-    void aBoardsRefusalsEndWhenItReportsAChangedConfiguration() {
+    /** A board's refusals last while it reports the same configuration revision, or none each time (D426). */
+    @ParameterizedTest
+    @MethodSource("unchangedRevisions")
+    void aBoardsRefusalsLastWhileWhatItReportsOfItsRevisionStaysTheSame(
+            final @Nullable ConfigurationRevision revision
+    ) {
         refresh(List.of(board1(), board2()), List.of());
-        final var twentySevenGib = new LocalProfileNeeds(LLAMA_CPP, gib(27));
-        capacity.refuse(BOARD_2, LARGE, MAIN);
-        capacity.refuse(BOARD_2, LARGE, HELPER);
+        reportRevision(BOARD_2, revision);
+        refuseLargeOnBoard2();
 
+        reportRevision(BOARD_2, revision);
+
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, TWENTY_SEVEN_GIB)).isFalse();
+    }
+
+    static Stream<Arguments> unchangedRevisions() {
+        return Stream.of(Arguments.of(FIRST_REVISION), Arguments.of((Object) null));
+    }
+
+    /**
+     * A board's refusals end when what it reports of its configuration revision changes (D426). That's a new revision,
+     * or a revision that appears or goes, since only a restart of the worker changes it.
+     */
+    @ParameterizedTest
+    @MethodSource("changedRevisions")
+    void aBoardsRefusalsEndWhenWhatItReportsOfItsRevisionChanges(
+            final @Nullable ConfigurationRevision before,
+            final @Nullable ConfigurationRevision after
+    ) {
+        refresh(List.of(board1(), board2()), List.of());
+        refuseLargeOnBoard2();
+        reportRevision(BOARD_2, before);
+
+        reportRevision(BOARD_2, after);
+
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, TWENTY_SEVEN_GIB)).isTrue();
+    }
+
+    /** A board's changed configuration ends its own refusals only: another board's stay. */
+    @Test
+    void anotherBoardsRefusalsStayWhenABoardsConfigurationChanges() {
+        refresh(List.of(board1(), board2()), List.of());
+        capacity.refuse(BOARD_1, LARGE, MAIN);
+        capacity.refuse(BOARD_1, LARGE, HELPER);
         reportRevision(BOARD_2, FIRST_REVISION);
-        reportRevision(BOARD_2, FIRST_REVISION);
-        reportRevision(BOARD_2, null);
-        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, twentySevenGib)).isFalse();
 
         reportRevision(BOARD_2, SECOND_REVISION);
-        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, twentySevenGib)).isTrue();
+
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, TWENTY_SEVEN_GIB)).isFalse();
+    }
+
+    static Stream<Arguments> changedRevisions() {
+        return Stream.of(
+                Arguments.of(FIRST_REVISION, SECOND_REVISION),
+                Arguments.of(null, FIRST_REVISION),
+                Arguments.of(FIRST_REVISION, null)
+        );
+    }
+
+    /**
+     * A board that gives no reading for longer than the kept report lasts still has its last revision. So when it comes
+     * back with a changed configuration, its refusals end: a board can take longer than that to reboot (D426).
+     */
+    @Test
+    void aBoardsLastRevisionOutlivesTheKeptReport() {
+        refresh(List.of(board1(), board2()), List.of());
+        refuseLargeOnBoard2();
+        reportRevision(BOARD_2, FIRST_REVISION);
+
+        capacity.forgetReading(BOARD_2, NOW.plus(Duration.ofHours(1)));
+        reportRevision(BOARD_2, SECOND_REVISION);
+
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, TWENTY_SEVEN_GIB)).isTrue();
     }
 
     /** A changed configuration on a board with no refusals changes nothing. */
     @Test
     void aChangedConfigurationOnABoardWithoutRefusalsChangesNothing() {
         refresh(List.of(board1(), board2()), List.of());
-        final var twentySevenGib = new LocalProfileNeeds(LLAMA_CPP, gib(27));
 
         reportRevision(BOARD_2, FIRST_REVISION);
         reportRevision(BOARD_2, SECOND_REVISION);
 
-        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, twentySevenGib)).isTrue();
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, TWENTY_SEVEN_GIB)).isTrue();
+    }
+
+    /** Board 2 refuses the large profile in both roles. Only a split over both boards could hold it, so none fits. */
+    private void refuseLargeOnBoard2() {
+        capacity.refuse(BOARD_2, LARGE, MAIN);
+        capacity.refuse(BOARD_2, LARGE, HELPER);
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, TWENTY_SEVEN_GIB)).isFalse();
     }
 
     /** {@code workerId}'s program reports {@code revision}, with plenty of free memory and every model's files. */
