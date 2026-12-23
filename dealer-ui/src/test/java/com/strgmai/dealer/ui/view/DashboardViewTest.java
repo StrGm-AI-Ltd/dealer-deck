@@ -65,7 +65,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 class DashboardViewTest {
     /** DEALER's metrics key, as an {@link ApiKey}. */
-    private static final ApiKey METRICS_API_KEY =
+    private static final ApiKey METRICS_KEY =
             new ApiKey("metrics-key-of-at-least-32-characters");
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Instant EVICTED_AT = Instant.ofEpochSecond(1795545071);
@@ -212,7 +212,7 @@ class DashboardViewTest {
                 dealerClient,
                 deckClients,
                 new UiProperties(
-                        new Endpoint("dealer", "http://dealer", METRICS_API_KEY),
+                        new Endpoint("dealer", "http://dealer", METRICS_KEY),
                         List.of(),
                         750,
                         1,

@@ -29,9 +29,9 @@ management:
       exposure:
         include: health
 dealer:
-  # No key has a default. Without its variable, the key is empty, and an empty key stops DEALER at startup. Keep the
-  # empty default (the colon): without it, Spring Boot would bind the text "${DEALER_METRICS_KEY}" as the key.
-  # demo/dealer.yml has the demo's keys.
+  # No key has a default. Without its variable, the key is empty. A key that's empty or shorter than 32 characters stops
+  # DEALER at startup. Keep the empty default (the colon): without it, Spring Boot would bind the text
+  # "${DEALER_METRICS_KEY}" as the key. demo/dealer.yml has the demo's keys.
   metrics-key: ${DEALER_METRICS_KEY:}
   timers:
     min-lease-seconds: 15

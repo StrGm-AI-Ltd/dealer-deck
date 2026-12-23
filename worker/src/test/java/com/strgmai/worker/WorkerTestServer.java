@@ -134,7 +134,7 @@ public final class WorkerTestServer {
     ) {
         final var headers = Map.of(
                 "Authorization",
-                AuthorizationHeaders.forApiKey(WORKER_KEY),
+                AuthorizationHeaders.forBoardKey(WORKER_KEY),
                 "Content-Type",
                 "application/json"
         );
