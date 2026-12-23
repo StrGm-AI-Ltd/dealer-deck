@@ -80,10 +80,10 @@ import java.util.regex.Pattern;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.assertj.core.groups.Tuple;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.util.unit.DataSize;
@@ -137,7 +137,9 @@ class LocalServerTest {
     private final FakeWorkerRepository workerRepository = new FakeWorkerRepository();
     /** The instance records: a test that needs a call to fail, or to wait, puts its own here before it makes the server. */
     private FakeModelInstanceRepository modelInstanceRepository = new FakeModelInstanceRepository();
-    private final TrackedLifecycleThreads lifecycleThreads = new TrackedLifecycleThreads();
+    /** The lifecycle's threads, which the class waits for after each test (#484). */
+    @RegisterExtension
+    final TrackedLifecycleThreads lifecycleThreads = new TrackedLifecycleThreads();
     private LocalServer server = newServer();
 
     private LocalServer newServer() {
@@ -2533,11 +2535,10 @@ class LocalServerTest {
     }
 
     /**
-     * Waits until every start thread of this test has ended. It runs after each test, so no thread outlives it. A test
-     * also calls it before each check that a line is absent or appears only once ({@link TrackedLifecycleThreads}).
+     * Waits until every start thread of this test has ended, before a check that a line is absent or appears only once
+     * ({@link TrackedLifecycleThreads}).
      */
-    @AfterEach
-    void awaitThreadsEnded() {
+    private void awaitThreadsEnded() {
         lifecycleThreads.awaitAllEnded(WAIT);
     }
 

@@ -26,8 +26,10 @@ turn and started its instance, and the first lease found too little memory on a 
   needs to be, and only then does the test start the next thread.
 - The sign must come only from that thread. So check what else in the test could give it. Here,
   reconciliation and a finished start read free memory too, but neither runs while the test waits.
-- No check catches such a test today. `ModelInstanceLifecycle` gets the starts' threads from `LifecycleThreads` (#521),
-  and #484's later PRs let `LocalServerTest` vary their order on every run.
+- A random delay now varies the order. `ModelInstanceLifecycle` gets its threads from `LifecycleThreads` (#521), and in
+  `LocalServerTest` and `SplitStartTest` each thread's work starts after a delay of up to 10 ms (#523). A test that
+  assumes one order then fails in about half the runs. A failed test logs its seed: `DECK_TEST_THREAD_SEED=<seed>`
+  with `--rerun` repeats its delays.
 - To prove the fix, delay the thread that usually wins. Add a 300 ms sleep on the first call to
   `StartTurns.runInTurn`, and keep the sleep out of the commit. The old test then fails with CI's timeout, and the new
   test passes.

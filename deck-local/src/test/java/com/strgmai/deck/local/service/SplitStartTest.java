@@ -49,9 +49,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.util.unit.DataSize;
 
 /**
@@ -87,7 +87,9 @@ class SplitStartTest {
     private final RecordsRefusingStarts records = new RecordsRefusingStarts();
     private final FakeWorkerPrograms workers = new FakeWorkerPrograms();
     private final WorkerReadings readings = new WorkerReadings(capacity, workers);
-    private final TrackedLifecycleThreads lifecycleThreads = new TrackedLifecycleThreads();
+    /** The lifecycle's threads, which the class waits for after each test (#484). */
+    @RegisterExtension
+    final TrackedLifecycleThreads lifecycleThreads = new TrackedLifecycleThreads();
     private final ModelInstanceLifecycle lifecycle = new ModelInstanceLifecycle(
             capacity,
             new LocalProperties(
@@ -122,12 +124,6 @@ class SplitStartTest {
         capacity.refresh(List.of(BOARD_1, BOARD_2), List.of(), capacity.lastChange(), now());
         readings.read(BOARD_1);
         readings.read(BOARD_2);
-    }
-
-    /** No start thread outlives its test (#484). */
-    @AfterEach
-    void awaitThisTestsThreads() {
-        lifecycleThreads.awaitAllEnded(WAIT);
     }
 
     /**
