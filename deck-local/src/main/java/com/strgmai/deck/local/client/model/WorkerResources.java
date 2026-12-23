@@ -1,9 +1,11 @@
 package com.strgmai.deck.local.client.model;
 
 import com.strgmai.deck.model.Engine;
+import com.strgmai.types.ConfigurationRevision;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.IpAddress;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What a worker has for models, as its program reports it.
@@ -15,6 +17,8 @@ import java.util.Set;
  * @param storageReadBytesPerSecond how fast its models' drive reads, measured beforehand
  * @param engines the engines it runs, which DECK uses only where the deployment authorizes them too (D421); one this DECK
  *        doesn't know is left out
+ * @param configurationRevision its configuration's revision (D426). It changes only when the worker restarts with
+ *        changed models or helper arguments. A worker before worker.yaml 0.5.0 reports none
  */
 public record WorkerResources(
         long memoryBytes,
@@ -24,7 +28,8 @@ public record WorkerResources(
         IpAddress linkAddress,
         long linkBytesPerSecond,
         long storageReadBytesPerSecond,
-        Set<Engine> engines
+        Set<Engine> engines,
+        @Nullable ConfigurationRevision configurationRevision
 ) {
     public WorkerResources {
         engines = Set.copyOf(engines);

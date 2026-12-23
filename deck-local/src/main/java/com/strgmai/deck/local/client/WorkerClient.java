@@ -26,6 +26,7 @@ import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
 import com.strgmai.deck.local.model.WorkerModelFiles;
 import com.strgmai.deck.model.Engine;
+import com.strgmai.types.ConfigurationRevision;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.WorkerModelName;
@@ -144,8 +145,23 @@ public final class WorkerClient {
                 requireField(link.getAddress(), "link.address"),
                 requireField(link.getBytesPerSecond(), "link.bytesPerSecond"),
                 requireField(storage.getReadBytesPerSecond(), "storage.readBytesPerSecond"),
-                enginesOf(workerStatus)
+                enginesOf(workerStatus),
+                configurationRevisionOf(workerStatus)
         );
+    }
+
+    /**
+     * The worker's configuration revision (D426). A worker before worker.yaml 0.5.0 doesn't report one, though 0.5.0
+     * requires it, and has none. A revision that isn't a token of safe characters fails the answer's reading, as a
+     * value outside worker.yaml.
+     */
+    private static @Nullable ConfigurationRevision configurationRevisionOf(
+            final WorkerStatus workerStatus
+    ) {
+        // null when the worker leaves the field out, though the generated getter is declared non-null
+        final @Nullable ConfigurationRevision configurationRevision =
+                workerStatus.getConfigurationRevision();
+        return configurationRevision;
     }
 
     /**

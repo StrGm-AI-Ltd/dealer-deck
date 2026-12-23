@@ -48,6 +48,7 @@ import com.strgmai.deck.service.FakeModelInstanceRepository;
 import com.strgmai.deck.service.FakeModelProfileRepository;
 import com.strgmai.deck.service.FakeWorkerRepository;
 import com.strgmai.types.ChatRequest;
+import com.strgmai.types.ConfigurationRevision;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.IpAddress;
@@ -1209,6 +1210,38 @@ class LocalServerTest {
     }
 
     /**
+     * A board that refused a profile's main start takes it again once its program reports a changed configuration
+     * (D426). That happens after an operator raises a model's limit and restarts the worker. DECK doesn't have to
+     * restart. While the refusal lasts, the profile is hidden, since the only other board is disabled.
+     */
+    @Test
+    void aBoardThatRefusedAStartTakesItAgainOnceItsConfigurationChanges(
+            final CapturedOutput output
+    ) {
+        workers.reportConfigurationRevision(BOARD_1, new ConfigurationRevision("3f9c2a7b1d04"));
+        disable(BOARD_2);
+        workers.refuseStarts(BOARD_1);
+        final var refusedLease = server.acquireLease(SMALL, SESSION_A).lease();
+        awaitState(refusedLease.id(), EVICTED);
+        awaitThreadsEnded();
+        server.reconcile();
+        assertThatThrownBy(() -> server.acquireLease(SMALL, SESSION_B))
+                .isInstanceOf(UnknownProfileException.class);
+
+        workers.allowStarts(BOARD_1);
+        workers.reportConfigurationRevision(BOARD_1, new ConfigurationRevision("a1b2c3d4e5f6"));
+        server.reconcile();
+
+        final var nextLease = server.acquireLease(SMALL, SESSION_B).lease();
+        awaitReady(nextLease.id());
+        assertThat(boardsRunning(SMALL)).containsExactly(BOARD_1);
+        assertThat(output.getOut()).contains(
+                "Worker board-1 reports a changed configuration, revision a1b2c3d4e5f6 after 3f9c2a7b1d04, so its "
+                        + "refusals end: DECK may give it boards/qwen3-8b's main parts again"
+        );
+    }
+
+    /**
      * A board that refuses a start, as for a model its configuration doesn't name, launched nothing, so it isn't asked
      * to stop the instance: the instance ends at once, its record going from STARTING to STOPPED, though the board
      * wouldn't answer a stop.
@@ -1705,7 +1738,8 @@ class LocalServerTest {
                 "ERROR",
                 ("Worker board-1 refused to start qwen3-8b for instance %s of %s: "
                         + "the worker has no model qwen3-8b (simulated). "
-                        + "Until DECK restarts, it gives %s's main parts only to its other workers")
+                        + "Until the worker reports a changed configuration or DECK restarts, "
+                        + "DECK gives %s's main parts only to its other workers")
                         .formatted(workers.refusedStartInstanceIds().getFirst(), SMALL, SMALL)
         );
         awaitReady(small.id());

@@ -31,6 +31,7 @@ import com.strgmai.deck.local.model.WorkerReading;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
+import com.strgmai.types.ConfigurationRevision;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.Share;
@@ -332,8 +333,8 @@ class WorkerRegistryTest {
     }
 
     /**
-     * A worker's reading is what its status reports, from one answer: the GPU memory no instance uses (D408), and the
-     * engines it runs (D421).
+     * A worker's reading is what its status reports, from one answer. That's the GPU memory no instance uses (D408),
+     * the engines it runs (D421), and its configuration's revision (D426).
      */
     @Test
     void aWorkersReadingIsWhatItsStatusReports() {
@@ -341,10 +342,13 @@ class WorkerRegistryTest {
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
                  "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000},
                  "storage": {"readBytesPerSecond": 1500000000},
-                 "engines": ["llama_cpp"]}""")));
+                 "engines": ["llama_cpp"], "configurationRevision": "3f9c2a7b1d04"}""")));
 
-        assertThat(registry.reading(worker))
-                .isEqualTo(new WorkerReading(new FreeMemoryBytes(15728640000L), Set.of(LLAMA_CPP)));
+        assertThat(registry.reading(worker)).isEqualTo(new WorkerReading(
+                new FreeMemoryBytes(15728640000L),
+                Set.of(LLAMA_CPP),
+                new ConfigurationRevision("3f9c2a7b1d04")
+        ));
         WORKER.verify(1, getRequestedFor(urlEqualTo("/status")));
     }
 

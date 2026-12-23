@@ -75,7 +75,8 @@ final class WorkerChoice {
     /** Each worker's last report of its models' files (D419); none for a worker that hasn't reported. */
     private final Map<WorkerId, WorkerModelFiles> reportedModelFiles;
     /**
-     * For each worker, its refusals: the profiles' parts it isn't given again, by role, while the server runs (D424).
+     * For each worker, its refusals: the profiles' parts it isn't given again, by role. They last until it reports a
+     * changed configuration, or until the server restarts (D424, D426).
      */
     private final Map<WorkerId, Set<Refusal>> refusals;
 

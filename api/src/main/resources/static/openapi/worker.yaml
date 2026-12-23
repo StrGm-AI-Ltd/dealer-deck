@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: DECK worker API
-  version: 0.4.0
+  version: 0.5.0
   description: >-
     The program on each worker, such as a BC-250 board, that runs models when its DECK server asks. Only that server
     calls it, with the worker's own key.
@@ -38,7 +38,8 @@ paths:
       summary: This worker's GPU, inference link and storage
       description: >-
         The free GPU memory is current. The speeds come from the worker's configuration, measured beforehand, so they
-        don't change while it runs.
+        don't change while it runs. Its configuration revision doesn't change while it runs either. The revision
+        changes only when the worker restarts with changed models or helper arguments.
       responses:
         '200':
           description: The worker's status
@@ -361,6 +362,7 @@ components:
         link: {address: 192.0.2.11, bytesPerSecond: 662500000}
         storage: {readBytesPerSecond: 1500000000}
         engines: [llama_cpp]
+        configurationRevision: 3f9c2a7b1d04
     NoInstances:
       summary: Nothing runs
       value: {instances: []}
@@ -405,6 +407,18 @@ components:
         A model's name as DECK and its workers use it: a LOCAL profile's upstream model name (D403), which a worker's
         configuration gives each model it runs itself. Letters, digits, dots, underscores and hyphens, at most 128.
       example: qwen4-35b-a3b
+    ConfigurationRevision:
+      type: string
+      pattern: '^[A-Za-z0-9._-]{1,64}$'
+      maxLength: 64
+      description: >-
+        A token for the settings that this worker's starts depend on: its models (`worker.models`) and its helpers'
+        arguments (`worker.llama-cpp.helper-args`). The worker works it out once, when it starts, and the same settings
+        always give the same revision. When the revision changes, DECK ends the worker's refusals, since their cause
+        may be fixed (D426). Compare two revisions for equality only: a later worker may change their form. Letters,
+        digits, dots, underscores and hyphens, at most 64. A worker before 0.5.0 doesn't report it, and DECK then keeps
+        that worker's refusals until DECK restarts, or until the worker reports one.
+      example: 3f9c2a7b1d04
     InferenceServerAddress:
       type: string
       pattern: '^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$'
@@ -556,7 +570,7 @@ components:
     WorkerStatus:
       type: object
       description: What this worker has to offer
-      required: [gpu, link, storage, engines]
+      required: [gpu, link, storage, engines, configurationRevision]
       properties:
         gpu:
           $ref: '#/components/schemas/GpuStatus'
@@ -572,6 +586,8 @@ components:
             them, and DECK uses none of its engines until it's upgraded.
           items:
             $ref: '#/components/schemas/InferenceEngine'
+        configurationRevision:
+          $ref: '#/components/schemas/ConfigurationRevision'
     InferenceEngine:
       type: string
       enum: [llama_cpp]
