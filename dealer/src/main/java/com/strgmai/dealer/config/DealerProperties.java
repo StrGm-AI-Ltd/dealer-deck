@@ -40,8 +40,9 @@ public record DealerProperties(
             boolean externalRouting
     ) {
         public ClientConfig {
-            if (key.isBlank()) {
-                throw new IllegalArgumentException("dealer.clients has a blank key for " + name);
+            // a list entry without its key binds it as null
+            if (key == null || key.isBlank()) {
+                throw new IllegalArgumentException("dealer.clients has no key for " + name);
             }
         }
     }
@@ -59,8 +60,8 @@ public record DealerProperties(
             @Nullable String providerCredentialEnv
     ) {
         public DeckServerConfig {
-            if (key.isBlank()) {
-                throw new IllegalArgumentException("dealer.servers has a blank key for " + name);
+            if (key == null || key.isBlank()) {
+                throw new IllegalArgumentException("dealer.servers has no key for " + name);
             }
         }
     }

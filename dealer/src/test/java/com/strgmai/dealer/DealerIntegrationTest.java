@@ -55,8 +55,10 @@ import tools.jackson.databind.json.JsonMapper;
         "dealer.timers.keep-alive-seconds=1", "dealer.timers.tick-millis=100", "dealer.timers.deck-refresh-millis=200",
         "dealer.timers.min-lease-seconds=1", "dealer.timers.idle-seconds=60",
         // no key has a default (#413)
-        "dealer.metrics-key=" + DealerIntegrationTest.METRICS_KEY, "dealer.clients[0].name=agent-a",
-        "dealer.clients[0].key=" + DealerIntegrationTest.AGENT_A_KEY, "dealer.clients[0].priority=50",
+        "dealer.metrics-key=" + DealerIntegrationTest.METRICS_KEY,
+        "dealer.clients[0].name=agent-a",
+        "dealer.clients[0].key=" + DealerIntegrationTest.AGENT_A_KEY,
+        "dealer.clients[0].priority=50",
         "dealer.clients[0].external-routing=true"})
 @Import(TestDatabaseConfiguration.class)
 // the context's DEALER keeps refreshing its DECK servers on a timer. The context is closed after the class, so DEALER

@@ -33,13 +33,14 @@ wait_for() { for _ in $(seq 1 120); do curl -sf -o /dev/null "$1" && return 0; s
 echo "Building..."
 ./gradlew -q :deck-stub:bootJar :deck-openai:bootJar :dealer:bootJar
 docker compose up -d --wait dealer-db deck-stub-db deck-openai-db
-DEMO=--spring.profiles.active=demo
-start deck-stub "$JAVA" -jar deck-stub/build/libs/deck-stub.jar "$DEMO" --deck.time-factor="${TIME_FACTOR:-0.5}"
+DEMO_PROFILE_ARG=--spring.profiles.active=demo
+start deck-stub "$JAVA" -jar deck-stub/build/libs/deck-stub.jar "$DEMO_PROFILE_ARG" \
+  --deck.time-factor="${TIME_FACTOR:-0.5}"
 # the Nebius server's settings come from a deployment migration, as an installation's do
 DECK_DEPLOYMENTMIGRATIONS_LOCATIONS=filesystem:deck-openai/deployment-example \
-  start deck-nebius "$JAVA" -jar deck-openai/build/libs/deck-openai.jar "$DEMO"
-start dealer "$JAVA" -jar dealer/build/libs/dealer.jar "$DEMO"
-start dealer-ui ./gradlew -q :dealer-ui:bootRun --args="$DEMO"
+  start deck-nebius "$JAVA" -jar deck-openai/build/libs/deck-openai.jar "$DEMO_PROFILE_ARG"
+start dealer "$JAVA" -jar dealer/build/libs/dealer.jar "$DEMO_PROFILE_ARG"
+start dealer-ui ./gradlew -q :dealer-ui:bootRun --args="$DEMO_PROFILE_ARG"
 wait_for http://localhost:8081/actuator/health
 wait_for http://localhost:8082/actuator/health
 wait_for http://localhost:8080/actuator/health

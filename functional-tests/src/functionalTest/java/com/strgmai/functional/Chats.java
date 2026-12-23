@@ -20,8 +20,11 @@ import tools.jackson.databind.json.JsonMapper;
 final class Chats {
     static final String AGENT_A = "agent-a";
     static final String AGENT_A_KEY = "key-agent-a";
+    /** agent-a's priority, lower than vip's, so vip can evict agent-a. */
+    static final int AGENT_A_PRIORITY = 50;
     static final String VIP = "vip";
     static final String VIP_KEY = "key-vip";
+    static final int VIP_PRIORITY = 80;
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
     /** How long a request may wait for DEALER's response headers, which a queued request gets only once it's placed. */
     private static final Duration RESPONSE_TIMEOUT = Duration.ofSeconds(60);

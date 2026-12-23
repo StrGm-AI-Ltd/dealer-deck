@@ -1,0 +1,59 @@
+package com.strgmai.deck.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.env.StandardEnvironment;
+
+/**
+ * Checks that a DECK server's key has no default (#413), shared by the DECK servers' tests. Each check binds the
+ * server's real application.yml, as the server does at startup.
+ */
+public final class DeckKeyChecks {
+    private DeckKeyChecks() {}
+
+    @EnableConfigurationProperties(DeckProperties.class)
+    static class DeckPropertiesBinding {}
+
+    /**
+     * A DECK server's configuration as it starts: its application.yml, and what a check adds. The machine's
+     * environment is left out, so a key variable exported there can't change a check's result.
+     */
+    private static ApplicationContextRunner deckContextRunner() {
+        return new ApplicationContextRunner()
+                .withInitializer(context -> context.getEnvironment()
+                        .getPropertySources()
+                        .remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME))
+                .withInitializer(new ConfigDataApplicationContextInitializer())
+                .withUserConfiguration(DeckPropertiesBinding.class);
+    }
+
+    /**
+     * Without {@code keyVariable}, the key is empty, and the server doesn't start. The key's placeholder has an empty
+     * default. Without that default, Spring Boot would bind the placeholder's own text, which is published. If the
+     * variable is set but empty, the server doesn't start either.
+     */
+    public static void withoutItsKeyTheServerDoesntStart(final String keyVariable) {
+        deckContextRunner().run(context -> assertThat(context)
+                .getFailure()
+                .rootCause()
+                .hasMessage("deck.api-key must not be blank"));
+        deckContextRunner().withPropertyValues(keyVariable + "=")
+                .run(context -> assertThat(context)
+                        .getFailure()
+                        .rootCause()
+                        .hasMessage("deck.api-key must not be blank"));
+        deckContextRunner().withPropertyValues(keyVariable + "=the-deployments-key")
+                .run(context -> assertThat(context.getBean(DeckProperties.class).apiKey())
+                        .isEqualTo("the-deployments-key"));
+    }
+
+    /** The demo profile gives the server the quick start's key. */
+    public static void theDemoProfileHasTheQuickStartsKey(final String demoKey) {
+        deckContextRunner().withPropertyValues("spring.profiles.active=demo")
+                .run(context -> assertThat(context.getBean(DeckProperties.class).apiKey())
+                        .isEqualTo(demoKey));
+    }
+}

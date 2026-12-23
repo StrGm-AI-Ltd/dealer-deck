@@ -2,7 +2,7 @@
 title: A key placeholder without a default binds its own text, which is published
 date: 2026-12-23
 tags: [configuration, security, spring-boot]
-pr: StrGm-AI-Ltd/dealer-deck#413
+pr: StrGm-AI-Ltd/dealer-deck#526
 ---
 **Symptoms:** every DECK server and DEALER accepted a key that is published in this repository. A deployment that
 didn't set a key's variable fell back to the default in `application.yml`, such as `${DECK_STUB_KEY:deck-key-stub}`.
