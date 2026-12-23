@@ -92,6 +92,16 @@ over 10 MiB that it receives, and nothing ever deletes those files. That behavio
 its cache collects a share of each model. Set `-c` only where the disk holds those shares of every model. Also point the
 worker's `LLAMA_CACHE` at a directory of its own. (#465 counts model files, not this cache.)
 
+### Upgrading to worker API 0.5.0
+1. Upgrade the workers first, then DECK. A 0.5.0 worker reports its configuration revision, and an older DECK ignores
+   it.
+2. The revision is a short hash of the worker's models and its helpers' arguments. It changes only when the worker
+   restarts with a changed configuration.
+3. Suppose a worker refuses a profile's part for its configuration, such as a context over a model's
+   `max-context-window`. Fix the configuration and restart the worker. At its next reading of the worker, DECK sees the
+   new revision and gives the worker that profile's parts again (D426). DECK doesn't have to restart.
+4. A worker before 0.5.0 reports no revision. DECK keeps its refusals until DECK restarts, as before.
+
 ### Upgrading to worker API 0.4.0
 1. Move each model's `helper-args` to `worker.llama-cpp.helper-args`, in the same step as the new worker. A 0.4.0
    worker refuses to start with the old key, and an older worker ignores the new key.

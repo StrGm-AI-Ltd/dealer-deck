@@ -5,6 +5,7 @@ import static java.lang.Long.parseLong;
 import static java.lang.Math.max;
 import static java.lang.Math.min;
 
+import com.strgmai.types.ConfigurationRevision;
 import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.model.WorkerResources;
 import java.io.IOException;
@@ -21,6 +22,9 @@ import org.springframework.stereotype.Service;
  * were measured beforehand. The free memory is the GPU's memory less what the configured files say is in use. Where the
  * CPU shares the memory, the free memory is also no more than the system has available. The cap is needed because the
  * GPU's counters don't include what the system and llama.cpp's host buffers use.
+ *
+ * <p>It also reports its configuration's revision, worked out once, when the worker starts, since the worker reads its
+ * configuration only then (D426).
  */
 @Service
 public class WorkerStatusService {
@@ -29,9 +33,18 @@ public class WorkerStatusService {
     private static final long BYTES_PER_KIB = 1024;
 
     private final WorkerProperties properties;
+    private final ConfigurationRevision configurationRevision;
 
     public WorkerStatusService(final WorkerProperties properties) {
         this.properties = properties;
+        this.configurationRevision = ConfigurationRevisions.of(
+                properties.models(),
+                properties.llamaCpp().helperArgs()
+        );
+        log.info(
+                "Configuration revision {}: the hash of the models and the helpers' arguments that starts depend on",
+                configurationRevision
+        );
     }
 
     public WorkerResources resources() {
@@ -57,7 +70,8 @@ public class WorkerStatusService {
                 properties.link().bytesPerSecond(),
                 properties.storageReadBytesPerSecond(),
                 // TODO(#204): the engines that the worker runs, once QuarkStar is an engine beside llama.cpp
-                Set.of(LLAMA_CPP)
+                Set.of(LLAMA_CPP),
+                configurationRevision
         );
     }
 

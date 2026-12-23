@@ -1020,10 +1020,10 @@ final class ModelInstanceLifecycle {
      * memory stays taken until its workers have let it go: one that doesn't say so in time leaves it stopping, for
      * reconciliation. Its victims are left to reconciliation too. A failure on {@code failedPart}'s
      * worker is logged as a start's failure there. So a worker that refused the start isn't asked again for the
-     * profile's parts in that role while the server runs (D424). A failure that names no worker, say a record that
-     * can't be written, is logged as it is. A MAIN start
-     * refused for want of the model's files moves the lease instead, leaving out {@code excludedWorkers}, the workers
-     * its placements have left out so far (D425).
+     * profile's parts in that role, until it reports a changed configuration or the server restarts (D424, D426). A
+     * failure that names no worker, say a record that can't be written, is logged as it is. A MAIN start refused for
+     * want of the model's files moves the lease instead (D425). The move leaves out {@code excludedWorkers}, the
+     * workers that the lease's placements have left out so far.
      */
     private void failModelInstanceStart(
             final LiveModelInstance instance,
@@ -1148,7 +1148,8 @@ final class ModelInstanceLifecycle {
     }
 
     /**
-     * Keeps {@code failedPart}'s worker out of {@code profile}'s parts in that part's role while the server runs, when
+     * Keeps {@code failedPart}'s worker out of {@code profile}'s parts in that part's role until it reports a changed
+     * configuration or the server restarts (D426), when
      * it refused the start for a reason the same start would meet again, such as a model its configuration doesn't name
      * (#410, D424): those parts go to other workers, or the profile is hidden if none is left. A refusal for missing
      * model files isn't one, since a copy of the files lifts it (D422).
@@ -1177,9 +1178,10 @@ final class ModelInstanceLifecycle {
         final var worker = failedPart.worker();
         switch (exception) {
             case InferenceServerStartRefusedException refusal -> log.error(
-                    "Worker {} refused to start {} for instance {} of {}: {}. Until DECK restarts, it gives {}'s {} "
-                            + "parts only to its other workers: fix the worker's configuration or the profile, "
-                            + "then restart DECK",
+                    "Worker {} refused to start {} for instance {} of {}: {}. Until the worker reports a changed "
+                            + "configuration or DECK restarts, DECK gives {}'s {} parts only to its other workers. "
+                            + "To fix it, change the worker's configuration and restart the worker, or change the "
+                            + "profile and restart DECK",
                     worker.name(),
                     profile.upstreamModelName(),
                     instanceId,

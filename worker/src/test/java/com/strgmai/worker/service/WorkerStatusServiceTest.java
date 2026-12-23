@@ -56,7 +56,10 @@ class WorkerStatusServiceTest {
         );
         final var gttUsed = Files.writeString(directory.resolve("mem_info_gtt_used"), "1073741824");
 
-        assertThat(serviceReading(List.of(vramUsed, gttUsed), null).resources())
+        final var service = serviceReading(List.of(vramUsed, gttUsed), null);
+        final var properties = WorkerFixtures.properties(directory);
+
+        assertThat(service.resources())
                 .isEqualTo(
                         new WorkerResources(
                                 GPU_MEMORY_BYTES,
@@ -66,7 +69,11 @@ class WorkerStatusServiceTest {
                                 new IpAddress("10.0.0.1"),
                                 662_500_000L,
                                 1_500_000_000L,
-                                Set.of(LLAMA_CPP)
+                                Set.of(LLAMA_CPP),
+                                ConfigurationRevisions.of(
+                                        properties.models(),
+                                        properties.llamaCpp().helperArgs()
+                                )
                         )
                 );
     }

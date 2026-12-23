@@ -127,7 +127,11 @@ public class WorkerRegistry implements WorkerPrograms {
     @Override
     public WorkerReading reading(final Worker worker) {
         final var resources = call(worker, WorkerClient::workerResources);
-        return new WorkerReading(resources.freeMemory(), resources.engines());
+        return new WorkerReading(
+                resources.freeMemory(),
+                resources.engines(),
+                resources.configurationRevision()
+        );
     }
 
     @Override

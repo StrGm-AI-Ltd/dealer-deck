@@ -1,5 +1,6 @@
 package com.strgmai.worker.model;
 
+import com.strgmai.types.ConfigurationRevision;
 import com.strgmai.types.IpAddress;
 import com.strgmai.worker.api.model.InferenceEngine;
 import java.util.Set;
@@ -10,7 +11,9 @@ import java.util.Set;
  * <li>its GPU's memory, free memory, bandwidth and performance;</li>
  * <li>its inference link;</li>
  * <li>how fast its storage reads;</li>
- * <li>the engines that it runs (D421).</li>
+ * <li>the engines that it runs (D421);</li>
+ * <li>its configuration's revision, which changes only when it restarts with changed models or helper arguments
+ * (D426).</li>
  * </ul>
  */
 public record WorkerResources(
@@ -21,7 +24,8 @@ public record WorkerResources(
         IpAddress linkAddress,
         long linkBytesPerSecond,
         long storageReadBytesPerSecond,
-        Set<InferenceEngine> engines
+        Set<InferenceEngine> engines,
+        ConfigurationRevision configurationRevision
 ) {
     public WorkerResources {
         engines = Set.copyOf(engines);

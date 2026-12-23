@@ -14,6 +14,7 @@ import static com.strgmai.util.Uuids.uuidV7;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static java.util.Objects.requireNonNull;
 import static java.util.Optional.empty;
+import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toCollection;
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
@@ -31,6 +32,7 @@ import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
+import com.strgmai.types.ConfigurationRevision;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.LeaseId;
@@ -87,9 +89,12 @@ public final class LocalCapacity {
     /** The change at which each instance removed lately went: records read before then don't bring it back. */
     private final Map<ModelInstanceId, Long> removedAt = new HashMap<>();
     /**
-     * For each worker, its refusals: the profiles' parts it isn't given again, by role, while the server runs (D424).
+     * For each worker, its refusals: the profiles' parts it isn't given again, by role. They last until it reports a
+     * changed configuration, or until the server restarts (D424, D426).
      */
     private final Map<WorkerId, Set<Refusal>> refusals = new HashMap<>();
+    /** Each worker's configuration revision, as its program last reported it (D426); a worker before 0.5.0 has none. */
+    private final Map<WorkerId, ConfigurationRevision> reportedRevisions = new HashMap<>();
     /** Each worker's real free memory, as its program last read it (D408); none for a worker that didn't give a reading. */
     private final Map<WorkerId, FreeMemoryBytes> reportedFreeMemory = new HashMap<>();
     /** The engines each worker's program last reported running (D421), kept and dropped with its models' report. */
@@ -360,7 +365,9 @@ public final class LocalCapacity {
 
     /**
      * {@code workerId}'s program reports {@code reading}, its real free memory and the engines it runs, and its models'
-     * files as {@code modelFiles}, all read at {@code now} (D408, D419, D421).
+     * files as {@code modelFiles}, all read at {@code now} (D408, D419, D421). A configuration revision other than the
+     * one the worker reported before ends its refusals, since their cause may be fixed (D426). A reading without a
+     * revision, from a worker before 0.5.0, changes nothing.
      */
     public void reportReading(
             final WorkerId workerId,
@@ -373,7 +380,44 @@ public final class LocalCapacity {
             reportedFreeMemory.put(workerId, reading.freeMemory());
             reportedEngines.put(workerId, reading.engines());
             reportedModelFiles.put(workerId, modelFiles);
+            final var revision = reading.configurationRevision();
+            if (revision != null) {
+                final var lastRevision = reportedRevisions.put(workerId, revision);
+                if (lastRevision != null && !lastRevision.equals(revision)) {
+                    endRefusals(workerId, lastRevision, revision);
+                }
+            }
         }
+    }
+
+    /** {@code workerId}'s configuration changed from {@code lastRevision} to {@code revision}: its refusals end. */
+    private void endRefusals(
+            final WorkerId workerId,
+            final ConfigurationRevision lastRevision,
+            final ConfigurationRevision revision
+    ) {
+        // a worker's set holds at least one refusal, or the worker has none
+        final var endedRefusals = refusals.remove(workerId);
+        if (endedRefusals == null) {
+            return;
+        }
+        log.info(
+                "Worker {} reports a changed configuration, revision {} after {}, so its refusals end: DECK may give "
+                        + "it {} again",
+                worker(workerId)
+                        .map(Worker::name)
+                        .map(Object::toString)
+                        .orElse(workerId.toString()),
+                revision,
+                lastRevision,
+                endedRefusals.stream()
+                        .map(refusal -> "%s's %s parts".formatted(
+                                refusal.profileId(),
+                                refusal.role().getValue()
+                        ))
+                        .sorted()
+                        .collect(joining(", "))
+        );
     }
 
     /**

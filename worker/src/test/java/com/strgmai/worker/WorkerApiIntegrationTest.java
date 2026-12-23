@@ -108,6 +108,7 @@ class WorkerApiIntegrationTest {
         assertThat(status.json().path("link").path("address").asString()).isEqualTo("127.0.0.1");
         assertThat(status.json().path("engines").valueStream().map(JsonNode::asString))
                 .containsExactly("llama_cpp");
+        assertThat(status.json().path("configurationRevision").asString()).matches("[0-9a-f]{12}");
 
         assertThat(send(port, "GET", "/openapi/worker.yaml", Map.of(), null).status())
                 .isEqualTo(200);

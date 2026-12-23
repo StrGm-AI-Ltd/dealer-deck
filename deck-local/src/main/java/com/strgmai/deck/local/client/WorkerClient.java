@@ -2,6 +2,7 @@ package com.strgmai.deck.local.client;
 
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
+import static com.strgmai.util.Nulls.mapNullable;
 import static com.strgmai.worker.api.model.ModelFileState.MISSING;
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
@@ -26,6 +27,7 @@ import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
 import com.strgmai.deck.local.model.WorkerModelFiles;
 import com.strgmai.deck.model.Engine;
+import com.strgmai.types.ConfigurationRevision;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.ModelInstanceId;
 import com.strgmai.types.WorkerModelName;
@@ -144,7 +146,9 @@ public final class WorkerClient {
                 requireField(link.getAddress(), "link.address"),
                 requireField(link.getBytesPerSecond(), "link.bytesPerSecond"),
                 requireField(storage.getReadBytesPerSecond(), "storage.readBytesPerSecond"),
-                enginesOf(workerStatus)
+                enginesOf(workerStatus),
+                // none from a worker before worker.yaml 0.5.0; a malformed one is outside worker.yaml, as above
+                mapNullable(workerStatus.getConfigurationRevision(), ConfigurationRevision::new)
         );
     }
 

@@ -43,6 +43,8 @@ class MicroTypeEqualityTest {
     private static final UUID OTHER_UUID_VALUE = UUID.fromString(
             "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d11"
     );
+    private static final String REVISION_VALUE = "3f9c2a7b1d04";
+    private static final String OTHER_REVISION_VALUE = "a1b2c3d4e5f6";
     private static final String MAPPED = "mapped";
 
     /** Two instances of one microtype that hold the same value, and one that holds another. */
@@ -62,6 +64,12 @@ class MicroTypeEqualityTest {
                 samples("ModelInstanceId", ModelInstanceId::new, UUID_VALUE, OTHER_UUID_VALUE),
                 samples("DeckServerId", DeckServerId::new, UUID_VALUE, OTHER_UUID_VALUE),
                 samples("WorkerModelName", WorkerModelName::new, VALUE, OTHER_VALUE),
+                samples(
+                        "ConfigurationRevision",
+                        ConfigurationRevision::new,
+                        REVISION_VALUE,
+                        OTHER_REVISION_VALUE
+                ),
                 samples("Share", Share::new, SHARE_VALUE, OTHER_SHARE_VALUE),
                 samples("InferenceServerAddress", InferenceServerAddress::new, ADDRESS_VALUE, OTHER_ADDRESS_VALUE),
                 samples("IpAddress", IpAddress::new, IP_VALUE, OTHER_IP_VALUE),

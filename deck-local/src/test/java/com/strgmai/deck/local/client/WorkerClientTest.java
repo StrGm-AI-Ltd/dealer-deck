@@ -37,6 +37,7 @@ import com.strgmai.deck.local.model.HelperServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.client.model.WorkerResources;
 import com.strgmai.deck.local.model.WorkerModelFiles;
+import com.strgmai.types.ConfigurationRevision;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
@@ -128,7 +129,7 @@ class WorkerClientTest {
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
                  "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
-                 "engines": ["llama_cpp"]}""")));
+                 "engines": ["llama_cpp"], "configurationRevision": "3f9c2a7b1d04"}""")));
 
         assertThat(workerClient.workerResources())
                 .isEqualTo(
@@ -140,7 +141,8 @@ class WorkerClientTest {
                                 new IpAddress("192.0.2.11"),
                                 662500000L,
                                 1500000000L,
-                                Set.of(LLAMA_CPP)
+                                Set.of(LLAMA_CPP),
+                                new ConfigurationRevision("3f9c2a7b1d04")
                         )
                 );
         WORKER.verify(
@@ -175,6 +177,31 @@ class WorkerClientTest {
         final var resources = workerClient.workerResources();
         assertThat(resources.engines()).isEmpty();
         assertThat(resources.freeMemory()).isEqualTo(new FreeMemoryBytes(15728640000L));
+    }
+
+    /**
+     * A worker before worker.yaml 0.5.0 reports no configuration revision, and DECK keeps its refusals until DECK
+     * restarts (D426). A revision in another form is an answer outside worker.yaml.
+     */
+    @Test
+    void aRevisionIsOptionalButMustHaveItsForm() {
+        WORKER.stubFor(get("/status").willReturn(okJson("""
+                {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000,
+                         "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
+                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000},
+                 "storage": {"readBytesPerSecond": 1500000000},
+                 "engines": ["llama_cpp"]}""")));
+        assertThat(workerClient.workerResources().configurationRevision()).isNull();
+
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get("/status").willReturn(okJson("""
+                {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000,
+                         "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
+                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000},
+                 "storage": {"readBytesPerSecond": 1500000000},
+                 "engines": ["llama_cpp"], "configurationRevision": "not a revision"}""")));
+        assertThatThrownBy(() -> workerClient.workerResources())
+                .isExactlyInstanceOf(WorkerContractException.class);
     }
 
     /**

@@ -44,6 +44,7 @@ import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.deck.model.WorkerName;
+import com.strgmai.types.ConfigurationRevision;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.MemoryBytes;
@@ -102,6 +103,10 @@ class LocalCapacityTest {
     private static final SessionRef OTHER_SESSION = new SessionRef("agent-b/s-1");
     /** What each worker reads free unless a test says otherwise: more than any board has, so the plan decides. */
     private static final FreeMemoryBytes PLENTY_OF_MEMORY = new FreeMemoryBytes(1L << 40);
+    private static final ConfigurationRevision FIRST_REVISION =
+            new ConfigurationRevision("3f9c2a7b1d04");
+    private static final ConfigurationRevision SECOND_REVISION =
+            new ConfigurationRevision("a1b2c3d4e5f6");
     private static final InferenceServerAddress ADDRESS = new InferenceServerAddress("192.0.2.11:20000");
 
     /** The server's lock, which the view takes itself. */
@@ -935,6 +940,51 @@ class LocalCapacityTest {
         assertThat(capacity.couldEverHold(twentySevenGib)).isTrue();
     }
 
+    /**
+     * A board's refusals last until it reports a changed configuration (D426). The first revision DECK reads, the same
+     * revision again, and a reading without one, from a worker before 0.5.0, keep them. Another revision ends them.
+     */
+    @Test
+    void aBoardsRefusalsEndWhenItReportsAChangedConfiguration() {
+        refresh(List.of(board1(), board2()), List.of());
+        final var twentySevenGib = new LocalProfileNeeds(LLAMA_CPP, gib(27));
+        capacity.refuse(BOARD_2, LARGE, MAIN);
+        capacity.refuse(BOARD_2, LARGE, HELPER);
+
+        reportRevision(BOARD_2, FIRST_REVISION);
+        reportRevision(BOARD_2, FIRST_REVISION);
+        reportRevision(BOARD_2, null);
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, twentySevenGib)).isFalse();
+
+        reportRevision(BOARD_2, SECOND_REVISION);
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, twentySevenGib)).isTrue();
+    }
+
+    /** A changed configuration on a board with no refusals changes nothing. */
+    @Test
+    void aChangedConfigurationOnABoardWithoutRefusalsChangesNothing() {
+        refresh(List.of(board1(), board2()), List.of());
+        final var twentySevenGib = new LocalProfileNeeds(LLAMA_CPP, gib(27));
+
+        reportRevision(BOARD_2, FIRST_REVISION);
+        reportRevision(BOARD_2, SECOND_REVISION);
+
+        assertThat(capacity.canPlace(LARGE, LARGE_MODEL, twentySevenGib)).isTrue();
+    }
+
+    /** {@code workerId}'s program reports {@code revision}, with plenty of free memory and every model's files. */
+    private void reportRevision(
+            final WorkerId workerId,
+            final @Nullable ConfigurationRevision revision
+    ) {
+        capacity.reportReading(
+                workerId,
+                new WorkerReading(PLENTY_OF_MEMORY, Set.of(LLAMA_CPP), revision),
+                EVERY_MODELS_FILES,
+                NOW
+        );
+    }
+
     /** A board not authorized for the profile's engine, or disabled, takes no part of a split. */
     @Test
     void onlyActiveBoardsThatMayRunItsEngineCountForASplit() {
@@ -1022,7 +1072,7 @@ class LocalCapacityTest {
     ) {
         capacity.reportReading(
                 workerId,
-                new WorkerReading(freeMemory, Set.of(LLAMA_CPP)),
+                new WorkerReading(freeMemory, Set.of(LLAMA_CPP), null),
                 EVERY_MODELS_FILES,
                 readAt
         );
@@ -1147,7 +1197,7 @@ class LocalCapacityTest {
         refresh(List.of(withoutFiles, smallHolder), List.of());
         capacity.reportReading(
                 BOARD_1,
-                new WorkerReading(PLENTY_OF_MEMORY, Set.of(LLAMA_CPP)),
+                new WorkerReading(PLENTY_OF_MEMORY, Set.of(LLAMA_CPP), null),
                 new WorkerModelFiles(Map.of()),
                 NOW
         );

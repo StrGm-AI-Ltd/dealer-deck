@@ -31,6 +31,7 @@ import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.FreeMemoryBytes;
+import com.strgmai.types.ConfigurationRevision;
 import com.strgmai.types.IpAddress;
 import com.strgmai.types.MemoryBytes;
 import com.strgmai.types.ModelInstanceId;
@@ -125,6 +126,8 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final Set<WorkerId> unreachableAtNextStart = ConcurrentHashMap.newKeySet();
     private final Set<WorkerId> refusingKeyAtStarts = ConcurrentHashMap.newKeySet();
     private final List<ModelInstanceId> refusedStartInstanceIds = new CopyOnWriteArrayList<>();
+    private final Map<WorkerId, ConfigurationRevision> configurationRevisions =
+            new ConcurrentHashMap<>();
     private final Map<WorkerId, FreeMemoryBytes> reportedFreeMemory = new ConcurrentHashMap<>();
     private final Map<WorkerId, SimulatedMemory> simulatedMemory = new ConcurrentHashMap<>();
     private final Set<WorkerId> withoutStatus = ConcurrentHashMap.newKeySet();
@@ -293,8 +296,9 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     }
 
     /**
-     * What {@code worker} reports: the free memory its simulated memory has left, or what the test set, or plenty; and
-     * llama.cpp, unless the test said it reports no engine. Reading it isn't a question about a server, so it doesn't
+     * What {@code worker} reports. Its free memory is what its simulated memory has left, or what the test set, or
+     * plenty. Its engine is llama.cpp, unless the test said it reports none. Its configuration revision is the one the
+     * test set, or none, as a worker before 0.5.0 reports. Reading it isn't a question about a server, so it doesn't
      * move a stopping server along.
      */
     @Override
@@ -303,7 +307,11 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         final var engines = reportingNoEngines.contains(worker.id())
                 ? Set.<Engine>of()
                 : Set.of(LLAMA_CPP);
-        return new WorkerReading(currentFreeMemory(worker), engines);
+        return new WorkerReading(
+                currentFreeMemory(worker),
+                engines,
+                configurationRevisions.get(worker.id())
+        );
     }
 
     /** Every configured model, with its files present unless the test took them from {@code worker}'s disk. */
@@ -599,6 +607,14 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     /** The files are back on {@code worker}'s disk. */
     void restoreModelFiles(final WorkerId workerId) {
         missingModelFiles.remove(workerId);
+    }
+
+    /** {@code worker}'s program reports {@code revision} from now on, as after it restarts with a new configuration. */
+    void reportConfigurationRevision(
+            final WorkerId workerId,
+            final ConfigurationRevision revision
+    ) {
+        configurationRevisions.put(workerId, revision);
     }
 
     /** The ids of the instances whose starts the workers have refused, as invalid or for DECK's key, in order. */
