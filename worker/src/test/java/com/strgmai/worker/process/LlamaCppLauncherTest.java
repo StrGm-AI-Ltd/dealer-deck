@@ -4,6 +4,7 @@ import static com.strgmai.worker.WorkerFixtures.QWEN_8B;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import com.strgmai.types.ModelInstanceId;
@@ -20,6 +21,8 @@ import com.strgmai.worker.model.ModelFile;
 import com.strgmai.worker.model.ProcessExit;
 import com.strgmai.worker.service.InferenceServerProcess;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
@@ -55,6 +58,11 @@ class LlamaCppLauncherTest {
 
     private WorkerProperties properties(final @Nullable Path libraryPath) {
         FakeLlamaCpp.writeInto(directory);
+        try {
+            Files.writeString(directory.resolve("inference.key"), "the-inference-key\n");
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
         return new WorkerProperties(
                 directory.resolve("worker.key"),
                 directory.resolve("inference.key"),
@@ -144,6 +152,19 @@ class LlamaCppLauncherTest {
      * D398: llama.cpp reads its arguments from LLAMA_ARG_ variables too, so the servers never get the worker's
      * LLAMA_ARG_ variables.
      */
+    /** A worker whose inference key file holds no key doesn't start (#528). */
+    @Test
+    void anInferenceKeyFileWithoutAKeyStopsTheWorker() throws IOException {
+        final var properties = properties(null);
+        Files.writeString(properties.inferenceKeyFile(), "# the inference key goes here\n");
+        assertThatThrownBy(() -> new LlamaCppLauncher(properties))
+                .isInstanceOf(UncheckedIOException.class)
+                .hasMessage(
+                        "The inference key file " + properties.inferenceKeyFile()
+                                + " holds no key, so llama-server would answer without one"
+                );
+    }
+
     @Test
     void theServersNeverGetLlamaCppsArgumentVariables() {
         final var environment = new HashMap<>(
@@ -152,6 +173,8 @@ class LlamaCppLauncherTest {
                         "999",
                         "LLAMA_ARG_TENSOR_SPLIT",
                         "1,1",
+                        "LLAMA_API_KEY",
+                        "a-second-key",
                         "PATH",
                         "/usr/bin"
                 )

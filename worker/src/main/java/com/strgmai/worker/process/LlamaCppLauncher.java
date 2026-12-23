@@ -9,6 +9,7 @@ import com.strgmai.worker.model.InstanceRequest;
 import com.strgmai.worker.service.InferenceServerLauncher;
 import com.strgmai.worker.service.InferenceServerProcess;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.ProcessBuilder.Redirect;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,15 +33,23 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
     private static final String LIBRARY_PATH_VARIABLE = "LD_LIBRARY_PATH";
     /** llama.cpp reads its arguments from these variables too, which could turn its memory fit off (D398). */
     private static final String LLAMA_ARGUMENT_VARIABLES = "LLAMA_ARG_";
+    /** llama-server's {@code --api-key} reads this variable too: a second key that DECK doesn't hold (#528). */
+    private static final String LLAMA_API_KEY_VARIABLE = "LLAMA_API_KEY";
 
     private final WorkerProperties properties;
 
     /**
-     * Checks the models' arguments and the helpers' arguments against llama.cpp's rules. Any argument that breaks the
-     * rules stops the worker.
+     * Checks the models' arguments and the helpers' arguments against llama.cpp's rules, and the inference key file.
+     * Any argument that breaks the rules stops the worker, and so does a key file without a key (#528).
      */
     public LlamaCppLauncher(final WorkerProperties properties) {
         LlamaCppArguments.check(properties.models(), properties.llamaCpp().helperArgs());
+        try {
+            LlamaCppKeyFile.check(properties.inferenceKeyFile());
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception.getMessage(), exception);
+        }
+        log.info("The inference key file {} holds a key", properties.inferenceKeyFile());
         this.properties = properties;
     }
 
@@ -77,7 +86,8 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
 
     /** Removes the variables that llama.cpp would read as arguments, which the worker's own environment may hold. */
     static void withoutLlamaArguments(final Map<String, String> environment) {
-        environment.keySet().removeIf(name -> name.startsWith(LLAMA_ARGUMENT_VARIABLES));
+        environment.keySet().removeIf(name -> name.startsWith(LLAMA_ARGUMENT_VARIABLES)
+                || name.equals(LLAMA_API_KEY_VARIABLE));
     }
 
     @Override
