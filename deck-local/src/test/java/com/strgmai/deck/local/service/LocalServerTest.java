@@ -80,10 +80,10 @@ import java.util.regex.Pattern;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.assertj.core.groups.Tuple;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.util.unit.DataSize;
@@ -137,7 +137,9 @@ class LocalServerTest {
     private final FakeWorkerRepository workerRepository = new FakeWorkerRepository();
     /** The instance records: a test that needs a call to fail, or to wait, puts its own here before it makes the server. */
     private FakeModelInstanceRepository modelInstanceRepository = new FakeModelInstanceRepository();
-    private final TrackedLifecycleThreads lifecycleThreads = new TrackedLifecycleThreads();
+    /** The lifecycle's threads, which the class waits for after each test (#484). */
+    @RegisterExtension
+    final TrackedLifecycleThreads lifecycleThreads = new TrackedLifecycleThreads();
     private LocalServer server = newServer();
 
     private LocalServer newServer() {
@@ -168,12 +170,6 @@ class LocalServerTest {
                 lifecycleThreads,
                 JSON
         );
-    }
-
-    /** No start thread outlives its test, so none prints into a later test's output (#484). */
-    @AfterEach
-    void awaitTheTestsThreads() {
-        awaitThreadsEnded();
     }
 
     @BeforeEach
@@ -460,6 +456,7 @@ class LocalServerTest {
                 .isInstanceOf(UnknownProfileException.class);
         final var warning = "Profile " + SMALL + " isn't offered: no active worker that runs "
                 + "LLAMA_CPP, by its own report and the deployment's record, holds the files of qwen3-8b";
+        awaitThreadsEnded();
         assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
 
         workers.restoreModelFiles(BOARD_2);
@@ -512,6 +509,7 @@ class LocalServerTest {
                 .isInstanceOf(UnknownProfileException.class);
         final var warning = "Profile boards/odd isn't offered: its upstream model name, org/model, "
                 + "can't be a worker's model name";
+        awaitThreadsEnded();
         assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
     }
 
@@ -533,8 +531,8 @@ class LocalServerTest {
                 .isInstanceOf(UnknownProfileException.class);
         final var warning = "Profile " + HUGE + " isn't offered: "
                 + "the workers that may run LLAMA_CPP";
-        assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
         awaitThreadsEnded();
+        assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
         assertThat(output.getOut()).doesNotContain("Profile " + HUGE + " is offered again");
     }
 
@@ -559,6 +557,7 @@ class LocalServerTest {
                 .isInstanceOf(UnknownProfileException.class);
         final var warning = "Profile boards/qwen3-14b isn't offered: a worker that may run LLAMA_CPP "
                 + "could hold it alone, but none holding the files of qwen3-14b could";
+        awaitThreadsEnded();
         assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
     }
 
@@ -577,6 +576,7 @@ class LocalServerTest {
         assertThat(boardsRunning(SMALL)).containsExactly(BOARD_2);
         final var noReading = "Worker board-1 gives no reading of its free memory or its models, "
                 + "so DECK starts nothing there until it does";
+        awaitThreadsEnded();
         assertThat(output.getOut().split(Pattern.quote(noReading), -1)).hasSize(2);
         final var readingAgain =
                 "Worker board-1 gives a reading of its free memory and its models again";
@@ -703,6 +703,7 @@ class LocalServerTest {
                 + "more than the active workers running it have, even split across them")
                 .formatted(TOO_LARGE, 40 * GIB);
         assertThat(output.getOut()).contains("WARN").contains(warning);
+        awaitThreadsEnded();
         assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
         // until reconciliation has found the workers, none is hidden for its size
         assertThat(newServer().modelProfiles().profiles())
@@ -2170,6 +2171,7 @@ class LocalServerTest {
 
         final var stoppedAnswering = "Worker board-1 doesn't answer, so its records stay as they are until it does: "
                 + "Worker board-1 is unavailable: unreachable (simulated)";
+        awaitThreadsEnded();
         assertThat(output.getOut().split(Pattern.quote(stoppedAnswering), -1)).hasSize(2);
         assertThat(output.getOut().split(Pattern.quote("Worker board-1 answers again"), -1)).hasSize(2);
     }
@@ -2194,8 +2196,8 @@ class LocalServerTest {
         server.reconcile();
 
         final var warning = "The deployment authorizes no engine on worker board-3, so DECK places no instance on it";
-        assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
         awaitThreadsEnded();
+        assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
         assertThat(output.getOut()).doesNotContain("authorizes no engine on worker board-1");
     }
 
@@ -2403,6 +2405,7 @@ class LocalServerTest {
 
         final var warning = "Profile " + EXTERNAL + " isn't offered: it doesn't say which engine it needs and how much memory";
         assertThat(output.getOut()).contains("WARN").contains(warning);
+        awaitThreadsEnded();
         assertThat(output.getOut().split(Pattern.quote(warning), -1)).hasSize(2);
     }
 
@@ -2532,8 +2535,8 @@ class LocalServerTest {
     }
 
     /**
-     * Waits until every start thread of this test has ended. A test waits for them before it checks that a line is
-     * absent, or appears only once: by then every line is written (#484).
+     * Waits until every start thread of this test has ended, before a check that a line is absent or appears only once
+     * ({@link TrackedLifecycleThreads}).
      */
     private void awaitThreadsEnded() {
         lifecycleThreads.awaitAllEnded(WAIT);

@@ -163,6 +163,10 @@ java -jar dealer/build/libs/dealer.jar                                  # :8080 
 `build` fails if a module's tests cover less than 90% of its lines or 80% of its branches (JaCoCo). The check
 leaves out generated code and the application classes.
 
+DECK's LOCAL server tests start each lease's work after a random delay of up to 10 ms. So a test that assumes the
+order of two starts fails in about half the runs, not almost never. A failed test logs the delays' seed. To repeat its delays, run
+`DECK_TEST_THREAD_SEED=<seed> ./gradlew :deck-local:test --rerun`.
+
 DEALER's database tests run on a real PostgreSQL in a container (Testcontainers). The container uses the image that
 the build pins, with DEALER's own migrations applied, and one container serves the whole test run.
 - A repository's tests use `TestDatabase`, without a Spring context.
