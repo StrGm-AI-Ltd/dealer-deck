@@ -4,18 +4,27 @@ import static com.strgmai.worker.WorkerFixtures.QWEN_35B;
 import static com.strgmai.worker.WorkerFixtures.QWEN_8B;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static java.util.stream.Collectors.toMap;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.WorkerFixtures;
+import com.strgmai.worker.config.WorkerProperties;
+import com.strgmai.worker.config.WorkerProperties.WorkerModel;
 import com.strgmai.worker.model.HelperRef;
 import com.strgmai.worker.model.InstanceRequest;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
-/** llama.cpp's commands: never a layer split (D398), and the RPC server only on the link between the workers. */
+/**
+ * llama.cpp's commands. They never split the layers (D398), and they map a main instance's model file (D428). The RPC
+ * server listens only on the link between the workers.
+ */
 class LlamaCppCommandsTest {
     private static final Path DIRECTORY = Path.of("/var/lib/deck-worker");
     private static final List<String> PLACEMENT_ARGS = List.of(
@@ -25,9 +34,10 @@ class LlamaCppCommandsTest {
             "--tensor-split",
             "--fit"
     );
+    private static final List<String> LOAD_MODE_ARGS = List.of("-lm", "--load-mode");
 
     @Test
-    void aModelOnOneWorkerIsALlamaServerWithItsContextAndTheInferenceKey() {
+    void aModelOnOneWorkerIsALlamaServerWithItsContextTheInferenceKeyAndItsFileMapped() {
         final var request = new InstanceRequest(MAIN, QWEN_8B, 32768, 1.0, List.of());
 
         assertThat(LlamaCppCommands.command(WorkerFixtures.properties(DIRECTORY), request, 8100))
@@ -44,12 +54,14 @@ class LlamaCppCommandsTest {
                         "8100",
                         "--api-key-file",
                         "/var/lib/deck-worker/inference.key",
+                        "--load-mode",
+                        "mmap",
                         "--jinja"
                 );
     }
 
     @Test
-    void aSplitModelsMainPartNamesItsHelpersButNeverTheShares() {
+    void aSplitModelsMainPartMapsItsFileAndNamesItsHelpersButNeverTheShares() {
         final var request = new InstanceRequest(MAIN, QWEN_35B, 65536, 0.55,
                 List.of(new HelperRef(new InferenceServerAddress("10.0.0.2:50052"), 0.25), new HelperRef(new InferenceServerAddress("10.0.0.3:50052"), 0.2)));
 
@@ -60,6 +72,7 @@ class LlamaCppCommandsTest {
         );
 
         assertThat(command).containsSubsequence("--rpc", "10.0.0.2:50052,10.0.0.3:50052");
+        assertThat(command).containsSubsequence("--load-mode", "mmap");
         assertThat(command).doesNotContainAnyElementsOf(PLACEMENT_ARGS);
         assertThat(String.join(" ", command)).doesNotContain("0.55").doesNotContain("0.25");
     }
@@ -90,5 +103,59 @@ class LlamaCppCommandsTest {
 
         assertThat(LlamaCppCommands.command(properties, helperForAnotherModel, 50052))
                 .isEqualTo(LlamaCppCommands.command(properties, helperForAConfiguredModel, 50052));
+    }
+
+    /** An operator's own load mode wins: the worker adds none beside it, on one worker or split. */
+    @ParameterizedTest
+    @ValueSource(strings = {"-lm", "--load-mode"})
+    void aModelThatSetsItsOwnLoadModeKeepsIt(final String loadModeArg) {
+        final var properties = withMainArgs(List.of("--jinja", loadModeArg, "mmap+mlock"));
+        final var oneWorker = new InstanceRequest(MAIN, QWEN_8B, 32768, 1.0, List.of());
+        final var split = new InstanceRequest(
+                MAIN,
+                QWEN_35B,
+                65536,
+                0.55,
+                List.of(new HelperRef(new InferenceServerAddress("10.0.0.2:50052"), 0.45))
+        );
+
+        List.of(oneWorker, split).forEach(request -> {
+            final var command = LlamaCppCommands.command(properties, request, 8100);
+
+            assertThat(command).endsWith("--jinja", loadModeArg, "mmap+mlock");
+            assertThat(command.stream().filter(LOAD_MODE_ARGS::contains))
+                    .containsExactly(loadModeArg);
+        });
+    }
+
+    /** The fixture's properties, with {@code mainArgs} for every model. */
+    private static WorkerProperties withMainArgs(final List<String> mainArgs) {
+        final var properties = WorkerFixtures.properties(DIRECTORY);
+        final Map<WorkerModelName, WorkerModel> models = properties.models().entrySet().stream()
+                .collect(toMap(
+                        Map.Entry::getKey,
+                        entry -> new WorkerModel(
+                                entry.getValue().file(),
+                                entry.getValue().maxContextWindow(),
+                                mainArgs
+                        )
+                ));
+        return new WorkerProperties(
+                properties.keyFile(),
+                properties.inferenceKeyFile(),
+                properties.host(),
+                properties.link(),
+                properties.gpu(),
+                properties.storageReadBytesPerSecond(),
+                properties.llamaCpp(),
+                properties.mainPorts(),
+                properties.helperPorts(),
+                properties.stateFile(),
+                properties.logDirectory(),
+                properties.readinessInterval(),
+                properties.probeTimeout(),
+                properties.stopGrace(),
+                models
+        );
     }
 }
