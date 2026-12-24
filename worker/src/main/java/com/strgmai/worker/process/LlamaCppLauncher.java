@@ -40,7 +40,8 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
 
     /**
      * Checks the models' arguments and the helpers' arguments against llama.cpp's rules, and the inference key file.
-     * Any argument that breaks the rules stops the worker, and so does a key file without a key (#528).
+     * Any argument that breaks the rules stops the worker, and so does a key file that doesn't hold the key alone
+     * (#528). Each main start checks the key file again.
      */
     public LlamaCppLauncher(final WorkerProperties properties) {
         LlamaCppArguments.check(properties.models(), properties.llamaCpp().helperArgs());
@@ -59,6 +60,10 @@ public class LlamaCppLauncher implements InferenceServerLauncher {
             final InstanceRequest request,
             final int port
     ) throws IOException {
+        // the file may have changed since the worker started, and llama-server reads it again at each start (#528)
+        if (request.role() == MAIN) {
+            LlamaCppKeyFile.check(properties.inferenceKeyFile());
+        }
         Files.createDirectories(properties.logDirectory());
         final var logFile = properties.logDirectory()
                 .resolve(instanceId + "-" + request.role().getValue() + ".log");

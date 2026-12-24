@@ -19,11 +19,13 @@ So an empty file, or one of comments only, made the board's model answer anyone 
 file was checked (`WorkerKeyFilter`), and DECK refuses an empty inference key on its side. Neither protects llama-server
 on the board. This is #413's problem again: a server that falls back to no key.
 
-**Fix:** `LlamaCppKeyFile`, beside llama.cpp's other rules, reads the file when the worker starts, as llama-server
-would: split at `\n` only. The worker doesn't start unless the file has a line that isn't blank and doesn't start with
-`#`. The launcher also removes `LLAMA_API_KEY` from llama-server's environment, which would give it a second key.
+**Fix:** the file holds the key alone, on one line, with no comment, carriage return or spaces around it. Then the key
+that llama-server keeps is exactly the key that DECK sends from its copy. `LlamaCppKeyFile`, beside llama.cpp's other
+rules, checks the file when the worker starts, and again before each main start, since a key rotation can empty it
+while the worker runs. The launcher also removes `LLAMA_API_KEY` from llama-server's environment, which would give it a
+second key.
 
-**Prevention:** `LlamaCppKeyFileTest` covers an empty file, blank lines, comments only, a key hidden behind a lone
-carriage return, a key among comments, and a missing or binary file. `LlamaCppLauncherTest` shows the worker refusing
-to start. For any server that hands a key to another program, check the key where it's handed over, not only where
-it's used.
+**Prevention:** `LlamaCppKeyFileTest` covers the key alone, an empty or blank file, a comment alone, a key behind a lone
+carriage return, a key with anything else in the file, and a missing or binary file. `LlamaCppLauncherTest` shows the
+worker refusing to start, and a main start failing once the file is emptied. For any server that hands a key to another
+program, check the key where it's handed over, not only where it's used.

@@ -165,6 +165,26 @@ class LlamaCppLauncherTest {
                 );
     }
 
+    /**
+     * A main start checks the key file again, since llama-server reads it at each start. A key file emptied while the
+     * worker runs fails the start, and nothing runs (#528). A helper doesn't read the file.
+     */
+    @Test
+    void aMainStartAfterTheKeyFileWasEmptiedFails() throws IOException {
+        final var properties = properties(null);
+        final var launcher = new LlamaCppLauncher(properties);
+        Files.writeString(properties.inferenceKeyFile(), "");
+        final var port = FakeLlamaCpp.freePorts(1);
+        final var mainRequest = new InstanceRequest(MAIN, QWEN_8B, 32768, 1.0, List.of());
+        assertThatThrownBy(() -> launcher.start(INSTANCE, mainRequest, port))
+                .isInstanceOf(IOException.class)
+                .hasMessage(
+                        "The inference key file " + properties.inferenceKeyFile()
+                                + " holds no key, so llama-server would answer without one"
+                );
+        assertThat(properties.logDirectory()).doesNotExist();
+    }
+
     @Test
     void theServersNeverGetLlamaCppsArgumentVariables() {
         final var environment = new HashMap<>(
