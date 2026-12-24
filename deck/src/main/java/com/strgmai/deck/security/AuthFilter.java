@@ -35,7 +35,8 @@ public class AuthFilter extends OncePerRequestFilter {
             final HttpServletResponse response,
             final FilterChain chain
     ) throws ServletException, IOException {
-        if (!properties.apiKey().equals(AuthorizationHeaders.apiKeyIn(request.getHeader("Authorization")))) {
+        final var presentedKey = AuthorizationHeaders.apiKeyIn(request.getHeader("Authorization"));
+        if (!properties.apiKey().matches(presentedKey)) {
             response.setStatus(UNAUTHORIZED.value());
             response.setContentType("application/json");
             response.getWriter()

@@ -27,6 +27,7 @@ import com.strgmai.deck.model.ServerState;
 import com.strgmai.deck.model.UpstreamChatEvent;
 import com.strgmai.deck.model.UpstreamChatEvent.Usage;
 import com.strgmai.deck.util.TokenEstimates;
+import com.strgmai.types.ApiKey;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
@@ -50,6 +51,8 @@ import tools.jackson.databind.json.JsonMapper;
 /** The lease store that both DECK servers share, through a server that grants every lease as loading. */
 @ExtendWith(OutputCaptureExtension.class)
 class AbstractDeckServerTest {
+    /** DEALER's key for the DECK server, as an {@link ApiKey}. */
+    private static final ApiKey DECK_KEY = new ApiKey("deck-key-of-at-least-32-characters");
     private static final ModelProfileId SMALL = new ModelProfileId("small-a");
     private static final ModelProfileId LARGE = new ModelProfileId("large");
     private static final SessionRef SESSION = new SessionRef("agent-a/s-1");
@@ -331,7 +334,7 @@ class AbstractDeckServerTest {
 
         GrantingServer() {
             super(
-                    new DeckProperties(new ServerName("test"), "deck-key", RECENT_LEASES),
+                    new DeckProperties(new ServerName("test"), DECK_KEY, RECENT_LEASES),
                     JSON
             );
         }

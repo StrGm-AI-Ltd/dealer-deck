@@ -136,7 +136,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: A client API key (or the metrics key, for /metrics only)
+      description: A client API key (or the metrics key, for /metrics only), of at least 32 characters
   responses:
     InternalError:
       description: >-

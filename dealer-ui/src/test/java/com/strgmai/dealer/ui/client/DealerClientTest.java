@@ -21,6 +21,7 @@ import com.strgmai.dealer.ui.model.ConfiguredClient;
 import com.strgmai.dealer.ui.model.Eviction;
 import com.strgmai.dealer.ui.model.LeaseRequestSnapshot;
 import com.strgmai.dealer.ui.model.SessionSnapshot;
+import com.strgmai.types.ApiKey;
 import com.strgmai.types.ClientName;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
@@ -40,7 +41,7 @@ import org.springframework.web.client.ResourceAccessException;
 
 /** The DEALER UI reads DEALER's state with the metrics key, and maps it to its own records. */
 class DealerClientTest {
-    private static final String METRICS_KEY = "metrics-key";
+    private static final String METRICS_KEY = "metrics-key-of-at-least-32-characters";
     /**
      * An address in a range that no network routes (RFC 5737's TEST-NET-1), so a connection to it is never accepted.
      */
@@ -91,7 +92,7 @@ class DealerClientTest {
             final int timeoutSeconds
     ) {
         return new UiProperties(
-                new Endpoint("dealer", dealerUrl, METRICS_KEY),
+                new Endpoint("dealer", dealerUrl, new ApiKey(METRICS_KEY)),
                 decks,
                 1000,
                 timeoutSeconds,

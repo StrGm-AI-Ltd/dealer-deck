@@ -80,9 +80,9 @@ final class DealerDeckStack {
             "V2__profiles.sql"
     );
 
-    static final String DECK_STUB_KEY = "deck-key-stub";
-    static final String DECK_OPENAI_KEY = "deck-key-fake";
-    static final String DECK_LOCAL_KEY = "deck-key-boards";
+    static final String DECK_STUB_KEY = "deck-key-stub-of-at-least-32-characters";
+    static final String DECK_OPENAI_KEY = "deck-key-fake-of-at-least-32-characters";
+    static final String DECK_LOCAL_KEY = "deck-key-boards-of-at-least-32-characters";
     /** The LOCAL DECK server's name: its profiles are {@code boards/<model>}. */
     static final String BOARDS = "boards";
     /** The key that the board's inference servers take. The LOCAL server reads the key from its engine's key file. */
@@ -106,7 +106,7 @@ final class DealerDeckStack {
             {"id": "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10", "role": "main", "model": "qwen3-8b",
              "share": 1.0, "state": "running", "address": "%s", "failure": null,
              "createdAtMs": 1796774400000}""".formatted(INFERENCE_SERVER_ADDRESS);
-    static final String METRICS_KEY = "metrics-key";
+    static final String METRICS_KEY = "metrics-key-of-at-least-32-characters";
     /**
      * The provider credential that DEALER holds for the OpenAI-compatible DECK. The DECK forwards the credential to the
      * provider.

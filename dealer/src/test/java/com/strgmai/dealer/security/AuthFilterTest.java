@@ -7,6 +7,7 @@ import com.strgmai.dealer.config.DealerProperties;
 import com.strgmai.dealer.config.DealerProperties.ClientConfig;
 import com.strgmai.dealer.config.DealerProperties.Timeouts;
 import com.strgmai.dealer.config.DealerProperties.Timers;
+import com.strgmai.types.ApiKey;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,7 +22,7 @@ class AuthFilterTest {
 
     private static DealerProperties withClients(final List<ClientConfig> clientConfigs) {
         return new DealerProperties(
-                "the-metrics-key",
+                new ApiKey("the-metrics-key-of-at-least-32-characters"),
                 new Timers(10, 10, 5, 5, 500, 1000, 5),
                 new Timeouts(5, 10, 5, 300, 5),
                 10,

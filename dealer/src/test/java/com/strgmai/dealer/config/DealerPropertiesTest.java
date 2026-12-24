@@ -9,17 +9,27 @@ import com.strgmai.dealer.config.DealerProperties.ClientConfig;
 import com.strgmai.dealer.config.DealerProperties.DeckServerConfig;
 import com.strgmai.dealer.config.DealerProperties.Timeouts;
 import com.strgmai.dealer.config.DealerProperties.Timers;
+import com.strgmai.types.ApiKey;
 import com.strgmai.types.ClientName;
 import com.strgmai.types.Priority;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.core.env.StandardEnvironment;
 
 /** DEALER's keys come from its deployment, or from the demo's settings. Its application.yml has none (#413). */
 class DealerPropertiesTest {
+    /** What {@link ApiKey} says of an empty or short key. */
+    private static final String SHORT_KEY_MESSAGE =
+            "An API key needs at least 32 characters, for example from `openssl rand -hex 32`";
+
     /**
      * DEALER's configuration as it starts: its application.yml, and what a test adds. The machine's environment is
      * left out, so a key variable exported there can't change a test's result.
@@ -31,12 +41,21 @@ class DealerPropertiesTest {
             .withInitializer(new ConfigDataApplicationContextInitializer())
             .withUserConfiguration(DealerPropertiesBinding.class);
 
+    /** The variable that application.yml reads the metrics key from, set to a key of the tests. */
+    private static final String METRICS_KEY_SETTING =
+            "DEALER_METRICS_KEY=the-metrics-key-of-at-least-32-characters";
+
+    /** One of the demo's keys in demo/dealer.yml, which are all named the same way. */
+    private static ApiKey demoKey(final String holder) {
+        return new ApiKey("demo-" + holder + "-key-published-in-this-repository");
+    }
+
     @EnableConfigurationProperties(DealerProperties.class)
     static class DealerPropertiesBinding {}
 
     private static DealerProperties withClients(final ClientConfig... clientConfigs) {
         return new DealerProperties(
-                "the-metrics-key",
+                new ApiKey("the-metrics-key-of-at-least-32-characters"),
                 new Timers(10, 10, 5, 5, 500, 1000, 5),
                 new Timeouts(5, 10, 5, 300, 5),
                 10,
@@ -55,19 +74,19 @@ class DealerPropertiesTest {
         dealerContextRunner.run(context -> assertThat(context)
                 .getFailure()
                 .rootCause()
-                .hasMessage("dealer.metrics-key must not be blank"));
+                .hasMessage(SHORT_KEY_MESSAGE));
         dealerContextRunner.withPropertyValues("DEALER_METRICS_KEY=")
                 .run(context -> assertThat(context)
                         .getFailure()
                         .rootCause()
-                        .hasMessage("dealer.metrics-key must not be blank"));
+                        .hasMessage(SHORT_KEY_MESSAGE));
     }
 
     /** A client with a blank key stops DEALER, for the same reason, and so does a client without a key. */
     @Test
     void aClientWithoutAKeyStopsDealer() {
         final var agentA = new String[] {
-                "DEALER_METRICS_KEY=the-metrics-key",
+                METRICS_KEY_SETTING,
                 "dealer.clients[0].name=agent-a",
                 "dealer.clients[0].priority=50"
         };
@@ -76,7 +95,7 @@ class DealerPropertiesTest {
                 .run(context -> assertThat(context)
                         .getFailure()
                         .rootCause()
-                        .hasMessage("dealer.clients has no key for agent-a"));
+                        .hasMessage(SHORT_KEY_MESSAGE));
         dealerContextRunner.withPropertyValues(agentA)
                 .run(context -> assertThat(context)
                         .getFailure()
@@ -106,7 +125,7 @@ class DealerPropertiesTest {
     void aClientWithTheMetricsKeyStopsDealer() {
         final var agentAWithTheMetricsKey = new ClientConfig(
                 AGENT_A.name(),
-                "the-metrics-key",
+                new ApiKey("the-metrics-key-of-at-least-32-characters"),
                 AGENT_A.priority(),
                 AGENT_A.externalRouting()
         );
@@ -122,7 +141,7 @@ class DealerPropertiesTest {
     @Test
     void aDeckServerWithoutAKeyStopsDealer() {
         final var boards = new String[] {
-                "DEALER_METRICS_KEY=the-metrics-key",
+                METRICS_KEY_SETTING,
                 "dealer.servers[0].name=boards",
                 "dealer.servers[0].url=http://deck-local:8084",
                 "dealer.servers[0].egress=local"
@@ -137,13 +156,13 @@ class DealerPropertiesTest {
                 .run(context -> assertThat(context)
                         .getFailure()
                         .rootCause()
-                        .hasMessage("dealer.servers has no key for boards"));
+                        .hasMessage(SHORT_KEY_MESSAGE));
     }
 
     /** DEALER has no clients and no DECK servers until its deployment sets them. */
     @Test
     void byDefaultDealerHasNoClientsAndNoServers() {
-        dealerContextRunner.withPropertyValues("DEALER_METRICS_KEY=the-metrics-key")
+        dealerContextRunner.withPropertyValues(METRICS_KEY_SETTING)
                 .run(context -> {
                     final var properties = context.getBean(DealerProperties.class);
                     assertThat(properties.clients()).isEmpty();
@@ -159,19 +178,83 @@ class DealerPropertiesTest {
                 )
                 .run(context -> {
                     final var properties = context.getBean(DealerProperties.class);
-                    assertThat(properties.metricsKey()).isEqualTo("metrics-key");
+                    assertThat(properties.metricsKey()).isEqualTo(demoKey("metrics"));
                     assertThat(properties.clients())
                             .extracting(ClientConfig::name, ClientConfig::key)
                             .containsExactly(
-                                    tuple(new ClientName("agent-a"), "key-agent-a"),
-                                    tuple(new ClientName("agent-b"), "key-agent-b"),
-                                    tuple(new ClientName("vip"), "key-vip")
+                                    tuple(new ClientName("agent-a"), demoKey("agent-a")),
+                                    tuple(new ClientName("agent-b"), demoKey("agent-b")),
+                                    tuple(new ClientName("vip"), demoKey("vip"))
                             );
                     assertThat(properties.servers())
                             .extracting(DeckServerConfig::key)
-                            .containsExactly("deck-key-stub", "deck-key-nebius");
+                            .containsExactly(demoKey("deck-stub"), demoKey("deck-nebius"));
                     assertThat(context.getEnvironment().getProperty("server.address"))
                             .isEqualTo("127.0.0.1");
                 });
+    }
+
+    /** A real key, only shorter than the rule allows: a deployment that upgrades could hold one. */
+    private static final String SHORT_REAL_KEY = "a-real-but-short-key-123";
+
+    /** A start of DEALER's configuration alone, as DEALER starts it, without the machine's environment. */
+    private static void start(final String... arguments) {
+        final var application = new SpringApplication(DealerPropertiesBinding.class);
+        application.setWebApplicationType(WebApplicationType.NONE);
+        final var environment = new StandardEnvironment();
+        environment.getPropertySources()
+                .remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+        application.setEnvironment(environment);
+        application.run(arguments);
+    }
+
+    /**
+     * A short key stops DEALER's start, whether it's the metrics key, a client's or a DECK server's. Spring Boot's
+     * report of the failed start never prints it (#534).
+     */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aShortKeyStopsTheStartWithoutBeingPrinted(final CapturedOutput output) {
+        final var aLongKey = "--dealer.metrics-key=the-metrics-key-of-at-least-32-characters";
+        final var shortKeys = List.of(
+                List.of(
+                        "--dealer.metrics-key=" + SHORT_REAL_KEY,
+                        "--dealer.clients=",
+                        "--dealer.servers="
+                ),
+                List.of(
+                        aLongKey,
+                        "--dealer.clients[0].name=agent-a",
+                        "--dealer.clients[0].key=" + SHORT_REAL_KEY,
+                        "--dealer.clients[0].priority=50",
+                        "--dealer.servers="
+                ),
+                List.of(
+                        aLongKey,
+                        "--dealer.clients=",
+                        "--dealer.servers[0].name=boards",
+                        "--dealer.servers[0].url=http://deck-local:8084",
+                        "--dealer.servers[0].egress=local",
+                        "--dealer.servers[0].key=" + SHORT_REAL_KEY
+                )
+        );
+        shortKeys.forEach(arguments -> {
+            final var argumentArray = arguments.toArray(String[]::new);
+            assertThatThrownBy(() -> start(argumentArray))
+                    .as(arguments.toString())
+                    .hasRootCauseMessage(SHORT_KEY_MESSAGE);
+        });
+        assertThat(output.toString())
+                .contains("APPLICATION FAILED TO START")
+                .doesNotContain(SHORT_REAL_KEY);
+    }
+
+    /** A configuration without the metrics key at all, for example one that replaces the jar's application.yml. */
+    @Test
+    void aMissingMetricsKeyStopsTheStart() {
+        final var noApplicationYml =
+                "--spring.config.location=optional:classpath:/no-configuration/";
+        assertThatThrownBy(() -> start(noApplicationYml, "--dealer.clients=", "--dealer.servers="))
+                .hasRootCauseMessage("dealer.metrics-key is missing");
     }
 }

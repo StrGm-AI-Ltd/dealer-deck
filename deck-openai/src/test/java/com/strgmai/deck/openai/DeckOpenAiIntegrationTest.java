@@ -46,7 +46,7 @@ import tools.jackson.databind.json.JsonMapper;
         "deck.server-name=nebius", "deck.api-key=" + DeckOpenAiIntegrationTest.DECK_KEY})
 @Import(TestDatabaseConfiguration.class)
 class DeckOpenAiIntegrationTest {
-    static final String DECK_KEY = "deck-key";
+    static final String DECK_KEY = "deck-key-of-at-least-32-characters";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().version(HTTP_1_1).build();
     private static final String CREDENTIAL = "Bearer provider-key";

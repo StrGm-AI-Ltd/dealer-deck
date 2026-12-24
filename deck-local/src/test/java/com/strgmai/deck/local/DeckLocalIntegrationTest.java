@@ -57,7 +57,7 @@ import tools.jackson.databind.json.JsonMapper;
         "deck.local.load-timeout=10s", "deck.local.reconcile-interval=10m"})
 @Import(TestDatabaseConfiguration.class)
 class DeckLocalIntegrationTest {
-    static final String DECK_KEY = "deck-key";
+    static final String DECK_KEY = "deck-key-of-at-least-32-characters";
     private static final String WORKER_KEY = "the-worker-key";
     private static final String INFERENCE_KEY = "the-inference-key";
     private static final String CHAT = """

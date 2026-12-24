@@ -68,9 +68,9 @@ import tools.jackson.databind.json.JsonMapper;
 class DealerIntegrationTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().version(HTTP_1_1).build();
-    static final String AGENT_A_KEY = "key-agent-a";
-    static final String METRICS_KEY = "metrics-key";
-    private static final String DECK_KEY = "deck-key";
+    static final String AGENT_A_KEY = "key-agent-a-of-at-least-32-characters";
+    static final String METRICS_KEY = "metrics-key-of-at-least-32-characters";
+    private static final String DECK_KEY = "deck-key-of-at-least-32-characters";
     private static final String PROFILES = """
             {"server": "stub", "implementation": "stub", "profiles": [
               {"id": "small-a", "model": "stub/small-a", "provider": null, "contextWindow": 32768, "quantization": null, "readiness": "loaded",
