@@ -31,6 +31,7 @@ import com.strgmai.dealer.model.ModelProfileRef;
 import com.strgmai.deck.client.exception.DeckConnectionException;
 import com.strgmai.deck.client.exception.DeckLeaseGoneException;
 import com.strgmai.deck.client.exception.DeckResponseException;
+import com.strgmai.types.ApiKey;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
@@ -56,6 +57,11 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @ExtendWith(OutputCaptureExtension.class)
 class DeckRegistryTest {
+    /** DEALER's key for the DECK server, as an {@link ApiKey}. */
+    private static final ApiKey DECK_KEY = new ApiKey("deck-key-of-at-least-32-characters");
+    /** DEALER's metrics key, as an {@link ApiKey}. */
+    private static final ApiKey METRICS_KEY =
+            new ApiKey("metrics-key-of-at-least-32-characters");
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String PROFILES = """
             {"server": "stub", "implementation": "stub", "profiles": [
@@ -74,11 +80,24 @@ class DeckRegistryTest {
 
     private DeckRegistry registry(final @Nullable String providerCredentialEnv) {
         final var servers = List.of(
-                new DeckServerConfig(new ServerName("stub"), DECK.baseUrl(), LOCAL, "deck-key", providerCredentialEnv),
-                new DeckServerConfig(new ServerName("gone"), "http://127.0.0.1:1", EXTERNAL, "deck-key", null));
+                new DeckServerConfig(
+                        new ServerName("stub"),
+                        DECK.baseUrl(),
+                        LOCAL,
+                        DECK_KEY,
+                        providerCredentialEnv
+                ),
+                new DeckServerConfig(
+                        new ServerName("gone"),
+                        "http://127.0.0.1:1",
+                        EXTERNAL,
+                        DECK_KEY,
+                        null
+                )
+        );
         return new DeckRegistry(
                 new DealerProperties(
-                        "metrics-key",
+                        METRICS_KEY,
                         new Timers(10, 10, 5, 5, 500, 1000, 5),
                         new Timeouts(1, 2, 1, 60, 1),
                         10,
@@ -87,6 +106,26 @@ class DeckRegistryTest {
                 ),
                 JSON
         );
+    }
+
+    /** DECK servers have no default (#413): without any, DEALER offers no models, and says so at startup. */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void withoutDeckServersDealerWarnsAtStartup(final CapturedOutput output) {
+        final var registry = new DeckRegistry(
+                new DealerProperties(
+                        METRICS_KEY,
+                        new Timers(10, 10, 5, 5, 500, 1000, 5),
+                        new Timeouts(1, 2, 1, 60, 1),
+                        10,
+                        List.of(),
+                        List.of()
+                ),
+                JSON
+        );
+        assertThat(registry.profiles()).isEmpty();
+        assertThat(output)
+                .contains("DEALER has no DECK servers (dealer.servers), so it offers no models");
     }
 
     private ModelProfileRef smallA(final DeckRegistry registry) {

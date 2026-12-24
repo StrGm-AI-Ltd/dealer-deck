@@ -1,0 +1,22 @@
+# Samples that the secret-default rule must allow: no entry here is refused (#529)
+deck:
+  api-key: ${DECK_STUB_KEY:}
+  quoted-key: "${DECK_QUOTED_KEY:}"
+  empty-key:
+  null-key: ~
+  quoted-empty-key: ""
+  commented-key: # set by the deployment
+worker:
+  key-file: /etc/deck-worker/worker.key
+  inference-key-file: ${WORKER_INFERENCE_KEY_FILE:/etc/deck-worker/inference.key}
+  main-ports: {first: 8100, last: 8199}
+dealer:
+  clients: []
+  servers:
+    - {name: stub, url: http://localhost:8081, key: "${DECK_STUB_KEY:}"}
+spring:
+  datasource:
+    password: ${DEALER_DB_PASSWORD:}
+    username: ${DEALER_DB_USERNAME:dealer}
+provider:
+  token-file: /etc/provider/token

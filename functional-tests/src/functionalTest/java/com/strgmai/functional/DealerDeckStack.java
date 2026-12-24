@@ -80,9 +80,9 @@ final class DealerDeckStack {
             "V2__profiles.sql"
     );
 
-    static final String DECK_STUB_KEY = "deck-key-stub";
-    static final String DECK_OPENAI_KEY = "deck-key-fake";
-    static final String DECK_LOCAL_KEY = "deck-key-boards";
+    static final String DECK_STUB_KEY = "deck-key-stub-of-at-least-32-characters";
+    static final String DECK_OPENAI_KEY = "deck-key-fake-of-at-least-32-characters";
+    static final String DECK_LOCAL_KEY = "deck-key-boards-of-at-least-32-characters";
     /** The LOCAL DECK server's name: its profiles are {@code boards/<model>}. */
     static final String BOARDS = "boards";
     /** The key that the board's inference servers take. The LOCAL server reads the key from its engine's key file. */
@@ -106,7 +106,7 @@ final class DealerDeckStack {
             {"id": "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10", "role": "main", "model": "qwen3-8b",
              "share": 1.0, "state": "running", "address": "%s", "failure": null,
              "createdAtMs": 1796774400000}""".formatted(INFERENCE_SERVER_ADDRESS);
-    static final String METRICS_KEY = "metrics-key";
+    static final String METRICS_KEY = "metrics-key-of-at-least-32-characters";
     /**
      * The provider credential that DEALER holds for the OpenAI-compatible DECK. The DECK forwards the credential to the
      * provider.
@@ -270,7 +270,10 @@ final class DealerDeckStack {
             throw new UncheckedIOException(exception);
         }
         final var deckStub = withDatabase(
-                application("deck-stub", List.of("--deck.time-factor=1")),
+                application(
+                        "deck-stub",
+                        List.of("--deck.time-factor=1", "--deck.api-key=" + DECK_STUB_KEY)
+                ),
                 "deck-stub-db"
         );
         final var deckOpenAi = application(
@@ -308,6 +311,16 @@ final class DealerDeckStack {
                         "--dealer.timers.min-lease-seconds=1",
                         "--dealer.timers.idle-seconds=" + IDLE_TIMEOUT.toSeconds(),
                         "--dealer.timers.keep-alive-seconds=" + KEEP_ALIVE_INTERVAL.toSeconds()))
+                // no key has a default (#413): the stack sets each one that it uses
+                .withEnv("DEALER_METRICS_KEY", METRICS_KEY)
+                .withEnv("DEALER_CLIENTS_0_NAME", Chats.AGENT_A)
+                .withEnv("DEALER_CLIENTS_0_KEY", Chats.AGENT_A_KEY)
+                .withEnv("DEALER_CLIENTS_0_PRIORITY", String.valueOf(Chats.AGENT_A_PRIORITY))
+                .withEnv("DEALER_CLIENTS_0_EXTERNALROUTING", "true")
+                .withEnv("DEALER_CLIENTS_1_NAME", Chats.VIP)
+                .withEnv("DEALER_CLIENTS_1_KEY", Chats.VIP_KEY)
+                .withEnv("DEALER_CLIENTS_1_PRIORITY", String.valueOf(Chats.VIP_PRIORITY))
+                .withEnv("DEALER_CLIENTS_1_EXTERNALROUTING", "false")
                 .withEnv("DEALER_SERVERS_0_NAME", "stub")
                 .withEnv("DEALER_SERVERS_0_URL", "http://deck-stub:" + APPLICATION_PORT)
                 .withEnv("DEALER_SERVERS_0_EGRESS", "local")

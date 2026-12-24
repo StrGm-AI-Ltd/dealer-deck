@@ -6,6 +6,7 @@
 #    workers. So DEALER evicts both agents between requests, and reserves the capacity for vip.
 #  - agent-a is re-placed on Nebius Token Factory. agent-b may not leave local hardware, so agent-b waits.
 #  - vip stops. After vip's lease idles out, agent-b resumes on the stub.
+# DEALER runs with the demo's settings (demo/dealer.yml), which have these three clients and their keys.
 
 # VIP_MODEL is the model that vip asks for. By default, it's `large` (the stub's). Against a local oMLX DECK server,
 # it's that server's model, for example omlx/Qwen3.8-27B-graft.
@@ -23,6 +24,9 @@ PROMPTS=(
   "In two sentences, what does idempotent mean for an HTTP API?"
   "In two sentences, when is a database index a bad idea?"
 )
+
+# One of the demo's keys in demo/dealer.yml. They're all named the same way.
+demo_key() { printf 'demo-%s-key-published-in-this-repository' "$1"; }
 
 auth_header() { # api-key: the one place that the script writes how an API key is presented
   printf 'Authorization: Bearer %s' "$1"
@@ -62,19 +66,19 @@ agent() { # name key session seconds
 }
 
 echo "DEALER demo: agent-a and agent-b on auto-32k; vip asks for '$VIP_MODEL' at +${VIP_AT}s. Watch the DEALER UI."
-agent agent-a key-agent-a a-1 "$DURATION" &
+agent agent-a "$(demo_key agent-a)" a-1 "$DURATION" &
 A=$!
 sleep 0.3
-agent agent-b key-agent-b b-1 "$DURATION" &
+agent agent-b "$(demo_key agent-b)" b-1 "$DURATION" &
 B=$!
 sleep "$VIP_AT"
 echo "------ vip (priority 80, local only) asks for '$VIP_MODEL': DEALER evicts both agents between requests ------"
-ask vip key-vip vip-1 "$VIP_MODEL" "Summarise the design of a priority scheduler in two sentences."
-ask vip key-vip vip-1 "$VIP_MODEL" "Name one risk of eviction in one sentence."
+ask vip "$(demo_key vip)" vip-1 "$VIP_MODEL" "Summarise the design of a priority scheduler in two sentences."
+ask vip "$(demo_key vip)" vip-1 "$VIP_MODEL" "Name one risk of eviction in one sentence."
 echo "------ vip is done; its lease idles out after the idle timeout, then agent-b resumes on the stub ------"
 wait $A $B
 echo "------ evictions and per-session usage ------"
-curl -s -H "$(auth_header "${DEALER_METRICS_KEY:-metrics-key}")" "$DEALER/metrics/state" | python3 -c '
+curl -s -H "$(auth_header "${DEALER_METRICS_KEY:-$(demo_key metrics)}")" "$DEALER/metrics/state" | python3 -c '
 import sys, json
 s = json.load(sys.stdin)
 for e in s["evictions"]:
