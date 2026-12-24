@@ -128,7 +128,8 @@ class WorkerClientTest {
     void theResourcesAreReadWithTheWorkersKey() {
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
-                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
+                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000, "state": "up"},
+                 "storage": {"readBytesPerSecond": 1500000000},
                  "engines": ["llama_cpp"], "configurationRevision": "3f9c2a7b1d04"}""")));
 
         assertThat(workerClient.workerResources())
