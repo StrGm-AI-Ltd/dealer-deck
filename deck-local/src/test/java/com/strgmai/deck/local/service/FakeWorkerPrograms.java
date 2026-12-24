@@ -67,6 +67,10 @@ import org.jspecify.annotations.Nullable;
 final class FakeWorkerPrograms implements WorkerPrograms {
     static final Instant CREATED_AT = Instant.parse("2026-12-12T12:00:00Z");
     private static final int FIRST_PORT = 20000;
+    /** Where a board's main instances answer: its address on the LAN. */
+    private static final IpAddress LAN_ADDRESS = new IpAddress("192.0.2.11");
+    /** Where a board's helpers listen: its address on the link between the boards, apart from the LAN. */
+    private static final IpAddress LINK_ADDRESS = new IpAddress("10.0.0.1");
     /** The most a held status reply waits for the test, so a test that forgets to release it fails rather than hangs. */
     private static final Duration STATUS_HOLD_LIMIT = Duration.ofSeconds(10);
     /** The client's failure behind a simulated one. */
@@ -274,7 +278,14 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         final var server = serversOn(worker.id())
                 .computeIfAbsent(
                         instanceId,
-                        id -> new FakeServer(id, startRequest, InferenceServerAddress.of(new IpAddress("192.0.2.11"), nextPort.getAndIncrement()))
+                        id -> new FakeServer(
+                                id,
+                                startRequest,
+                                InferenceServerAddress.of(
+                                        addressOf(startRequest.role()),
+                                        nextPort.getAndIncrement()
+                                )
+                        )
                 );
         if (losingNextStartAnswer.remove(worker.id())) {
             throw new WorkerUnreachableException(worker.name(), "answer lost (simulated)", SIMULATED_FAULT);
@@ -471,7 +482,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
                         Share.WHOLE,
                         List.of()
                 ),
-                InferenceServerAddress.of(new IpAddress("192.0.2.11"), nextPort.getAndIncrement())
+                InferenceServerAddress.of(addressOf(role), nextPort.getAndIncrement())
         );
         server.state = state;
         if (state == FAILED) {
@@ -606,6 +617,11 @@ final class FakeWorkerPrograms implements WorkerPrograms {
      */
     void loseModelFilesSinceTheReport(final WorkerId workerId) {
         missingModelFilesSinceTheReport.add(workerId);
+    }
+
+    /** Where a part in {@code role} listens: a helper on the link, a main instance on the LAN. */
+    private static IpAddress addressOf(final InstanceRole role) {
+        return role == HELPER ? LINK_ADDRESS : LAN_ADDRESS;
     }
 
     /** {@code worker}'s link is down: its readings say so, and it refuses each part of a split (D429). */
