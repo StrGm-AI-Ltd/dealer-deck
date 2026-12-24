@@ -43,6 +43,7 @@ import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceRole;
+import com.strgmai.worker.api.model.LinkState;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -103,6 +104,8 @@ public final class LocalCapacity {
     private final Map<WorkerId, FreeMemoryBytes> reportedFreeMemory = new HashMap<>();
     /** The engines each worker's program last reported running (D421), kept and dropped with its models' report. */
     private final Map<WorkerId, Set<Engine>> reportedEngines = new HashMap<>();
+    /** Whether each worker's link was up at its last reading (D429), kept and dropped with its engines. */
+    private final Map<WorkerId, LinkState> reportedLinkStates = new HashMap<>();
     /**
      * Each worker's last report of its models' files (D419), kept for the offer for {@code reportRetention} after its
      * last reading that worked, then dropped with its engines, so a worker that stays away stops keeping its profiles
@@ -385,6 +388,7 @@ public final class LocalCapacity {
             reportedAt.put(workerId, now);
             reportedFreeMemory.put(workerId, reading.freeMemory());
             reportedEngines.put(workerId, reading.engines());
+            reportedLinkStates.put(workerId, reading.linkState());
             reportedModelFiles.put(workerId, modelFiles);
             final var revision = new ReportedRevision(reading.configurationRevision());
             final var previousRevision = reportedConfigurationRevisions.put(workerId, revision);
@@ -458,6 +462,7 @@ public final class LocalCapacity {
             }
             reportedAt.remove(workerId);
             reportedEngines.remove(workerId);
+            reportedLinkStates.remove(workerId);
             reportedModelFiles.remove(workerId);
             log.info(
                     "Worker {} has given no reading since {}, more than {} ago, so its last report of its engines and "
@@ -490,7 +495,8 @@ public final class LocalCapacity {
                 reportedFreeMemory,
                 reportedEngines,
                 reportedModelFiles,
-                refusals
+                refusals,
+                reportedLinkStates
         );
     }
 
@@ -915,15 +921,18 @@ public final class LocalCapacity {
     }
 
     /**
-     * {@code instance}'s MAIN start was refused because its worker doesn't hold the model's files (D422), after the
-     * instance was recorded. The instance stays stopping if a part of it may still run ({@code mayRun}), or leaves the
-     * view otherwise, and its victims are left as reconciliation finds them. Its lease, if it still has one, gets a new
-     * instance of the same kind, on one worker or split, on workers {@code excludedWorkers} don't leave out, in the
-     * roles they don't leave them out of. It fails if none is left (D425): a copy of the files would lift the refusal,
-     * so the lease isn't failed while another worker can take it. Freeing the old instance's memory and reserving the
-     * new instance happen in one hold of the lock, so no other lease can take that memory in between.
+     * {@code instance}'s start was refused, after the instance was recorded, for a reason that passes. Either its MAIN
+     * part lacked the model's files (D422), or its worker's link was down for a split's part (D429). If a part of the
+     * instance may still run ({@code mayRun}), the instance stays stopping. Otherwise it leaves the view. Its victims
+     * are left as reconciliation finds them.
+     * <p>
+     * If the instance still has its lease, the lease gets a new instance of the same kind, on one worker or split.
+     * That instance goes only on workers that {@code excludedWorkers} don't leave out, in the roles they don't leave
+     * them out of. If none is left, the lease fails (D425). The refusal's cause can pass, so the lease isn't failed
+     * while another worker can take it. One hold of the lock frees the old instance's memory and reserves the new
+     * instance. So no other lease can take that memory in between.
      */
-    public LeaseRelocation relocateFailedMainStart(
+    public LeaseRelocation relocateFailedStart(
             final LiveModelInstance instance,
             final List<LiveModelInstance> victims,
             final boolean mayRun,

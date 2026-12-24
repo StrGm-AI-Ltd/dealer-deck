@@ -7,6 +7,8 @@ import static com.strgmai.worker.api.model.InstanceState.FAILED;
 import static com.strgmai.worker.api.model.InstanceState.RUNNING;
 import static com.strgmai.worker.api.model.InstanceState.STARTING;
 import static com.strgmai.worker.api.model.InstanceState.STOPPING;
+import static com.strgmai.worker.api.model.LinkState.DOWN;
+import static com.strgmai.worker.api.model.LinkState.UP;
 import static com.strgmai.worker.api.model.ModelFileState.MISSING;
 import static com.strgmai.worker.api.model.ModelFileState.PRESENT;
 import static java.lang.Math.max;
@@ -20,6 +22,7 @@ import static java.util.stream.Collectors.toMap;
 import com.strgmai.deck.local.model.InferenceServer;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
 import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
+import com.strgmai.deck.local.exception.LinkDownException;
 import com.strgmai.deck.local.exception.ModelFilesMissingException;
 import com.strgmai.deck.local.exception.WorkerKeyRefusedException;
 import com.strgmai.deck.local.exception.WorkerUnavailableException;
@@ -39,6 +42,7 @@ import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.api.model.InstanceState;
+import com.strgmai.worker.api.model.LinkState;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -128,6 +132,10 @@ final class FakeWorkerPrograms implements WorkerPrograms {
     private final List<ModelInstanceId> refusedStartInstanceIds = new CopyOnWriteArrayList<>();
     private final Map<WorkerId, ConfigurationRevision> configurationRevisions =
             new ConcurrentHashMap<>();
+    /** Each worker's link state as its readings report it (D429); up for a worker that isn't in it. */
+    private final Map<WorkerId, LinkState> linkStates = new ConcurrentHashMap<>();
+    /** The workers whose link went down just after the reading DECK has, which still says it's up. */
+    private final Set<WorkerId> linkDownSinceTheReading = ConcurrentHashMap.newKeySet();
     private final Map<WorkerId, FreeMemoryBytes> reportedFreeMemory = new ConcurrentHashMap<>();
     private final Map<WorkerId, SimulatedMemory> simulatedMemory = new ConcurrentHashMap<>();
     private final Set<WorkerId> withoutStatus = ConcurrentHashMap.newKeySet();
@@ -236,6 +244,16 @@ final class FakeWorkerPrograms implements WorkerPrograms {
                     SIMULATED_FAULT
             );
         }
+        final var partOfASplit = startRequest.role() == HELPER || !startRequest.helpers().isEmpty();
+        if (partOfASplit
+                && (linkStates.getOrDefault(worker.id(), UP) == DOWN
+                        || linkDownSinceTheReading.contains(worker.id()))) {
+            throw new LinkDownException(
+                    worker.name(),
+                    "its link address is on no interface that is up (simulated)",
+                    SIMULATED_FAULT
+            );
+        }
         if (startRequest.role() == HELPER && refusingHelperStarts.contains(worker.id())) {
             refusedStartInstanceIds.add(instanceId);
             throw new InferenceServerStartRefusedException(
@@ -310,7 +328,8 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         return new WorkerReading(
                 currentFreeMemory(worker),
                 engines,
-                configurationRevisions.get(worker.id())
+                configurationRevisions.get(worker.id()),
+                linkStates.getOrDefault(worker.id(), UP)
         );
     }
 
@@ -587,6 +606,25 @@ final class FakeWorkerPrograms implements WorkerPrograms {
      */
     void loseModelFilesSinceTheReport(final WorkerId workerId) {
         missingModelFilesSinceTheReport.add(workerId);
+    }
+
+    /** {@code worker}'s link is down: its readings say so, and it refuses each part of a split (D429). */
+    void takeLinkDown(final WorkerId workerId) {
+        linkStates.put(workerId, DOWN);
+    }
+
+    /**
+     * {@code worker}'s link goes down just after the reading DECK has, which still says it's up. The worker refuses
+     * each part of a split (D429).
+     */
+    void takeLinkDownSinceTheReading(final WorkerId workerId) {
+        linkDownSinceTheReading.add(workerId);
+    }
+
+    /** {@code worker}'s link is up again: its readings say so, and it takes parts of a split. */
+    void bringLinkUp(final WorkerId workerId) {
+        linkStates.remove(workerId);
+        linkDownSinceTheReading.remove(workerId);
     }
 
     /** Every worker's configuration has model {@code modelName}, a profile's upstream model name (D403). */

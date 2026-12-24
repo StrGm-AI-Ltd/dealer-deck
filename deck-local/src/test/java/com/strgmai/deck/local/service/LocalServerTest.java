@@ -1014,6 +1014,82 @@ class LocalServerTest {
                 .contains("failed: no new instance of it fits the workers left");
     }
 
+    /**
+     * A board's link goes down after its reading, and the board refuses a split's part. The board isn't refused the
+     * profile: the lease goes to a split without that board, in any part (D429).
+     */
+    @Test
+    void aSplitPartRefusedForALinkDownSinceTheReadingMovesItsLeaseToASplitWithoutThatBoard(
+            final CapturedOutput output
+    ) {
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        addWorker(BOARD_3, "board-3", gib(14));
+        workers.reportFreeMemory(BOARD_1, free(14));
+        workers.reportFreeMemory(BOARD_2, free(12));
+        workers.reportFreeMemory(BOARD_3, free(10));
+        server.reconcile();
+        workers.takeLinkDownSinceTheReading(BOARD_2);
+
+        final var lease = server.acquireLease(HUGE, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(partsOfTheRunningInstance())
+                .containsExactly(tuple(BOARD_1, MAIN), tuple(BOARD_3, HELPER));
+        awaitThreadsEnded();
+        assertThat(output.getOut())
+                .contains("Worker board-2's link is down, so instance")
+                .contains("gets another split, without worker board-2 in any part")
+                .doesNotContain("refused to start");
+    }
+
+    /**
+     * With the only other board's link down since its reading, no split fits without that board, so the lease fails.
+     * Once the link is up, the next lease runs on both boards: the board wasn't refused the profile (D429).
+     */
+    @Test
+    void aBoardWhoseLinkWentDownHelpsTheNextSplitOnceItsLinkIsUp(final CapturedOutput output) {
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        workers.reportFreeMemory(BOARD_1, free(14));
+        workers.reportFreeMemory(BOARD_2, free(12));
+        server.reconcile();
+        workers.takeLinkDownSinceTheReading(BOARD_2);
+
+        final var failed = server.acquireLease(HUGE, SESSION_A).lease();
+
+        awaitState(failed.id(), EVICTED);
+        awaitNoLiveInstances();
+        workers.bringLinkUp(BOARD_2);
+        final var helped = server.acquireLease(HUGE, SESSION_B).lease();
+        awaitReady(helped.id());
+        assertThat(partsOfTheRunningInstance())
+                .containsExactly(tuple(BOARD_1, MAIN), tuple(BOARD_2, HELPER));
+        awaitThreadsEnded();
+        assertThat(output.getOut())
+                .contains("Worker board-2's link is down, so instance")
+                .contains("failed: no new instance of it fits the workers left")
+                .doesNotContain("refused to start");
+    }
+
+    /** A board whose reading says its link is down gets no part of a split, so it refuses none (D429). */
+    @Test
+    void aBoardWhoseReadingSaysItsLinkIsDownGetsNoPartOfASplit(final CapturedOutput output) {
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        addWorker(BOARD_3, "board-3", gib(14));
+        workers.reportFreeMemory(BOARD_1, free(14));
+        workers.reportFreeMemory(BOARD_2, free(12));
+        workers.reportFreeMemory(BOARD_3, free(10));
+        workers.takeLinkDown(BOARD_2);
+        server.reconcile();
+
+        final var lease = server.acquireLease(HUGE, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(partsOfTheRunningInstance())
+                .containsExactly(tuple(BOARD_1, MAIN), tuple(BOARD_3, HELPER));
+        awaitThreadsEnded();
+        assertThat(output.getOut()).doesNotContain("link is down");
+    }
+
     /** A MAIN start refused for want of the files after its lease ended starts nothing else: no lease is left. */
     @Test
     void aMainStartRefusedForFilesGoneAfterItsLeaseEndedStartsNothingElse(

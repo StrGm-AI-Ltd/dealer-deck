@@ -8,6 +8,7 @@ import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static com.strgmai.worker.api.model.LinkState.DOWN;
 import static com.strgmai.worker.api.model.ModelFileState.PRESENT;
 import static java.util.stream.Collectors.toMap;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -85,7 +86,8 @@ class WorkerChoiceTest {
                 readings,
                 reportsOfEveryEngine(workers),
                 filesOfTheLargeModel(workers),
-                refusals
+                refusals,
+                Map.of()
         );
 
         workers.clear();
@@ -110,6 +112,7 @@ class WorkerChoiceTest {
                 Map.of(BOARD_1, new FreeMemoryBytes(gib(2).value())),
                 reportsOfEveryEngine(List.of(BOARD)),
                 filesOfTheLargeModel(List.of(BOARD)),
+                Map.of(),
                 Map.of()
         );
         final var eightGib = new LocalProfileNeeds(LLAMA_CPP, gib(8));
@@ -215,7 +218,8 @@ class WorkerChoiceTest {
                 )),
                 reportsOfEveryEngine(boards),
                 filesOfTheLargeModel(boards),
-                Map.of(refusing.id(), Set.of(new Refusal(LARGE, MAIN), new Refusal(LARGE, HELPER)))
+                Map.of(refusing.id(), Set.of(new Refusal(LARGE, MAIN), new Refusal(LARGE, HELPER))),
+                Map.of()
         );
 
         final var parts = choice.splitFor(
@@ -269,6 +273,7 @@ class WorkerChoiceTest {
                 readingsOf(Map.of(board(1), gib(12), board(2), gib(10))),
                 reportsOfEveryEngine(List.of(board(1), board(2))),
                 filesOfTheLargeModel(List.of(board(1), board(2))),
+                Map.of(),
                 Map.of()
         );
 
@@ -441,6 +446,54 @@ class WorkerChoiceTest {
                 .isFalse();
     }
 
+    /** A board whose link is down takes no part of a split, in either role (D429). */
+    @Test
+    void aSplitLeavesOutABoardWhoseLinkIsDown() {
+        final var holder = board(1);
+        final var linkDown = board(2);
+        final var other = board(3);
+        final var choice = choiceWithTheLinkDownOn(
+                Map.of(holder, gib(10), linkDown, gib(14), other, gib(12)),
+                Set.of(holder, linkDown),
+                linkDown
+        );
+
+        assertThat(splitOf(choice, gib(14)).orElseThrow())
+                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                .containsExactly(tuple(holder.id(), MAIN), tuple(other.id(), HELPER));
+    }
+
+    /** With the only other board's link down, no split could hold the model while it stays down (D429). */
+    @Test
+    void noSplitCouldHoldAModelWhileTheOnlyOtherBoardsLinkIsDown() {
+        final var holder = board(1);
+        final var linkDown = board(2);
+        final var needs = new LocalProfileNeeds(LLAMA_CPP, gib(20));
+        final var freeMemory = Map.of(holder, gib(14), linkDown, gib(14));
+
+        assertThat(choiceOver(freeMemory, Set.of(holder))
+                .couldSplit(LARGE, LARGE_MODEL, needs, gib(1)))
+                .isTrue();
+        assertThat(choiceWithTheLinkDownOn(freeMemory, Set.of(holder), linkDown)
+                .couldSplit(LARGE, LARGE_MODEL, needs, gib(1)))
+                .isFalse();
+    }
+
+    /** A board whose link is down still takes an instance on one board, which needs no link (D429). */
+    @Test
+    void aBoardWhoseLinkIsDownStillTakesAnInstanceOnOneBoard() {
+        final var linkDown = board(1);
+        final var choice = choiceWithTheLinkDownOn(
+                Map.of(linkDown, gib(14)),
+                Set.of(linkDown),
+                linkDown
+        );
+
+        assertThat(choice.placementFor(LARGE, LARGE_MODEL, TEN_GIB, ExcludedWorkers.NONE))
+                .map(WorkerChoice.Choice::worker)
+                .contains(linkDown);
+    }
+
     /** A board that refused a MAIN start of the profile still takes a HELPER part of its split (D424). */
     @Test
     void aBoardThatRefusedAMainStartStillTakesAHelperPart() {
@@ -541,6 +594,7 @@ class WorkerChoiceTest {
                 readingsOf(freeMemory),
                 reportsOfEveryEngine(boards),
                 filesOfTheLargeModel(boards),
+                Map.of(),
                 Map.of()
         );
     }
@@ -603,6 +657,7 @@ class WorkerChoiceTest {
                 readingsOf(freeMemory),
                 reportsOfEveryEngine(boards),
                 filesOfTheLargeModel(boards),
+                Map.of(),
                 Map.of()
         );
     }
@@ -635,7 +690,30 @@ class WorkerChoiceTest {
                 readingsOf(freeMemory),
                 reportsOfEveryEngine(List.copyOf(reportingLlamaCpp)),
                 filesOfTheLargeModel(List.copyOf(holders)),
-                refusals
+                refusals,
+                Map.of()
+        );
+    }
+
+    /**
+     * A snapshot of {@code freeMemory}'s boards, each running llama.cpp, with that much free by its last reading.
+     * Only {@code holders} hold the large profile's model's files, and {@code linkDown}'s last reading says its link
+     * is down.
+     */
+    private static WorkerChoice choiceWithTheLinkDownOn(
+            final Map<Worker, MemoryBytes> freeMemory,
+            final Set<Worker> holders,
+            final Worker linkDown
+    ) {
+        final var boards = List.copyOf(freeMemory.keySet());
+        return new WorkerChoice(
+                boards,
+                List.of(),
+                readingsOf(freeMemory),
+                reportsOfEveryEngine(boards),
+                filesOfTheLargeModel(List.copyOf(holders)),
+                Map.of(),
+                Map.of(linkDown.id(), DOWN)
         );
     }
 

@@ -16,6 +16,7 @@ import static com.strgmai.deck.model.ModelInstanceState.STARTING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static com.strgmai.worker.api.model.LinkState.UP;
 import static com.strgmai.worker.api.model.ModelFileState.PRESENT;
 import static java.util.Map.entry;
 import static java.util.Objects.requireNonNull;
@@ -178,8 +179,8 @@ class LocalCapacityTest {
                         )
                 ),
                 entry(
-                        "relocateFailedMainStart",
-                        () -> capacity.relocateFailedMainStart(
+                        "relocateFailedStart",
+                        () -> capacity.relocateFailedStart(
                                 given,
                                 List.of(),
                                 false,
@@ -1045,7 +1046,7 @@ class LocalCapacityTest {
     ) {
         capacity.reportReading(
                 workerId,
-                new WorkerReading(PLENTY_OF_MEMORY, Set.of(LLAMA_CPP), revision),
+                new WorkerReading(PLENTY_OF_MEMORY, Set.of(LLAMA_CPP), revision, UP),
                 EVERY_MODELS_FILES,
                 NOW
         );
@@ -1138,7 +1139,7 @@ class LocalCapacityTest {
     ) {
         capacity.reportReading(
                 workerId,
-                new WorkerReading(freeMemory, Set.of(LLAMA_CPP), null),
+                new WorkerReading(freeMemory, Set.of(LLAMA_CPP), null, UP),
                 EVERY_MODELS_FILES,
                 readAt
         );
@@ -1263,7 +1264,7 @@ class LocalCapacityTest {
         refresh(List.of(withoutFiles, smallHolder), List.of());
         capacity.reportReading(
                 BOARD_1,
-                new WorkerReading(PLENTY_OF_MEMORY, Set.of(LLAMA_CPP), null),
+                new WorkerReading(PLENTY_OF_MEMORY, Set.of(LLAMA_CPP), null, UP),
                 new WorkerModelFiles(Map.of()),
                 NOW
         );

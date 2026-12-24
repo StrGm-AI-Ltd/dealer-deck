@@ -152,6 +152,12 @@ public class LocalServerSteps {
         localServer.reconcile();
     }
 
+    @Given("{string} reads its link down")
+    public void readsItsLinkDown(final String workerName) {
+        StandInBoards.board(workerName).readsItsLink(false);
+        localServer.reconcile();
+    }
+
     @Given("only {string} holds the model's files")
     public void onlyOneBoardHoldsTheModelsFiles(final String workerName) {
         List.of("board-1", "board-2").forEach(boardName -> StandInBoards.board(boardName)
@@ -196,6 +202,23 @@ public class LocalServerSteps {
         await()
                 .atMost(WAIT)
                 .until(() -> !splitInstanceIds(mainBoard, helperBoard).isEmpty());
+    }
+
+    @And("{string}, which only a split could hold, isn't offered")
+    public void theProfileIsntOffered(
+            final String profileName
+    ) throws IOException, InterruptedException {
+        assertThat(offeredProfile(profileName)).isNull();
+    }
+
+    @And("once {string} reads its link up, {string} is offered again")
+    public void theProfileIsOfferedOnceTheLinkIsUp(
+            final String workerName,
+            final String profileName
+    ) throws IOException, InterruptedException {
+        StandInBoards.board(workerName).readsItsLink(true);
+        localServer.reconcile();
+        assertThat(offeredProfile(profileName)).isNotNull();
     }
 
     @And("DECK starts nothing on {string}")

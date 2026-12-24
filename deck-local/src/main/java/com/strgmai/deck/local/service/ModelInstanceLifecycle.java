@@ -20,6 +20,7 @@ import com.strgmai.deck.local.model.ShortfallReason;
 import com.strgmai.deck.local.model.WorkerModelFiles;
 import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.local.exception.InferenceServerStartRefusedException;
+import com.strgmai.deck.local.exception.LinkDownException;
 import com.strgmai.deck.local.exception.ModelFilesMissingException;
 import com.strgmai.deck.local.exception.ModelInstanceStartFailedException;
 import com.strgmai.deck.local.exception.ModelInstanceStopFailedException;
@@ -1022,8 +1023,9 @@ final class ModelInstanceLifecycle {
      * worker is logged as a start's failure there. So a worker that refused the start isn't asked again for the
      * profile's parts in that role, until it reports a changed configuration or the server restarts (D424, D426). A
      * failure that names no worker, say a record that can't be written, is logged as it is. A MAIN start refused for
-     * want of the model's files moves the lease instead (D425). The move leaves out {@code excludedWorkers}, the
-     * workers that the lease's placements have left out so far.
+     * want of the model's files moves the lease instead (D425), and so does a split's part refused because its worker's
+     * link is down (D429). The move leaves out {@code excludedWorkers}, the workers that the lease's placements have
+     * left out so far.
      */
     private void failModelInstanceStart(
             final LiveModelInstance instance,
@@ -1036,12 +1038,27 @@ final class ModelInstanceLifecycle {
         if (failedPart != null
                 && failedPart.role() == MAIN
                 && exception instanceof ModelFilesMissingException) {
-            relocateAfterMissingFiles(
+            // it may still help a split (D421)
+            relocateAfterAPassingRefusal(
                     instance,
-                    failedPart.worker(),
+                    failedPart,
+                    excludedWorkers.withMainPartOf(failedPart.worker().id()),
+                    "in its MAIN part",
                     profile,
                     victims,
-                    excludedWorkers,
+                    exception
+            );
+            return;
+        }
+        if (failedPart != null && exception instanceof LinkDownException) {
+            // a worker whose link is down can take no part of a split, in either role
+            relocateAfterAPassingRefusal(
+                    instance,
+                    failedPart,
+                    excludedWorkers.withEveryPartOf(failedPart.worker().id()),
+                    "in any part",
+                    profile,
+                    victims,
                     exception
             );
             return;
@@ -1072,30 +1089,32 @@ final class ModelInstanceLifecycle {
     }
 
     /**
-     * A MAIN start that {@code failedWorker} refused for want of the model's files, though its report had them a moment
-     * before (D422), after the instance was recorded: the instance ends, as a whole if split (D416), without refusing
-     * the worker. Its lease goes to a new instance of the same kind rather than fail (D425). The worker joins
-     * {@code excludedWorkers} for the MAIN part only, since it may still help a split (D421), and the workers tried
-     * before stay left out, so two workers can't pass the lease back and forth.
+     * A start that {@code refusedPart}'s worker refused, after the instance was recorded, for a reason that passes.
+     * Either a MAIN part lacked the model's files, though the worker's report had them a moment before (D422). Or the
+     * worker's link was down for a split's part (D429). The instance ends, as a whole if split (D416), and the worker
+     * isn't refused. Its lease goes to a new instance of the same kind rather than fail (D425).
+     * <p>
+     * The lease leaves out {@code excludedWorkersNow}: the workers tried before, and the refusing worker.
+     * {@code leftOut} names the refusing worker's parts for the log ("in its MAIN part", "in any part"). So two workers
+     * can't pass the lease back and forth.
      * <p>
      * The next instance's start may be refused the same way, and come here again. Each time, one more worker is left
-     * out of the lease's MAIN part, so the moves end: after at most one per worker, the lease fails.
+     * out, so the moves end: after at most one per worker, the lease fails.
      */
-    private void relocateAfterMissingFiles(
+    private void relocateAfterAPassingRefusal(
             final LiveModelInstance instance,
-            final Worker failedWorker,
+            final PartOnWorker refusedPart,
+            final ExcludedWorkers excludedWorkersNow,
+            final String leftOut,
             final ModelProfile profile,
             final List<LiveModelInstance> victims,
-            final ExcludedWorkers excludedWorkers,
             final RuntimeException exception
     ) {
-        final var refusedPart = new PartOnWorker(failedWorker, MAIN);
         logStartFailure(instance.id(), refusedPart, profile, exception);
         final var needs = requireNonNull(
                 profile.localNeeds(),
                 "a profile on offer here has its needs"
         );
-        final var excludedWorkersNow = excludedWorkers.withMainPartOf(failedWorker.id());
         // the parts go first, so the memory they held counts for the lease's next instance. The refusing worker
         // launched nothing: a one-worker instance has nothing to stop, and a split stops its helpers
         final var mayRun = recordFailedStart(instance, refusedPart);
@@ -1105,7 +1124,7 @@ final class ModelInstanceLifecycle {
             recordStopped(instance, STOPPING);
             log.info("Instance {} has stopped", instance.id());
         }
-        final var relocationResult = capacity.relocateFailedMainStart(
+        final var relocationResult = capacity.relocateFailedStart(
                 instance,
                 victims,
                 !partsGone,
@@ -1137,10 +1156,11 @@ final class ModelInstanceLifecycle {
             }
             case SplitMoved(var lease, var nextInstance, var nextVictims) -> {
                 log.info(
-                        "Lease {} on {} gets another split, without worker {} in its MAIN part",
+                        "Lease {} on {} gets another split, without worker {} {}",
                         lease.id(),
                         profile.id(),
-                        failedWorker.name()
+                        refusedPart.worker().name(),
+                        leftOut
                 );
                 startSplitInstance(nextInstance, nextVictims, profile, excludedWorkersNow);
             }
@@ -1201,6 +1221,17 @@ final class ModelInstanceLifecycle {
                     profile.id(),
                     missingFiles.reason(),
                     missingFiles
+            );
+            case LinkDownException linkDown -> log.warn(
+                    "Worker {}'s link is down, so instance {} of {} couldn't start its {} part there: {}. Its lease "
+                            + "goes to a split without that worker if one fits, and DECK may use the worker again "
+                            + "once its reading says the link is up",
+                    worker.name(),
+                    instanceId,
+                    profile.id(),
+                    failedPart.role().getValue(),
+                    linkDown.reason(),
+                    linkDown
             );
             case WorkerKeyRefusedException keyRefusal -> log.error(
                     "Worker {} refused DECK's key, so instance {} of {} couldn't start: "

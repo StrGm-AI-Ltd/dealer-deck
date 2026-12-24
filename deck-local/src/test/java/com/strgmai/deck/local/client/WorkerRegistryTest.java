@@ -1,5 +1,6 @@
 package com.strgmai.deck.local.client;
 
+import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.delete;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
@@ -14,9 +15,11 @@ import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static com.strgmai.worker.api.model.InstanceState.STARTING;
+import static com.strgmai.worker.api.model.LinkState.UP;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.strgmai.deck.local.exception.LinkDownException;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.strgmai.deck.local.model.InferenceServerStartRequest;
@@ -303,6 +306,35 @@ class WorkerRegistryTest {
     }
 
     /**
+     * D429: a worker that rejects a split's part because its link is down hasn't refused it either. The rejection ends
+     * once the link is up, so it's an exception of its own, with the worker's reason.
+     */
+    @Test
+    void aSplitPartWhileTheLinkIsDownIsntARefusal() {
+        WORKER.stubFor(put(INSTANCE_PATH).willReturn(aResponse().withStatus(409)
+                .withHeader("Content-Type", "application/json")
+                .withBody("""
+                        {"error": {
+                         "message": "link address 10.0.0.1 is on no interface that is up",
+                         "type": "invalid_request_error", "code": "link_down", "param": null}}""")));
+
+        assertThatThrownBy(() -> registry.startInferenceServerInstance(
+                worker,
+                INSTANCE_ID,
+                new InferenceServerStartRequest(
+                        HELPER,
+                        new WorkerModelName("qwen4-35b-a3b"),
+                        null,
+                        new Share(0.45),
+                        List.of()
+                )
+        ))
+                .isExactlyInstanceOf(LinkDownException.class)
+                .extracting(exception -> ((LinkDownException) exception).reason())
+                .isEqualTo("link address 10.0.0.1 is on no interface that is up");
+    }
+
+    /**
      * A main start the worker rejects because the model's files aren't on its disk isn't a refusal (#460): a copy of the
      * files lifts it, so it's an exception of its own, with the worker's reason.
      */
@@ -347,7 +379,8 @@ class WorkerRegistryTest {
         assertThat(registry.reading(worker)).isEqualTo(new WorkerReading(
                 new FreeMemoryBytes(15728640000L),
                 Set.of(LLAMA_CPP),
-                new ConfigurationRevision("3f9c2a7b1d04")
+                new ConfigurationRevision("3f9c2a7b1d04"),
+                UP
         ));
         WORKER.verify(1, getRequestedFor(urlEqualTo("/status")));
     }

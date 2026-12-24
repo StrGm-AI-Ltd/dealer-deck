@@ -2,6 +2,8 @@ package com.strgmai.deck.local.client;
 
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
+import static com.strgmai.worker.api.model.LinkState.DOWN;
+import static com.strgmai.worker.api.model.LinkState.UP;
 import static com.strgmai.worker.api.model.ModelFileState.MISSING;
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
@@ -13,6 +15,7 @@ import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 import com.strgmai.deck.local.client.config.WorkerEndpoint;
 import com.strgmai.deck.local.client.config.WorkerTimeouts;
+import com.strgmai.deck.local.client.exception.LinkDownResponseException;
 import com.strgmai.deck.local.client.exception.ModelFilesMissingResponseException;
 import com.strgmai.deck.local.client.exception.WorkerConnectionException;
 import com.strgmai.deck.local.client.exception.WorkerContractException;
@@ -42,7 +45,9 @@ import com.strgmai.worker.api.model.InferenceEngine;
 import com.strgmai.worker.api.model.Instance;
 import com.strgmai.worker.api.model.InstanceHelper;
 import com.strgmai.worker.api.model.InstanceStart;
+import com.strgmai.worker.api.model.LinkState;
 import com.strgmai.worker.api.model.ModelFileState;
+import com.strgmai.worker.api.model.NetworkLink;
 import com.strgmai.worker.api.model.WorkerErrorCode;
 import com.strgmai.worker.api.model.WorkerStatus;
 import java.time.Instant;
@@ -92,6 +97,10 @@ public final class WorkerClient {
                     .addDeserializer(
                             InferenceEngine.class,
                             new LenientEnumReader<>(InferenceEngine.values(), InferenceEngine::getValue, null)
+                    )
+                    .addDeserializer(
+                            LinkState.class,
+                            new LenientEnumReader<>(LinkState.values(), LinkState::getValue, DOWN)
                     ))
             .build();
 
@@ -147,10 +156,22 @@ public final class WorkerClient {
                 requireField(gpu.getFp16Teraflops(), "gpu.fp16Teraflops"),
                 requireField(link.getAddress(), "link.address"),
                 requireField(link.getBytesPerSecond(), "link.bytesPerSecond"),
+                linkStateOf(link),
                 requireField(storage.getReadBytesPerSecond(), "storage.readBytesPerSecond"),
                 enginesOf(workerStatus),
                 configurationRevisionOf(workerStatus)
         );
+    }
+
+    /**
+     * Whether the worker's link is up (D429). worker.yaml 0.6.0 requires the state, but a worker before 0.6.0 doesn't
+     * report it. That worker's link reads as up, as every link did before. A state that this DECK doesn't know reads as
+     * down.
+     */
+    private static LinkState linkStateOf(final NetworkLink link) {
+        // null when the worker leaves the field out, though the generated getter is declared non-null
+        final @Nullable LinkState linkState = link.getState();
+        return linkState == null ? UP : linkState;
     }
 
     /**
@@ -345,9 +366,14 @@ public final class WorkerClient {
             return new WorkerResourceNotFoundException(status, body, errorMessage(body));
         }
         if (status == CONFLICT.value()) {
-            return WorkerErrorCode.MODEL_FILES_MISSING.getValue().equals(errorCode(body))
-                    ? new ModelFilesMissingResponseException(status, body, errorMessage(body))
-                    : new InferenceServerConflictException(status, body);
+            final var errorCode = errorCode(body);
+            if (WorkerErrorCode.MODEL_FILES_MISSING.getValue().equals(errorCode)) {
+                return new ModelFilesMissingResponseException(status, body, errorMessage(body));
+            }
+            if (WorkerErrorCode.LINK_DOWN.getValue().equals(errorCode)) {
+                return new LinkDownResponseException(status, body, errorMessage(body));
+            }
+            return new InferenceServerConflictException(status, body);
         }
         if (status == BAD_REQUEST.value()) {
             return new WorkerRequestRejectedException(status, body, errorMessage(body));
