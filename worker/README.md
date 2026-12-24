@@ -53,7 +53,7 @@ file of its own, such as `/etc/deck-worker/application.yml`, which `--spring.con
 | Key | What it is |
 |---|---|
 | `worker.key-file` | The worker's own key, which only its DECK server has |
-| `worker.inference-key-file` | The key its main instances answer to |
+| `worker.inference-key-file` | The key its main instances answer to. The file holds the key alone, on one line, with no comment, carriage return or spaces around it; DECK's copy is the same file. The worker doesn't start with any other file, and a main start fails if the file changed since. Without a key, llama-server would check none |
 | `worker.host` | The IP address main instances listen on, and report: a literal, never a host name |
 | `worker.link.address`, `worker.link.bytes-per-second` | The worker's IP address on the link between the boards, where helpers listen (a literal), and the link's speed, measured beforehand |
 | `worker.gpu.*` | Four things: the GPU memory that models can use; its bandwidth and performance; the files that say how much is in use (amdgpu's `mem_info_vram_used` and `mem_info_gtt_used`); and `/proc/meminfo`, whose `MemAvailable` caps the free memory if the CPU shares it |
