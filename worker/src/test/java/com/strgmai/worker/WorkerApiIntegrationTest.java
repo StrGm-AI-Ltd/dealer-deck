@@ -297,7 +297,8 @@ class WorkerApiIntegrationTest {
                 "PUT",
                 path,
                 headers,
-                "{\"role\": \"main\", \"model\": \"qwen3-8b\", \"contextWindow\": 1, " + "\"helpers\": [{\"address\": \"http://192.0.2.12:50052\", \"share\": 0.45}]}"
+                "{\"role\": \"main\", \"model\": \"qwen3-8b\", \"contextWindow\": 1, "
+                        + "\"helpers\": [{\"address\": \"http://10.0.0.2:50052\", \"share\": 0.45}]}"
         )
                 .json()
                 .path("error");

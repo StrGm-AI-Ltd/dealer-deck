@@ -128,7 +128,7 @@ class WorkerClientTest {
     void theResourcesAreReadWithTheWorkersKey() {
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
-                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000, "state": "up"},
+                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000, "state": "up"},
                  "storage": {"readBytesPerSecond": 1500000000},
                  "engines": ["llama_cpp"], "configurationRevision": "3f9c2a7b1d04"}""")));
 
@@ -139,7 +139,7 @@ class WorkerClientTest {
                                 new FreeMemoryBytes(15728640000L),
                                 448000000000L,
                                 14.0,
-                                new IpAddress("192.0.2.11"),
+                                new IpAddress("10.0.0.1"),
                                 662500000L,
                                 1500000000L,
                                 Set.of(LLAMA_CPP),
@@ -158,7 +158,8 @@ class WorkerClientTest {
         responsesFollowTheContract = false;
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
-                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
+                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000},
+                 "storage": {"readBytesPerSecond": 1500000000},
                  "engines": ["quarkstar", "llama_cpp"]}""")));
 
         assertThat(workerClient.workerResources().engines()).containsExactly(LLAMA_CPP);
@@ -173,7 +174,8 @@ class WorkerClientTest {
         responsesFollowTheContract = false;
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
-                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000}}""")));
+                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000},
+                 "storage": {"readBytesPerSecond": 1500000000}}""")));
 
         final var resources = workerClient.workerResources();
         assertThat(resources.engines()).isEmpty();
@@ -190,7 +192,7 @@ class WorkerClientTest {
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000,
                          "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
-                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000},
+                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000},
                  "storage": {"readBytesPerSecond": 1500000000},
                  "engines": ["llama_cpp"]}""")));
         assertThat(workerClient.workerResources().configurationRevision()).isNull();
@@ -198,7 +200,7 @@ class WorkerClientTest {
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000,
                          "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
-                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000},
+                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000},
                  "storage": {"readBytesPerSecond": 1500000000},
                  "engines": ["llama_cpp"], "configurationRevision": "not a revision"}""")));
         assertThatThrownBy(() -> workerClient.workerResources())
@@ -214,7 +216,8 @@ class WorkerClientTest {
         responsesFollowTheContract = false;
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
-                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
+                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000},
+                 "storage": {"readBytesPerSecond": 1500000000},
                  "engines": [{"engine": "llama_cpp"}, ["llama_cpp"]]}""")));
         WORKER.stubFor(get("/models").willReturn(okJson("""
                 {"models": [{"name": "qwen4-35b-a3b", "fileState": {"state": "present"}}]}""")));
@@ -274,7 +277,8 @@ class WorkerClientTest {
     void aStatusOrAnInstanceWithoutARequiredFieldBreaksTheContract() {
         responsesFollowTheContract = false;
         WORKER.stubFor(get("/status").willReturn(okJson("""
-                {"link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
+                {"link": {"address": "10.0.0.1", "bytesPerSecond": 662500000},
+                 "storage": {"readBytesPerSecond": 1500000000},
                  "engines": ["llama_cpp"]}""")));
         WORKER.stubFor(get("/instances").willReturn(okJson("""
                 {"instances": [{"id": "019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d10", "role": "main", "model": "qwen4-35b-a3b",
@@ -358,7 +362,7 @@ class WorkerClientTest {
                         new Share(0.55),
                         List.of(
                                 new HelperServer(
-                                        new InferenceServerAddress("192.0.2.12:50052"),
+                                        new InferenceServerAddress("10.0.0.2:50052"),
                                         new Share(0.45)
                                 )
                         )
@@ -368,7 +372,7 @@ class WorkerClientTest {
         assertThat(inferenceServer.state()).isEqualTo(InstanceState.STARTING);
         WORKER.verify(putRequestedFor(urlEqualTo(INSTANCE_PATH)).withRequestBody(equalToJson("""
                 {"role": "main", "model": "qwen4-35b-a3b", "contextWindow": 65536, "share": 0.55,
-                 "helpers": [{"address": "192.0.2.12:50052", "share": 0.45}]}""")));
+                 "helpers": [{"address": "10.0.0.2:50052", "share": 0.45}]}""")));
     }
 
     @Test
@@ -524,14 +528,16 @@ class WorkerClientTest {
     void aFullBoardHasNoFreeMemoryAndLessThanNoneIsOutsideTheContract() {
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 0, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
-                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
+                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000},
+                 "storage": {"readBytesPerSecond": 1500000000},
                  "engines": ["llama_cpp"]}""")));
         assertThat(workerClient.workerResources().freeMemory()).isEqualTo(new FreeMemoryBytes(0L));
 
         responsesFollowTheContract = false;
         WORKER.stubFor(get("/status").willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": -1, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
-                 "link": {"address": "192.0.2.11", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
+                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000},
+                 "storage": {"readBytesPerSecond": 1500000000},
                  "engines": ["llama_cpp"]}""")));
         assertThatThrownBy(workerClient::workerResources)
                 .isInstanceOf(WorkerContractException.class);
