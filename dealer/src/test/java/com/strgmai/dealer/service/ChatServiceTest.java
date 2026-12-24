@@ -19,6 +19,7 @@ import com.strgmai.dealer.config.DealerProperties.Timers;
 import com.strgmai.dealer.exception.ModelNotFoundException;
 import com.strgmai.dealer.model.RequestPlacement;
 import com.strgmai.dealer.model.Session;
+import com.strgmai.types.ApiKey;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
@@ -45,7 +46,7 @@ class ChatServiceTest {
             scheduler,
             decks,
             new DealerProperties(
-                    "metrics-key",
+                    new ApiKey("metrics-key-of-at-least-32-characters"),
                     new Timers(10, 10, 5, 5, 500, 1000, 5),
                     new Timeouts(5, 10, 5, 300, 5),
                     10,

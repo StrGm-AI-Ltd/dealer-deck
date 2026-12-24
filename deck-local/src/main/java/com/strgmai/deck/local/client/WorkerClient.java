@@ -111,7 +111,10 @@ public final class WorkerClient {
                 .requestFactory(requests)
                 .configureMessageConverters(converters -> converters.withJsonConverter(new JacksonJsonHttpMessageConverter(JSON_MAPPER)))
                 .baseUrl(endpoint.baseUrl())
-                .defaultHeader(AUTHORIZATION, AuthorizationHeaders.forApiKey(endpoint.workerKey()))
+                .defaultHeader(
+                        AUTHORIZATION,
+                        AuthorizationHeaders.forBoardKey(endpoint.workerKey())
+                )
                 .build();
         final var apis = HttpServiceProxyFactory.builderFor(RestClientAdapter.create(restClient))
                 .build();

@@ -1,0 +1,7 @@
+# The demo's settings for the Nebius DECK server, which demo.sh and the quick start in README.md load with
+# --spring.config.additional-location. They stay out of the jar: their keys are published in this repository. The
+# server answers only on this computer (127.0.0.1).
+server:
+  address: 127.0.0.1
+# The variables that application.yml reads the keys from. An environment variable of the same name still wins.
+DECK_NEBIUS_KEY: demo-deck-nebius-key-published-in-this-repository

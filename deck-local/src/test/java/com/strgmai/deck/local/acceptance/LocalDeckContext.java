@@ -30,7 +30,7 @@ import org.springframework.test.context.DynamicPropertySource;
 )
 @Import(TestDatabaseConfiguration.class)
 public class LocalDeckContext {
-    static final String DECK_KEY = "deck-key";
+    static final String DECK_KEY = "deck-key-of-at-least-32-characters";
     static final long GIB = 1L << 30;
 
     /**

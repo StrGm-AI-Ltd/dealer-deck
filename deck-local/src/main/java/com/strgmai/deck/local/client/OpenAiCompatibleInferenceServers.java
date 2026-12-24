@@ -1,7 +1,7 @@
 package com.strgmai.deck.local.client;
 
 import static com.strgmai.deck.local.service.InferenceServerChats.inferenceServerLabel;
-import static com.strgmai.util.AuthorizationHeaders.forApiKey;
+import static com.strgmai.util.AuthorizationHeaders.forBoardKey;
 
 import com.strgmai.deck.local.config.LocalProperties;
 import com.strgmai.deck.model.ModelProfile;
@@ -48,7 +48,7 @@ public class OpenAiCompatibleInferenceServers implements InferenceServerChatApi 
                 newEndpoint -> chatClientOf(newEndpoint, workerName)
         );
         return OpenAiCompatibleChatStream.open(() -> chatClient.openChatStream(
-                forApiKey(inferenceKey),
+                forBoardKey(inferenceKey),
                 profile.upstreamModelName(),
                 profile.modelName(),
                 chatRequest

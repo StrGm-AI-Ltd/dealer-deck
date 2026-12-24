@@ -51,7 +51,7 @@ class WorkerApiIntegrationTest {
         final var path = instancePath(6);
         final var headers = Map.of(
                 "Authorization",
-                AuthorizationHeaders.forApiKey(WORKER_KEY),
+                AuthorizationHeaders.forBoardKey(WORKER_KEY),
                 "Content-Type",
                 "application/json"
         );
@@ -132,7 +132,7 @@ class WorkerApiIntegrationTest {
                 port,
                 "GET",
                 "/instances",
-                Map.of("Authorization", AuthorizationHeaders.forApiKey(WORKER_KEY + "-other")),
+                Map.of("Authorization", AuthorizationHeaders.forBoardKey(WORKER_KEY + "-other")),
                 null
         );
         assertThat(otherKey.status()).isEqualTo(401);
@@ -249,7 +249,7 @@ class WorkerApiIntegrationTest {
     void aRequestTheWorkerCantAcceptIsA400ThatNamesItsField() {
         final var headers = Map.of(
                 "Authorization",
-                AuthorizationHeaders.forApiKey(WORKER_KEY),
+                AuthorizationHeaders.forBoardKey(WORKER_KEY),
                 "Content-Type",
                 "application/json"
         );
@@ -377,7 +377,7 @@ class WorkerApiIntegrationTest {
 
     @Test
     void anUnknownInstancePathOrMethodGetsTheDocumentedErrorBody() {
-        final var headers = Map.of("Authorization", AuthorizationHeaders.forApiKey(WORKER_KEY));
+        final var headers = Map.of("Authorization", AuthorizationHeaders.forBoardKey(WORKER_KEY));
         assertThat(call(port, "GET", instancePath(5), null).status()).isEqualTo(404);
         assertThat(
                 call(port, "DELETE", instancePath(5), null)

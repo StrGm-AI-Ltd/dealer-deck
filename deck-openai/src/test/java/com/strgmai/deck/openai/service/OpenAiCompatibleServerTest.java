@@ -31,6 +31,7 @@ import com.strgmai.deck.service.ModelProfileRepository;
 import com.strgmai.deck.util.TokenEstimates;
 import com.strgmai.openai.client.OpenAiChatStream;
 import com.strgmai.openai.client.OpenAiChatStreams;
+import com.strgmai.types.ApiKey;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
@@ -51,6 +52,8 @@ import tools.jackson.databind.json.JsonMapper;
  * The DECK server backed by an OpenAI-compatible provider: its profiles, its lease budgets, its spend and its streams.
  */
 class OpenAiCompatibleServerTest {
+    /** DEALER's key for the DECK server, as an {@link ApiKey}. */
+    private static final ApiKey DECK_KEY = new ApiKey("deck-key-of-at-least-32-characters");
     private static final JsonMapper JSON = JsonMapper.builder().build();
     /** Nebius's own name for the model. */
     private static final ModelName QWEN = new ModelName("Qwen/Qwen3-30B");
@@ -102,7 +105,7 @@ class OpenAiCompatibleServerTest {
     private OpenAiCompatibleServer server(final UpstreamSettings upstreamSettings) {
         offer(CAPPED, UNBOUNDED);
         return new OpenAiCompatibleServer(
-                new DeckProperties(new ServerName("nebius"), "deck-key", 30),
+                new DeckProperties(new ServerName("nebius"), DECK_KEY, 30),
                 upstreamSettings,
                 modelProfileRepository,
                 providerClient,
