@@ -1,11 +1,11 @@
 package com.strgmai.functional;
 
 import static com.strgmai.functional.Chats.AGENT_A_KEY;
+import static com.strgmai.functional.DealerDeckStack.KEEP_ALIVE_INTERVAL;
 import static com.strgmai.functional.DealerDeckStack.STREAM_MODEL;
 import static com.strgmai.functional.DealerDeckStack.STREAM_PROFILE;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -15,7 +15,8 @@ import org.junit.jupiter.api.Test;
 class KeepAliveTest extends FunctionalTest {
     @Test
     void dealerKeepsTheStreamAliveWhileTheProviderIsSilent() throws Exception {
-        ProviderStubs.streamsAfter(STREAM_MODEL, Duration.ofMillis(3500));
+        // long enough for two keep-alives, even when a busy machine writes them late (#539)
+        ProviderStubs.streamsAfter(STREAM_MODEL, KEEP_ALIVE_INTERVAL.multipliedBy(8));
         try (var chat = Chats.open(AGENT_A_KEY, newSessionId(), STREAM_PROFILE, false, 50)) {
             assertThat(chat.status()).isEqualTo(200);
             final var events = chat.remainingEvents();

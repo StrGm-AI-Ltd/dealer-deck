@@ -499,35 +499,42 @@ class DeckClientTest {
     }
 
     /**
-     * #426: DECK's answer that keeps sending a piece every 500 ms outlasts a 3-second idle timeout, although the whole
-     * answer takes 6 seconds. A piece that a busy machine sends late still comes in time (#539).
+     * #426: DECK's answer that keeps sending a piece every 500 ms outlasts the idle timeout, although the whole answer
+     * takes twice as long. A piece that a busy machine sends late still comes in time (#539).
      */
     @Test
     void aChatAnswerThatKeepsSendingOutlastsTheIdleTimeout() throws IOException {
-        deckAnswersSlowly(12, 6000);
+        final var idleTimeout = Duration.ofSeconds(3);
+        final var answerDuration = idleTimeout.multipliedBy(2);
+        final var pieceGap = Duration.ofMillis(500);
+        final var pieces = (int) answerDuration.dividedBy(pieceGap);
+        deckAnswersSlowly(pieces, (int) answerDuration.toMillis());
 
-        try (var events = openSlowChat(Duration.ofSeconds(3))) {
+        try (var events = openSlowChat(idleTimeout, answerDuration.plusSeconds(20))) {
             assertThat(eventsReadToTheEnd(events)).isEqualTo(4);
         }
     }
 
     /**
-     * #426: DECK's answer that sends nothing for longer than the idle timeout is cut off. Its second piece comes 6
-     * seconds after its first, so an idle timeout of 1 second that a busy machine runs late still comes first (#539).
+     * #426: DECK's answer that sends nothing for longer than the idle timeout is cut off. Its pieces come 6 seconds
+     * apart, the first one 6 seconds after the request. So an idle timeout of 1 second that a busy machine runs late
+     * still comes first. The cap is longer than the whole answer, so it can't end the answer first (#539).
      */
     @Test
     void aChatAnswerThatGoesSilentIsCutOff() throws IOException {
-        deckAnswersSlowly(2, 12_000);
+        final var idleTimeout = Duration.ofSeconds(1);
+        final var answerDuration = Duration.ofSeconds(12);
+        deckAnswersSlowly(2, (int) answerDuration.toMillis());
 
-        try (var events = openSlowChat(Duration.ofSeconds(1))) {
+        try (var events = openSlowChat(idleTimeout, answerDuration.plusSeconds(20))) {
             assertThatThrownBy(() -> eventsReadToTheEnd(events))
                     .isInstanceOf(IdleTimeoutException.class)
                     .hasMessage("No data for 1 s");
         }
     }
 
-    /** A chat with a client whose chats may send nothing for {@code idleTimeout}, and may take ten seconds. */
-    private static DeckChatStream openSlowChat(final Duration idleTimeout) {
+    /** A chat with a client whose chats may send nothing for {@code idleTimeout}, and may take {@code chatCap}. */
+    private static DeckChatStream openSlowChat(final Duration idleTimeout, final Duration chatCap) {
         final var deckClient = new DeckClient(
                 new DeckEndpoint(DECK.baseUrl(), DECK_KEY, null),
                 new DeckTimeouts(
@@ -535,7 +542,7 @@ class DeckClientTest {
                         TIMEOUT,
                         TIMEOUT,
                         idleTimeout,
-                        Duration.ofSeconds(10)
+                        chatCap
                 ),
                 JSON
         );

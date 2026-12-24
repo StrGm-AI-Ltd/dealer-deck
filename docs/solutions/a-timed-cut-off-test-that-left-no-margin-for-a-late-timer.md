@@ -27,3 +27,8 @@ seconds, and a working cap ends the test in about 4 seconds.
 **Prevention:** a test whose timer must end something gives that thing no end within the timer's reach. The answer
 runs far longer than any delay seen on CI, and no other timer can end it first. To prove such a fix, hold the timer's
 thread in a probe, and watch the old timings fail and the new ones pass.
+
+WireMock's chunked dribble sleeps before its first piece too, so an answer's headers come one gap after the request.
+Lengthening the gap moves the whole answer towards a cap that counts from the request. #540 hit this: its first
+widened gaps left a 10-second cap only 3 seconds behind the idle timeout. So a cap that must not end a test is longer
+than the whole answer.

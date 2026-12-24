@@ -30,10 +30,15 @@ class IdleTimeoutInputStreamTest {
      */
     private static final Duration CLOSE_FAILURE_DELAY = Duration.ofMillis(100);
 
+    /**
+     * A stream that sends a chunk every 100 ms outlasts an idle timeout of 2 seconds, although the whole stream takes
+     * 3 seconds. A chunk that a busy machine sends late still comes in time (#539).
+     */
     @Test
     void aStreamThatKeepsSendingOutlastsTheIdleTimeout() throws Exception {
         final var server = new ChunkedStream();
-        final var chunks = 6;
+        final var idleTimeout = Duration.ofSeconds(2);
+        final var chunks = 30;
         final var sender = Thread.ofVirtual().start(() -> {
             for (int chunkIndex = 0; chunkIndex < chunks; chunkIndex++) {
                 server.send("chunk " + chunkIndex + "\n");
@@ -42,12 +47,12 @@ class IdleTimeoutInputStreamTest {
             server.end();
         });
 
-        try (var stream = new IdleTimeoutInputStream(server, IDLE_TIMEOUT)) {
+        try (var stream = new IdleTimeoutInputStream(server, idleTimeout)) {
             final var started = System.nanoTime();
             final var text = new String(stream.readAllBytes(), UTF_8);
 
-            assertThat(text).startsWith("chunk 0\n").endsWith("chunk 5\n");
-            assertThat(Duration.ofNanos(System.nanoTime() - started)).isGreaterThan(IDLE_TIMEOUT);
+            assertThat(text).startsWith("chunk 0\n").endsWith("chunk " + (chunks - 1) + "\n");
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isGreaterThan(idleTimeout);
         }
         sender.join();
     }

@@ -201,13 +201,15 @@ class OpenAiChatClientTest {
      */
     @Test
     void anAnswerThatDoesntStartBeforeTheCapTimesOut() {
+        final var chatCap = Duration.ofSeconds(1);
+        // far after the cap, so a cap that a busy machine runs late still comes first (#539)
+        final var answerStart = chatCap.plusSeconds(19);
         SERVER.stubFor(post("/v1/chat/completions").willReturn(aResponse()
                 .withHeader("Content-Type", "text/event-stream")
                 .withBody(FOUR_EVENTS)
-                // far after the cap, so a cap that a busy machine runs late still comes first (#539)
-                .withFixedDelay(20_000)));
+                .withFixedDelay((int) answerStart.toMillis())));
 
-        final var impatientClient = clientOf(Duration.ofSeconds(2), Duration.ofSeconds(1));
+        final var impatientClient = clientOf(Duration.ofSeconds(2), chatCap);
 
         assertThatThrownBy(() -> openChatStream(impatientClient))
                 .isInstanceOfSatisfying(
@@ -217,28 +219,34 @@ class OpenAiChatClientTest {
     }
 
     /**
-     * #426: an answer that keeps sending a piece every 500 ms outlasts a 3-second idle timeout, although the whole
-     * answer takes 6 seconds. A piece that a busy machine sends late still comes in time (#539).
+     * #426: an answer that keeps sending a piece every 500 ms outlasts the idle timeout, although the whole answer
+     * takes twice as long. A piece that a busy machine sends late still comes in time (#539).
      */
     @Test
     void anAnswerThatKeepsSendingOutlastsTheIdleTimeout() throws IOException {
-        answerSlowly(12, 6000);
+        final var idleTimeout = Duration.ofSeconds(3);
+        final var answerDuration = idleTimeout.multipliedBy(2);
+        final var pieceGap = Duration.ofMillis(500);
+        final var pieces = (int) answerDuration.dividedBy(pieceGap);
+        answerSlowly(pieces, (int) answerDuration.toMillis());
 
-        try (var stream = openChatStream(clientOf(Duration.ofSeconds(3), Duration.ofSeconds(10)))) {
+        try (var stream = openChatStream(clientOf(idleTimeout, answerDuration.plusSeconds(20)))) {
             assertThat(eventsReadToTheEnd(stream)).isEqualTo(4);
         }
     }
 
     /**
-     * #426: an answer that sends nothing for longer than the idle timeout is cut off, and says so. Its second piece
-     * comes 6 seconds after its first, so an idle timeout of 1 second that a busy machine runs late still comes first
-     * (#539).
+     * #426: an answer that sends nothing for longer than the idle timeout is cut off, and says so. Its pieces come 6
+     * seconds apart, the first one 6 seconds after the request. So an idle timeout of 1 second that a busy machine runs
+     * late still comes first. The cap is longer than the whole answer, so it can't end the answer first (#539).
      */
     @Test
     void anAnswerThatGoesSilentIsCutOffAfterTheIdleTimeout() throws IOException {
-        answerSlowly(2, 12_000);
+        final var idleTimeout = Duration.ofSeconds(1);
+        final var answerDuration = Duration.ofSeconds(12);
+        answerSlowly(2, (int) answerDuration.toMillis());
 
-        try (var stream = openChatStream(clientOf(Duration.ofSeconds(1), Duration.ofSeconds(10)))) {
+        try (var stream = openChatStream(clientOf(idleTimeout, answerDuration.plusSeconds(20)))) {
             assertThatThrownBy(() -> eventsReadToTheEnd(stream))
                     .isInstanceOf(OpenAiStreamBrokeOffException.class)
                     .hasMessage(LABEL + " sent nothing for 1 s")
