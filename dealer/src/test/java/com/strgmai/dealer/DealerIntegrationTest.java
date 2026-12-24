@@ -191,7 +191,10 @@ class DealerIntegrationTest {
                 httpResponse.body(),
                 httpResponse.headers()
         );
-        if (path.startsWith("/v1/") || path.startsWith("/metrics/")) {
+        // a path with a dot segment is none of the document's paths (#530)
+        final var documentedPath = (path.startsWith("/v1/") || path.startsWith("/metrics/"))
+                && !path.contains("/..");
+        if (documentedPath) {
             ApiContract.DEALER.assertResponse(
                     method,
                     path,
@@ -262,10 +265,36 @@ class DealerIntegrationTest {
                 .as("the metrics key reads /metrics only")
                 .isEqualTo(401);
         assertThat(send("GET", "/actuator/health", null, null).status()).isEqualTo(200);
-        // the documents, Swagger UI and the error page need no key: whatever they answer, the answer isn't a 401
-        for (final var path : List.of("/openapi/dealer.yaml", "/swagger-ui/index.html", "/v3/api-docs", "/error", "/favicon.ico")) {
-            assertThat(send("GET", path, null, null).status()).as(path).isNotEqualTo(401);
-        }
+        // the documents and Swagger UI need no key: whatever they answer, the answer isn't a 401
+        final var openPaths = List.of(
+                "/openapi/dealer.yaml",
+                "/swagger-ui.html",
+                "/swagger-ui/index.html",
+                "/v3/api-docs",
+                "/v3/api-docs.yaml"
+        );
+        assertThat(openPaths).allSatisfy(path -> {
+            final var status = send("GET", path, null, null).status();
+            assertThat(status).as(path).isNotEqualTo(401);
+        });
+    }
+
+    /** A path that isn't plain, or only starts with an open path's text, still needs a client's key (#530). */
+    @Test
+    void aPathThatIsntPlainNeedsAKey() throws Exception {
+        final var notPlainPaths = List.of(
+                "/actuator/health/../../v1/models",
+                "/openapi/../v1/models",
+                "/actuatorx",
+                "/error"
+        );
+        assertThat(notPlainPaths).allSatisfy(path -> {
+            final var status = send("GET", path, null, null).status();
+            assertThat(status).as(path).isEqualTo(401);
+        });
+        assertThat(send("GET", "/metrics/../v1/models", METRICS_KEY, null).status())
+                .as("the metrics key reads /metrics only, not a path that isn't plain")
+                .isEqualTo(401);
     }
 
     @Test
