@@ -78,24 +78,7 @@ class LlamaCppArgumentsTest {
     /** A model that breaks llama.cpp's rules stops the worker at startup, when the launcher is made. */
     @Test
     void aModelThatBreaksTheRulesStopsTheWorker() {
-        final var properties = WorkerFixtures.properties(directory);
-        final var withAPlacement = new WorkerProperties(
-                properties.keyFile(),
-                properties.inferenceKeyFile(),
-                properties.host(),
-                properties.link(),
-                properties.gpu(),
-                properties.storageReadBytesPerSecond(),
-                properties.llamaCpp(),
-                properties.mainPorts(),
-                properties.helperPorts(),
-                properties.stateFile(),
-                properties.logDirectory(),
-                properties.readinessInterval(),
-                properties.probeTimeout(),
-                properties.stopGrace(),
-                Map.of(QWEN, model(List.of("-ngl", "999")))
-        );
+        final var withAPlacement = WorkerFixtures.properties(directory, List.of("-ngl", "999"));
 
         assertThatThrownBy(() -> new LlamaCppLauncher(withAPlacement))
                 .isInstanceOf(IllegalArgumentException.class)

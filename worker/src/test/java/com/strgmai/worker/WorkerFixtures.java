@@ -33,6 +33,8 @@ public final class WorkerFixtures {
     public static final int FIRST_MAIN_PORT = 8100;
     public static final int FIRST_HELPER_PORT = 50052;
     public static final long GPU_MEMORY_BYTES = 16_294_871_040L;
+    /** Every model's main arguments, unless a test sets its own. */
+    private static final List<String> MAIN_ARGS = List.of("--jinja");
 
     private WorkerFixtures() {}
 
@@ -61,11 +63,17 @@ public final class WorkerFixtures {
     }
 
     public static WorkerProperties properties(final Path directory) {
+        return properties(directory, MAIN_ARGS);
+    }
+
+    /** The fixture's properties, with {@code mainArgs} for every model. */
+    public static WorkerProperties properties(final Path directory, final List<String> mainArgs) {
         return properties(
                 directory,
                 new PortRange(FIRST_MAIN_PORT, FIRST_MAIN_PORT + 9),
                 List.of(directory.resolve("mem_info_gtt_used")),
-                null
+                null,
+                mainArgs
         );
     }
 
@@ -74,6 +82,16 @@ public final class WorkerFixtures {
             final PortRange mainPorts,
             final List<Path> usedMemoryFiles,
             final @Nullable Path memInfoFile
+    ) {
+        return properties(directory, mainPorts, usedMemoryFiles, memInfoFile, MAIN_ARGS);
+    }
+
+    private static WorkerProperties properties(
+            final Path directory,
+            final PortRange mainPorts,
+            final List<Path> usedMemoryFiles,
+            final @Nullable Path memInfoFile,
+            final List<String> mainArgs
     ) {
         return new WorkerProperties(directory.resolve("worker.key"), directory.resolve("inference.key"), HOST,
                 new Link(LINK_ADDRESS, 662_500_000L),
@@ -95,7 +113,7 @@ public final class WorkerFixtures {
                         new WorkerModel(
                                 new ModelFile(directory.resolve("models/qwen3-8b.gguf")),
                                 QWEN_8B_MAX_CONTEXT,
-                                List.of("--jinja")
+                                mainArgs
                         ),
                         QWEN_35B,
                         new WorkerModel(
@@ -103,7 +121,7 @@ public final class WorkerFixtures {
                                         directory.resolve("models/qwen4-35b-a3b-00001-of-00002.gguf")
                                 ),
                                 65536,
-                                List.of("--jinja")
+                                mainArgs
                         )
                 ));
     }

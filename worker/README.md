@@ -40,6 +40,16 @@ worker's own key. DECK asks it to start, list and stop inference servers. Its AP
   Any of those arguments or variables turns off llama.cpp's fit to the memory. Every layer then goes on the GPU, and
   a board can freeze.
   DECK's share of a split model is a plan, and the worker records and reports it as DECK sent it.
+- **The worker maps every main instance's model file** (D428). It passes `--load-mode mmap`, unless the model's
+  `main-args` set a load mode (`-lm` or `--load-mode`, however it's spelt).
+  - llama.cpp's default load mode, `auto`, stops mapping when a device lacks mmap support, as a board's integrated GPU
+    does. llama.cpp then reads the tensors that stay on the CPU, such as Qwen4's n-gram table, into the server's own
+    memory.
+  - On a BC-250, the GPU borrows that same memory, so the board runs out of memory (#462).
+  - The map costs a slower load. On a board, Qwen3.6-35B-A3B loaded in 115 s with the map, against 73 s without it.
+  - The worker needs a llama.cpp build with `--load-mode`: release `b10105` or later.
+  - For a model with large tensors on the CPU, use a build from commit `58e38bd` or later. On an older build, a forced
+    map turns lazy reading off, so those tensors are read one page at a time (llama.cpp #31957).
 - **The worker's instances keep running after the worker stops.** The worker records them in a file
   (`worker.state-file`), with each running server's process id. After a restart, it finds them again, but only a
   process whose command line still names the instance's server and port. So it never takes another process that got
@@ -82,7 +92,7 @@ worker:
     qwen4-35b-a3b:
       file: /models/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf  # a GGUF split into shards: its first; all go beside it
       max-context-window: 65536 # the most context DECK may ask for: the model's limit, or less to bound its memory
-      main-args: [--jinja, -lm, mmap]
+      main-args: [--jinja]
     "[qwen3.8-27b]":            # a name with a dot goes in brackets, or Spring reads the dot as a nested key
       file: /models/Qwen3.8-27B-Q5_K_S.gguf
       max-context-window: 32768
@@ -175,8 +185,10 @@ The boards run Alpine Linux with OpenRC. This hasn't been tried on them yet.
    - llama.cpp's fit to the board's memory never shrinks a context that it's given. So the worker refuses a start that
      asks for more than the model's `max-context-window`, with a 400 that names `contextWindow`.
    - The worker refuses to start if a model has no `max-context-window`.
-   - A split model needs its loading mode in `main-args`, such as Qwen4-35B-A3B's `-lm mmap`. Without it, llama.cpp
-     copies its n-gram table into memory, and the board runs out of memory.
+   - A model needs no load mode in `main-args`: the worker maps every main instance's file itself (see above). A model
+     may set another load mode there, such as `-lm mmap+mlock`, and the worker then adds none.
+   - A load mode without a map (`none`, `mlock`, `dio`, or `auto` on a board) loads faster. Use it only for a model
+     whose tensors on the CPU are small: for one with a large table there, such as Qwen4, it brings back #462.
 
 ### Its memory
 
