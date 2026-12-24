@@ -1,0 +1,34 @@
+# The demo's settings for DEALER, which demo.sh and the quick start in README.md load with
+# --spring.config.additional-location. They stay out of the jar: their keys are published in this repository. The
+# server answers only on this computer (127.0.0.1).
+server:
+  address: 127.0.0.1
+# The variables that application.yml reads the keys from. An environment variable of the same name still wins.
+DEALER_METRICS_KEY: metrics-key
+DECK_STUB_KEY: deck-key-stub
+DECK_NEBIUS_KEY: deck-key-nebius
+dealer:
+  clients:
+    - name: agent-a
+      key: key-agent-a
+      priority: 50
+      external-routing: true
+    - name: agent-b
+      key: key-agent-b
+      priority: 50
+      external-routing: false
+    - name: vip
+      key: key-vip
+      priority: 80
+      external-routing: false
+  # the demo's two DECK servers, the stub and the Nebius server, on this computer
+  servers:
+    - name: stub
+      url: http://localhost:8081
+      egress: local
+      key: ${DECK_STUB_KEY:}
+    - name: nebius
+      url: http://localhost:8082
+      egress: external
+      key: ${DECK_NEBIUS_KEY:}
+      provider-credential-env: NEBIUS_API_KEY

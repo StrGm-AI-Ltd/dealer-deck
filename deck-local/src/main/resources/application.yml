@@ -10,7 +10,9 @@ server:
   port: 8084
 deck:
   server-name: boards
-  api-key: ${DECK_LOCAL_KEY:deck-key-local}
+  # DEALER's key for this server. Without its variable, the key is empty, and an empty key stops the server at startup.
+  # Keep the empty default (the colon): without it, Spring Boot would bind the text "${DECK_LOCAL_KEY}" as the key.
+  api-key: ${DECK_LOCAL_KEY:}
   # How this server works with its workers' programs. Its workers, their engines and its profiles are in its database:
   # the deployment's own migrations insert them.
   local:

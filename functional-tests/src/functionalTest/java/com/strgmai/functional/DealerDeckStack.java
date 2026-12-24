@@ -270,7 +270,10 @@ final class DealerDeckStack {
             throw new UncheckedIOException(exception);
         }
         final var deckStub = withDatabase(
-                application("deck-stub", List.of("--deck.time-factor=1")),
+                application(
+                        "deck-stub",
+                        List.of("--deck.time-factor=1", "--deck.api-key=" + DECK_STUB_KEY)
+                ),
                 "deck-stub-db"
         );
         final var deckOpenAi = application(
@@ -308,6 +311,16 @@ final class DealerDeckStack {
                         "--dealer.timers.min-lease-seconds=1",
                         "--dealer.timers.idle-seconds=" + IDLE_TIMEOUT.toSeconds(),
                         "--dealer.timers.keep-alive-seconds=" + KEEP_ALIVE_INTERVAL.toSeconds()))
+                // no key has a default (#413): the stack sets each one that it uses
+                .withEnv("DEALER_METRICS_KEY", METRICS_KEY)
+                .withEnv("DEALER_CLIENTS_0_NAME", Chats.AGENT_A)
+                .withEnv("DEALER_CLIENTS_0_KEY", Chats.AGENT_A_KEY)
+                .withEnv("DEALER_CLIENTS_0_PRIORITY", String.valueOf(Chats.AGENT_A_PRIORITY))
+                .withEnv("DEALER_CLIENTS_0_EXTERNALROUTING", "true")
+                .withEnv("DEALER_CLIENTS_1_NAME", Chats.VIP)
+                .withEnv("DEALER_CLIENTS_1_KEY", Chats.VIP_KEY)
+                .withEnv("DEALER_CLIENTS_1_PRIORITY", String.valueOf(Chats.VIP_PRIORITY))
+                .withEnv("DEALER_CLIENTS_1_EXTERNALROUTING", "false")
                 .withEnv("DEALER_SERVERS_0_NAME", "stub")
                 .withEnv("DEALER_SERVERS_0_URL", "http://deck-stub:" + APPLICATION_PORT)
                 .withEnv("DEALER_SERVERS_0_EGRESS", "local")

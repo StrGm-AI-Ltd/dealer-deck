@@ -101,6 +101,9 @@ export DECK_DB_PASSWORD=...     # any password for the DECK servers' local datab
 - the stub DECK and the Nebius DECK;
 - DEALER and the DEALER UI.
 
+Each service runs with the demo's settings in `demo/`, which have published keys and three clients (see
+[Configuration](#configuration)).
+
 Then it runs the scenario. Open <http://localhost:8090> to watch it. After the scenario, the services keep running
 until you press Ctrl-C.
 
@@ -123,7 +126,7 @@ curl -N http://localhost:8080/v1/chat/completions \
 ```
 
 Any OpenAI SDK works the same way. Set the base URL to `http://localhost:8080/v1` and the API key to a client key,
-and send the `X-Session-Id` header.
+and send the `X-Session-Id` header. The demo's client keys are `key-agent-a`, `key-agent-b` and `key-vip`.
 
 ## Build and run each service
 
@@ -131,11 +134,12 @@ and send the `X-Session-Id` header.
 ./gradlew build                                   # validates the OpenAPI documents, generates code, builds everything (needs Docker)
 docker compose up -d --wait                       # the databases: DEALER's on :5432, the stub's on :5433, Nebius's on :5434
                                                   # (needs DEALER_DB_PASSWORD and DECK_DB_PASSWORD)
-java -jar deck-stub/build/libs/deck-stub.jar                            # :8081
-DECK_DEPLOYMENTMIGRATIONS_LOCATIONS=filesystem:deck-openai/deployment-example \
-  java -jar deck-openai/build/libs/deck-openai.jar                      # :8082
-java -jar dealer/build/libs/dealer.jar                                  # :8080 (needs NEBIUS_API_KEY for the Nebius path)
-./gradlew :dealer-ui:bootRun                                            # :8090
+# each service with the demo's settings (see Configuration), from the repository's root
+java -jar deck-stub/build/libs/deck-stub.jar --spring.config.additional-location=file:demo/deck-stub.yml     # :8081
+DECK_DEPLOYMENTMIGRATIONS_LOCATIONS=filesystem:deck-openai/deployment-example java -jar \
+  deck-openai/build/libs/deck-openai.jar --spring.config.additional-location=file:demo/deck-openai.yml       # :8082
+java -jar dealer/build/libs/dealer.jar --spring.config.additional-location=file:demo/dealer.yml              # :8080
+./gradlew :dealer-ui:bootRun --args="--spring.config.additional-location=file:$PWD/demo/dealer-ui.yml"       # :8090
 ```
 
 | Module | What it is |
@@ -191,10 +195,10 @@ request if the tests cover less than 90% of its new or changed lines.
 ## Configuration
 
 - **DEALER** (`dealer/src/main/resources/application.yml`):
-  - `dealer.clients`: each client's name, API key, priority and `external-routing`.
+  - `dealer.clients`: each client's name, API key, priority and `external-routing`. There are none by default.
     - The priority goes from 1 to 100. Only client priority can evict.
     - `external-routing` says whether the client's sessions may run on external servers. It's off by default.
-  - `dealer.servers`: for each DECK server:
+  - `dealer.servers`: for each DECK server. There are none by default.
     - its URL;
     - its egress class, `local` or `external`, which the operator sets, not the server;
     - its DECK key;
@@ -253,7 +257,8 @@ request if the tests cover less than 90% of its new or changed lines.
   `deck-openai` sends its requests to the provider named in its settings (`upstream_provider` and
   `upstream_base_url`), and reports the server's type from those settings. For example, it can serve a local
   oMLX model instead, until the local DECK server is built (#160). Like every DECK server, it needs a database of its
-  own (`DECK_DB_URL`) and deployment migrations. For oMLX, it also needs:
+  own (`DECK_DB_URL`), deployment migrations, and a key of its own (`DECK_NEBIUS_KEY`, the variable that `deck-openai`
+  reads). For oMLX, it also needs:
   - a `LOCAL` server's settings, with oMLX as the provider;
   - a profile like the example's. Its `upstream_model_name` is oMLX's name for the model. Its `max_concurrency` is
     the number of requests that oMLX serves at once; v0.5's example used 1.
@@ -266,7 +271,8 @@ request if the tests cover less than 90% of its new or changed lines.
   ```
 
   ```bash
-  DECK_DB_URL=jdbc:postgresql://localhost:5435/deck DECK_DEPLOYMENTMIGRATIONS_LOCATIONS=filesystem:/path/to/omlx-migrations \
+  DECK_NEBIUS_KEY=... DECK_DB_URL=jdbc:postgresql://localhost:5435/deck \
+    DECK_DEPLOYMENTMIGRATIONS_LOCATIONS=filesystem:/path/to/omlx-migrations \
     java -jar deck-openai/build/libs/deck-openai.jar --server.port=8083 --deck.server-name=local
   ```
 
@@ -276,9 +282,20 @@ request if the tests cover less than 90% of its new or changed lines.
 Every timeout, interval and limit has its default in these files. You can override it like any other key, without a
 rebuild: for example, `--dealer.timers.readiness-timeout-seconds=120`.
 
-All keys in the configuration files are demo values. Override them with environment variables
-(`DECK_STUB_KEY`, `DECK_NEBIUS_KEY`, `DEALER_METRICS_KEY`) outside a demo. The database passwords have no default:
-set `DEALER_DB_PASSWORD` and `DECK_DB_PASSWORD`.
+No key has a default. Each service reads its keys from environment variables:
+- each DECK server, its own key: `DECK_STUB_KEY`, `DECK_NEBIUS_KEY` or `DECK_LOCAL_KEY`;
+- DEALER: `DEALER_METRICS_KEY`, and the DECK servers' keys that it sends;
+- the DEALER UI: `DEALER_METRICS_KEY`, and the DECK servers' keys.
+
+Without its variable, a key is empty. A service with an empty key doesn't start, so it never accepts a key that's
+published here (#413). DEALER's clients and their keys are in `dealer.clients`, which is empty until the deployment
+sets it. The database passwords have no default either: set `DEALER_DB_PASSWORD` and `DECK_DB_PASSWORD`.
+
+The demo's settings are in `demo/`, one file for each service that the quick start runs. They set the demo's keys,
+DEALER's three clients, and the demo's two DECK servers. Their keys are published in this repository, so the files
+stay out of the jars: no setting on a real deployment can turn them on. A service loads its file only when it's asked
+to, with `--spring.config.additional-location`, as `demo.sh` does. Each file also keeps its service on this computer
+(`server.address: 127.0.0.1`).
 
 **Each DECK server's settings** come from the deployment's own Flyway migrations. They run after DECK's migrations,
 with a history table of their own (`deployment_schema_history`). A server without settings doesn't start. Set
