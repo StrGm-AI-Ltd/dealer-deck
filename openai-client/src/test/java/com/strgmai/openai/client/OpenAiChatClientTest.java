@@ -239,15 +239,19 @@ class OpenAiChatClientTest {
     }
 
     /**
-     * #426: a chat is cut off when it runs past its cap, even while the answer keeps sending. The answer starts within
-     * a second and comes a piece at a time. So the cap of 2.5 seconds falls well after the answer's start, however
-     * slow the machine is.
+     * #426: a chat is cut off when it runs past its cap, even while the answer keeps sending. The answer's headers come
+     * with its first piece, after a second, and then a piece comes each second. The idle timeout is longer than the
+     * whole answer, so only the cap can end it. A timer runs the cap, and a busy machine can run that timer late
+     * (#535). So the answer runs far past the cap, and a late cut-off still lands inside the answer.
      */
     @Test
     void aChatThatRunsPastItsCapIsCutOff() throws IOException {
-        answerSlowly(5, 5000);
+        final var chatCap = Duration.ofSeconds(4);
+        final var answerDuration = Duration.ofSeconds(40);
+        final var idleTimeout = answerDuration.plusSeconds(20);
+        answerSlowly((int) answerDuration.toSeconds(), (int) answerDuration.toMillis());
 
-        try (var stream = openChatStream(clientOf(Duration.ofSeconds(3), Duration.ofMillis(2500)))) {
+        try (var stream = openChatStream(clientOf(idleTimeout, chatCap))) {
             assertThatThrownBy(() -> eventsReadToTheEnd(stream))
                     .isInstanceOf(OpenAiStreamBrokeOffException.class)
                     .hasMessage(LABEL + "'s stream broke off");
