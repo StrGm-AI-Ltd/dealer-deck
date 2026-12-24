@@ -489,10 +489,15 @@ class DealerIntegrationTest {
                 .doesNotContain("[DONE]");
     }
 
-    /** While DECK is silent, DEALER keeps the stream alive with comments, which SSE clients ignore. */
+    /**
+     * While DECK is silent, DEALER keeps the stream alive with comments, which SSE clients ignore. DECK stays silent
+     * for 6 seconds. DEALER's keep-alive interval is 1 second, so a keep-alive comment comes first, even when a busy
+     * machine runs the request's thread late (#539).
+     */
     @Test
     void aSilentDeckGetsKeepAliveComments() throws Exception {
-        deckChatAnswers(events(CHUNK + DONE).withFixedDelay(2500));
+        final var deckSilence = Duration.ofSeconds(6);
+        deckChatAnswers(events(CHUNK + DONE).withFixedDelay((int) deckSilence.toMillis()));
         final var response = chatFor("small-a");
         assertThat(response.status()).isEqualTo(200);
         assertThat(response.body()).startsWith(": keep-alive\n\n").endsWith(CHUNK + DONE);

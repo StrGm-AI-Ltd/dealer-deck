@@ -112,7 +112,14 @@ class ChatRelayTest {
     }
 
     private String relayTo(final ChatRelay chatRelay) throws IOException {
-        final var out = new ByteArrayOutputStream();
+        return relayTo(chatRelay, new ByteArrayOutputStream());
+    }
+
+    /** Relays into {@code out}, which a test's DECK may watch: its methods are synchronized. */
+    private String relayTo(
+            final ChatRelay chatRelay,
+            final ByteArrayOutputStream out
+    ) throws IOException {
         chatRelay.relayTo(out, this::errorEventOf, () -> {
             startedOn.set(chatRelay.profileId());
             starts.incrementAndGet();
@@ -153,14 +160,18 @@ class ChatRelayTest {
         assertThat(relayTo(relay(true))).isEqualTo(CHUNK + USAGE + DONE);
     }
 
-    /** While DECK sends nothing, DEALER writes a comment every interval; the first one sends the 200. */
+    /**
+     * While DECK sends nothing, DEALER writes a comment every interval; the first one sends the 200. DECK answers only
+     * once two comments were written, so a busy machine can't make the test fail (#539).
+     */
     @Test
     void aSilentDeckGetsKeepAliveComments() throws IOException {
+        final var out = new ByteArrayOutputStream();
         when(decks.openChatStream(any(), any(), any(), any())).thenAnswer(invocation -> {
-            Thread.sleep(KEEP_ALIVE_INTERVAL.multipliedBy(3).toMillis());
+            await().until(() -> out.toString(UTF_8).startsWith(KEEP_ALIVE + KEEP_ALIVE));
             return DeckChatStreams.of(CHUNK + DONE);
         });
-        final var relayed = relayTo(relay(false));
+        final var relayed = relayTo(relay(false), out);
         assertThat(relayed).startsWith(KEEP_ALIVE + KEEP_ALIVE).endsWith(CHUNK + DONE);
         // the first keep-alive starts the stream. The headers are set just before the first keep-alive, and only then
         assertThat(starts).hasValue(1);
@@ -225,18 +236,22 @@ class ChatRelayTest {
         assertThatThrownBy(() -> relayTo(relay(false))).isSameAs(unavailable);
     }
 
-    /** After a keep-alive, the status is sent: the failure becomes an error event. */
+    /**
+     * After a keep-alive, the status is sent: the failure becomes an error event. DECK fails only once a comment was
+     * written, so a busy machine can't make the test fail (#539).
+     */
     @Test
     void aFailureAfterAKeepAliveIsAnErrorEvent() throws IOException {
         final var deckError = new DeckErrorException(
                 503,
                 "{\"error\":{\"message\":\"Provider nebius error 500\",\"type\":\"upstream_error\"}}"
         );
+        final var out = new ByteArrayOutputStream();
         when(decks.openChatStream(any(), any(), any(), any())).thenAnswer(invocation -> {
-            Thread.sleep(KEEP_ALIVE_INTERVAL.multipliedBy(2).toMillis());
+            await().until(() -> out.toString(UTF_8).startsWith(KEEP_ALIVE));
             throw deckError;
         });
-        assertThat(relayTo(relay(false))).startsWith(KEEP_ALIVE).endsWith(ERROR_EVENT);
+        assertThat(relayTo(relay(false), out)).startsWith(KEEP_ALIVE).endsWith(ERROR_EVENT);
         assertThat(renderedFailure.get()).isSameAs(deckError);
     }
 
