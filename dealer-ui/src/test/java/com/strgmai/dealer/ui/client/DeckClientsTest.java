@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.strgmai.deck.client.exception.DeckConnectionException;
 import com.strgmai.dealer.ui.config.UiProperties.Endpoint;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import com.strgmai.types.ApiKey;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -19,6 +20,11 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Each configured DECK server gets its own client, with its own URL and key, in the configuration's order. */
 class DeckClientsTest {
+    /** The stub DECK server's key. */
+    private static final ApiKey STUB_KEY = new ApiKey("deck-key-stub-of-at-least-32-characters");
+    /** The Nebius DECK server's key. */
+    private static final ApiKey NEBIUS_KEY =
+            new ApiKey("deck-key-nebius-of-at-least-32-characters");
     /** A port that nothing listens on, so a connection to it is refused at once. */
     private static final String CLOSED_URL = "http://127.0.0.1:1";
 
@@ -29,10 +35,15 @@ class DeckClientsTest {
 
     @Test
     void eachDeckServerHasItsOwnClient() {
-        DECK.stubFor(get("/metrics/state").withHeader("Authorization", equalTo("Bearer deck-key-stub")).willReturn(okJson("""
+        DECK.stubFor(get("/metrics/state")
+                .withHeader("Authorization", equalTo("Bearer " + STUB_KEY.value()))
+                .willReturn(okJson("""
                 {"server": "stub", "implementation": "stub", "provider": null, "workers": [], "spendUsd": 0, "leases": [], "profiles": []}""")));
         final var deckClients = new DeckClients(DealerClientTest.properties("http://localhost:8080",
-                List.of(new Endpoint("stub", DECK.baseUrl(), "deck-key-stub"), new Endpoint("nebius", CLOSED_URL, "deck-key-nebius"))),
+                List.of(
+                        new Endpoint("stub", DECK.baseUrl(), STUB_KEY),
+                        new Endpoint("nebius", CLOSED_URL, NEBIUS_KEY)
+                )),
                 JsonMapper.builder().build());
         assertThat(deckClients.clientsByName()).containsOnlyKeys("stub", "nebius");
         assertThat(deckClients.clientsByName().keySet()).containsExactly("stub", "nebius");

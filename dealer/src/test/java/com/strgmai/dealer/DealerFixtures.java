@@ -8,6 +8,7 @@ import com.strgmai.dealer.config.DealerProperties.DeckServerConfig;
 import com.strgmai.dealer.model.DeckServerRef;
 import com.strgmai.dealer.model.ModelProfileRef;
 import com.strgmai.deck.client.model.DeckProfile;
+import com.strgmai.types.ApiKey;
 import com.strgmai.types.ClientName;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.ModelProfileId;
@@ -18,33 +19,35 @@ import java.util.List;
 
 /** The clients, DECK servers and profiles that DEALER's unit tests share. */
 public final class DealerFixtures {
+    /** DEALER's key for the DECK server, as an {@link ApiKey}. */
+    public static final ApiKey DECK_KEY = new ApiKey("deck-key-of-at-least-32-characters");
     public static final ClientConfig AGENT_A = new ClientConfig(
             new ClientName("agent-a"),
-            "key-agent-a",
+            new ApiKey("key-agent-a-of-at-least-32-characters"),
             new Priority(50),
             true
     );
     public static final ClientConfig AGENT_B = new ClientConfig(
             new ClientName("agent-b"),
-            "key-agent-b",
+            new ApiKey("key-agent-b-of-at-least-32-characters"),
             new Priority(50),
             false
     );
     public static final ClientConfig VIP = new ClientConfig(
             new ClientName("vip"),
-            "key-vip",
+            new ApiKey("key-vip-of-at-least-32-characters"),
             new Priority(80),
             false
     );
     public static final DeckServerRef STUB = new DeckServerRef(
-            new DeckServerConfig(new ServerName("stub"), "http://stub", LOCAL, "deck-key", null)
+            new DeckServerConfig(new ServerName("stub"), "http://stub", LOCAL, DECK_KEY, null)
     );
     public static final DeckServerRef NEBIUS = new DeckServerRef(
             new DeckServerConfig(
                     new ServerName("nebius"),
                     "http://nebius",
                     EXTERNAL,
-                    "deck-key",
+                    DECK_KEY,
                     "NEBIUS_API_KEY"
             )
     );

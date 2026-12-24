@@ -66,6 +66,9 @@ public class DeckRegistry {
                 Duration.ofSeconds(properties.timeouts().chatIdleSeconds()),
                 Duration.ofMinutes(properties.timeouts().chatMaxMinutes())
         );
+        if (properties.servers().isEmpty()) {
+            log.warn("DEALER has no DECK servers (dealer.servers), so it offers no models");
+        }
         properties.servers().forEach(serverConfig -> {
             final var credential = mapNullable(
                     serverConfig.providerCredentialEnv(),

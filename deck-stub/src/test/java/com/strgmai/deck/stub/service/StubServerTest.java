@@ -31,6 +31,7 @@ import com.strgmai.deck.model.OfferedProfile.SpeedPoint;
 import com.strgmai.deck.model.ServerState.Worker;
 import com.strgmai.deck.service.ModelProfileRepository;
 import com.strgmai.deck.stub.config.StubProperties;
+import com.strgmai.types.ApiKey;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
@@ -54,6 +55,8 @@ import tools.jackson.databind.json.JsonMapper;
  * exactly.
  */
 class StubServerTest {
+    /** DEALER's key for the DECK server, as an {@link ApiKey}. */
+    private static final ApiKey DECK_KEY = new ApiKey("deck-key-of-at-least-32-characters");
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final ModelProfileId SMALL_A = new ModelProfileId("small-a");
     private static final ModelProfileId SMALL_B = new ModelProfileId("small-b");
@@ -73,7 +76,7 @@ class StubServerTest {
 
     private StubServer stub(final double timeFactor, final int loadingWaitSeconds) {
         return new StubServer(
-                new DeckProperties(new ServerName("stub"), "deck-key", 30),
+                new DeckProperties(new ServerName("stub"), DECK_KEY, 30),
                 new StubProperties(timeFactor, loadingWaitSeconds, POLL_MILLIS),
                 modelProfileRepository,
                 JSON,
@@ -84,7 +87,7 @@ class StubServerTest {
     /** A stub whose database offers {@code profiles}. */
     private StubServer stubOffering(final List<ModelProfile> profiles) {
         return new StubServer(
-                new DeckProperties(new ServerName("stub"), "deck-key", 30),
+                new DeckProperties(new ServerName("stub"), DECK_KEY, 30),
                 new StubProperties(1.0, 60, POLL_MILLIS),
                 repositoryOffering(profiles),
                 JSON,
@@ -325,7 +328,11 @@ class StubServerTest {
     @Test
     void aLeaseOnAnUnloadedProfileLoadsItFirst() {
         final var loadGate = new CountDownLatch(1);
-        final var gatedStub = new StubServer(new DeckProperties(new ServerName("stub"), "deck-key", 30), new StubProperties(1.0, 60, POLL_MILLIS), modelProfileRepository, JSON,
+        final var gatedStub = new StubServer(
+                new DeckProperties(new ServerName("stub"), DECK_KEY, 30),
+                new StubProperties(1.0, 60, POLL_MILLIS),
+                modelProfileRepository,
+                JSON,
                 millis -> {
                     pauses.add(millis);
                     if (millis == LARGE_LOAD_MILLIS) {
@@ -366,7 +373,11 @@ class StubServerTest {
     @Test
     void aCompletionOnALoadingLeaseWaitsForTheLoad() throws Exception {
         final var loadGate = new CountDownLatch(1);
-        final var gatedStub = new StubServer(new DeckProperties(new ServerName("stub"), "deck-key", 30), new StubProperties(1.0, 60, POLL_MILLIS), modelProfileRepository, JSON,
+        final var gatedStub = new StubServer(
+                new DeckProperties(new ServerName("stub"), DECK_KEY, 30),
+                new StubProperties(1.0, 60, POLL_MILLIS),
+                modelProfileRepository,
+                JSON,
                 millis -> {
                     pauses.add(millis);
                     if (millis == LARGE_LOAD_MILLIS) {
@@ -396,7 +407,11 @@ class StubServerTest {
     @Test
     void aCompletionStopsWaitingForALoadAfterTheLoadingWait() throws IOException {
         final var loadGate = new CountDownLatch(1);
-        final var impatientStub = new StubServer(new DeckProperties(new ServerName("stub"), "deck-key", 30), new StubProperties(1.0, 0, POLL_MILLIS), modelProfileRepository, JSON,
+        final var impatientStub = new StubServer(
+                new DeckProperties(new ServerName("stub"), DECK_KEY, 30),
+                new StubProperties(1.0, 0, POLL_MILLIS),
+                modelProfileRepository,
+                JSON,
                 millis -> {
                     pauses.add(millis);
                     if (millis == LARGE_LOAD_MILLIS) {

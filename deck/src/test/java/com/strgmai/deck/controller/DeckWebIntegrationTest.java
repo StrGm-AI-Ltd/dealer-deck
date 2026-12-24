@@ -80,7 +80,7 @@ import tools.jackson.databind.json.JsonMapper;
         "deck.deployment-migrations.locations=classpath:db/test-deployment"})
 @Import(TestDatabaseConfiguration.class)
 class DeckWebIntegrationTest {
-    static final String DECK_KEY = "deck-key";
+    static final String DECK_KEY = "deck-key-of-at-least-32-characters";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().version(HTTP_1_1).build();
     private static final LeaseId LEASE_ID = new LeaseId("lease-1");
@@ -201,14 +201,34 @@ class DeckWebIntegrationTest {
                 .isEqualTo(200);
     }
 
-    /** The documents, Swagger UI, health and the error page need no key. Their answer is never a 401. */
+    /** The documents and Swagger UI need no key. Their answer is never a 401. */
     @Test
-    void thePathsOutsideTheApiAreNotFiltered() throws Exception {
-        for (final var path : List.of("/swagger-ui/index.html", "/v3/api-docs", "/error", "/favicon.ico")) {
-            assertThat(sendOutsideTheApi("GET", path, null, null).status())
-                    .as(path)
-                    .isNotEqualTo(401);
-        }
+    void thePathsOutsideTheApiAreNotFiltered() {
+        final var openPaths = List.of(
+                "/swagger-ui.html",
+                "/swagger-ui/index.html",
+                "/v3/api-docs",
+                "/v3/api-docs.yaml"
+        );
+        assertThat(openPaths).allSatisfy(path -> {
+            final var status = sendOutsideTheApi("GET", path, null, null).status();
+            assertThat(status).as(path).isNotEqualTo(401);
+        });
+    }
+
+    /** A path that isn't plain, or only starts with an open path's text, still needs DEALER's key (#530). */
+    @Test
+    void aPathThatIsntPlainNeedsTheKey() {
+        final var notPlainPaths = List.of(
+                "/actuator/health/../../model-profiles",
+                "/openapi/../leases",
+                "/actuatorx",
+                "/error"
+        );
+        assertThat(notPlainPaths).allSatisfy(path -> {
+            final var status = sendOutsideTheApi("GET", path, null, null).status();
+            assertThat(status).as(path).isEqualTo(401);
+        });
     }
 
     @Test

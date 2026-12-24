@@ -9,14 +9,13 @@ ui:
   refresh-millis: 1000
   connect-timeout-seconds: 2
   read-timeout-seconds: 5
+  # No key has a default. Without its variable, the key is empty. A key that's empty or shorter than 32 characters stops
+  # the UI at startup. Keep the empty default (the colon): without it, Spring Boot would bind the text
+  # "${DEALER_METRICS_KEY}" as the key. demo/dealer-ui.yml has the demo's keys.
   dealer:
     name: dealer
     url: http://localhost:8080
-    key: ${DEALER_METRICS_KEY:metrics-key}
-  decks:
-    - name: stub
-      url: http://localhost:8081
-      key: ${DECK_STUB_KEY:deck-key-stub}
-    - name: nebius
-      url: http://localhost:8082
-      key: ${DECK_NEBIUS_KEY:deck-key-nebius}
+    key: ${DEALER_METRICS_KEY:}
+  # The DECK servers that the UI reads, and their keys, are the deployment's: none by default. demo/dealer-ui.yml has
+  # the demo's two.
+  decks: []

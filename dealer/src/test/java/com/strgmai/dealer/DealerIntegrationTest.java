@@ -53,7 +53,13 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest(classes = DealerApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "dealer.timers.keep-alive-seconds=1", "dealer.timers.tick-millis=100", "dealer.timers.deck-refresh-millis=200",
-        "dealer.timers.min-lease-seconds=1", "dealer.timers.idle-seconds=60"})
+        "dealer.timers.min-lease-seconds=1", "dealer.timers.idle-seconds=60",
+        // no key has a default (#413)
+        "dealer.metrics-key=" + DealerIntegrationTest.METRICS_KEY,
+        "dealer.clients[0].name=agent-a",
+        "dealer.clients[0].key=" + DealerIntegrationTest.AGENT_A_KEY,
+        "dealer.clients[0].priority=50",
+        "dealer.clients[0].external-routing=true"})
 @Import(TestDatabaseConfiguration.class)
 // the context's DEALER keeps refreshing its DECK servers on a timer. The context is closed after the class, so DEALER
 // can't call the WireMock that stops with the class. DEALER can't write its log lines into the next test class's output
@@ -62,9 +68,9 @@ import tools.jackson.databind.json.JsonMapper;
 class DealerIntegrationTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().version(HTTP_1_1).build();
-    private static final String AGENT_A_KEY = "key-agent-a";
-    private static final String METRICS_KEY = "metrics-key";
-    private static final String DECK_KEY = "deck-key";
+    static final String AGENT_A_KEY = "key-agent-a-of-at-least-32-characters";
+    static final String METRICS_KEY = "metrics-key-of-at-least-32-characters";
+    private static final String DECK_KEY = "deck-key-of-at-least-32-characters";
     private static final String PROFILES = """
             {"server": "stub", "implementation": "stub", "profiles": [
               {"id": "small-a", "model": "stub/small-a", "provider": null, "contextWindow": 32768, "quantization": null, "readiness": "loaded",
@@ -185,7 +191,10 @@ class DealerIntegrationTest {
                 httpResponse.body(),
                 httpResponse.headers()
         );
-        if (path.startsWith("/v1/") || path.startsWith("/metrics/")) {
+        // a path with a dot segment is none of the document's paths (#530)
+        final var documentedPath = (path.startsWith("/v1/") || path.startsWith("/metrics/"))
+                && !path.contains("/..");
+        if (documentedPath) {
             ApiContract.DEALER.assertResponse(
                     method,
                     path,
@@ -256,10 +265,36 @@ class DealerIntegrationTest {
                 .as("the metrics key reads /metrics only")
                 .isEqualTo(401);
         assertThat(send("GET", "/actuator/health", null, null).status()).isEqualTo(200);
-        // the documents, Swagger UI and the error page need no key: whatever they answer, the answer isn't a 401
-        for (final var path : List.of("/openapi/dealer.yaml", "/swagger-ui/index.html", "/v3/api-docs", "/error", "/favicon.ico")) {
-            assertThat(send("GET", path, null, null).status()).as(path).isNotEqualTo(401);
-        }
+        // the documents and Swagger UI need no key: whatever they answer, the answer isn't a 401
+        final var openPaths = List.of(
+                "/openapi/dealer.yaml",
+                "/swagger-ui.html",
+                "/swagger-ui/index.html",
+                "/v3/api-docs",
+                "/v3/api-docs.yaml"
+        );
+        assertThat(openPaths).allSatisfy(path -> {
+            final var status = send("GET", path, null, null).status();
+            assertThat(status).as(path).isNotEqualTo(401);
+        });
+    }
+
+    /** A path that isn't plain, or only starts with an open path's text, still needs a client's key (#530). */
+    @Test
+    void aPathThatIsntPlainNeedsAKey() throws Exception {
+        final var notPlainPaths = List.of(
+                "/actuator/health/../../v1/models",
+                "/openapi/../v1/models",
+                "/actuatorx",
+                "/error"
+        );
+        assertThat(notPlainPaths).allSatisfy(path -> {
+            final var status = send("GET", path, null, null).status();
+            assertThat(status).as(path).isEqualTo(401);
+        });
+        assertThat(send("GET", "/metrics/../v1/models", METRICS_KEY, null).status())
+                .as("the metrics key reads /metrics only, not a path that isn't plain")
+                .isEqualTo(401);
     }
 
     @Test

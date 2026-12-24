@@ -47,6 +47,7 @@ import com.strgmai.deck.model.WorkerName;
 import com.strgmai.deck.service.FakeModelInstanceRepository;
 import com.strgmai.deck.service.FakeModelProfileRepository;
 import com.strgmai.deck.service.FakeWorkerRepository;
+import com.strgmai.types.ApiKey;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.ConfigurationRevision;
 import com.strgmai.types.FreeMemoryBytes;
@@ -97,6 +98,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @ExtendWith(OutputCaptureExtension.class)
 class LocalServerTest {
+    /** DEALER's key for the DECK server, as an {@link ApiKey}. */
+    private static final ApiKey DECK_KEY = new ApiKey("deck-key-of-at-least-32-characters");
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration WAIT = Duration.ofSeconds(10);
     /** Longer than {@link #QUICK}: a lease ready within QUICK never waited a whole readiness interval of this length. */
@@ -149,7 +152,7 @@ class LocalServerTest {
 
     private LocalServer newServer(final Duration readinessInterval) {
         return new LocalServer(
-                new DeckProperties(new ServerName("boards"), "deck-key", 30),
+                new DeckProperties(new ServerName("boards"), DECK_KEY, 30),
                 new LocalProperties(
                         Duration.ofSeconds(1),
                         Duration.ofSeconds(1),

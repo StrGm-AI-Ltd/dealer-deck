@@ -1,23 +1,85 @@
 package com.strgmai.dealer.config;
 
+import static java.util.stream.Collectors.groupingBy;
+import static java.util.stream.Collectors.joining;
+import static java.util.stream.Collectors.mapping;
+import static java.util.stream.Collectors.toList;
+
 import com.strgmai.dealer.api.model.ServerType;
+import com.strgmai.types.ApiKey;
 import com.strgmai.types.ClientName;
 import com.strgmai.types.Priority;
 import com.strgmai.types.ServerName;
+import java.util.LinkedHashMap;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
-/** DEALER's configuration; {@code evictionHistory} is how many eviction events {@code /metrics/state} keeps. */
+/**
+ * DEALER's configuration; {@code evictionHistory} is how many eviction events {@code /metrics/state} keeps. No key has
+ * a default (#413): a missing or short key stops DEALER at startup. Each record binds its key as text, so that a
+ * refused key is never printed (#534). Each client's key is its own: two clients with one key, or a client with the
+ * metrics key, stop DEALER too.
+ */
 @ConfigurationProperties("dealer")
 public record DealerProperties(
-        String metricsKey,
+        ApiKey metricsKey,
         Timers timers,
         Timeouts timeouts,
         int evictionHistory,
         List<ClientConfig> clients,
         List<DeckServerConfig> servers
 ) {
+    /** The configuration's form: the metrics key bound as text. */
+    @ConstructorBinding
+    public DealerProperties(
+            final @Nullable String metricsKey,
+            final Timers timers,
+            final Timeouts timeouts,
+            final int evictionHistory,
+            final List<ClientConfig> clients,
+            final List<DeckServerConfig> servers
+    ) {
+        this(
+                ApiKey.fromConfiguration(metricsKey, "dealer.metrics-key is missing"),
+                timers,
+                timeouts,
+                evictionHistory,
+                clients,
+                servers
+        );
+    }
+
+    public DealerProperties {
+        // a request is served as the first client with its key, so a shared key would serve one client as another
+        final var clientNamesByKey = clients.stream()
+                .collect(groupingBy(
+                        ClientConfig::key,
+                        LinkedHashMap::new,
+                        mapping(ClientConfig::name, toList())
+                ));
+        clientNamesByKey.values()
+                .stream()
+                .filter(namesOfOneKey -> namesOfOneKey.size() > 1)
+                .findFirst()
+                .ifPresent(namesOfOneKey -> {
+                    final var clientNames = namesOfOneKey.stream()
+                            .map(ClientName::toString)
+                            .collect(joining(" and "));
+                    throw new IllegalArgumentException(
+                            "dealer.clients gives " + clientNames + " the same key"
+                    );
+                });
+        clients.stream()
+                .filter(clientConfig -> clientConfig.key().equals(metricsKey))
+                .findFirst()
+                .ifPresent(clientConfig -> {
+                    throw new IllegalArgumentException(
+                            "dealer.clients gives " + clientConfig.name() + " the metrics key"
+                    );
+                });
+    }
 
     /**
      * A client: its API key, its priority (1–100) and whether it may use external servers (D79). Only this priority
@@ -26,10 +88,25 @@ public record DealerProperties(
     // TODO(#62): clients move to the database, and their DECK servers and model profiles replace externalRouting
     public record ClientConfig(
             ClientName name,
-            String key,
+            ApiKey key,
             Priority priority,
             boolean externalRouting
     ) {
+        /** The configuration's form: the key bound as text. A list entry without its key binds it as null. */
+        @ConstructorBinding
+        public ClientConfig(
+                final ClientName name,
+                final @Nullable String key,
+                final Priority priority,
+                final boolean externalRouting
+        ) {
+            this(
+                    name,
+                    ApiKey.fromConfiguration(key, "dealer.clients has no key for " + name),
+                    priority,
+                    externalRouting
+            );
+        }
     }
 
     /**
@@ -41,9 +118,27 @@ public record DealerProperties(
             ServerName name,
             String url,
             ServerType egress,
-            String key,
+            ApiKey key,
             @Nullable String providerCredentialEnv
-    ) {}
+    ) {
+        /** The configuration's form: the key bound as text. A list entry without its key binds it as null. */
+        @ConstructorBinding
+        public DeckServerConfig(
+                final ServerName name,
+                final String url,
+                final ServerType egress,
+                final @Nullable String key,
+                final @Nullable String providerCredentialEnv
+        ) {
+            this(
+                    name,
+                    url,
+                    egress,
+                    ApiKey.fromConfiguration(key, "dealer.servers has no key for " + name),
+                    providerCredentialEnv
+            );
+        }
+    }
 
     /**
      * DEALER has the following timers:
