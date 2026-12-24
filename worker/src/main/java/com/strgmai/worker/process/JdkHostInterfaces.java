@@ -9,6 +9,7 @@ import com.strgmai.worker.service.HostInterfaces;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
+import java.net.SocketException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -21,13 +22,22 @@ import org.springframework.stereotype.Component;
 public class JdkHostInterfaces implements HostInterfaces {
     private static final Logger log = LoggerFactory.getLogger(JdkHostInterfaces.class);
 
+    private final InterfaceReader interfaceReader;
+
+    public JdkHostInterfaces() {
+        this(JdkHostInterfaces::readLinkState);
+    }
+
+    /** The host's interfaces, as {@code interfaceReader} reads them: a test's stand-in for the JDK. */
+    JdkHostInterfaces(final InterfaceReader interfaceReader) {
+        this.interfaceReader = interfaceReader;
+    }
+
     @Override
     public LinkState linkStateOf(final IpAddress linkAddress) {
         try {
             // an address literal is parsed, never looked up
-            final var address = InetAddress.getByName(linkAddress.value());
-            final var linkInterface = NetworkInterface.getByInetAddress(address);
-            return linkInterface != null && linkInterface.isUp() ? UP : DOWN;
+            return interfaceReader.linkStateOf(InetAddress.getByName(linkAddress.value()));
         } catch (IOException exception) {
             log.warn(
                     "The host's interfaces can't be read, so link address {} counts as down",
@@ -36,5 +46,17 @@ public class JdkHostInterfaces implements HostInterfaces {
             );
             return DOWN;
         }
+    }
+
+    /** Whether an interface that is up holds {@code address}. */
+    private static LinkState readLinkState(final InetAddress address) throws SocketException {
+        final var linkInterface = NetworkInterface.getByInetAddress(address);
+        return linkInterface != null && linkInterface.isUp() ? UP : DOWN;
+    }
+
+    /** Reads whether an interface that is up holds an address. */
+    @FunctionalInterface
+    interface InterfaceReader {
+        LinkState linkStateOf(InetAddress address) throws SocketException;
     }
 }

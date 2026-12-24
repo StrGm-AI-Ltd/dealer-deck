@@ -302,7 +302,12 @@ components:
       value: {role: helper, model: qwen4-35b-a3b, share: 0.45}
     StartSplitModel:
       summary: A split model, on the worker that answers
-      value: {role: main, model: qwen4-35b-a3b, contextWindow: 65536, share: 0.55, helpers: [{address: '192.0.2.12:50052', share: 0.45}]}
+      value:
+        role: main
+        model: qwen4-35b-a3b
+        contextWindow: 65536
+        share: 0.55
+        helpers: [{address: '10.0.0.2:50052', share: 0.45}]
     StartingMain:
       summary: The model is loading
       value:
@@ -363,7 +368,7 @@ components:
       summary: A board with 15,540 MiB of GPU memory, linked to another board
       value:
         gpu: {memoryBytes: 16294871040, freeMemoryBytes: 15728640000, memoryBandwidthBytesPerSecond: 448000000000, fp16Teraflops: 14.0}
-        link: {address: 192.0.2.11, bytesPerSecond: 662500000, state: up}
+        link: {address: 10.0.0.1, bytesPerSecond: 662500000, state: up}
         storage: {readBytesPerSecond: 1500000000}
         engines: [llama_cpp]
         configurationRevision: 3f9c2a7b1d04
@@ -446,7 +451,7 @@ components:
           format: ipv4
         - type: string
           format: ipv6
-      example: 192.0.2.11
+      example: 10.0.0.1
     InstanceRole:
       type: string
       description: >-
