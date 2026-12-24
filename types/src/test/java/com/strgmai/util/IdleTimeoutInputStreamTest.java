@@ -31,14 +31,14 @@ class IdleTimeoutInputStreamTest {
     private static final Duration CLOSE_FAILURE_DELAY = Duration.ofMillis(100);
 
     /**
-     * A stream that sends a chunk every 100 ms outlasts an idle timeout of 2 seconds, although the whole stream takes
-     * 3 seconds. A chunk that a busy machine sends late still comes in time (#539).
+     * A stream that sends a chunk every 100 ms outlasts an idle timeout of 5 seconds, although the whole stream takes
+     * 6 seconds. A chunk that comes up to 4.9 seconds late still comes in time (#539).
      */
     @Test
     void aStreamThatKeepsSendingOutlastsTheIdleTimeout() throws Exception {
         final var server = new ChunkedStream();
-        final var idleTimeout = Duration.ofSeconds(2);
-        final var chunks = 30;
+        final var idleTimeout = Duration.ofSeconds(5);
+        final var chunks = 60;
         final var sender = Thread.ofVirtual().start(() -> {
             for (int chunkIndex = 0; chunkIndex < chunks; chunkIndex++) {
                 server.send("chunk " + chunkIndex + "\n");

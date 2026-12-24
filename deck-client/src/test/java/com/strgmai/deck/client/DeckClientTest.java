@@ -500,13 +500,15 @@ class DeckClientTest {
 
     /**
      * #426: DECK's answer that keeps sending a piece every 500 ms outlasts the idle timeout, although the whole answer
-     * takes twice as long. A piece that a busy machine sends late still comes in time (#539).
+     * takes 2 seconds longer than the timeout. A piece that comes up to 5 seconds late still comes in time (#539).
      */
     @Test
     void aChatAnswerThatKeepsSendingOutlastsTheIdleTimeout() throws IOException {
-        final var idleTimeout = Duration.ofSeconds(3);
-        final var answerDuration = idleTimeout.multipliedBy(2);
         final var pieceGap = Duration.ofMillis(500);
+        // room for a late piece; working code fails only if a piece is later than this
+        final var idleTimeout = pieceGap.plusSeconds(5);
+        // longer than the idle timeout, so a timeout that never restarts fails the test
+        final var answerDuration = idleTimeout.plusSeconds(2);
         final var pieces = (int) answerDuration.dividedBy(pieceGap);
         deckAnswersSlowly(pieces, (int) answerDuration.toMillis());
 
