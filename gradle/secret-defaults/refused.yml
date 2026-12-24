@@ -1,0 +1,22 @@
+# Samples that the secret-default rule must refuse: each entry marked "refused" (#529)
+deck:
+  api-key: ${DECK_STUB_KEY:a-published-key} # refused
+  other-key: ${DECK_OTHER_KEY} # refused
+  third-key: "written-out" # refused
+DECK_NEBIUS_KEY: a-published-key # refused
+dealer:
+  clients:
+    - name: agent-a
+      key: a-published-key # refused
+    - {name: vip, key: a-published-key} # refused
+  "metrics-key": a-published-key # refused
+  servers:
+    - name: stub
+      key: # refused
+        ${DECK_STUB_KEY:a-published-key}
+spring:
+  datasource:
+    password: ${DEALER_DB_PASSWORD:dealer} # refused
+provider:
+  client-secret: a-published-secret # refused
+  accessToken: a-published-token # refused
