@@ -204,7 +204,8 @@ class OpenAiChatClientTest {
         SERVER.stubFor(post("/v1/chat/completions").willReturn(aResponse()
                 .withHeader("Content-Type", "text/event-stream")
                 .withBody(FOUR_EVENTS)
-                .withFixedDelay(3000)));
+                // far after the cap, so a cap that a busy machine runs late still comes first (#539)
+                .withFixedDelay(20_000)));
 
         final var impatientClient = clientOf(Duration.ofSeconds(2), Duration.ofSeconds(1));
 
@@ -215,20 +216,27 @@ class OpenAiChatClientTest {
                 );
     }
 
-    /** #426: an answer that keeps sending a piece every 500 ms outlasts a 1-second idle timeout. */
+    /**
+     * #426: an answer that keeps sending a piece every 500 ms outlasts a 3-second idle timeout, although the whole
+     * answer takes 6 seconds. A piece that a busy machine sends late still comes in time (#539).
+     */
     @Test
     void anAnswerThatKeepsSendingOutlastsTheIdleTimeout() throws IOException {
-        answerSlowly(4, 2000);
+        answerSlowly(12, 6000);
 
-        try (var stream = openChatStream(clientOf(Duration.ofSeconds(1), Duration.ofSeconds(10)))) {
+        try (var stream = openChatStream(clientOf(Duration.ofSeconds(3), Duration.ofSeconds(10)))) {
             assertThat(eventsReadToTheEnd(stream)).isEqualTo(4);
         }
     }
 
-    /** #426: an answer that sends nothing for longer than the idle timeout is cut off, and says so. */
+    /**
+     * #426: an answer that sends nothing for longer than the idle timeout is cut off, and says so. Its second piece
+     * comes 6 seconds after its first, so an idle timeout of 1 second that a busy machine runs late still comes first
+     * (#539).
+     */
     @Test
     void anAnswerThatGoesSilentIsCutOffAfterTheIdleTimeout() throws IOException {
-        answerSlowly(2, 4000);
+        answerSlowly(2, 12_000);
 
         try (var stream = openChatStream(clientOf(Duration.ofSeconds(1), Duration.ofSeconds(10)))) {
             assertThatThrownBy(() -> eventsReadToTheEnd(stream))

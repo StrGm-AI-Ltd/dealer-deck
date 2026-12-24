@@ -498,37 +498,43 @@ class DeckClientTest {
                 .withRequestBody(matchingJsonPath("$.temperature", equalTo("0.2"))));
     }
 
-    /** #426: DECK's answer that keeps sending a piece every 500 ms outlasts a 1-second idle timeout. */
+    /**
+     * #426: DECK's answer that keeps sending a piece every 500 ms outlasts a 3-second idle timeout, although the whole
+     * answer takes 6 seconds. A piece that a busy machine sends late still comes in time (#539).
+     */
     @Test
     void aChatAnswerThatKeepsSendingOutlastsTheIdleTimeout() throws IOException {
-        deckAnswersSlowly(4, 2000);
+        deckAnswersSlowly(12, 6000);
 
-        try (var events = openSlowChat()) {
+        try (var events = openSlowChat(Duration.ofSeconds(3))) {
             assertThat(eventsReadToTheEnd(events)).isEqualTo(4);
         }
     }
 
-    /** #426: DECK's answer that sends nothing for longer than the idle timeout is cut off. */
+    /**
+     * #426: DECK's answer that sends nothing for longer than the idle timeout is cut off. Its second piece comes 6
+     * seconds after its first, so an idle timeout of 1 second that a busy machine runs late still comes first (#539).
+     */
     @Test
     void aChatAnswerThatGoesSilentIsCutOff() throws IOException {
-        deckAnswersSlowly(2, 4000);
+        deckAnswersSlowly(2, 12_000);
 
-        try (var events = openSlowChat()) {
+        try (var events = openSlowChat(Duration.ofSeconds(1))) {
             assertThatThrownBy(() -> eventsReadToTheEnd(events))
                     .isInstanceOf(IdleTimeoutException.class)
                     .hasMessage("No data for 1 s");
         }
     }
 
-    /** A chat with a client whose chats may send nothing for a second, and may take ten seconds. */
-    private static DeckChatStream openSlowChat() {
+    /** A chat with a client whose chats may send nothing for {@code idleTimeout}, and may take ten seconds. */
+    private static DeckChatStream openSlowChat(final Duration idleTimeout) {
         final var deckClient = new DeckClient(
                 new DeckEndpoint(DECK.baseUrl(), DECK_KEY, null),
                 new DeckTimeouts(
                         TIMEOUT,
                         TIMEOUT,
                         TIMEOUT,
-                        Duration.ofSeconds(1),
+                        idleTimeout,
                         Duration.ofSeconds(10)
                 ),
                 JSON
