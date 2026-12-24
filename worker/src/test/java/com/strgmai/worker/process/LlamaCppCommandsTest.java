@@ -4,19 +4,17 @@ import static com.strgmai.worker.WorkerFixtures.QWEN_35B;
 import static com.strgmai.worker.WorkerFixtures.QWEN_8B;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
-import static java.util.stream.Collectors.toMap;
+import static com.strgmai.worker.process.LlamaCppArguments.LOAD_MODE_ARGS;
+import static com.strgmai.worker.process.LlamaCppArguments.asLlamaCppReadsIt;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.WorkerFixtures;
-import com.strgmai.worker.config.WorkerProperties;
-import com.strgmai.worker.config.WorkerProperties.WorkerModel;
 import com.strgmai.worker.model.HelperRef;
 import com.strgmai.worker.model.InstanceRequest;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -34,7 +32,6 @@ class LlamaCppCommandsTest {
             "--tensor-split",
             "--fit"
     );
-    private static final List<String> LOAD_MODE_ARGS = List.of("-lm", "--load-mode");
 
     @Test
     void aModelOnOneWorkerIsALlamaServerWithItsContextTheInferenceKeyAndItsFileMapped() {
@@ -72,7 +69,7 @@ class LlamaCppCommandsTest {
         );
 
         assertThat(command).containsSubsequence("--rpc", "10.0.0.2:50052,10.0.0.3:50052");
-        assertThat(command).containsSubsequence("--load-mode", "mmap");
+        assertThat(command).containsSequence("--load-mode", "mmap");
         assertThat(command).doesNotContainAnyElementsOf(PLACEMENT_ARGS);
         assertThat(String.join(" ", command)).doesNotContain("0.55").doesNotContain("0.25");
     }
@@ -105,13 +102,16 @@ class LlamaCppCommandsTest {
                 .isEqualTo(LlamaCppCommands.command(properties, helperForAConfiguredModel, 50052));
     }
 
-    /** An operator's own load mode wins: the worker adds none beside it, on one worker or split. */
+    /** An operator's own load mode wins, however it's spelt: the worker adds none beside it, on one worker or split. */
     @ParameterizedTest
-    @ValueSource(strings = {"-lm", "--load-mode"})
+    @ValueSource(strings = {"-lm", "--load-mode", "--load_mode"})
     void aModelThatSetsItsOwnLoadModeKeepsIt(final String loadModeArg) {
-        final var properties = withMainArgs(List.of("--jinja", loadModeArg, "mmap+mlock"));
-        final var oneWorker = new InstanceRequest(MAIN, QWEN_8B, 32768, 1.0, List.of());
-        final var split = new InstanceRequest(
+        final var properties = WorkerFixtures.properties(
+                DIRECTORY,
+                List.of("--jinja", loadModeArg, "mmap+mlock")
+        );
+        final var oneWorkerRequest = new InstanceRequest(MAIN, QWEN_8B, 32768, 1.0, List.of());
+        final var splitMainRequest = new InstanceRequest(
                 MAIN,
                 QWEN_35B,
                 65536,
@@ -119,43 +119,14 @@ class LlamaCppCommandsTest {
                 List.of(new HelperRef(new InferenceServerAddress("10.0.0.2:50052"), 0.45))
         );
 
-        List.of(oneWorker, split).forEach(request -> {
+        List.of(oneWorkerRequest, splitMainRequest).forEach(request -> {
             final var command = LlamaCppCommands.command(properties, request, 8100);
+            final var loadModeArgs = command.stream()
+                    .filter(arg -> LOAD_MODE_ARGS.contains(asLlamaCppReadsIt(arg)))
+                    .toList();
 
             assertThat(command).endsWith("--jinja", loadModeArg, "mmap+mlock");
-            assertThat(command.stream().filter(LOAD_MODE_ARGS::contains))
-                    .containsExactly(loadModeArg);
+            assertThat(loadModeArgs).containsExactly(loadModeArg);
         });
-    }
-
-    /** The fixture's properties, with {@code mainArgs} for every model. */
-    private static WorkerProperties withMainArgs(final List<String> mainArgs) {
-        final var properties = WorkerFixtures.properties(DIRECTORY);
-        final Map<WorkerModelName, WorkerModel> models = properties.models().entrySet().stream()
-                .collect(toMap(
-                        Map.Entry::getKey,
-                        entry -> new WorkerModel(
-                                entry.getValue().file(),
-                                entry.getValue().maxContextWindow(),
-                                mainArgs
-                        )
-                ));
-        return new WorkerProperties(
-                properties.keyFile(),
-                properties.inferenceKeyFile(),
-                properties.host(),
-                properties.link(),
-                properties.gpu(),
-                properties.storageReadBytesPerSecond(),
-                properties.llamaCpp(),
-                properties.mainPorts(),
-                properties.helperPorts(),
-                properties.stateFile(),
-                properties.logDirectory(),
-                properties.readinessInterval(),
-                properties.probeTimeout(),
-                properties.stopGrace(),
-                models
-        );
     }
 }

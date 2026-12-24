@@ -10,7 +10,8 @@ import java.util.Set;
  * llama.cpp's rules for a model's arguments, which belong to llama.cpp: another engine has its own (#204). A model's
  * arguments mustn't place its layers or tensors. Any such argument turns off llama.cpp's memory fit. llama.cpp then
  * puts every layer on the GPU, and a board can run out of memory and freeze (D398). A model's arguments mustn't set
- * what the worker sets itself either, since llama.cpp takes an argument's last value.
+ * what the worker sets itself either, since llama.cpp takes an argument's last value. The load mode is the one
+ * exception: the worker sets it only when a model's arguments don't (D428).
  */
 public final class LlamaCppArguments {
     /** The arguments that place the layers or tensors, and so turn llama.cpp's memory fit off. */
@@ -33,7 +34,10 @@ public final class LlamaCppArguments {
             "-fit",
             "--fit"
     );
-    /** What the worker sets itself on llama-server: its model, context, address, key and helpers. */
+    /**
+     * What the worker sets itself on llama-server: its model, context, address, key and helpers. The load mode isn't
+     * among them, since a model may set its own (D428).
+     */
     static final Set<String> MAIN_ARGS_THE_WORKER_SETS = Set.of(
             "-m",
             "--model",
@@ -47,8 +51,18 @@ public final class LlamaCppArguments {
     );
     /** What the worker sets itself on rpc-server: its address on the link, and its port. */
     static final Set<String> HELPER_ARGS_THE_WORKER_SETS = Set.of("-H", "--host", "-p", "--port");
+    /** The argument that sets llama-server's load mode, in the spelling the worker writes. */
+    static final String LOAD_MODE_ARG = "--load-mode";
+    /** llama.cpp's two names for the load mode's argument. */
+    static final Set<String> LOAD_MODE_ARGS = Set.of(LOAD_MODE_ARG, "-lm");
 
     private LlamaCppArguments() {}
+
+    /** Whether a model's arguments set a load mode, however they spell its argument (D428). */
+    static boolean setsLoadMode(final List<String> mainArgs) {
+        return mainArgs.stream()
+                .anyMatch(arg -> LOAD_MODE_ARGS.contains(asLlamaCppReadsIt(arg)));
+    }
 
     /**
      * Checks every model's arguments, and the helpers' arguments (D421). Throws for the first argument that breaks

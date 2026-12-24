@@ -1,5 +1,7 @@
 package com.strgmai.worker.process;
 
+import static com.strgmai.worker.process.LlamaCppArguments.LOAD_MODE_ARG;
+import static com.strgmai.worker.process.LlamaCppArguments.setsLoadMode;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 
@@ -7,25 +9,22 @@ import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.model.InstanceRequest;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 /**
  * llama.cpp's command for an instance. A main instance is {@code llama-server}, which answers with the inference key. A
  * split model's main instance also names its helpers ({@code --rpc}).
  *
  * <p>A main instance maps its model file ({@code --load-mode mmap}, D428), unless its model's {@code main-args} set a
- * load mode. llama.cpp's {@code auto} mode stops mapping when any device lacks mmap support, such as a split's helper.
- * It then reads each tensor that stays on the CPU into the process's own memory. On a board, that's the memory that the
- * GPU borrows, so DECK's memory plan assumes the map.
+ * load mode. llama.cpp's default mode, {@code auto}, stops mapping when a device lacks mmap support, as a board's
+ * integrated GPU does. llama.cpp then reads the tensors that stay on the CPU, such as Qwen4's n-gram table, into the
+ * server's own memory. The board's GPU borrows that same memory, and DECK's memory plan assumes no second copy of the
+ * weights in it (#462). The map costs a slower load: on a board, Qwen3.6-35B-A3B loaded in 115 s, against 73 s.
  *
  * <p>A helper is {@code rpc-server}. llama.cpp calls this server insecure, so it listens only on the link between the
  * workers. Neither server is told how to place the layers: llama.cpp's own memory fit places them (D398).
  */
 public final class LlamaCppCommands {
-    private static final String LOAD_MODE = "--load-mode";
-    /** llama.cpp's two spellings of the load mode's option. */
-    private static final Set<String> LOAD_MODE_OPTIONS = Set.of(LOAD_MODE, "-lm");
-    private static final String MAPPED = "mmap";
+    private static final String MMAP_LOAD_MODE = "mmap";
 
     private LlamaCppCommands() {}
 
@@ -67,7 +66,7 @@ public final class LlamaCppCommands {
                             .collect(joining(","))));
                 }
                 if (!setsLoadMode(workerModel.mainArgs())) {
-                    command.addAll(List.of(LOAD_MODE, MAPPED));
+                    command.addAll(List.of(LOAD_MODE_ARG, MMAP_LOAD_MODE));
                 }
                 command.addAll(workerModel.mainArgs());
             }
@@ -85,11 +84,5 @@ public final class LlamaCppCommands {
             }
         }
         return command;
-    }
-
-    /** Whether a model's {@code main-args} set a load mode, in either of llama.cpp's spellings. */
-    private static boolean setsLoadMode(final List<String> mainArgs) {
-        return mainArgs.stream()
-                .anyMatch(LOAD_MODE_OPTIONS::contains);
     }
 }

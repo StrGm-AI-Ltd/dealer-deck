@@ -41,11 +41,15 @@ worker's own key. DECK asks it to start, list and stop inference servers. Its AP
   a board can freeze.
   DECK's share of a split model is a plan, and the worker records and reports it as DECK sent it.
 - **The worker maps every main instance's model file** (D428). It passes `--load-mode mmap`, unless the model's
-  `main-args` set a load mode (`-lm` or `--load-mode`).
-  - llama.cpp's default load mode, `auto`, stops mapping when any device lacks mmap support, such as a split's helper.
-    llama.cpp then reads the tensors that stay on the CPU into the server's own memory.
+  `main-args` set a load mode (`-lm` or `--load-mode`, however it's spelt).
+  - llama.cpp's default load mode, `auto`, stops mapping when a device lacks mmap support, as a board's integrated GPU
+    does. llama.cpp then reads the tensors that stay on the CPU, such as Qwen4's n-gram table, into the server's own
+    memory.
   - On a BC-250, the GPU borrows that same memory, so the board runs out of memory (#462).
-  - The worker needs llama.cpp `15dd330` or later, since older builds have no load mode.
+  - The map costs a slower load. On a board, Qwen3.6-35B-A3B loaded in 115 s with the map, against 73 s without it.
+  - The worker needs a llama.cpp build with `--load-mode`: release `b10105` or later.
+  - For a model with large tensors on the CPU, use a build from commit `58e38bd` or later. On an older build, a forced
+    map turns lazy reading off, so those tensors are read one page at a time (llama.cpp #31957).
 - **The worker's instances keep running after the worker stops.** The worker records them in a file
   (`worker.state-file`), with each running server's process id. After a restart, it finds them again, but only a
   process whose command line still names the instance's server and port. So it never takes another process that got
@@ -183,6 +187,8 @@ The boards run Alpine Linux with OpenRC. This hasn't been tried on them yet.
    - The worker refuses to start if a model has no `max-context-window`.
    - A model needs no load mode in `main-args`: the worker maps every main instance's file itself (see above). A model
      may set another load mode there, such as `-lm mmap+mlock`, and the worker then adds none.
+   - A load mode without a map (`none`, `mlock`, `dio`, or `auto` on a board) loads faster. Use it only for a model
+     whose tensors on the CPU are small: for one with a large table there, such as Qwen4, it brings back #462.
 
 ### Its memory
 
