@@ -79,7 +79,11 @@ public final class WorkerApiMapper {
         return new WorkerStatus(
                 new GpuStatus(resources.memoryBytes(), resources.freeMemoryBytes(), resources.memoryBandwidthBytesPerSecond(),
                         resources.fp16Teraflops()),
-                new NetworkLink(resources.linkAddress(), resources.linkBytesPerSecond()),
+                new NetworkLink(
+                        resources.linkAddress(),
+                        resources.linkBytesPerSecond(),
+                        resources.linkState()
+                ),
                 new StorageStatus(resources.storageReadBytesPerSecond()),
                 engines,
                 resources.configurationRevision());

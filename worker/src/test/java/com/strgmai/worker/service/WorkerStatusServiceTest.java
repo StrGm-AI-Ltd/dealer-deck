@@ -2,11 +2,14 @@ package com.strgmai.worker.service;
 
 import static com.strgmai.worker.WorkerFixtures.GPU_MEMORY_BYTES;
 import static com.strgmai.worker.api.model.InferenceEngine.LLAMA_CPP;
+import static com.strgmai.worker.api.model.LinkState.DOWN;
+import static com.strgmai.worker.api.model.LinkState.UP;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.strgmai.types.IpAddress;
 import com.strgmai.worker.WorkerFixtures;
+import com.strgmai.worker.api.model.LinkState;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
 import com.strgmai.worker.model.WorkerResources;
 import java.io.IOException;
@@ -15,19 +18,27 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
- * The worker's status: its configured figures, and its GPU's free memory now. The free memory is no more than the
- * system has available.
+ * The worker's status: its configured figures, its GPU's free memory now, and whether its link is up. The free memory
+ * is no more than the system has available.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class WorkerStatusServiceTest {
     private static final long GIB = 1L << 30;
 
     @TempDir
     private Path directory;
+
+    /** What the host's interfaces say of the link's address. */
+    private final AtomicReference<LinkState> linkState = new AtomicReference<>(UP);
 
     private WorkerStatusService serviceReading(
             final List<Path> usedMemoryFiles,
@@ -39,7 +50,8 @@ class WorkerStatusServiceTest {
                         new PortRange(8100, 8109),
                         usedMemoryFiles,
                         memInfoFile
-                )
+                ),
+                linkAddress -> linkState.get()
         );
     }
 
@@ -68,6 +80,7 @@ class WorkerStatusServiceTest {
                                 14.0,
                                 new IpAddress("10.0.0.1"),
                                 662_500_000L,
+                                UP,
                                 1_500_000_000L,
                                 Set.of(LLAMA_CPP),
                                 ConfigurationRevisions.revisionOf(
@@ -76,6 +89,29 @@ class WorkerStatusServiceTest {
                                 )
                         )
                 );
+    }
+
+    /**
+     * D429: the link is down while its address is on no interface that is up. Each reading asks again, and only a
+     * change is logged.
+     */
+    @Test
+    void eachReadingSaysWhetherTheLinkIsUpAndLogsAChange(
+            final CapturedOutput output
+    ) throws IOException {
+        final var gttUsed = Files.writeString(directory.resolve("mem_info_gtt_used"), "0");
+        final var service = serviceReading(List.of(gttUsed), null);
+        assertThat(output).contains("Link address 10.0.0.1 is up");
+
+        linkState.set(DOWN);
+        assertThat(service.resources().linkState()).isEqualTo(DOWN);
+        assertThat(service.resources().linkState()).isEqualTo(DOWN);
+        linkState.set(UP);
+        assertThat(service.resources().linkState()).isEqualTo(UP);
+
+        final var downLine = "Link address 10.0.0.1 is now down, after up";
+        assertThat(output.getOut().split(downLine, -1)).hasSize(2);
+        assertThat(output).contains("Link address 10.0.0.1 is now up, after down");
     }
 
     /**

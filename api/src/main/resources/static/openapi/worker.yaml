@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: DECK worker API
-  version: 0.5.0
+  version: 0.6.0
   description: >-
     The program on each worker, such as a BC-250 board, that runs models when its DECK server asks. Only that server
     calls it, with the worker's own key.
@@ -198,9 +198,11 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '409':
           description: >-
-            An instance with this id exists, but was started differently; or a main instance's model files aren't on
-            this worker's disk, with `code` `model_files_missing`, and `param` `model`. The worker's state, not the
-            request, is what conflicts: a copy of the files lifts the second, so DECK doesn't treat it as a refusal
+            An instance with this id exists, but was started differently. Or a main instance's model files aren't on
+            this worker's disk, with `code` `model_files_missing` and `param` `model`. Or a part of a split (a helper,
+            or a main instance with helpers) can't start because the worker's link is down, with `code` `link_down`
+            (D429). The worker's state, not the request, is what conflicts: a copy of the files lifts the second, and
+            the link coming up lifts the third, so DECK treats neither as a refusal
           content:
             application/json:
               schema:
@@ -210,6 +212,8 @@ paths:
                   $ref: '#/components/examples/StartedDifferently'
                 fileMissing:
                   $ref: '#/components/examples/ModelFileMissing'
+                linkDown:
+                  $ref: '#/components/examples/LinkDown'
         '500':
           $ref: '#/components/responses/InternalError'
     delete:
@@ -359,7 +363,7 @@ components:
       summary: A board with 15,540 MiB of GPU memory, linked to another board
       value:
         gpu: {memoryBytes: 16294871040, freeMemoryBytes: 15728640000, memoryBandwidthBytesPerSecond: 448000000000, fp16Teraflops: 14.0}
-        link: {address: 192.0.2.11, bytesPerSecond: 662500000}
+        link: {address: 192.0.2.11, bytesPerSecond: 662500000, state: up}
         storage: {readBytesPerSecond: 1500000000}
         engines: [llama_cpp]
         configurationRevision: 3f9c2a7b1d04
@@ -374,6 +378,15 @@ components:
       summary: More context than the model's maximum in the worker's configuration
       value:
         error: {message: 'Model qwen3-8b takes at most 32768 tokens of context, not 65536', type: invalid_request_error, code: null, param: contextWindow}
+    LinkDown:
+      summary: A part of a split while the worker's link is down
+      value:
+        error:
+          message: >-
+            This worker's link address 10.0.0.1 is on no interface that is up, so it takes no part in a split
+          type: invalid_request_error
+          code: link_down
+          param: null
     ModelFileMissing:
       summary: A main instance of a model whose file isn't on this worker's disk
       value:
@@ -553,10 +566,11 @@ components:
           $ref: '#/components/schemas/ModelFileState'
     WorkerErrorCode:
       type: string
-      enum: [model_files_missing]
+      enum: [model_files_missing, link_down]
       description: >-
         The `code` of a worker's error that a client acts on, in the shared error body. `model_files_missing`: a main
-        instance's model files aren't on this worker's disk (409); a copy of the files lifts it.
+        instance's model files aren't on this worker's disk (409); a copy of the files lifts it. `link_down`: a part of
+        a split can't start because the worker's link is down (409, D429); the link coming up lifts it.
       example: model_files_missing
     ModelFileState:
       type: string
@@ -624,7 +638,7 @@ components:
       description: >-
         The link the worker uses for inference, which its configuration sets to the fastest it has, and the worker's
         address on it. A split model's parts reach each other on it.
-      required: [address, bytesPerSecond]
+      required: [address, bytesPerSecond, state]
       properties:
         address:
           $ref: '#/components/schemas/IpAddress'
@@ -633,6 +647,17 @@ components:
           format: int64
           description: How fast the link carries data, each way
           example: 662500000
+        state:
+          $ref: '#/components/schemas/LinkState'
+    LinkState:
+      type: string
+      enum: [up, down]
+      description: >-
+        Whether the worker's link is ready for a split (D429). `up`: the link's address is on an interface that is up.
+        `down`: it isn't, so the worker takes no part in a split, and refuses such a start with `link_down`. One-board
+        instances still run. A reader treats a value that it doesn't know as `down`. A worker before 0.6.0 doesn't
+        send it, and DECK reads its link as `up`.
+      example: up
     StorageStatus:
       type: object
       required: [readBytesPerSecond]

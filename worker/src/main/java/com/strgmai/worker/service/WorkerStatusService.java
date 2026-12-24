@@ -6,6 +6,7 @@ import static java.lang.Math.max;
 import static java.lang.Math.min;
 
 import com.strgmai.types.ConfigurationRevision;
+import com.strgmai.worker.api.model.LinkState;
 import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.model.WorkerResources;
 import java.io.IOException;
@@ -13,6 +14,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -24,7 +26,7 @@ import org.springframework.stereotype.Service;
  * GPU's counters don't include what the system and llama.cpp's host buffers use.
  *
  * <p>It also reports its configuration's revision, worked out once, when the worker starts, since the worker reads its
- * configuration only then (D426).
+ * configuration only then (D426). And it reports whether its link is up, read again at each reading (D429).
  */
 @Service
 public class WorkerStatusService {
@@ -33,10 +35,17 @@ public class WorkerStatusService {
     private static final long BYTES_PER_KIB = 1024;
 
     private final WorkerProperties properties;
+    private final HostInterfaces hostInterfaces;
     private final ConfigurationRevision configurationRevision;
+    /** The link's state at the last reading, so that only a change is logged. */
+    private final AtomicReference<LinkState> lastLinkState;
 
-    public WorkerStatusService(final WorkerProperties properties) {
+    public WorkerStatusService(
+            final WorkerProperties properties,
+            final HostInterfaces hostInterfaces
+    ) {
         this.properties = properties;
+        this.hostInterfaces = hostInterfaces;
         this.configurationRevision = ConfigurationRevisions.revisionOf(
                 properties.models(),
                 properties.llamaCpp().helperArgs()
@@ -45,6 +54,9 @@ public class WorkerStatusService {
                 "Configuration revision {}: the hash of the models and the helpers' arguments that starts depend on",
                 configurationRevision
         );
+        final var linkState = hostInterfaces.linkStateOf(properties.link().address());
+        this.lastLinkState = new AtomicReference<>(linkState);
+        log.info("Link address {} is {}", properties.link().address(), linkState.getValue());
     }
 
     public WorkerResources resources() {
@@ -68,11 +80,27 @@ public class WorkerStatusService {
                 gpu.fp16Teraflops(),
                 properties.link().address(),
                 properties.link().bytesPerSecond(),
+                linkState(),
                 properties.storageReadBytesPerSecond(),
                 // TODO(#204): the engines that the worker runs, once QuarkStar is an engine beside llama.cpp
                 Set.of(LLAMA_CPP),
                 configurationRevision
         );
+    }
+
+    /** Whether the link's address is on an interface that is up now, logged when it changes. */
+    private LinkState linkState() {
+        final var linkState = hostInterfaces.linkStateOf(properties.link().address());
+        final var previousLinkState = lastLinkState.getAndSet(linkState);
+        if (previousLinkState != linkState) {
+            log.info(
+                    "Link address {} is now {}, after {}",
+                    properties.link().address(),
+                    linkState.getValue(),
+                    previousLinkState.getValue()
+            );
+        }
+        return linkState;
     }
 
     /** A count of bytes, as a file such as amdgpu's {@code mem_info_gtt_used} holds it. */

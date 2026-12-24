@@ -106,6 +106,8 @@ class WorkerApiIntegrationTest {
         final var status = call(port, "GET", "/status", null);
         assertThat(status.status()).isEqualTo(200);
         assertThat(status.json().path("link").path("address").asString()).isEqualTo("127.0.0.1");
+        // the loopback interface holds the test's link address, and it's up on every host (D429)
+        assertThat(status.json().path("link").path("state").asString()).isEqualTo("up");
         assertThat(status.json().path("engines").valueStream().map(JsonNode::asString))
                 .containsExactly("llama_cpp");
         assertThat(status.json().path("configurationRevision").asString()).matches("[0-9a-f]{12}");
