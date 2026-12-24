@@ -10,7 +10,7 @@ buildscript {
             classpath('org.jsoup:jsoup:1.23.2')
             classpath('com.github.jknack:handlebars:4.5.2')
         }
-        // the YAML parser of the key-default check (checkKeyDefaults), which a plugin brings anyway
+        // the YAML parser of the secret-default check (checkSecretDefaults), which a plugin brings anyway
         classpath('org.yaml:snakeyaml:2.6')
     }
 }
@@ -78,21 +78,25 @@ subprojects {
     }
 }
 
-// No key in a module's own configuration has a value or a default (#413, #529). A key reads its variable with an
-// empty default, `${VAR:}`: without the colon, Spring Boot binds the placeholder's own text, which is public in this
-// repository. The demo's keys are in demo/, outside the jars. The check parses every YAML file and every
-// application*.properties under a module's main resources, so a flow-style map, a quoted name or a value on the next
-// line can't hide a key. A refused entry is named by its file, line and property, never its value, in case the value is
-// a real key. checkKeyDefaultsRule runs the rule on samples that it must refuse and must allow.
-ext.refusedKeyEntries = { File file ->
-    // a property whose name ends in "key", in any case; "key-file" and "inference-key-file" are paths
-    def isKeyName = { String name -> name.toLowerCase(Locale.ROOT).endsWith('key') }
+// No secret in a module's own configuration has a value or a default (#413, #529): no key, password, secret or token. A
+// secret reads its variable with an empty default, `${VAR:}`: without the colon, Spring Boot binds the placeholder's
+// own text, which is public in this repository. The demo's keys are in demo/, outside the jars. The check parses every
+// YAML file and every application*.properties under a module's main resources, so a flow-style map, a quoted name or a
+// value on the next line can't hide a secret. A refused entry is named by its file, line and property, never its value,
+// in case the value is a real secret. checkSecretDefaultsRule runs the rule on samples that it must refuse and must
+// allow.
+ext.refusedSecretEntries = { File file ->
+    // a property whose name ends in one of these words, in any case; "key-file" and "inference-key-file" are paths
+    def isSecretName = { String name ->
+        def lowerCaseName = name.toLowerCase(Locale.ROOT)
+        ['key', 'password', 'secret', 'token'].any { lowerCaseName.endsWith(it) }
+    }
     def isAllowedValue = { String value -> value.isEmpty() || value ==~ /\$\{[A-Za-z0-9_]+:\}/ }
     def refusedEntries = []
     if (file.name.endsWith('.properties')) {
         file.readLines('UTF-8').eachWithIndex { line, index ->
             def entry = line =~ /^\s*([^#!=:\s][^=:\s]*)\s*[=:]\s*(.*?)\s*$/
-            if (entry.matches() && isKeyName(entry.group(1)) && !isAllowedValue(entry.group(2))) {
+            if (entry.matches() && isSecretName(entry.group(1)) && !isAllowedValue(entry.group(2))) {
                 refusedEntries << "${index + 1}: ${entry.group(1)}"
             }
         }
@@ -110,7 +114,7 @@ ext.refusedKeyEntries = { File file ->
                 def refusedValue = valueNode instanceof org.yaml.snakeyaml.nodes.ScalarNode
                         && valueNode.tag != org.yaml.snakeyaml.nodes.Tag.NULL
                         && !isAllowedValue(valueNode.value)
-                if (isKeyName(name) && refusedValue) {
+                if (isSecretName(name) && refusedValue) {
                     refusedEntries << "${entry.keyNode.startMark.line + 1}: ${name}"
                 }
                 visit(valueNode)
@@ -124,33 +128,33 @@ ext.refusedKeyEntries = { File file ->
 }
 
 // The rule's own samples: every entry marked "# refused" must be refused, and nothing else
-tasks.register('checkKeyDefaultsRule') {
+tasks.register('checkSecretDefaultsRule') {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
-    description = 'Runs the key-default rule on its samples in gradle/key-defaults (#529)'
-    def samples = fileTree('gradle/key-defaults')
+    description = 'Runs the secret-default rule on its samples in gradle/secret-defaults (#529)'
+    def samples = fileTree('gradle/secret-defaults')
     doLast {
         def failures = samples.files.sort().collectMany { sample ->
             def marked = sample.readLines('UTF-8').withIndex()
                     .findAll { line, index -> line.contains('# refused') }
                     .collect { line, index -> index + 1 }
-            def refused = refusedKeyEntries(sample).collect { it.split(':')[0] as int }
+            def refused = refusedSecretEntries(sample).collect { it.split(':')[0] as int }
             if (marked == refused) {
                 return []
             }
             ["${sample.name}: expected refused lines ${marked}, but the rule refused ${refused}"]
         }
         if (failures) {
-            throw new GradleException('The key-default rule is wrong on its samples:\n' + failures.join('\n'))
+            throw new GradleException('The secret-default rule is wrong on its samples:\n' + failures.join('\n'))
         }
     }
 }
 
 subprojects {
     plugins.withType(JavaPlugin).configureEach {
-        def checkKeyDefaults = tasks.register('checkKeyDefaults') {
+        def checkSecretDefaults = tasks.register('checkSecretDefaults') {
             group = LifecycleBasePlugin.VERIFICATION_GROUP
-            description = 'Refuses a value or a default on any key in the main resources\' configuration (#529)'
-            dependsOn ':checkKeyDefaultsRule'
+            description = 'Refuses a value or a default on any secret in the main resources\' configuration (#529)'
+            dependsOn ':checkSecretDefaultsRule'
             def configurationFiles = project.fileTree('src/main/resources') {
                 include '**/*.yml', '**/*.yaml', '**/application*.properties'
                 exclude 'static/**'
@@ -159,11 +163,12 @@ subprojects {
             doLast {
                 def refusedLines = configurationFiles.files.sort().collectMany { file ->
                     def relativePath = repositoryRoot.relativize(file.toPath())
-                    rootProject.refusedKeyEntries(file).collect { refusedEntry -> "${relativePath}:${refusedEntry}" }
+                    rootProject.refusedSecretEntries(file).collect { refusedEntry -> "${relativePath}:${refusedEntry}" }
                 }
                 if (refusedLines) {
                     throw new GradleException(
-                            'A key has a value or a default, which ships in the jar and is public in this repository. '
+                            'A secret has a value or a default, which ships in the jar and is public in this '
+                                    + 'repository. '
                                     + 'Write ${VAR:}, and keep the demo\'s keys in demo/ (#413):\n'
                                     + refusedLines.join('\n')
                     )
@@ -171,7 +176,7 @@ subprojects {
             }
         }
         tasks.named('check') {
-            dependsOn checkKeyDefaults
+            dependsOn checkSecretDefaults
         }
     }
 }

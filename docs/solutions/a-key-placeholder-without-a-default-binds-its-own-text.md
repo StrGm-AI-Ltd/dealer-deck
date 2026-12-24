@@ -26,8 +26,8 @@ DEALER's clients and DECK servers are empty by default. The demo's keys, clients
 the jars, so no setting on a real deployment can turn them on. `demo.sh` loads them with
 `--spring.config.additional-location`, and each keeps its service on 127.0.0.1.
 
-**Prevention:** each module has a test that binds its real `application.yml`, as the server does at startup. Without
-the key's variable, the test expects the server not to start. With the demo's file, it expects the demo's keys. A
-default that comes back, or a placeholder that loses its empty default, fails that test. Each `application.yml` says
-why the empty default must stay. For a new module or a new key, `checkKeyDefaults` (#529) refuses a value or a
-default on any key in a module's configuration files.
+**Prevention:** each module has a test that binds its real `application.yml`, as the server does at startup. Without the
+key's variable, the test expects the server not to start. With the demo's file, it expects the demo's keys. A default
+that comes back, or a placeholder that loses its empty default, fails that test. Each `application.yml` says why the
+empty default must stay. For a new module or a new secret, `checkSecretDefaults` (#529) refuses a value or a default on
+any key, password, secret or token in a module's configuration files.

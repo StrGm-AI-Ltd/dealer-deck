@@ -167,9 +167,10 @@ java -jar dealer/build/libs/dealer.jar --spring.config.additional-location=file:
 `build` fails if a module's tests cover less than 90% of its lines or 80% of its branches (JaCoCo). The check
 leaves out generated code and the application classes.
 
-`build` also fails if a key in a module's configuration has a value or a default (`checkKeyDefaults`, run by `check`,
-#529). The check reads every YAML file and every `application*.properties` under a module's main resources. The rule's
-own samples, in `gradle/key-defaults`, show what it refuses and what it allows.
+`build` also fails if a secret in a module's configuration has a value or a default: a key, a password, a secret or a
+token (`checkSecretDefaults`, run by `check`, #529). The check reads every YAML file and every `application*.properties`
+under a module's main resources. The rule's own samples, in `gradle/secret-defaults`, show what it refuses and what it
+allows.
 
 DECK's LOCAL server tests start each lease's work after a random delay of up to 10 ms. So a test that assumes the
 order of two starts fails in about half the runs, not almost never. A failed test logs the delays' seed. To repeat its delays, run

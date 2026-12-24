@@ -1,4 +1,4 @@
-# Samples that the key-default rule must allow: no entry here is refused (#529)
+# Samples that the secret-default rule must allow: no entry here is refused (#529)
 deck:
   api-key: ${DECK_STUB_KEY:}
   quoted-key: "${DECK_QUOTED_KEY:}"
@@ -14,3 +14,9 @@ dealer:
   clients: []
   servers:
     - {name: stub, url: http://localhost:8081, key: "${DECK_STUB_KEY:}"}
+spring:
+  datasource:
+    password: ${DEALER_DB_PASSWORD:}
+    username: ${DEALER_DB_USERNAME:dealer}
+provider:
+  token-file: /etc/provider/token
