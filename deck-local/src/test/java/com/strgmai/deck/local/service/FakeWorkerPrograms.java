@@ -255,6 +255,7 @@ final class FakeWorkerPrograms implements WorkerPrograms {
             throw new LinkDownException(
                     worker.name(),
                     "its link address is on no interface that is up (simulated)",
+                    Instant.now(),
                     SIMULATED_FAULT
             );
         }

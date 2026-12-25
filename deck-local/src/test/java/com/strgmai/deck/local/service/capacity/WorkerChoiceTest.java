@@ -502,6 +502,29 @@ class WorkerChoiceTest {
                 .contains(boardWithItsLinkDown);
     }
 
+    /**
+     * A split with a part on a board whose link DECK counts as down takes no new lease and doesn't make its profile
+     * LOADED. An instance on that board alone needs no link, so it does both (D429).
+     */
+    @Test
+    void aSplitOverALinkThatIsDownTakesNoNewLeaseButAOneBoardInstanceDoes() {
+        final var boards = List.of(board(1), board(2));
+        final var linkStates = new HashMap<>(linksUpOn(boards));
+        linkStates.put(board(2).id(), DOWN);
+        final var split = idle(1, EARLIER, part(1, gib(6)), part(2, gib(6)));
+        final var aloneOnBoard2 = new ModelInstancePart(board(2).id(), MAIN, gib(6), Share.WHOLE);
+        final var oneBoard = idle(2, LATER, aloneOnBoard2);
+        final var session = new SessionRef("agent-a/s-1");
+
+        final var withTheSplitOnly = choiceWith(boards, List.of(split), linkStates);
+        assertThat(withTheSplitOnly.freeInstanceOf(SMALL, session)).isEmpty();
+        assertThat(withTheSplitOnly.hasLoadedInstanceOf(SMALL)).isFalse();
+
+        final var withBoth = choiceWith(boards, List.of(split, oneBoard), linkStates);
+        assertThat(withBoth.freeInstanceOf(SMALL, session)).contains(oneBoard.id());
+        assertThat(withBoth.hasLoadedInstanceOf(SMALL)).isTrue();
+    }
+
     /** A board that refused a MAIN start of the profile still takes a HELPER part of its split (D424). */
     @Test
     void aBoardThatRefusedAMainStartStillTakesAHelperPart() {
@@ -723,6 +746,24 @@ class WorkerChoiceTest {
         );
     }
 
+    /**
+     * A snapshot of {@code boards}, each with 14 GiB free and every report kept, with {@code instances} on them and
+     * each board's link as {@code linkStates} says (D429).
+     */
+    private static WorkerChoice choiceWith(
+            final List<Worker> boards,
+            final List<InstanceFacts> instances,
+            final Map<WorkerId, LinkState> linkStates
+    ) {
+        return new WorkerChoice(
+                boards,
+                instances,
+                readingsOf(boards.stream().collect(toMap(identity(), board -> gib(14)))),
+                keptReportsOf(boards, boards, linkStates),
+                Map.of()
+        );
+    }
+
     /** Each of {@code boards}' last reading says its link is up (D429). */
     private static Map<WorkerId, LinkState> linksUpOn(final Collection<Worker> boards) {
         return boards.stream()
@@ -756,6 +797,7 @@ class WorkerChoiceTest {
                                 EARLIER,
                                 engineIds.contains(workerId) ? Set.of(LLAMA_CPP) : Set.of(),
                                 linkStates.getOrDefault(workerId, DOWN),
+                                EARLIER,
                                 holderIds.contains(workerId) ? largeModelsFiles : noFiles
                         )
                 ));

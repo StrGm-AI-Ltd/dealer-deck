@@ -106,7 +106,7 @@ final class WorkerChoice {
      * A free instance of {@code profileId} for a new lease of {@code sessionRef}, only on active workers whose reports
      * DECK still keeps (D419): the one the session used last, whose cache may still hold its prompt; otherwise a
      * running one before one still loading (D270: a model already loaded first), then the one unused longest. A split
-     * whose worker's last reading says its link is down takes no new lease until a reading says it's up (D429).
+     * takes no new lease while DECK counts one of its workers' links as down, from a reading or a later answer (D429).
      */
     Optional<ModelInstanceId> freeInstanceOf(
             final ModelProfileId profileId,
@@ -117,7 +117,7 @@ final class WorkerChoice {
                         && instance.free()
                         && isOnActiveWorkers(instance)
                         && isOnReportingWorkers(instance)
-                        && hasItsLinksUp(instance))
+                        && (!instance.isSplit() || isOnWorkersWithTheirLinkUp(instance)))
                 .toList();
         return lastUsedBy(sessionRef, freeInstances)
                 .or(() -> loadedOrUnusedLongest(freeInstances))
@@ -166,12 +166,10 @@ final class WorkerChoice {
                 .allMatch(part -> keptReports.containsKey(part.workerId()));
     }
 
-    /** Whether {@code instance} needs no link, being on one worker, or each worker it's split over has its link up. */
-    private boolean hasItsLinksUp(final InstanceFacts instance) {
-        return instance.parts().size() == 1 || instance.parts().stream()
-                .allMatch(part -> worker(part.workerId())
-                        .map(this::linkIsUp)
-                        .orElse(false));
+    /** Whether DECK counts the link of each worker that {@code instance} is on as up (D429). */
+    private boolean isOnWorkersWithTheirLinkUp(final InstanceFacts instance) {
+        return instance.parts().stream()
+                .allMatch(part -> linkIsUp(part.workerId()));
     }
 
     private Optional<Worker> worker(final WorkerId workerId) {
@@ -231,9 +229,10 @@ final class WorkerChoice {
     }
 
     /**
-     * Whether an instance of {@code profileId} that can serve runs on active workers whose reports DECK still keeps: a
-     * new lease may use it, whatever those reports say now (D423). One on a worker whose report went, as it stayed away
-     * for the report retention, can't: the worker may be off (D419).
+     * Whether an instance of {@code profileId} that can serve runs on active workers whose reports DECK still keeps. It
+     * keeps its profile offered, whatever those reports say now (D423). A split whose link counts as down still counts
+     * here, though it takes no new lease (D429). One on a worker whose report went, as it stayed away for the report
+     * retention, doesn't count: the worker may be off (D419).
      */
     boolean hasServingInstanceOf(final ModelProfileId profileId) {
         return instances.stream()
@@ -241,6 +240,17 @@ final class WorkerChoice {
                         && instance.state().canServe()
                         && isOnActiveWorkers(instance)
                         && isOnReportingWorkers(instance));
+    }
+
+    /**
+     * Whether an instance of {@code profileId} runs that takes a new lease, so its profile is LOADED (D429). A split
+     * whose worker's link DECK counts as down doesn't count, since DECK would refuse its lease.
+     */
+    boolean hasLoadedInstanceOf(final ModelProfileId profileId) {
+        return instances.stream()
+                .anyMatch(instance -> instance.profileId().equals(profileId)
+                        && instance.state() == RUNNING
+                        && (!instance.isSplit() || isOnWorkersWithTheirLinkUp(instance)));
     }
 
     /**
@@ -610,19 +620,31 @@ final class WorkerChoice {
     }
 
     /**
-     * Whether {@code worker}'s link was up at its last reading, so it may take a part of a split (D429). A worker with
-     * no kept reading counts as down, which fails closed.
+     * Whether DECK counts {@code worker}'s link as up, so it may take a part of a split (D429). The state comes from
+     * its last reading, or from a later {@code link_down} answer.
      */
     private boolean linkIsUp(final Worker worker) {
-        return keptReportOf(worker).map(keptReport -> keptReport.linkState() == UP).orElse(false);
+        return linkIsUp(worker.id());
+    }
+
+    /** Whether DECK counts the link of worker {@code workerId} as up; not if it has no kept report (D429). */
+    private boolean linkIsUp(final WorkerId workerId) {
+        return keptReportOf(workerId)
+                .map(keptReport -> keptReport.linkState() == UP)
+                .orElse(false);
     }
 
     /** What DECK keeps of {@code worker}'s last reading that worked; none if it hasn't reported. */
     private Optional<KeptReport> keptReportOf(final Worker worker) {
-        return Optional.ofNullable(keptReports.get(worker.id()));
+        return keptReportOf(worker.id());
     }
 
-    /** The workers that may take a part with {@code engine} but whose last reading says their link is down (D429). */
+    /** What DECK keeps of worker {@code workerId}'s last reading that worked; none if it hasn't reported. */
+    private Optional<KeptReport> keptReportOf(final WorkerId workerId) {
+        return Optional.ofNullable(keptReports.get(workerId));
+    }
+
+    /** The workers that may take a part with {@code engine} but whose link DECK counts as down (D429). */
     List<WorkerName> workersWhoseLinkIsDown(final Engine engine) {
         return workers.stream()
                 .filter(worker -> mayTakeAPart(worker, engine) && !linkIsUp(worker))

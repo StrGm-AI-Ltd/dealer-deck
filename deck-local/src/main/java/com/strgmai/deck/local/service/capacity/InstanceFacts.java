@@ -28,6 +28,11 @@ record InstanceFacts(
         Instant lastUsedAt,
         @Nullable SessionRef lastSessionRef
 ) {
+    /** Whether it's split over several workers, whose parts reach each other over the link (D409, D429). */
+    boolean isSplit() {
+        return parts.size() > 1;
+    }
+
     InstanceFacts {
         parts = List.copyOf(parts);
     }

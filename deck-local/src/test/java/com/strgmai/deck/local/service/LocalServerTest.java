@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
+import com.strgmai.deck.api.model.Readiness;
 import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseConflictException;
@@ -1186,7 +1187,8 @@ class LocalServerTest {
 
     /**
      * An idle split whose helper's board reads its link as down takes no new lease, and isn't stopped: it may survive a
-     * short drop. Once a reading says the link is up, the next lease gets the same split, with nothing started (D429).
+     * short drop. Its model isn't LOADED meanwhile. Once a reading says the link is up, the next lease gets the same
+     * split, with nothing started (D429).
      */
     @Test
     void anIdleSplitTakesNoNewLeaseWhileItsLinkIsDown() {
@@ -1208,6 +1210,8 @@ class LocalServerTest {
         assertThat(modelInstanceRepository.liveModelInstances())
                 .extracting(ModelInstance::id)
                 .containsExactly(splitId);
+        assertThat(workers.stopRequestWorkers()).isEmpty();
+        assertThat(readinessOf(HUGE)).isEqualTo(UNLOADED);
 
         workers.bringLinkUp(BOARD_2);
         server.reconcile();
@@ -1217,6 +1221,16 @@ class LocalServerTest {
                 .extracting(ModelInstance::id)
                 .containsExactly(splitId);
         assertThat(workers.startRequests()).hasSize(startsBefore);
+        assertThat(readinessOf(HUGE)).isEqualTo(LOADED);
+    }
+
+    /** How DECK offers {@code profileId} now: LOADED while an instance of it runs that takes a new lease. */
+    private Readiness readinessOf(final ModelProfileId profileId) {
+        return server.modelProfiles().profiles().stream()
+                .filter(profile -> profile.id().equals(profileId))
+                .findFirst()
+                .orElseThrow()
+                .readiness();
     }
 
     /**

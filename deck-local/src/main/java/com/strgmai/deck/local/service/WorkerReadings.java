@@ -38,11 +38,13 @@ final class WorkerReadings {
      * gives one (D411). That, and its return, are logged once each way.
      */
     Optional<WorkerReport> read(final Worker worker) {
+        // the time DECK asks, so that a link_down answer to a start sent after it stands (D429)
+        final var askedAt = now();
         try {
             final var reading = workerPrograms.reading(worker);
             final var modelFiles = workerPrograms.modelFiles(worker);
             final var freeMemory = reading.freeMemory();
-            capacity.reportReading(worker.id(), reading, modelFiles, now());
+            capacity.reportReading(worker.id(), reading, modelFiles, askedAt);
             if (workersWithoutReading.remove(worker.id())) {
                 log.info(
                         "Worker {} gives a reading of its free memory and its models again",

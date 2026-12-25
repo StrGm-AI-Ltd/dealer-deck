@@ -376,7 +376,7 @@ final class ModelInstanceLifecycle {
                     "worker " + worker.name() + " gave no reading of its free memory or its models"
             )));
         }
-        if (instance.parts().size() > 1 && report.get().reading().linkState() != UP) {
+        if (instance.isSplit() && report.get().reading().linkState() != UP) {
             return Optional.of(new WorkerShortfall(worker, UnmetNeed.LINK, new ShortfallReason(
                     "worker " + worker.name() + "'s link is down, so it takes no part in a split"
             )));
@@ -1072,9 +1072,9 @@ final class ModelInstanceLifecycle {
             );
             return;
         }
-        if (failedPart != null && exception instanceof LinkDownException) {
-            // the worker's answer is newer than its last reading, so the next lease's split leaves it out too
-            capacity.reportLinkDown(failedPart.worker().id());
+        if (failedPart != null && exception instanceof LinkDownException linkDown) {
+            // whichever of the answer and a reading DECK asked for last stands, so other leases leave the worker out
+            capacity.reportLinkDown(failedPart.worker().id(), linkDown.askedAt());
             moveLeaseWithoutRefusingWorker(
                     instance,
                     failedPart,

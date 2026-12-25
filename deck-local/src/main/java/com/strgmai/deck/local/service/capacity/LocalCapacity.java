@@ -370,26 +370,37 @@ public final class LocalCapacity {
 
     /**
      * {@code workerId}'s program reports {@code reading}, its real free memory and the engines it runs, and its models'
-     * files as {@code modelFiles}, all read at {@code now} (D408, D419, D421). If what it reports of its configuration
-     * revision changed since its last reading, its refusals end, since their cause may be fixed (D426). That covers a
-     * new revision, and a revision that appears or goes, since only a restart of the worker changes it. The first
-     * reading since the server started has nothing to compare with, and ends nothing.
+     * files as {@code modelFiles}, all asked for at {@code askedAt} (D408, D419, D421). A {@code link_down} answer to a
+     * start that DECK sent after {@code askedAt} is newer, so its link state stands (D429). If what it reports of its
+     * configuration revision changed since its last reading, its refusals end, since their cause may be fixed (D426).
+     * That covers a new revision, and a revision that appears or goes, since only a restart of the worker changes it.
+     * The first reading since the server started has nothing to compare with, and ends nothing.
      */
     public void reportReading(
             final WorkerId workerId,
             final WorkerReading reading,
             final WorkerModelFiles modelFiles,
-            final Instant now
+            final Instant askedAt
     ) {
         synchronized (lock) {
             reportedFreeMemory.put(workerId, reading.freeMemory());
-            final var previousReport = keptReports.put(
+            final var previousKeptReport = keptReports.get(workerId);
+            var linkState = reading.linkState();
+            var linkStateAt = askedAt;
+            if (previousKeptReport != null && previousKeptReport.linkStateAt().isAfter(askedAt)) {
+                // a link_down answer to a start sent after DECK asked for this reading is newer, so it stands
+                linkState = previousKeptReport.linkState();
+                linkStateAt = previousKeptReport.linkStateAt();
+            }
+            keptReports.put(
                     workerId,
-                    new KeptReport(now, reading.engines(), reading.linkState(), modelFiles)
+                    new KeptReport(askedAt, reading.engines(), linkState, linkStateAt, modelFiles)
             );
-            final var previousLinkState = previousReport == null ? UP : previousReport.linkState();
-            if (reading.linkState() != previousLinkState) {
-                logLinkChange(workerId, reading.linkState());
+            final var previousLinkState = previousKeptReport == null
+                    ? UP
+                    : previousKeptReport.linkState();
+            if (linkState != previousLinkState) {
+                logLinkChange(workerId, linkState);
             }
             final var revision = new ReportedRevision(reading.configurationRevision());
             final var previousRevision = reportedConfigurationRevisions.put(workerId, revision);
@@ -400,20 +411,26 @@ public final class LocalCapacity {
     }
 
     /**
-     * {@code workerId}'s program answered that its link is down, which is newer than its last reading. DECK keeps the
-     * link as down until the next reading, so the next lease's split leaves the worker out (D429).
+     * {@code workerId}'s program answered that its link is down, to a start that DECK sent at {@code askedAt}. If DECK
+     * asked for its kept reading before that, the link counts as down until the next reading. Then no split uses the
+     * worker (D429). A worker with no kept report already counts as down, so nothing changes for it.
      */
-    public void reportLinkDown(final WorkerId workerId) {
+    public void reportLinkDown(final WorkerId workerId, final Instant askedAt) {
         synchronized (lock) {
             final var keptReport = keptReports.get(workerId);
-            if (keptReport != null && keptReport.linkState() != DOWN) {
-                keptReports.put(workerId, keptReport.withLinkDown());
-                logLinkChange(workerId, DOWN);
+            if (keptReport != null && keptReport.linkStateAt().isBefore(askedAt)) {
+                keptReports.put(workerId, keptReport.withLinkDown(askedAt));
+                if (keptReport.linkState() != DOWN) {
+                    logLinkChange(workerId, DOWN);
+                }
             }
         }
     }
 
-    /** {@code workerId}'s reading says its link is now {@code linkState}, which decides its parts of splits (D429). */
+    /**
+     * {@code workerId}'s link now counts as {@code linkState}, from a reading or a {@code link_down} answer, which
+     * decides its parts of splits (D429).
+     */
     private void logLinkChange(final WorkerId workerId, final LinkState linkState) {
         if (linkState == DOWN) {
             log.warn(
@@ -490,13 +507,12 @@ public final class LocalCapacity {
             if (keptReport == null || now.isBefore(keptReport.reportedAt().plus(reportRetention))) {
                 return;
             }
-            final var lastReportedAt = keptReport.reportedAt();
             keptReports.remove(workerId);
             log.info(
                     "Worker {} has given no reading since {}, more than {} ago, so its last report of its engines and "
                             + "models goes too: the profiles it held stop counting it until it reports again",
                     workerName(workerId),
-                    lastReportedAt,
+                    keptReport.reportedAt(),
                     reportRetention
             );
         }
@@ -646,12 +662,10 @@ public final class LocalCapacity {
         }
     }
 
-    /** Whether an instance of {@code profileId} is running: its profile is loaded. */
+    /** Whether its profile is LOADED: see {@link WorkerChoice#hasLoadedInstanceOf} (D429). */
     public boolean isLoaded(final ModelProfileId profileId) {
         synchronized (lock) {
-            return modelInstances.stream()
-                    .anyMatch(instance -> instance.profileId().equals(profileId)
-                            && instance.state() == RUNNING);
+            return workerChoice().hasLoadedInstanceOf(profileId);
         }
     }
 
@@ -995,7 +1009,7 @@ public final class LocalCapacity {
         synchronized (lock) {
             final var lease = instance.lease();
             endFailedStart(instance, victims, mayRun, now);
-            if (instance.parts().size() == 1) {
+            if (!instance.isSplit()) {
                 return moveLease(lease, profileId, modelName, needs, excludedWorkers, now);
             }
             return moveLeaseToASplit(lease, profileId, modelName, needs, excludedWorkers, now);
