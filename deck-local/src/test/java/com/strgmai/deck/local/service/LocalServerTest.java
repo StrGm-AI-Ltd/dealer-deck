@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
+import com.strgmai.deck.api.model.Readiness;
 import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseConflictException;
@@ -1151,7 +1152,9 @@ class LocalServerTest {
 
     /**
      * With the only other board's link down since its reading, no split fits without that board, so the lease fails.
-     * Once the link is up, the next lease runs on both boards: the board wasn't refused the profile (D429).
+     * DECK keeps the board's answer as its link's state until the next reading, so the next lease is refused at once,
+     * naming the board. Once a reading says the link is up, the next lease runs on both boards: the board wasn't
+     * refused the profile (D429).
      */
     @Test
     void aBoardWhoseLinkWentDownHelpsTheNextSplitOnceItsLinkIsUp(final CapturedOutput output) {
@@ -1166,7 +1169,11 @@ class LocalServerTest {
         awaitState(failed.id(), EVICTED);
         awaitNoLiveInstances();
         assertThat(workers.stopRequestWorkers()).isEmpty();
+        assertThatThrownBy(() -> server.acquireLease(HUGE, SESSION_C))
+                .isInstanceOf(LeaseConflictException.class)
+                .hasMessageEndingWith("A split can't use a worker whose link is down: board-2");
         workers.bringLinkUp(BOARD_2);
+        server.reconcile();
         final var helped = server.acquireLease(HUGE, SESSION_B).lease();
         awaitReady(helped.id());
         assertThat(partsOfTheRunningInstance())
@@ -1176,6 +1183,54 @@ class LocalServerTest {
                 .contains("Worker board-2's link is down, so instance")
                 .contains("failed: no new instance of it fits the workers left")
                 .doesNotContain("refused to start");
+    }
+
+    /**
+     * An idle split whose helper's board reads its link as down takes no new lease, and isn't stopped: it may survive a
+     * short drop. Its model isn't LOADED meanwhile. Once a reading says the link is up, the next lease gets the same
+     * split, with nothing started (D429).
+     */
+    @Test
+    void anIdleSplitTakesNoNewLeaseWhileItsLinkIsDown() {
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        workers.reportFreeMemory(BOARD_1, free(14));
+        workers.reportFreeMemory(BOARD_2, free(12));
+        server.reconcile();
+        final var first = server.acquireLease(HUGE, SESSION_A).lease();
+        awaitReady(first.id());
+        server.releaseLease(first.id());
+        final var splitId = modelInstanceRepository.liveModelInstances().getFirst().id();
+        final var startsBefore = workers.startRequests().size();
+        workers.takeLinkDown(BOARD_2);
+        server.reconcile();
+
+        assertThatThrownBy(() -> server.acquireLease(HUGE, SESSION_B))
+                .isInstanceOf(LeaseConflictException.class)
+                .hasMessageEndingWith("A split can't use a worker whose link is down: board-2");
+        assertThat(modelInstanceRepository.liveModelInstances())
+                .extracting(ModelInstance::id)
+                .containsExactly(splitId);
+        assertThat(workers.stopRequestWorkers()).isEmpty();
+        assertThat(readinessOf(HUGE)).isEqualTo(UNLOADED);
+
+        workers.bringLinkUp(BOARD_2);
+        server.reconcile();
+        final var next = server.acquireLease(HUGE, SESSION_C).lease();
+        awaitReady(next.id());
+        assertThat(modelInstanceRepository.liveModelInstances())
+                .extracting(ModelInstance::id)
+                .containsExactly(splitId);
+        assertThat(workers.startRequests()).hasSize(startsBefore);
+        assertThat(readinessOf(HUGE)).isEqualTo(LOADED);
+    }
+
+    /** How DECK offers {@code profileId} now: LOADED while an instance of it runs that takes a new lease. */
+    private Readiness readinessOf(final ModelProfileId profileId) {
+        return server.modelProfiles().profiles().stream()
+                .filter(profile -> profile.id().equals(profileId))
+                .findFirst()
+                .orElseThrow()
+                .readiness();
     }
 
     /**

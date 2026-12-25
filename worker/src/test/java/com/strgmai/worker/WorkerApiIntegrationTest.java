@@ -3,12 +3,14 @@ package com.strgmai.worker;
 import static com.strgmai.worker.WorkerTestServer.WORKER_KEY;
 import static com.strgmai.worker.WorkerTestServer.call;
 import static com.strgmai.worker.WorkerTestServer.send;
+import static com.strgmai.worker.api.model.LinkState.UP;
 import static java.lang.Integer.parseInt;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.strgmai.api.contract.ApiContract;
 import com.strgmai.util.AuthorizationHeaders;
+import com.strgmai.worker.service.HostInterfaces;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.List;
@@ -16,7 +18,11 @@ import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
@@ -27,6 +33,7 @@ import tools.jackson.databind.JsonNode;
  * worker.yaml.
  */
 @SpringBootTest(classes = WorkerApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(WorkerApiIntegrationTest.LinkThatIsUp.class)
 class WorkerApiIntegrationTest {
     private static final WorkerTestServer WORKER = new WorkerTestServer();
     private static final Duration WAIT = Duration.ofSeconds(15);
@@ -34,6 +41,19 @@ class WorkerApiIntegrationTest {
 
     @LocalServerPort
     private int port;
+
+    /**
+     * The fake servers listen on loopback, which the real check reads as down (D429). So the host's interfaces say that
+     * the link is up, as a board's do once its link is up.
+     */
+    @TestConfiguration
+    static class LinkThatIsUp {
+        @Bean
+        @Primary
+        HostInterfaces hostInterfacesWithTheLinkUp() {
+            return linkAddress -> UP;
+        }
+    }
 
     @DynamicPropertySource
     static void workerOnFakeServers(final DynamicPropertyRegistry registry) {
@@ -106,7 +126,7 @@ class WorkerApiIntegrationTest {
         final var status = call(port, "GET", "/status", null);
         assertThat(status.status()).isEqualTo(200);
         assertThat(status.json().path("link").path("address").asString()).isEqualTo("127.0.0.1");
-        // the loopback interface holds the test's link address, and it's up on every host (D429)
+        // the stand-in for the host's interfaces says that the link is up (D429)
         assertThat(status.json().path("link").path("state").asString()).isEqualTo("up");
         assertThat(status.json().path("engines").valueStream().map(JsonNode::asString))
                 .containsExactly("llama_cpp");

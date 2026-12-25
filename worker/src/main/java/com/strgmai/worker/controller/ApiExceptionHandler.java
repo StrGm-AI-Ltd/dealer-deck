@@ -1,12 +1,13 @@
 package com.strgmai.worker.controller;
 
+import static com.strgmai.worker.api.model.WorkerErrorCode.LINK_DOWN;
+import static com.strgmai.worker.api.model.WorkerErrorCode.MODEL_FILES_MISSING;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
-import com.strgmai.worker.api.model.WorkerErrorCode;
 import com.strgmai.worker.exception.InstanceConflictException;
 import com.strgmai.worker.exception.InvalidInstanceStartException;
 import com.strgmai.worker.exception.LinkDownException;
@@ -77,7 +78,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 INVALID_REQUEST,
                 String.valueOf(exception.getMessage()),
                 "model",
-                WorkerErrorCode.MODEL_FILES_MISSING.getValue()
+                MODEL_FILES_MISSING.getValue()
         );
     }
 
@@ -94,7 +95,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 INVALID_REQUEST,
                 String.valueOf(exception.getMessage()),
                 null,
-                WorkerErrorCode.LINK_DOWN.getValue()
+                LINK_DOWN.getValue()
         );
     }
 

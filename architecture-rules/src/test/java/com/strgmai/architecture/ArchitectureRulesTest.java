@@ -31,6 +31,16 @@ class ArchitectureRulesTest {
         assertBreaks(LayerRule.rule(SAMPLES + ".layers.serviceusesadapter"), "layers.serviceusesadapter", "BoardsClient");
     }
 
+    /** A host adapter is an adapter too, so a service reaches it only through a port (D429's host package). */
+    @Test
+    void aServiceUsingAHostAdapterBreaksTheLayers() {
+        assertBreaks(
+                LayerRule.rule(SAMPLES + ".layers.serviceuseshost"),
+                "layers.serviceuseshost",
+                "HostLinks"
+        );
+    }
+
     @Test
     void aServiceUsingARepositoryBreaksTheLayers() {
         assertBreaks(

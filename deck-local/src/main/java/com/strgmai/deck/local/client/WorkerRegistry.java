@@ -1,5 +1,6 @@
 package com.strgmai.deck.local.client;
 
+import static java.time.Instant.now;
 import static java.util.Optional.empty;
 
 import com.strgmai.deck.local.client.config.WorkerEndpoint;
@@ -98,13 +99,15 @@ public class WorkerRegistry implements WorkerPrograms {
             final ModelInstanceId instanceId,
             final InferenceServerStartRequest startRequest
     ) {
+        // the worker checks its link when the request arrives (D429)
+        final var askedAt = now();
         return call(worker, workerClient -> {
             try {
                 return workerClient.startInferenceServerInstance(instanceId, startRequest);
             } catch (ModelFilesMissingResponseException exception) {
                 throw new ModelFilesMissingException(worker.name(), exception.reason(), exception);
             } catch (LinkDownResponseException exception) {
-                throw new LinkDownException(worker.name(), exception.reason(), exception);
+                throw new LinkDownException(worker.name(), exception.reason(), askedAt, exception);
             } catch (WorkerRequestRejectedException exception) {
                 throw new InferenceServerStartRefusedException(worker.name(), exception.reason(), exception);
             }

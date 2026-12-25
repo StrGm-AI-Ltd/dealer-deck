@@ -18,7 +18,7 @@ import com.tngtech.archunit.lang.CompositeArchRule;
 /**
  * Dependencies point inwards (the code conventions' §15.26). The driving adapters (web, views) call the core
  * (services). The core reaches the outside world only through ports that it owns. The driven adapters (clients,
- * processes, repositories) implement those ports.
+ * processes, the host's own state, repositories) implement those ports.
  *
  * <p>A service never uses a repository class, only the port that the repository implements. The domain model and the
  * domain exceptions depend on nothing else.

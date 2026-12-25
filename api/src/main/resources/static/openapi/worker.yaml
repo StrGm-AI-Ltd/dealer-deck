@@ -659,7 +659,8 @@ components:
       enum: [up, down]
       description: >-
         Whether the worker's link is ready for a split (D429). `up`: the link's address is on an interface that is up.
-        `down`: it isn't, so the worker takes no part in a split, and refuses such a start with `link_down`. One-board
+        A loopback address, such as 127.0.0.1, is never `up`, since no other board can reach it. `down`: the address
+        isn't up, so the worker takes no part in a split, and refuses such a start with `link_down`. One-board
         instances still run. A reader treats a value that it doesn't know as `down`. A worker before 0.6.0 doesn't
         send it, and DECK reads its link as `up`.
       example: up

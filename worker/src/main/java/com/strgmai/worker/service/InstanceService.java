@@ -1,7 +1,6 @@
 package com.strgmai.worker.service;
 
 import static com.strgmai.util.Nulls.mapNullable;
-import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static com.strgmai.worker.api.model.InstanceState.FAILED;
 import static com.strgmai.worker.api.model.InstanceState.STARTING;
@@ -170,9 +169,8 @@ public class InstanceService {
         final Optional<Path> missingFile = request.role() == MAIN
                 ? modelFileService.missingFile(configuredMainModel(request).file())
                 : empty();
-        // a part of a split reaches the others on the link, so it needs the link up (D429). A one-board instance
-        // doesn't
-        final var linkDown = isPartOfASplit(request)
+        // a split's part reaches the others on the link, so it needs the link up (D429); a one-board instance doesn't
+        final var linkDown = request.isPartOfASplit()
                 && hostInterfaces.linkStateOf(properties.link().address()) == DOWN;
         lock.lock();
         try {
@@ -199,11 +197,6 @@ public class InstanceService {
         } finally {
             lock.unlock();
         }
-    }
-
-    /** Whether {@code request} starts a part of a split: a helper, or a main instance with helpers. */
-    private static boolean isPartOfASplit(final InstanceRequest request) {
-        return request.role() == HELPER || !request.helpers().isEmpty();
     }
 
     /**

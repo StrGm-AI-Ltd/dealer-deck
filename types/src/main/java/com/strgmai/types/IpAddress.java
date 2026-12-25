@@ -50,6 +50,18 @@ public record IpAddress(String value) implements MicroType<String> {
         }
     }
 
+    /**
+     * Whether it's a loopback address, the host's address for itself, which no other host can reach. A literal is
+     * parsed, never looked up, so the JDK can't fail to resolve it.
+     */
+    public boolean isLoopback() {
+        try {
+            return InetAddress.getByName(value).isLoopbackAddress();
+        } catch (UnknownHostException exception) {
+            throw new IllegalStateException("A checked literal didn't parse: " + value, exception);
+        }
+    }
+
     /** Whether it's an IPv6 address, which goes in brackets before a port. */
     public boolean isIpv6() {
         return value.contains(":");

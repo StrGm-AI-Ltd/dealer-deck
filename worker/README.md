@@ -27,7 +27,8 @@ worker's own key. DECK asks it to start, list and stop inference servers. Its AP
   arguments. When the revision changes, DECK ends the worker's refusals (D426). So a refusal for a model's
   configuration ends once the configuration is fixed and the worker restarted.
 - **A split needs the link up on each of its boards** (D429). `GET /status` reports the link's `state`. The state is
-  `up` while `worker.link.address` is on a network interface that is up, and `down` otherwise.
+  `up` while `worker.link.address` is on a network interface that is up, and `down` otherwise. A loopback address,
+  the host's address for itself such as the default `127.0.0.1`, is always `down`, since no other board can reach it.
   - While the link is down, the worker refuses a helper, and a main instance with helpers. The refusal is a 409 whose
     `code` is `link_down`. A main instance without helpers still starts.
   - The worker checks the link at each reading, and logs each change. The boards' setup brings the link up at boot,

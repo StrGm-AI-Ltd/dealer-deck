@@ -71,11 +71,15 @@ import java.util.UUID;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /** Where a new instance goes, which free instance a lease reuses, and what the view keeps when reconciliation refreshes it. */
+@ExtendWith(OutputCaptureExtension.class)
 class LocalCapacityTest {
     private static final Instant EARLIER = Instant.parse("2026-12-12T10:00:00Z");
     private static final Instant LATER = Instant.parse("2026-12-12T11:00:00Z");
@@ -158,6 +162,7 @@ class LocalCapacityTest {
                 entry("refuse", () -> capacity.refuse(BOARD_1, LARGE, MAIN)),
                 entry("placementFor", () -> capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB)),
                 entry("reportReading", () -> reportFreeMemory(BOARD_1, PLENTY_OF_MEMORY)),
+                entry("reportLinkDown", () -> capacity.reportLinkDown(BOARD_1, NOW)),
                 entry("idsWithOperationUnderWay", capacity::idsWithOperationUnderWay),
                 entry("isLoaded", () -> capacity.isLoaded(SMALL)),
                 entry("grant", () -> capacity.grant(profile(LARGE), OTHER_SESSION, NOW)),
@@ -1274,6 +1279,49 @@ class LocalCapacityTest {
                 .isInstanceOf(Refused.class);
         assertThat(capacity.canPlace(LARGE, HUGE_MODEL, twelveGib)).isFalse();
         assertThat(capacity.waitsForACopy(LARGE, HUGE_MODEL, twelveGib)).isTrue();
+    }
+
+    /**
+     * A link_down answer to a start that DECK sent after asking for the kept reading counts until a newer reading. A
+     * reading asked for before the answer doesn't undo it, and one asked for after it does (D429).
+     */
+    @Test
+    void aLinkDownAnswerStandsAgainstAnOlderReadingButNotANewerOne(final CapturedOutput output) {
+        refresh(List.of(board1()), List.of());
+        capacity.reportLinkDown(BOARD_1, NOW.plusSeconds(2));
+        reportFreeMemory(BOARD_1, PLENTY_OF_MEMORY, NOW.plusSeconds(1));
+
+        assertThat(output.getOut())
+                .containsOnlyOnce("Worker board-1's link is down")
+                .doesNotContain("Worker board-1's link is up again");
+
+        reportFreeMemory(BOARD_1, PLENTY_OF_MEMORY, NOW.plusSeconds(3));
+
+        assertThat(output.getOut()).contains("Worker board-1's link is up again");
+    }
+
+    /**
+     * A second link_down answer for a worker that is already down logs nothing. Neither answer makes the kept report
+     * newer, so it still goes once the report retention has passed since the reading (D429).
+     */
+    @Test
+    void aSecondLinkDownAnswerLogsNothingAndTheReportKeepsItsAge(final CapturedOutput output) {
+        refresh(List.of(board1()), List.of());
+        capacity.reportLinkDown(BOARD_1, NOW.plusSeconds(1));
+        capacity.reportLinkDown(BOARD_1, NOW.plusSeconds(2));
+
+        capacity.forgetReading(BOARD_1, NOW.plus(REPORT_RETENTION));
+
+        assertThat(output.getOut()).containsOnlyOnce("Worker board-1's link is down");
+        assertThat(capacity.hasWorkerHoldingModelFiles(SMALL_MODEL, SIX_GIB)).isFalse();
+    }
+
+    /** A link_down answer for a worker with no kept report changes nothing: it counts as down already (D429). */
+    @Test
+    void aLinkDownAnswerForAWorkerWithNoReportChangesNothing(final CapturedOutput output) {
+        capacity.reportLinkDown(BOARD_1, NOW);
+
+        assertThat(output.getOut()).doesNotContain("link is down");
     }
 
     /**

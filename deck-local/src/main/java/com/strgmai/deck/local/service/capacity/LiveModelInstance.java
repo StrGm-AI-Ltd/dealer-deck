@@ -159,6 +159,11 @@ public final class LiveModelInstance {
         return parts;
     }
 
+    /** Whether it's split over several workers, whose parts reach each other over the link (D409, D429). */
+    public boolean isSplit() {
+        return parts.size() > 1;
+    }
+
     /**
      * Its MAIN part, which answers requests: the first, since its parts come MAIN first (a record's, as
      * {@code ModelInstance} orders them; a split's, as {@code WorkerChoice} plans them).

@@ -110,8 +110,31 @@ class WorkerStatusServiceTest {
         assertThat(service.resources().linkState()).isEqualTo(UP);
 
         final var downLine = "Link address 10.0.0.1 is now down, after up";
-        assertThat(output.getOut().split(downLine, -1)).hasSize(2);
-        assertThat(output).contains("Link address 10.0.0.1 is now up, after down");
+        assertThat(output.getOut()).containsOnlyOnce(downLine);
+        assertThat(logLineWith(output, downLine)).contains("WARN");
+        assertThat(logLineWith(output, "Link address 10.0.0.1 is now up, after down"))
+                .contains("INFO");
+    }
+
+    /** D429: a link that is down when the worker starts is a warning: the worker then takes no part in a split. */
+    @Test
+    void aLinkThatIsDownWhenTheWorkerStartsIsAWarning(
+            final CapturedOutput output
+    ) throws IOException {
+        final var gttUsed = Files.writeString(directory.resolve("mem_info_gtt_used"), "0");
+        linkState.set(DOWN);
+
+        serviceReading(List.of(gttUsed), null);
+
+        assertThat(logLineWith(output, "Link address 10.0.0.1 is down")).contains("WARN");
+    }
+
+    /** The first line of {@code output} that holds {@code text}. */
+    private static String logLineWith(final CapturedOutput output, final String text) {
+        return output.getOut().lines()
+                .filter(line -> line.contains(text))
+                .findFirst()
+                .orElseThrow();
     }
 
     /**
