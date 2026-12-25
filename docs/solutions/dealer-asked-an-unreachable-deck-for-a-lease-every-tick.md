@@ -2,7 +2,7 @@
 title: DEALER asked an unreachable DECK server for a lease on every tick, and warned each time
 date: 2026-12-25
 tags: [dealer, scheduler, deck-client, logging, backoff]
-pr: StrGm-AI-Ltd/dealer-deck#551
+pr: StrGm-AI-Ltd/dealer-deck#552
 ---
 **Symptoms:** found during #171's check on the boards (2026-12-19). A chat waited in DEALER's queue while its only DECK
 server was down. DEALER logged "Lease on … failed: DECK server at … unreachable" hundreds of times, with no backoff.
