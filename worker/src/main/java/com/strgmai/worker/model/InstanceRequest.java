@@ -1,5 +1,7 @@
 package com.strgmai.worker.model;
 
+import static com.strgmai.worker.api.model.InstanceRole.HELPER;
+
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceRole;
 import java.util.List;
@@ -19,4 +21,9 @@ public record InstanceRequest(
         @Nullable Integer contextWindow,
         double share,
         List<HelperRef> helpers
-) {}
+) {
+    /** Whether this request starts a part of a split: a helper, or a main instance with helpers (D429). */
+    public boolean isPartOfASplit() {
+        return role == HELPER || !helpers.isEmpty();
+    }
+}

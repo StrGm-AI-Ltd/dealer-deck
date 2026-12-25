@@ -22,9 +22,16 @@ public final class Packages {
     /** The domain types a client returns (the code conventions' §15.15). */
     public static final DescribedPredicate<JavaClass> CLIENT_MODEL =
             resideInAPackage("com.strgmai..client.model..").as("clients' domain types");
-    /** The driven adapters: clients of other services, with their own exceptions and settings, and processes. */
+    /**
+     * The driven adapters: clients of other services, with their own exceptions and settings, processes, and the host's
+     * own state.
+     */
     public static final DescribedPredicate<JavaClass> ADAPTERS =
-            resideInAnyPackage("com.strgmai..client..", "com.strgmai..process..")
+            resideInAnyPackage(
+                    "com.strgmai..client..",
+                    "com.strgmai..process..",
+                    "com.strgmai..host.."
+            )
                     .and(not(CLIENT_MODEL))
                     .and(not(GENERATED))
                     .as("adapters");

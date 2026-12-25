@@ -1,4 +1,4 @@
-package com.strgmai.worker.process;
+package com.strgmai.worker.host;
 
 import static com.strgmai.worker.api.model.LinkState.DOWN;
 import static com.strgmai.worker.api.model.LinkState.UP;
@@ -16,7 +16,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * The host's interfaces, as the JDK reads them. {@code NetworkInterface.getByInetAddress} returns null when no
- * interface has the address, and its answer may be a snapshot, so each call asks again.
+ * interface has the address, and its answer may be a snapshot, so each call asks again. A loopback address, the host's
+ * address for itself, reads as down, since no other board can reach it (D429).
  */
 @Component
 public class JdkHostInterfaces implements HostInterfaces {
@@ -37,7 +38,8 @@ public class JdkHostInterfaces implements HostInterfaces {
     public LinkState linkStateOf(final IpAddress linkAddress) {
         try {
             // an address literal is parsed, never looked up
-            return interfaceReader.linkStateOf(InetAddress.getByName(linkAddress.value()));
+            final var address = InetAddress.getByName(linkAddress.value());
+            return address.isLoopbackAddress() ? DOWN : interfaceReader.linkStateOf(address);
         } catch (IOException exception) {
             log.warn(
                     "The host's interfaces can't be read, so link address {} counts as down",

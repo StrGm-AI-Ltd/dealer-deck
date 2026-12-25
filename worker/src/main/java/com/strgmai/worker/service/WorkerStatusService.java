@@ -1,6 +1,7 @@
 package com.strgmai.worker.service;
 
 import static com.strgmai.worker.api.model.InferenceEngine.LLAMA_CPP;
+import static com.strgmai.worker.api.model.LinkState.DOWN;
 import static java.lang.Long.parseLong;
 import static java.lang.Math.max;
 import static java.lang.Math.min;
@@ -37,7 +38,10 @@ public class WorkerStatusService {
     private final WorkerProperties properties;
     private final HostInterfaces hostInterfaces;
     private final ConfigurationRevision configurationRevision;
-    /** The link's state at the last reading, so that only a change is logged. */
+    /**
+     * The link's state at the last reading, so that only a change is logged. Two status requests may read at once, and
+     * {@code getAndSet} logs each change once.
+     */
     private final AtomicReference<LinkState> lastLinkState;
 
     public WorkerStatusService(
@@ -56,7 +60,15 @@ public class WorkerStatusService {
         );
         final var linkState = hostInterfaces.linkStateOf(properties.link().address());
         this.lastLinkState = new AtomicReference<>(linkState);
-        log.info("Link address {} is {}", properties.link().address(), linkState.getValue());
+        if (linkState == DOWN) {
+            log.warn(
+                    "Link address {} is down: it's on no interface that is up, so this worker takes no part in a "
+                            + "split until it is",
+                    properties.link().address()
+            );
+        } else {
+            log.info("Link address {} is up", properties.link().address());
+        }
     }
 
     public WorkerResources resources() {
@@ -92,13 +104,13 @@ public class WorkerStatusService {
     private LinkState linkState() {
         final var linkState = hostInterfaces.linkStateOf(properties.link().address());
         final var previousLinkState = lastLinkState.getAndSet(linkState);
-        if (previousLinkState != linkState) {
-            log.info(
-                    "Link address {} is now {}, after {}",
-                    properties.link().address(),
-                    linkState.getValue(),
-                    previousLinkState.getValue()
+        if (previousLinkState != linkState && linkState == DOWN) {
+            log.warn(
+                    "Link address {} is now down, after up: this worker takes no part in a split until it's up",
+                    properties.link().address()
             );
+        } else if (previousLinkState != linkState) {
+            log.info("Link address {} is now up, after down", properties.link().address());
         }
         return linkState;
     }

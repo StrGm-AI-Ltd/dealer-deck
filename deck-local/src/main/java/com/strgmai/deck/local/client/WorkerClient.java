@@ -5,6 +5,8 @@ import static com.strgmai.deck.model.Engine.LLAMA_CPP;
 import static com.strgmai.worker.api.model.LinkState.DOWN;
 import static com.strgmai.worker.api.model.LinkState.UP;
 import static com.strgmai.worker.api.model.ModelFileState.MISSING;
+import static com.strgmai.worker.api.model.WorkerErrorCode.LINK_DOWN;
+import static com.strgmai.worker.api.model.WorkerErrorCode.MODEL_FILES_MISSING;
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
@@ -48,7 +50,6 @@ import com.strgmai.worker.api.model.InstanceStart;
 import com.strgmai.worker.api.model.LinkState;
 import com.strgmai.worker.api.model.ModelFileState;
 import com.strgmai.worker.api.model.NetworkLink;
-import com.strgmai.worker.api.model.WorkerErrorCode;
 import com.strgmai.worker.api.model.WorkerStatus;
 import java.time.Instant;
 import java.util.List;
@@ -367,10 +368,10 @@ public final class WorkerClient {
         }
         if (status == CONFLICT.value()) {
             final var errorCode = errorCode(body);
-            if (WorkerErrorCode.MODEL_FILES_MISSING.getValue().equals(errorCode)) {
+            if (MODEL_FILES_MISSING.getValue().equals(errorCode)) {
                 return new ModelFilesMissingResponseException(status, body, errorMessage(body));
             }
-            if (WorkerErrorCode.LINK_DOWN.getValue().equals(errorCode)) {
+            if (LINK_DOWN.getValue().equals(errorCode)) {
                 return new LinkDownResponseException(status, body, errorMessage(body));
             }
             return new InferenceServerConflictException(status, body);
