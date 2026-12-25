@@ -151,6 +151,9 @@ public record DealerProperties(
      * <li>{@code deckRefreshMillis}: how often DEALER refreshes every DECK server's model profiles.</li>
      * <li>{@code keepAliveSeconds}: how long a chat's stream may be silent before DEALER writes a keep-alive
      * comment.</li>
+     * <li>{@code unreachableBackoffMillis}: after a lease call can't reach a DECK server, how long DEALER waits before
+     * it asks that server for a lease again. Each further failure doubles the wait, up to
+     * {@code unreachableBackoffMaxMillis} (#463).</li>
      * </ul>
      */
     public record Timers(
@@ -160,7 +163,9 @@ public record DealerProperties(
             int readinessPollMillis,
             int tickMillis,
             int deckRefreshMillis,
-            int keepAliveSeconds
+            int keepAliveSeconds,
+            int unreachableBackoffMillis,
+            int unreachableBackoffMaxMillis
     ) {}
 
     /**

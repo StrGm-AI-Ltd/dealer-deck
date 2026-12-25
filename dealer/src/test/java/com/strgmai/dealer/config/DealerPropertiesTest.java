@@ -56,7 +56,7 @@ class DealerPropertiesTest {
     private static DealerProperties withClients(final ClientConfig... clientConfigs) {
         return new DealerProperties(
                 new ApiKey("the-metrics-key-of-at-least-32-characters"),
-                new Timers(10, 10, 5, 5, 500, 1000, 5),
+                new Timers(10, 10, 5, 5, 500, 1000, 5, 1000, 30000),
                 new Timeouts(5, 10, 5, 300, 5),
                 10,
                 List.of(clientConfigs),

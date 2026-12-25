@@ -1,6 +1,7 @@
 package com.strgmai.dealer.client;
 
 import static com.strgmai.util.Nulls.mapNullable;
+import static java.time.Instant.now;
 import static java.util.Objects.requireNonNull;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
@@ -50,7 +51,17 @@ public class DeckRegistry {
 
     private final Map<ServerName, DeckServerRef> servers = new LinkedHashMap<>();
     private final Map<ServerName, DeckClient> deckClients = new HashMap<>();
+    /**
+     * Guards each change of {@link #reachable} and {@link #leaseOutages}. A refresh and a lease call run on two
+     * threads. Each decides from both maps whether it's the first to see an outage, so the outage is logged once.
+     */
+    private final Object reachabilityLock = new Object();
+    /** Whether each server answered its last refresh. */
     private final Map<ServerName, Boolean> reachable = new ConcurrentHashMap<>();
+    /** The servers that a lease call couldn't reach, and when DEALER may ask each one for a lease again (#463). */
+    private final Map<ServerName, LeaseOutage> leaseOutages = new ConcurrentHashMap<>();
+    private final Duration firstLeaseBackoff;
+    private final Duration maxLeaseBackoff;
     private volatile List<ModelProfileRef> profiles = List.of();
     /**
      * The releases and evictions that DECK hasn't confirmed. DECK never expires a lease, so each one is retried until
@@ -66,6 +77,8 @@ public class DeckRegistry {
                 Duration.ofSeconds(properties.timeouts().chatIdleSeconds()),
                 Duration.ofMinutes(properties.timeouts().chatMaxMinutes())
         );
+        firstLeaseBackoff = Duration.ofMillis(properties.timers().unreachableBackoffMillis());
+        maxLeaseBackoff = Duration.ofMillis(properties.timers().unreachableBackoffMaxMillis());
         if (properties.servers().isEmpty()) {
             log.warn("DEALER has no DECK servers (dealer.servers), so it offers no models");
         }
@@ -106,24 +119,45 @@ public class DeckRegistry {
                 clientOf(serverRef)
                         .modelProfiles()
                         .forEach(profile -> next.add(new ModelProfileRef(serverRef, profile)));
-                if (Boolean.FALSE.equals(reachable.put(serverRef.name(), true))) {
-                    log.info("DECK server {} is reachable again", serverRef.name());
-                }
+                refreshAnswered(serverRef);
             } catch (RuntimeException exception) {
                 // a failure of one server must not stop the other servers from being refreshed
-                if (!Boolean.FALSE.equals(reachable.put(serverRef.name(), false))) {
-                    log.warn(
-                            "DECK server {} can't be reached; keeping the profiles it last offered",
-                            serverRef.name(),
-                            exception
-                    );
-                }
+                refreshFailed(serverRef, exception);
                 profiles.stream()
                         .filter(profileRef -> profileRef.serverRef() == serverRef)
                         .forEach(next::add);
             }
         });
         profiles = List.copyOf(next);
+    }
+
+    /**
+     * The server answered a refresh. If the last refresh had failed, the server's outage is over. Its lease calls then
+     * stop waiting too, and the outage's end is logged.
+     */
+    private void refreshAnswered(final DeckServerRef serverRef) {
+        synchronized (reachabilityLock) {
+            if (Boolean.FALSE.equals(reachable.put(serverRef.name(), true))) {
+                leaseOutages.remove(serverRef.name());
+                log.info("DECK server {} is reachable again", serverRef.name());
+            }
+        }
+    }
+
+    /** A refresh failed. The outage is logged once, unless a lease call has logged it already. */
+    private void refreshFailed(final DeckServerRef serverRef, final RuntimeException failure) {
+        synchronized (reachabilityLock) {
+            final var answeredBefore = !Boolean.FALSE.equals(
+                    reachable.put(serverRef.name(), false)
+            );
+            if (answeredBefore && !leaseOutages.containsKey(serverRef.name())) {
+                log.warn(
+                        "DECK server {} can't be reached; keeping the profiles it last offered",
+                        serverRef.name(),
+                        failure
+                );
+            }
+        }
     }
 
     public List<ModelProfileRef> profiles() {
@@ -138,15 +172,84 @@ public class DeckRegistry {
         return reachable.getOrDefault(serverName, false);
     }
 
+    /**
+     * Acquires a lease on the profile's server. When the server holds the capacity for other leases, throws
+     * {@link LeaseBlockedException}. When the server can't be reached, throws {@link DeckUnreachableException}, and
+     * DEALER waits before it asks that server for a lease again. Until the wait ends, or a refresh sees the server
+     * answer again, this method throws {@link DeckUnreachableException} without calling the server (#463).
+     */
     public DeckLease acquireLease(
             final ModelProfileRef profileRef,
             final SessionRef sessionRef
     ) throws LeaseBlockedException {
+        final var serverRef = profileRef.serverRef();
+        final var leaseOutage = leaseOutages.get(serverRef.name());
+        if (leaseOutage != null && leaseOutage.waitsAt(now())) {
+            throw new DeckUnreachableException(
+                    "DECK server %s unreachable; DEALER asks it for a lease again at %s"
+                            .formatted(serverRef.name(), leaseOutage.retryAt())
+            );
+        }
         try {
-            return clientOf(profileRef.serverRef())
-                    .acquireLease(profileRef.profile().id(), sessionRef);
+            final var lease = clientOf(serverRef).acquireLease(
+                    profileRef.profile().id(),
+                    sessionRef
+            );
+            leaseCallAnswered(serverRef);
+            return lease;
         } catch (DeckLeaseConflictException exception) {
+            leaseCallAnswered(serverRef);
             throw new LeaseBlockedException(exception.blockers());
+        } catch (DeckConnectionException exception) {
+            leaseCallUnreachable(serverRef, exception);
+            throw new DeckUnreachableException(
+                    "DECK server " + serverRef.name() + " unreachable",
+                    exception
+            );
+        }
+    }
+
+    /**
+     * The server answered a lease call, so its lease outage is over. The end is logged here only if the refresh
+     * didn't see the outage. Otherwise, the refresh logs the end when the server answers it.
+     */
+    private void leaseCallAnswered(final DeckServerRef serverRef) {
+        synchronized (reachabilityLock) {
+            if (leaseOutages.remove(serverRef.name()) != null && reachable(serverRef.name())) {
+                log.info("DECK server {} is reachable again", serverRef.name());
+            }
+        }
+    }
+
+    /**
+     * A lease call couldn't reach the server. The first failure starts a lease outage, and each further failure doubles
+     * the wait before the next lease call. The outage is logged once, unless the refresh has logged it already.
+     */
+    private void leaseCallUnreachable(
+            final DeckServerRef serverRef,
+            final DeckConnectionException failure
+    ) {
+        synchronized (reachabilityLock) {
+            final var previous = leaseOutages.get(serverRef.name());
+            final var leaseOutage = previous == null
+                    ? LeaseOutage.first(now(), firstLeaseBackoff)
+                    : previous.next(now(), maxLeaseBackoff);
+            leaseOutages.put(serverRef.name(), leaseOutage);
+            if (previous == null && reachable(serverRef.name())) {
+                log.warn(
+                        "DECK server {} can't be reached; DEALER asks it for a lease again in {} ms",
+                        serverRef.name(),
+                        leaseOutage.backoff().toMillis(),
+                        failure
+                );
+            } else {
+                log.debug(
+                        "DECK server {} still can't be reached; DEALER asks it for a lease again in {} ms: {}",
+                        serverRef.name(),
+                        leaseOutage.backoff().toMillis(),
+                        failure.getMessage()
+                );
+            }
         }
     }
 
