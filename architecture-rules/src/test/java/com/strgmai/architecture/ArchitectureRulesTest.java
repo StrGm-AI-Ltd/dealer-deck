@@ -41,6 +41,16 @@ class ArchitectureRulesTest {
         );
     }
 
+    /** A class that no layer holds breaks the layers, so a new package can't escape every rule unseen. */
+    @Test
+    void aClassOutsideEveryLayerBreaksTheLayers() {
+        assertBreaks(
+                LayerRule.rule(SAMPLES + ".layers.outsidealayer"),
+                "layers.outsidealayer",
+                "Stray"
+        );
+    }
+
     @Test
     void aServiceUsingARepositoryBreaksTheLayers() {
         assertBreaks(

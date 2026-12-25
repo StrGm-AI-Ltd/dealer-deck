@@ -4,6 +4,8 @@ import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.ENUMS;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.simpleName;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.simpleNameEndingWith;
 
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
@@ -57,6 +59,19 @@ public final class Packages {
     /** The microtypes and the stateless helpers that every module shares (the types module). */
     public static final DescribedPredicate<JavaClass> SHARED_TYPES =
             resideInAnyPackage("com.strgmai.types..", "com.strgmai.util..").as("shared types");
+    /**
+     * What no layer holds, by design: generated code, an application's main class, and a package's
+     * {@code package-info}, which holds only its documentation. The shared types aren't layered either, since that
+     * library has no core to protect (§15.26). Nor are the stateless helpers in a module's {@code util}, which any
+     * layer may use (§15.12).
+     */
+    public static final DescribedPredicate<JavaClass> UNLAYERED = GENERATED
+            .or(simpleNameEndingWith("Application"))
+            .or(simpleName("package-info"))
+            .or(SHARED_TYPES)
+            .or(resideInAPackage("com.strgmai..util.."))
+            .as("generated code, applications, package documentation, shared types and helpers");
 
     private Packages() {}
+
 }

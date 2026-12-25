@@ -7,6 +7,7 @@ import static com.strgmai.architecture.Packages.DOMAIN_MODEL;
 import static com.strgmai.architecture.Packages.MAPPERS;
 import static com.strgmai.architecture.Packages.REPOSITORIES;
 import static com.strgmai.architecture.Packages.SERVICES;
+import static com.strgmai.architecture.Packages.UNLAYERED;
 import static com.strgmai.architecture.Packages.VIEWS;
 import static com.strgmai.architecture.Packages.WEB;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
@@ -23,12 +24,17 @@ import com.tngtech.archunit.lang.CompositeArchRule;
  * <p>A service never uses a repository class, only the port that the repository implements. The domain model and the
  * domain exceptions depend on nothing else.
  *
+ * <p>Every class is in a layer, except what {@link Packages#UNLAYERED} names. The layers ignore a dependency on a class
+ * outside them. So a new package fails the build until someone puts it in a layer, rather than escaping every rule
+ * unseen (dealer-deck #547's review, 2026-12-25).
+ *
  * <p>Each layer's rule is outgoing (mayOnlyAccessLayers). A module's test imports only its own classes, so an incoming
  * rule would never see a dependency on another module's class.
  */
 public final class LayerRule {
     private static final ArchRule LAYERS = layeredArchitecture()
             .consideringOnlyDependenciesInLayers()
+            .ensureAllClassesAreContainedInArchitectureIgnoring(UNLAYERED)
             .withOptionalLayers(true)
             .layer("Web").definedBy(WEB)
             .layer("Views").definedBy(VIEWS)
