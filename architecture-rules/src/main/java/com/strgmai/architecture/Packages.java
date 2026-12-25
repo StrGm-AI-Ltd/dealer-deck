@@ -56,9 +56,12 @@ public final class Packages {
             resideInAPackage("com.strgmai..config..")
                     .and(not(resideInAPackage("com.strgmai..client.config..")))
                     .as("configuration");
-    /** The microtypes and the stateless helpers that every module shares (the types module). */
+    /** The microtypes and the helpers that every module shares (the types module). */
     public static final DescribedPredicate<JavaClass> SHARED_TYPES =
             resideInAnyPackage("com.strgmai.types..", "com.strgmai.util..").as("shared types");
+    /** The stateless helpers in a module's own {@code util} package (the code conventions' §15.12). */
+    public static final DescribedPredicate<JavaClass> HELPERS =
+            resideInAPackage("com.strgmai..util..").and(not(SHARED_TYPES)).as("helpers");
     /**
      * What no layer holds, by design: generated code, an application's main class, and a package's
      * {@code package-info}, which holds only its documentation. {@link MainClasses} leaves generated code out already;
@@ -70,7 +73,7 @@ public final class Packages {
             .or(annotatedWith("org.springframework.boot.autoconfigure.SpringBootApplication"))
             .or(simpleName("package-info"))
             .or(SHARED_TYPES)
-            .or(resideInAPackage("com.strgmai..util.."))
+            .or(HELPERS)
             .as("generated code, applications, package documentation, shared types and helpers");
 
     private Packages() {}

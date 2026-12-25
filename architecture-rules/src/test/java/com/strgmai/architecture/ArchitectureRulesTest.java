@@ -64,6 +64,25 @@ class ArchitectureRulesTest {
         );
     }
 
+    /** A helper uses only plain Java, so it can't carry an adapter's type into a layer that may not use it. */
+    @Test
+    void aHelperUsingAnAdapterBreaksTheLayers() {
+        assertBreaks(
+                LayerRule.rule(SAMPLES + ".layers.helperusesanadapter"),
+                "layers.helperusesanadapter",
+                "BoardReports"
+        );
+    }
+
+    /** A helper holds no state: a field that isn't static breaks the rule, and so does one that isn't final. */
+    @Test
+    void aHelperHoldingStateBreaksTheLayers() {
+        final var rule = LayerRule.rule(SAMPLES + ".layers.helperholdsstate");
+
+        assertBreaks(rule, "layers.helperholdsstate", "BoardLookups.namePrefix");
+        assertBreaks(rule, "layers.helperholdsstate", "BoardLookups.lookupCount");
+    }
+
     @Test
     void aServiceUsingARepositoryBreaksTheLayers() {
         assertBreaks(
