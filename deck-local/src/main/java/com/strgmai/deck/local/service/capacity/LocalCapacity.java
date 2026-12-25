@@ -15,7 +15,6 @@ import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static com.strgmai.worker.api.model.LinkState.DOWN;
 import static com.strgmai.worker.api.model.LinkState.UP;
 import static java.util.Objects.requireNonNull;
-import static java.util.Objects.requireNonNullElse;
 import static java.util.Optional.empty;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toCollection;
@@ -24,7 +23,6 @@ import static java.util.stream.Collectors.toSet;
 
 import com.strgmai.deck.local.model.WorkerModelFiles;
 import com.strgmai.deck.local.model.WorkerReading;
-import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.LeaseRecord;
 import com.strgmai.deck.model.LeaseSnapshot;
 import com.strgmai.deck.model.LeaseStore;
@@ -106,18 +104,12 @@ public final class LocalCapacity {
     private final Map<WorkerId, ReportedRevision> reportedConfigurationRevisions = new HashMap<>();
     /** Each worker's real free memory, as its program last read it (D408); none for a worker that didn't give a reading. */
     private final Map<WorkerId, FreeMemoryBytes> reportedFreeMemory = new HashMap<>();
-    /** The engines each worker's program last reported running (D421), kept and dropped with its models' report. */
-    private final Map<WorkerId, Set<Engine>> reportedEngines = new HashMap<>();
-    /** Whether each worker's link was up at its last reading (D429), kept and dropped with its engines. */
-    private final Map<WorkerId, LinkState> reportedLinkStates = new HashMap<>();
     /**
-     * Each worker's last report of its models' files (D419), kept for the offer for {@code reportRetention} after its
-     * last reading that worked, then dropped with its engines, so a worker that stays away stops keeping its profiles
-     * offered.
+     * What DECK keeps of each worker's last reading that worked: its engines, its link's state and its models' files
+     * (D419, D421, D429). It's kept for the offer for {@code reportRetention} after that reading, then dropped, so a
+     * worker that stays away stops keeping its profiles offered.
      */
-    private final Map<WorkerId, WorkerModelFiles> reportedModelFiles = new HashMap<>();
-    /** When each worker's last reading that worked was taken: the time its kept report dates from. */
-    private final Map<WorkerId, Instant> reportedAt = new HashMap<>();
+    private final Map<WorkerId, KeptReport> keptReports = new HashMap<>();
 
     /**
      * A view guarded by {@code lock}, the server's lock, which guards its leases, in {@code leaseStore}, too. A split adds
@@ -390,21 +382,33 @@ public final class LocalCapacity {
             final Instant now
     ) {
         synchronized (lock) {
-            reportedAt.put(workerId, now);
             reportedFreeMemory.put(workerId, reading.freeMemory());
-            reportedEngines.put(workerId, reading.engines());
-            final var previousLinkState = requireNonNullElse(
-                    reportedLinkStates.put(workerId, reading.linkState()),
-                    UP
+            final var previousReport = keptReports.put(
+                    workerId,
+                    new KeptReport(now, reading.engines(), reading.linkState(), modelFiles)
             );
+            final var previousLinkState = previousReport == null ? UP : previousReport.linkState();
             if (reading.linkState() != previousLinkState) {
                 logLinkChange(workerId, reading.linkState());
             }
-            reportedModelFiles.put(workerId, modelFiles);
             final var revision = new ReportedRevision(reading.configurationRevision());
             final var previousRevision = reportedConfigurationRevisions.put(workerId, revision);
             if (previousRevision != null && !previousRevision.equals(revision)) {
                 endRefusals(workerId, previousRevision, revision);
+            }
+        }
+    }
+
+    /**
+     * {@code workerId}'s program answered that its link is down, which is newer than its last reading. DECK keeps the
+     * link as down until the next reading, so the next lease's split leaves the worker out (D429).
+     */
+    public void reportLinkDown(final WorkerId workerId) {
+        synchronized (lock) {
+            final var keptReport = keptReports.get(workerId);
+            if (keptReport != null && keptReport.linkState() != DOWN) {
+                keptReports.put(workerId, keptReport.withLinkDown());
+                logLinkChange(workerId, DOWN);
             }
         }
     }
@@ -482,14 +486,12 @@ public final class LocalCapacity {
     public void forgetReading(final WorkerId workerId, final Instant now) {
         synchronized (lock) {
             reportedFreeMemory.remove(workerId);
-            final var lastReportedAt = reportedAt.get(workerId);
-            if (lastReportedAt == null || now.isBefore(lastReportedAt.plus(reportRetention))) {
+            final var keptReport = keptReports.get(workerId);
+            if (keptReport == null || now.isBefore(keptReport.reportedAt().plus(reportRetention))) {
                 return;
             }
-            reportedAt.remove(workerId);
-            reportedEngines.remove(workerId);
-            reportedLinkStates.remove(workerId);
-            reportedModelFiles.remove(workerId);
+            final var lastReportedAt = keptReport.reportedAt();
+            keptReports.remove(workerId);
             log.info(
                     "Worker {} has given no reading since {}, more than {} ago, so its last report of its engines and "
                             + "models goes too: the profiles it held stop counting it until it reports again",
@@ -519,10 +521,8 @@ public final class LocalCapacity {
                         .map(LiveModelInstance::facts)
                         .toList(),
                 reportedFreeMemory,
-                reportedEngines,
-                reportedModelFiles,
-                refusals,
-                reportedLinkStates
+                keptReports,
+                refusals
         );
     }
 

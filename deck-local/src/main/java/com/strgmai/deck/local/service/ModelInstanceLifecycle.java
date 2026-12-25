@@ -1073,6 +1073,8 @@ final class ModelInstanceLifecycle {
             return;
         }
         if (failedPart != null && exception instanceof LinkDownException) {
+            // the worker's answer is newer than its last reading, so the next lease's split leaves it out too
+            capacity.reportLinkDown(failedPart.worker().id());
             moveLeaseWithoutRefusingWorker(
                     instance,
                     failedPart,

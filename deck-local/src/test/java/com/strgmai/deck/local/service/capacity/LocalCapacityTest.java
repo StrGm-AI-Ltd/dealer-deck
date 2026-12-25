@@ -158,6 +158,7 @@ class LocalCapacityTest {
                 entry("refuse", () -> capacity.refuse(BOARD_1, LARGE, MAIN)),
                 entry("placementFor", () -> capacity.placementFor(SMALL, SMALL_MODEL, SIX_GIB)),
                 entry("reportReading", () -> reportFreeMemory(BOARD_1, PLENTY_OF_MEMORY)),
+                entry("reportLinkDown", () -> capacity.reportLinkDown(BOARD_1)),
                 entry("idsWithOperationUnderWay", capacity::idsWithOperationUnderWay),
                 entry("isLoaded", () -> capacity.isLoaded(SMALL)),
                 entry("grant", () -> capacity.grant(profile(LARGE), OTHER_SESSION, NOW)),

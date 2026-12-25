@@ -4,7 +4,6 @@ import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
-import static com.strgmai.worker.api.model.LinkState.DOWN;
 import static com.strgmai.worker.api.model.LinkState.UP;
 import static java.lang.Math.min;
 import static java.util.Comparator.comparing;
@@ -14,7 +13,6 @@ import static java.util.Objects.requireNonNull;
 import static java.util.Optional.empty;
 import static java.util.stream.Collectors.toMap;
 
-import com.strgmai.deck.local.model.WorkerModelFiles;
 import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelInstancePart;
@@ -30,7 +28,6 @@ import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceRole;
-import com.strgmai.worker.api.model.LinkState;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -45,7 +42,7 @@ import java.util.stream.Stream;
 
 /**
  * The domain model's "Choosing workers for a lease", splits included, over a snapshot of the workers, their instances,
- * their readings of their real free memory, their reports of the engines they run and of their models' files, and the
+ * their readings of their real free memory, what DECK keeps of their reports (engines, link and models' files), and the
  * profiles' parts they refused, by role (D424). The snapshot is immutable, so the rules need no lock, and the same
  * snapshot always gives the same choice: {@link LocalCapacity} takes one under the server's lock for each decision,
  * and acts on the choice in the same lock hold.
@@ -64,8 +61,6 @@ final class WorkerChoice {
     /** A running instance before one still loading: false sorts before true. */
     private static final Comparator<InstanceFacts> LOADED_FIRST =
             comparing(instance -> instance.state() != RUNNING);
-    /** What a worker that hasn't reported its models holds: none. */
-    private static final WorkerModelFiles NO_MODEL_FILES = new WorkerModelFiles(Map.of());
 
     private final List<Worker> workers;
     private final List<InstanceFacts> instances;
@@ -74,35 +69,30 @@ final class WorkerChoice {
      * or its models failed (D411, D419).
      */
     private final Map<WorkerId, FreeMemoryBytes> readings;
-    /** Each worker's last report of the engines its program runs (D421); none for a worker that hasn't reported. */
-    private final Map<WorkerId, Set<Engine>> reportedEngines;
-    /** Each worker's last report of its models' files (D419); none for a worker that hasn't reported. */
-    private final Map<WorkerId, WorkerModelFiles> reportedModelFiles;
+    /**
+     * What DECK keeps of each worker's last reading that worked: its engines, its link's state and its models' files
+     * (D419, D421, D429). A worker that hasn't reported has none.
+     */
+    private final Map<WorkerId, KeptReport> keptReports;
     /**
      * For each worker, its refusals: the profiles' parts it isn't given again, by role. They last until it reports a
      * changed configuration, or until the server restarts (D424, D426).
      */
     private final Map<WorkerId, Set<Refusal>> refusals;
-    /** Whether each worker's link was up at its last reading (D429); a worker with no kept reading isn't in it. */
-    private final Map<WorkerId, LinkState> reportedLinkStates;
 
     WorkerChoice(
             final List<Worker> workers,
             final List<InstanceFacts> instances,
             final Map<WorkerId, FreeMemoryBytes> readings,
-            final Map<WorkerId, Set<Engine>> reportedEngines,
-            final Map<WorkerId, WorkerModelFiles> reportedModelFiles,
-            final Map<WorkerId, Set<Refusal>> refusals,
-            final Map<WorkerId, LinkState> reportedLinkStates
+            final Map<WorkerId, KeptReport> keptReports,
+            final Map<WorkerId, Set<Refusal>> refusals
     ) {
         this.workers = List.copyOf(workers);
         this.instances = List.copyOf(instances);
         this.readings = Map.copyOf(readings);
-        this.reportedEngines = Map.copyOf(reportedEngines);
-        this.reportedModelFiles = Map.copyOf(reportedModelFiles);
+        this.keptReports = Map.copyOf(keptReports);
         this.refusals = refusals.entrySet().stream()
                 .collect(toMap(Map.Entry::getKey, refused -> Set.copyOf(refused.getValue())));
-        this.reportedLinkStates = Map.copyOf(reportedLinkStates);
     }
 
     /** A worker chosen for a new instance, and the idle instances to stop there first, the one unused longest first. */
@@ -115,7 +105,8 @@ final class WorkerChoice {
     /**
      * A free instance of {@code profileId} for a new lease of {@code sessionRef}, only on active workers whose reports
      * DECK still keeps (D419): the one the session used last, whose cache may still hold its prompt; otherwise a
-     * running one before one still loading (D270: a model already loaded first), then the one unused longest.
+     * running one before one still loading (D270: a model already loaded first), then the one unused longest. A split
+     * whose worker's last reading says its link is down takes no new lease until a reading says it's up (D429).
      */
     Optional<ModelInstanceId> freeInstanceOf(
             final ModelProfileId profileId,
@@ -125,7 +116,8 @@ final class WorkerChoice {
                 .filter(instance -> instance.profileId().equals(profileId)
                         && instance.free()
                         && isOnActiveWorkers(instance)
-                        && isOnReportingWorkers(instance))
+                        && isOnReportingWorkers(instance)
+                        && hasItsLinksUp(instance))
                 .toList();
         return lastUsedBy(sessionRef, freeInstances)
                 .or(() -> loadedOrUnusedLongest(freeInstances))
@@ -171,7 +163,15 @@ final class WorkerChoice {
     /** Whether every worker {@code instance} has a part on still has its last report kept (D419). */
     private boolean isOnReportingWorkers(final InstanceFacts instance) {
         return instance.parts().stream()
-                .allMatch(part -> reportedModelFiles.containsKey(part.workerId()));
+                .allMatch(part -> keptReports.containsKey(part.workerId()));
+    }
+
+    /** Whether {@code instance} needs no link, being on one worker, or each worker it's split over has its link up. */
+    private boolean hasItsLinksUp(final InstanceFacts instance) {
+        return instance.parts().size() == 1 || instance.parts().stream()
+                .allMatch(part -> worker(part.workerId())
+                        .map(this::linkIsUp)
+                        .orElse(false));
     }
 
     private Optional<Worker> worker(final WorkerId workerId) {
@@ -330,12 +330,16 @@ final class WorkerChoice {
      */
     private boolean mayTakeAPart(final Worker worker, final Engine engine) {
         return worker.mayRun(engine)
-                && reportedEngines.getOrDefault(worker.id(), Set.of()).contains(engine);
+                && keptReportOf(worker)
+                        .map(keptReport -> keptReport.engines().contains(engine))
+                        .orElse(false);
     }
 
     /** Whether {@code worker}'s program last reported the files of model {@code modelName} present (D419). */
     private boolean holdsModelFiles(final Worker worker, final WorkerModelName modelName) {
-        return reportedModelFiles.getOrDefault(worker.id(), NO_MODEL_FILES).holds(modelName);
+        return keptReportOf(worker)
+                .map(keptReport -> keptReport.modelFiles().holds(modelName))
+                .orElse(false);
     }
 
     /** Whether {@code worker} refused to start a part of {@code profileId} in {@code role} (D424). */
@@ -610,7 +614,12 @@ final class WorkerChoice {
      * no kept reading counts as down, which fails closed.
      */
     private boolean linkIsUp(final Worker worker) {
-        return reportedLinkStates.getOrDefault(worker.id(), DOWN) == UP;
+        return keptReportOf(worker).map(keptReport -> keptReport.linkState() == UP).orElse(false);
+    }
+
+    /** What DECK keeps of {@code worker}'s last reading that worked; none if it hasn't reported. */
+    private Optional<KeptReport> keptReportOf(final Worker worker) {
+        return Optional.ofNullable(keptReports.get(worker.id()));
     }
 
     /** The workers that may take a part with {@code engine} but whose last reading says their link is down (D429). */

@@ -11,7 +11,9 @@ import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static com.strgmai.worker.api.model.LinkState.DOWN;
 import static com.strgmai.worker.api.model.LinkState.UP;
 import static com.strgmai.worker.api.model.ModelFileState.PRESENT;
+import static java.util.function.Function.identity;
 import static java.util.stream.Collectors.toMap;
+import static java.util.stream.Collectors.toSet;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.within;
@@ -37,6 +39,7 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -44,6 +47,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -86,10 +90,8 @@ class WorkerChoiceTest {
                 workers,
                 List.of(),
                 readings,
-                reportsOfEveryEngine(workers),
-                filesOfTheLargeModel(workers),
-                refusals,
-                linksUpOn(workers)
+                keptReportsOf(workers, workers, linksUpOn(workers)),
+                refusals
         );
 
         workers.clear();
@@ -112,10 +114,8 @@ class WorkerChoiceTest {
                 List.of(BOARD),
                 List.of(idle, leased),
                 Map.of(BOARD_1, new FreeMemoryBytes(gib(2).value())),
-                reportsOfEveryEngine(List.of(BOARD)),
-                filesOfTheLargeModel(List.of(BOARD)),
-                Map.of(),
-                linksUpOn(List.of(BOARD))
+                keptReportsOf(List.of(BOARD), List.of(BOARD), linksUpOn(List.of(BOARD))),
+                Map.of()
         );
         final var eightGib = new LocalProfileNeeds(LLAMA_CPP, gib(8));
         final var fourteenGib = new LocalProfileNeeds(LLAMA_CPP, gib(14));
@@ -218,10 +218,8 @@ class WorkerChoiceTest {
                         Map.entry(disabled, gib(9)),
                         Map.entry(withoutEngine, gib(9))
                 )),
-                reportsOfEveryEngine(boards),
-                filesOfTheLargeModel(boards),
-                Map.of(refusing.id(), Set.of(new Refusal(LARGE, MAIN), new Refusal(LARGE, HELPER))),
-                linksUpOn(boards)
+                keptReportsOf(boards, boards, linksUpOn(boards)),
+                Map.of(refusing.id(), Set.of(new Refusal(LARGE, MAIN), new Refusal(LARGE, HELPER)))
         );
 
         final var parts = choice.splitFor(
@@ -273,10 +271,12 @@ class WorkerChoiceTest {
                 List.of(board(1), board(2)),
                 List.of(planned),
                 readingsOf(Map.of(board(1), gib(12), board(2), gib(10))),
-                reportsOfEveryEngine(List.of(board(1), board(2))),
-                filesOfTheLargeModel(List.of(board(1), board(2))),
-                Map.of(),
-                linksUpOn(List.of(board(1), board(2)))
+                keptReportsOf(
+                        List.of(board(1), board(2)),
+                        List.of(board(1), board(2)),
+                        linksUpOn(List.of(board(1), board(2)))
+                ),
+                Map.of()
         );
 
         final var parts = splitOf(choice, gib(16)).orElseThrow();
@@ -487,25 +487,6 @@ class WorkerChoiceTest {
                 .containsExactly(boardWithItsLinkDown.name());
     }
 
-    /** A board with no kept reading of its link counts as down: a split leaves it out, which fails closed (D429). */
-    @Test
-    void aBoardWithNoKeptLinkStateTakesNoPartOfASplit() {
-        final var holder = board(1);
-        final var withoutLinkState = board(2);
-        final var boards = List.of(holder, withoutLinkState);
-        final var choice = new WorkerChoice(
-                boards,
-                List.of(),
-                readingsOf(Map.of(holder, gib(14), withoutLinkState, gib(14))),
-                reportsOfEveryEngine(boards),
-                filesOfTheLargeModel(List.of(holder)),
-                Map.of(),
-                linksUpOn(List.of(holder))
-        );
-
-        assertThat(splitOf(choice, gib(20))).isEmpty();
-    }
-
     /** A board whose link is down still takes an instance on one board, which needs no link (D429). */
     @Test
     void aBoardWhoseLinkIsDownStillTakesAnInstanceOnOneBoard() {
@@ -619,10 +600,8 @@ class WorkerChoiceTest {
                 boards,
                 instances,
                 readingsOf(freeMemory),
-                reportsOfEveryEngine(boards),
-                filesOfTheLargeModel(boards),
-                Map.of(),
-                linksUpOn(boards)
+                keptReportsOf(boards, boards, linksUpOn(boards)),
+                Map.of()
         );
     }
 
@@ -682,10 +661,8 @@ class WorkerChoiceTest {
                 boards,
                 List.of(),
                 readingsOf(freeMemory),
-                reportsOfEveryEngine(boards),
-                filesOfTheLargeModel(boards),
-                Map.of(),
-                linksUpOn(boards)
+                keptReportsOf(boards, boards, linksUpOn(boards)),
+                Map.of()
         );
     }
 
@@ -715,10 +692,12 @@ class WorkerChoiceTest {
                 List.copyOf(freeMemory.keySet()),
                 List.of(),
                 readingsOf(freeMemory),
-                reportsOfEveryEngine(List.copyOf(reportingLlamaCpp)),
-                filesOfTheLargeModel(List.copyOf(holders)),
-                refusals,
-                linksUpOn(List.copyOf(freeMemory.keySet()))
+                keptReportsOf(
+                        List.copyOf(reportingLlamaCpp),
+                        List.copyOf(holders),
+                        linksUpOn(List.copyOf(freeMemory.keySet()))
+                ),
+                refusals
         );
     }
 
@@ -739,31 +718,46 @@ class WorkerChoiceTest {
                 boards,
                 List.of(),
                 readingsOf(freeMemory),
-                reportsOfEveryEngine(boards),
-                filesOfTheLargeModel(List.copyOf(holders)),
-                Map.of(),
-                linkStates
+                keptReportsOf(boards, List.copyOf(holders), linkStates),
+                Map.of()
         );
     }
 
     /** Each of {@code boards}' last reading says its link is up (D429). */
-    private static Map<WorkerId, LinkState> linksUpOn(final List<Worker> boards) {
+    private static Map<WorkerId, LinkState> linksUpOn(final Collection<Worker> boards) {
         return boards.stream()
                 .collect(toMap(Worker::id, board -> UP));
     }
 
-    /** Each of {@code boards}' programs reports running llama.cpp. */
-    private static Map<WorkerId, Set<Engine>> reportsOfEveryEngine(final List<Worker> boards) {
-        return boards.stream()
-                .collect(toMap(Worker::id, board -> Set.of(LLAMA_CPP)));
-    }
-
-    /** Each of {@code boards} reports the large profile's model's files present. */
-    private static Map<WorkerId, WorkerModelFiles> filesOfTheLargeModel(final List<Worker> boards) {
-        return boards.stream()
+    /**
+     * What DECK keeps of each board's last reading. {@code runningLlamaCpp} report running llama.cpp, and
+     * {@code holders} hold the large profile's model's files. Each board's link is as {@code linkStates} says, down if
+     * it says nothing. A board in neither collection has no kept report.
+     */
+    private static Map<WorkerId, KeptReport> keptReportsOf(
+            final Collection<Worker> runningLlamaCpp,
+            final Collection<Worker> holders,
+            final Map<WorkerId, LinkState> linkStates
+    ) {
+        final var holderIds = holders.stream()
+                .map(Worker::id)
+                .collect(toSet());
+        final var engineIds = runningLlamaCpp.stream()
+                .map(Worker::id)
+                .collect(toSet());
+        final var largeModelsFiles = new WorkerModelFiles(Map.of(LARGE_MODEL, PRESENT));
+        final var noFiles = new WorkerModelFiles(Map.of());
+        return Stream.concat(runningLlamaCpp.stream(), holders.stream())
+                .map(Worker::id)
+                .distinct()
                 .collect(toMap(
-                        Worker::id,
-                        board -> new WorkerModelFiles(Map.of(LARGE_MODEL, PRESENT))
+                        identity(),
+                        workerId -> new KeptReport(
+                                EARLIER,
+                                engineIds.contains(workerId) ? Set.of(LLAMA_CPP) : Set.of(),
+                                linkStates.getOrDefault(workerId, DOWN),
+                                holderIds.contains(workerId) ? largeModelsFiles : noFiles
+                        )
                 ));
     }
 
