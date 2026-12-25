@@ -26,6 +26,12 @@ worker's own key. DECK asks it to start, list and stop inference servers. Its AP
 - **`GET /status` also reports the worker's configuration revision,** a token for its models and its helpers'
   arguments. When the revision changes, DECK ends the worker's refusals (D426). So a refusal for a model's
   configuration ends once the configuration is fixed and the worker restarted.
+- **A split needs the link up on each of its boards** (D429). `GET /status` reports the link's `state`. The state is
+  `up` while `worker.link.address` is on a network interface that is up, and `down` otherwise.
+  - While the link is down, the worker refuses a helper, and a main instance with helpers. The refusal is a 409 whose
+    `code` is `link_down`. A main instance without helpers still starts.
+  - The worker checks the link at each reading, and logs each change. The boards' setup brings the link up at boot,
+    not this program.
 - **DECK names a model, never a command.** A main instance's command comes from the worker's configuration, and a
   helper is the same program whatever the model. So a leaked key can't run anything else. A model's name has at most
   128 characters: letters, digits, dots, underscores and hyphens. The worker refuses any other name, because the name
@@ -104,6 +110,12 @@ over 10 MiB that it receives, and nothing ever deletes those files. That behavio
 `ggml-rpc.cpp`, checked at master `80d05b1`, not at the boards' build. A board now helps any model in the deployment, so
 its cache collects a share of each model. Set `-c` only where the disk holds those shares of every model. Also point the
 worker's `LLAMA_CACHE` at a directory of its own. (#465 counts model files, not this cache.)
+
+### Upgrading to worker API 0.6.0
+1. Upgrade the workers first, then DECK. A 0.6.0 worker reports its link's state, and an older DECK ignores it.
+2. An older DECK doesn't know the code `link_down`. So when a worker refuses a split's part for its link, an older DECK
+   fails that start and its lease. It keeps no refusal for the worker.
+3. DECK reads a status without a link state, from a worker before 0.6.0, as a link that is up.
 
 ### Upgrading to worker API 0.5.0
 1. Upgrade the workers first, then DECK. A 0.5.0 worker reports its configuration revision, and an older DECK ignores

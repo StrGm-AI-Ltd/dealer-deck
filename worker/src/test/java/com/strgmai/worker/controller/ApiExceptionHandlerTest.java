@@ -2,9 +2,11 @@ package com.strgmai.worker.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.strgmai.types.IpAddress;
 import com.strgmai.worker.api.model.ErrorResponse;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.exception.InvalidInstanceStartException;
+import com.strgmai.worker.exception.LinkDownException;
 import com.strgmai.worker.exception.ModelFilesMissingException;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
@@ -49,6 +51,25 @@ class ApiExceptionHandlerTest {
                 .contains("Refused a start request: Model qwen4-35b-a3b's file isn't on this worker: "
                         + "/models/qwen4-35b-a3b-00002-of-00002.gguf "
                         + "is missing");
+    }
+
+    /** D429: a split part while the link is down is a warning, and a 409 with a code that a client acts on. */
+    @Test
+    void aSplitPartWhileTheLinkIsDownIsAWarningAndAConflictWithItsCode(
+            final CapturedOutput output
+    ) {
+        final var response = new ApiExceptionHandler()
+                .handle(new LinkDownException(new IpAddress("10.0.0.1")));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(409);
+        assertThat(response.getBody()).isInstanceOfSatisfying(ErrorResponse.class, body -> {
+            assertThat(body.getError().getCode()).isEqualTo("link_down");
+            assertThat(body.getError().getParam()).isNull();
+        });
+        assertThat(output.getOut())
+                .contains("WARN")
+                .contains("Refused a start request: This worker's link address 10.0.0.1 is on no "
+                        + "interface that is up, so it takes no part in a split");
     }
 
     @Test

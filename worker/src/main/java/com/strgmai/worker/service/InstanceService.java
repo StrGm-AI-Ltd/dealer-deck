@@ -1,10 +1,12 @@
 package com.strgmai.worker.service;
 
 import static com.strgmai.util.Nulls.mapNullable;
+import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static com.strgmai.worker.api.model.InstanceState.FAILED;
 import static com.strgmai.worker.api.model.InstanceState.STARTING;
 import static com.strgmai.worker.api.model.InstanceState.STOPPING;
+import static com.strgmai.worker.api.model.LinkState.DOWN;
 import static java.lang.Thread.currentThread;
 import static java.time.Instant.now;
 import static java.util.Optional.empty;
@@ -17,6 +19,7 @@ import com.strgmai.worker.config.WorkerProperties.WorkerModel;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
 import com.strgmai.worker.exception.InstanceConflictException;
 import com.strgmai.worker.exception.InvalidInstanceStartException;
+import com.strgmai.worker.exception.LinkDownException;
 import com.strgmai.worker.exception.ModelFilesMissingException;
 import com.strgmai.worker.exception.UnknownInstanceException;
 import com.strgmai.worker.model.InstanceRequest;
@@ -61,6 +64,7 @@ public class InstanceService {
     private final InferenceServerLauncher launcher;
     private final ReadinessProbe readinessProbe;
     private final InstanceStore store;
+    private final HostInterfaces hostInterfaces;
     private final ReentrantLock lock = new ReentrantLock();
     /** Every instance, oldest first. */
     private final Map<ModelInstanceId, InstanceRecord> instances = new LinkedHashMap<>();
@@ -70,13 +74,15 @@ public class InstanceService {
             final InferenceServerLauncher launcher,
             final ReadinessProbe readinessProbe,
             final InstanceStore store,
-            final ModelFileService modelFileService
+            final ModelFileService modelFileService,
+            final HostInterfaces hostInterfaces
     ) {
         this.properties = properties;
         this.modelFileService = modelFileService;
         this.launcher = launcher;
         this.readinessProbe = readinessProbe;
         this.store = store;
+        this.hostInterfaces = hostInterfaces;
         log.info(
                 "The worker runs {} on {} (main instances on ports {}–{}) and {} (helpers on ports {}–{})",
                 properties.models().keySet(),
@@ -164,6 +170,10 @@ public class InstanceService {
         final Optional<Path> missingFile = request.role() == MAIN
                 ? modelFileService.missingFile(configuredMainModel(request).file())
                 : empty();
+        // a part of a split reaches the others on the link, so it needs the link up (D429). A one-board instance
+        // doesn't
+        final var linkDown = isPartOfASplit(request)
+                && hostInterfaces.linkStateOf(properties.link().address()) == DOWN;
         lock.lock();
         try {
             final var existing = instances.get(instanceId);
@@ -180,12 +190,20 @@ public class InstanceService {
             missingFile.ifPresent(file -> {
                 throw new ModelFilesMissingException(request.model(), file);
             });
+            if (linkDown) {
+                throw new LinkDownException(properties.link().address());
+            }
             final var instanceRecord = launch(instanceId, request, freePort(request.role()));
             save();
             return new StartedInstance(snapshot(instanceRecord), true);
         } finally {
             lock.unlock();
         }
+    }
+
+    /** Whether {@code request} starts a part of a split: a helper, or a main instance with helpers. */
+    private static boolean isPartOfASplit(final InstanceRequest request) {
+        return request.role() == HELPER || !request.helpers().isEmpty();
     }
 
     /**

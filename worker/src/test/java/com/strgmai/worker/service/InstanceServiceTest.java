@@ -10,6 +10,8 @@ import static com.strgmai.worker.api.model.InstanceState.FAILED;
 import static com.strgmai.worker.api.model.InstanceState.RUNNING;
 import static com.strgmai.worker.api.model.InstanceState.STARTING;
 import static com.strgmai.worker.api.model.InstanceState.STOPPING;
+import static com.strgmai.worker.api.model.LinkState.DOWN;
+import static com.strgmai.worker.api.model.LinkState.UP;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -22,10 +24,12 @@ import com.strgmai.worker.FakeModelFileStore;
 import com.strgmai.worker.WorkerFixtures;
 import com.strgmai.worker.api.model.InstanceRole;
 import com.strgmai.worker.api.model.InstanceState;
+import com.strgmai.worker.api.model.LinkState;
 import com.strgmai.worker.config.WorkerProperties;
 import com.strgmai.worker.config.WorkerProperties.PortRange;
 import com.strgmai.worker.exception.InstanceConflictException;
 import com.strgmai.worker.exception.InvalidInstanceStartException;
+import com.strgmai.worker.exception.LinkDownException;
 import com.strgmai.worker.exception.ModelFilesMissingException;
 import com.strgmai.worker.exception.UnknownInstanceException;
 import com.strgmai.worker.model.HelperRef;
@@ -46,6 +50,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -93,6 +98,8 @@ class InstanceServiceTest {
     private final FakeModelFileStore modelFileStore = new FakeModelFileStore();
     private final AtomicBoolean ready = new AtomicBoolean();
     private final ReadinessProbe readinessProbe = (role, host, port) -> ready.get();
+    /** What the host's interfaces say of the link's address. */
+    private final AtomicReference<LinkState> linkState = new AtomicReference<>(UP);
     private WorkerProperties properties;
     private InstanceService service;
 
@@ -109,7 +116,8 @@ class InstanceServiceTest {
                 launcher,
                 readinessProbe,
                 new JsonFileInstanceStore(properties, JSON),
-                new ModelFileService(properties, modelFileStore)
+                new ModelFileService(properties, modelFileStore),
+                linkAddress -> linkState.get()
         );
     }
 
@@ -258,6 +266,50 @@ class InstanceServiceTest {
 
         service.start(FIRST, HELPER);
 
+        assertThat(launcher.started).hasSize(1);
+    }
+
+    /** D429: a part of a split reaches the others on the link, so a helper is refused while the link is down. */
+    @Test
+    void aHelperIsRefusedWhileTheLinkIsDown() {
+        linkState.set(DOWN);
+
+        assertThatThrownBy(() -> service.start(FIRST, HELPER))
+                .isInstanceOf(LinkDownException.class)
+                .hasMessage("This worker's link address 10.0.0.1 is on no interface that is up, "
+                        + "so it takes no part in a split");
+        assertThat(launcher.started).isEmpty();
+    }
+
+    /** D429: a split's main instance reaches its helpers on the link, so it's refused while the link is down too. */
+    @Test
+    void aSplitsMainInstanceIsRefusedWhileTheLinkIsDown() {
+        linkState.set(DOWN);
+
+        assertThatThrownBy(() -> service.start(FIRST, SPLIT_MAIN))
+                .isInstanceOf(LinkDownException.class);
+        assertThat(launcher.started).isEmpty();
+    }
+
+    /** D429: a one-board instance doesn't use the link, so it starts while the link is down. */
+    @Test
+    void aOneBoardInstanceStartsWhileTheLinkIsDown() {
+        linkState.set(DOWN);
+
+        service.start(FIRST, SMALL_MODEL);
+
+        assertThat(launcher.started).hasSize(1);
+    }
+
+    /** A repeat of a helper's start returns the running helper unchanged, even if the link went down since then. */
+    @Test
+    void aRepeatedStartReturnsTheRunningHelperThoughTheLinkWentDown() {
+        service.start(FIRST, HELPER);
+        linkState.set(DOWN);
+
+        final var repeated = service.start(FIRST, HELPER);
+
+        assertThat(repeated.created()).isFalse();
         assertThat(launcher.started).hasSize(1);
     }
 

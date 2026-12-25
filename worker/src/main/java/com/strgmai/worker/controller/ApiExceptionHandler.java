@@ -9,6 +9,7 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 import com.strgmai.worker.api.model.WorkerErrorCode;
 import com.strgmai.worker.exception.InstanceConflictException;
 import com.strgmai.worker.exception.InvalidInstanceStartException;
+import com.strgmai.worker.exception.LinkDownException;
 import com.strgmai.worker.exception.ModelFilesMissingException;
 import com.strgmai.worker.exception.UnknownInstanceException;
 import com.strgmai.worker.mapper.WorkerApiMapper;
@@ -77,6 +78,23 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 String.valueOf(exception.getMessage()),
                 "model",
                 WorkerErrorCode.MODEL_FILES_MISSING.getValue()
+        );
+    }
+
+    /**
+     * A part of a split while the worker's link is down: a 409 with a code of its own (D429). The link coming up ends
+     * the conflict, so DECK doesn't keep the worker out of the profile. A DECK that doesn't know the code fails the
+     * start without refusing the worker, as it does for any 409.
+     */
+    @ExceptionHandler(LinkDownException.class)
+    public ResponseEntity<Object> handle(final LinkDownException exception) {
+        log.warn("Refused a start request: {}", exception.getMessage());
+        return errorResponse(
+                CONFLICT,
+                INVALID_REQUEST,
+                String.valueOf(exception.getMessage()),
+                null,
+                WorkerErrorCode.LINK_DOWN.getValue()
         );
     }
 
