@@ -624,20 +624,20 @@ final class FakeWorkerPrograms implements WorkerPrograms {
         return role == HELPER ? LINK_ADDRESS : LAN_ADDRESS;
     }
 
-    /** {@code worker}'s link is down: its readings say so, and it refuses each part of a split (D429). */
+    /** {@code workerId}'s link is down: its readings say so, and it refuses each part of a split (D429). */
     void takeLinkDown(final WorkerId workerId) {
         linkStates.put(workerId, DOWN);
     }
 
     /**
-     * {@code worker}'s link goes down just after the reading DECK has, which still says it's up. The worker refuses
+     * {@code workerId}'s link goes down just after the reading DECK has, which still says it's up. The worker refuses
      * each part of a split (D429).
      */
     void takeLinkDownSinceTheReading(final WorkerId workerId) {
         linkDownSinceTheReading.add(workerId);
     }
 
-    /** {@code worker}'s link is up again: its readings say so, and it takes parts of a split. */
+    /** {@code workerId}'s link is up again: its readings say so, and it takes parts of a split. */
     void bringLinkUp(final WorkerId workerId) {
         linkStates.remove(workerId);
         linkDownSinceTheReading.remove(workerId);

@@ -14,9 +14,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Reads workers' real free memory, the engines they run, their configuration revisions and their models' files into the
- * server's view (D408, D419, D421, D426). Placement counts each worker's last reading, and a worker that gives none
- * gets nothing placed on it until it does (D411). A change of a worker's revision ends its refusals.
+ * Reads workers' readings and their models' files into the server's view (D408, D419, D426). A reading holds a
+ * worker's real free memory, its engines, its configuration revision and its link's state (D421, D429). Placement
+ * counts each worker's last reading, and a worker that gives none gets nothing placed on it until it does (D411). A
+ * change of a worker's revision ends its refusals.
  */
 final class WorkerReadings {
     private static final Logger log = LoggerFactory.getLogger(WorkerReadings.class);
@@ -32,9 +33,9 @@ final class WorkerReadings {
     }
 
     /**
-     * Reads {@code worker}'s real free memory, the engines it runs and its models' files into the server's view, and
-     * returns them (D408, D419). A worker that gives no reading of its status or its models is forgotten, so it gets
-     * nothing placed on it until it gives one (D411); that, and its return, are logged once each way.
+     * Reads {@code worker}'s reading and its models' files into the server's view, and returns them (D408, D419, D429).
+     * A worker that gives no reading of its status or its models is forgotten. It gets nothing placed on it until it
+     * gives one (D411). That, and its return, are logged once each way.
      */
     Optional<WorkerReport> read(final Worker worker) {
         try {

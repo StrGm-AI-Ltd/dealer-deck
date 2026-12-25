@@ -2,7 +2,7 @@
 title: A worker reported its link address while the link was down, so DECK could plan a split that can't start
 date: 2026-12-24
 tags: [worker, deck-local, placement, link, splits]
-pr: StrGm-AI-Ltd/dealer-deck#461
+pr: StrGm-AI-Ltd/dealer-deck#543, #544
 ---
 **Symptoms:** found during #171's check on the boards (2026-12-19). After a reboot, the direct link between the boards
 was down until someone brought it up by hand. Each worker still reported its configured `link.address` in

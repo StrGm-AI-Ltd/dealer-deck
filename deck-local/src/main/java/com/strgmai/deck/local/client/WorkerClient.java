@@ -165,8 +165,8 @@ public final class WorkerClient {
 
     /**
      * Whether the worker's link is up (D429). worker.yaml 0.6.0 requires the state, but a worker before 0.6.0 doesn't
-     * report it. That worker's link reads as up, as every link did before. A state that this DECK doesn't know reads as
-     * down.
+     * report it. A state that's absent or null reads as up, as every link did before. The workers are upgraded first,
+     * and a wrong up costs one split that fails and moves its lease. A state that this DECK doesn't know reads as down.
      */
     private static LinkState linkStateOf(final NetworkLink link) {
         // null when the worker leaves the field out, though the generated getter is declared non-null
