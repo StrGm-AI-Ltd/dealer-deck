@@ -76,10 +76,15 @@ class DeckRegistryTest {
             {"id": "lease-1", "profileId": "small-a", "sessionRef": "agent-a/s-1", "state": "ready", "createdAtMs": 1000, "readyAtMs": 2000,
              "usage": {"promptTokens": 0, "cachedTokens": 0, "completionTokens": 0, "estimated": false}}""";
     private static final SessionRef SESSION_REF = new SessionRef("agent-a/s-1");
+    /** DECK's answer to a lease call that other leases block. */
+    private static final String BLOCKED = """
+            {"error": {"message": "Profile small-a is blocked by active leases",
+                       "type": "lease_conflict", "code": null, "param": null},
+             "blockers": ["lease-0"]}""";
     /** A wait before the next lease call that outlasts every test, so no lease call within it reaches the server. */
     private static final Duration LONG_BACKOFF = Duration.ofSeconds(60);
-    /** The longest that a test waits for a condition. */
-    private static final Duration WAIT = Duration.ofSeconds(2);
+    /** The longest that a test waits for a condition: room for a slow CI run, at no cost when the condition holds. */
+    private static final Duration WAIT = Duration.ofSeconds(10);
     /** How often a wait checks its condition. */
     private static final Duration POLL_INTERVAL = Duration.ofMillis(5);
 
@@ -141,7 +146,7 @@ class DeckRegistryTest {
                                 (int) firstLeaseBackoff.toMillis(),
                                 (int) maxLeaseBackoff.toMillis()
                         ),
-                        new Timeouts(1, 2, 1, 60, 1),
+                        new Timeouts(1, 5, 1, 60, 1),
                         10,
                         List.of(),
                         servers
@@ -158,7 +163,7 @@ class DeckRegistryTest {
                 new DealerProperties(
                         METRICS_KEY,
                         new Timers(10, 10, 5, 5, 500, 1000, 5, 1000, 30000),
-                        new Timeouts(1, 2, 1, 60, 1),
+                        new Timeouts(1, 5, 1, 60, 1),
                         10,
                         List.of(),
                         List.of()
@@ -199,29 +204,30 @@ class DeckRegistryTest {
     }
 
     /**
-     * A server that stops answering keeps the profiles that it last offered, so its sessions' leases can still be
-     * released. The server's failure is logged once, with its cause. Its return is also logged once.
+     * A server that answers its refresh with an error keeps the profiles that it last offered, so its sessions' leases
+     * can still be released. The answer isn't an outage, so the server can still be reached (D430). A run of such
+     * answers is logged once, with its cause, and its end once too.
      */
     @Test
-    void aServerThatStopsAnsweringKeepsItsLastProfiles(final CapturedOutput output) {
+    void aServerThatAnswersItsRefreshWithAnErrorKeepsItsLastProfiles(final CapturedOutput output) {
         DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
         final var registry = registry(null);
-        registry.refreshProfiles();
-        assertThat(output.getOut()).doesNotContain("is reachable again");
         DECK.stubFor(get("/model-profiles").willReturn(serverError()));
-        final var unreachableLine = "DECK server stub can't be reached; keeping the profiles it last offered";
+        final var errorLine = "DECK server stub answered its profile refresh with an error; "
+                + "keeping the profiles it last offered";
         registry.refreshProfiles();
-        // logged with the first failed refresh, and not again while the server stays out of reach
-        assertThat(occurrences(output, unreachableLine)).isEqualTo(1);
         registry.refreshProfiles();
         assertThat(registry.profiles()).hasSize(1);
-        assertThat(registry.reachable(new ServerName("stub"))).isFalse();
-        assertThat(occurrences(output, unreachableLine)).isEqualTo(1);
-        assertThat(output.getOut()).contains("DeckResponseException: DECK error 500");
+        assertThat(registry.reachable(new ServerName("stub"))).isTrue();
+        assertThat(occurrences(output, errorLine)).isEqualTo(1);
+        assertThat(output.getOut())
+                .contains("DeckResponseException: DECK error 500")
+                .doesNotContain("DECK server stub can't be reached");
         DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
         registry.refreshProfiles();
-        assertThat(registry.reachable(new ServerName("stub"))).isTrue();
-        assertThat(output.getOut()).contains("DECK server stub is reachable again");
+        registry.refreshProfiles();
+        assertThat(occurrences(output, "DECK server stub answers its profile refresh again"))
+                .isEqualTo(1);
     }
 
     private static int occurrences(final CapturedOutput output, final String text) {
@@ -391,11 +397,12 @@ class DeckRegistryTest {
     /**
      * Suppose a lease call can't reach its server. DEALER then waits before it asks that server for a lease again.
      * Until the wait ends, a lease call fails without calling the server. The server's refresh never failed, so a
-     * refresh doesn't end the wait. The outage is logged once, with its cause (#463).
+     * refresh doesn't end a running wait. The outage is logged once, with its cause (D430).
      */
     @Test
-    void aLeaseCallThatCantReachItsServerWaitsBeforeTheNext(final CapturedOutput output)
-            throws IOException {
+    void aLeaseCallThatCantReachItsServerWaitsBeforeTheNext(
+            final CapturedOutput output
+    ) throws IOException {
         final var deck = stoppableDeck();
         try {
             final var registry = registry(deck.baseUrl(), LONG_BACKOFF, LONG_BACKOFF);
@@ -414,16 +421,15 @@ class DeckRegistryTest {
                     )
                     .hasNoCause();
             deck.verify(0, postRequestedFor(urlEqualTo("/leases")));
-            final var unreachableLine =
-                    "DECK server stub can't be reached; DEALER asks it for a lease again in %s ms"
-                            .formatted(LONG_BACKOFF.toMillis());
+            final var unreachableLine = "DECK server stub can't be reached; "
+                    + "DEALER asks it for a lease again in " + LONG_BACKOFF.toMillis() + " ms";
             assertThat(occurrences(output, unreachableLine)).isEqualTo(1);
             assertThat(output.getOut())
                     .contains(
                             "DeckConnectionException: DECK server at " + deck.baseUrl() + " unreachable"
                     )
                     .doesNotContain("is reachable again");
-            assertThat(registry.reachable(new ServerName("stub"))).isTrue();
+            assertThat(registry.reachable(new ServerName("stub"))).isFalse();
         } finally {
             deck.stop();
         }
@@ -431,11 +437,12 @@ class DeckRegistryTest {
 
     /**
      * Once the wait ends, a lease call goes to the server again, and a failure waits again. A lease call that the
-     * server answers ends the outage, and logs the end once. The refresh never saw the outage, so it logs nothing.
+     * server answers ends the outage, and logs the end once.
      */
     @Test
-    void aLeaseCallTriesTheServerAgainOnceTheWaitEnds(final CapturedOutput output)
-            throws IOException {
+    void aLeaseCallTriesTheServerAgainOnceTheWaitEnds(
+            final CapturedOutput output
+    ) throws IOException {
         final var deck = stoppableDeck();
         try {
             final var registry = registry(
@@ -445,16 +452,7 @@ class DeckRegistryTest {
             );
             final var profileRef = smallA(registry);
             deck.stop();
-            assertThatThrownBy(() -> registry.acquireLease(profileRef, SESSION_REF))
-                    .hasCauseInstanceOf(DeckConnectionException.class);
-            await().atMost(WAIT)
-                    .pollInterval(POLL_INTERVAL)
-                    .untilAsserted(
-                            () -> assertThatThrownBy(
-                                    () -> registry.acquireLease(profileRef, SESSION_REF)
-                            )
-                                    .hasCauseInstanceOf(DeckConnectionException.class)
-                    );
+            awaitSecondFailedLeaseCall(registry, profileRef);
             deck.start();
             awaitLease(registry, profileRef);
             assertThat(occurrences(output, "DECK server stub can't be reached;")).isEqualTo(1);
@@ -462,6 +460,23 @@ class DeckRegistryTest {
         } finally {
             deck.stop();
         }
+    }
+
+    /** Waits until a second lease call fails to connect, after the first call's wait has run out. */
+    private static void awaitSecondFailedLeaseCall(
+            final DeckRegistry registry,
+            final ModelProfileRef profileRef
+    ) {
+        assertThatThrownBy(() -> registry.acquireLease(profileRef, SESSION_REF))
+                .hasCauseInstanceOf(DeckConnectionException.class);
+        await().atMost(WAIT)
+                .pollInterval(POLL_INTERVAL)
+                .untilAsserted(
+                        () -> assertThatThrownBy(
+                                () -> registry.acquireLease(profileRef, SESSION_REF)
+                        )
+                                .hasCauseInstanceOf(DeckConnectionException.class)
+                );
     }
 
     /** Waits until a lease call gets the lease from the server, past every call that the outage's wait skips. */
@@ -480,8 +495,9 @@ class DeckRegistryTest {
      * refresh. When a later refresh sees the server answer, the lease calls stop waiting, and the end is logged once.
      */
     @Test
-    void aRefreshThatSeesTheServerAnswerAgainEndsTheWait(final CapturedOutput output)
-            throws IOException, LeaseBlockedException {
+    void aRefreshThatSeesTheServerAnswerAgainEndsTheWait(
+            final CapturedOutput output
+    ) throws IOException, LeaseBlockedException {
         final var deck = stoppableDeck();
         try {
             final var registry = registry(deck.baseUrl(), LONG_BACKOFF, LONG_BACKOFF);
@@ -505,12 +521,13 @@ class DeckRegistryTest {
 
     /**
      * Suppose a lease call sees an outage first, and then the refresh fails too. The outage is logged once, by the
-     * lease call. A lease call that the server answers then logs nothing, because the refresh still saw the outage. The
-     * refresh logs the end once, when the server answers it.
+     * lease call. A lease call that the server answers ends it, and logs the end once. The refresh after it logs
+     * nothing more.
      */
     @Test
-    void aRefreshThatFailsAfterALeaseCallDoesntLogTheOutageAgain(final CapturedOutput output)
-            throws IOException {
+    void aRefreshThatFailsAfterALeaseCallDoesntLogTheOutageAgain(
+            final CapturedOutput output
+    ) throws IOException {
         final var deck = stoppableDeck();
         try {
             final var registry = registry(
@@ -526,9 +543,108 @@ class DeckRegistryTest {
             assertThat(occurrences(output, "DECK server stub can't be reached;")).isEqualTo(1);
             deck.start();
             awaitLease(registry, profileRef);
-            assertThat(output.getOut()).doesNotContain("is reachable again");
             registry.refreshProfiles();
             assertThat(occurrences(output, "DECK server stub is reachable again")).isEqualTo(1);
+        } finally {
+            deck.stop();
+        }
+    }
+
+    /**
+     * Suppose a lease call sees a short drop, and no lease call follows. A refresh that answers once the wait has run
+     * out ends the outage. So the next outage is logged again (#552's review).
+     */
+    @Test
+    void anOutageThatOnlyALeaseCallSawEndsAtARefreshOnceItsWaitHasRunOut(
+            final CapturedOutput output
+    ) throws IOException {
+        final var deck = stoppableDeck();
+        try {
+            final var registry = registry(
+                    deck.baseUrl(),
+                    Duration.ofMillis(1),
+                    Duration.ofMillis(1)
+            );
+            final var profileRef = smallA(registry);
+            deck.stop();
+            assertThatThrownBy(() -> registry.acquireLease(profileRef, SESSION_REF))
+                    .isInstanceOf(DeckUnreachableException.class);
+            deck.start();
+            await().atMost(WAIT)
+                    .pollInterval(POLL_INTERVAL)
+                    .untilAsserted(() -> {
+                        registry.refreshProfiles();
+                        assertThat(registry.reachable(new ServerName("stub"))).isTrue();
+                    });
+            assertThat(occurrences(output, "DECK server stub is reachable again")).isEqualTo(1);
+            deck.stop();
+            registry.refreshProfiles();
+            assertThat(occurrences(output, "DECK server stub can't be reached;")).isEqualTo(2);
+        } finally {
+            deck.stop();
+        }
+    }
+
+    /**
+     * A lease call that DECK answers with an error ends the outage: DEALER could connect. A 409 is a blocked lease,
+     * and another error is DECK's, with the client's exception as its cause.
+     */
+    @Test
+    void aLeaseCallThatDeckAnswersWithAnErrorEndsTheOutage(
+            final CapturedOutput output
+    ) throws IOException {
+        final var deck = stoppableDeck();
+        try {
+            final var registry = registry(
+                    deck.baseUrl(),
+                    Duration.ofMillis(1),
+                    Duration.ofMillis(1)
+            );
+            final var profileRef = smallA(registry);
+            deck.stop();
+            assertThatThrownBy(() -> registry.acquireLease(profileRef, SESSION_REF))
+                    .isInstanceOf(DeckUnreachableException.class);
+            deck.start();
+            deck.stubFor(post("/leases").willReturn(serverError()));
+            await().atMost(WAIT)
+                    .pollInterval(POLL_INTERVAL)
+                    .ignoreException(DeckUnreachableException.class)
+                    .untilAsserted(
+                            () -> assertThatThrownBy(
+                                    () -> registry.acquireLease(profileRef, SESSION_REF)
+                            )
+                                    .isInstanceOfSatisfying(
+                                            DeckErrorException.class,
+                                            error -> assertThat(error.deckErrorStatus())
+                                                    .isEqualTo(500)
+                                    )
+                                    .hasCauseInstanceOf(DeckResponseException.class)
+                    );
+            assertThat(occurrences(output, "DECK server stub is reachable again")).isEqualTo(1);
+            deck.stop();
+            assertThatThrownBy(() -> registry.acquireLease(profileRef, SESSION_REF))
+                    .isInstanceOf(DeckUnreachableException.class);
+            deck.start();
+            deck.stubFor(
+                    post("/leases")
+                            .willReturn(
+                                    aResponse()
+                                            .withStatus(409)
+                                            .withHeader("Content-Type", "application/json")
+                                            .withBody(BLOCKED)
+                            )
+            );
+            await().atMost(WAIT)
+                    .pollInterval(POLL_INTERVAL)
+                    .ignoreException(DeckUnreachableException.class)
+                    .untilAsserted(
+                            () -> assertThatThrownBy(
+                                    () -> registry.acquireLease(profileRef, SESSION_REF)
+                            )
+                                    .isInstanceOf(LeaseBlockedException.class)
+                    );
+            assertThat(occurrences(output, "DECK server stub can't be reached;")).isEqualTo(2);
+            assertThat(occurrences(output, "DECK server stub is reachable again")).isEqualTo(2);
         } finally {
             deck.stop();
         }

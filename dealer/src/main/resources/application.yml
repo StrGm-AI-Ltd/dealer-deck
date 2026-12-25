@@ -44,7 +44,8 @@ dealer:
     deck-refresh-millis: 1000
     keep-alive-seconds: 5
     # after a lease call can't reach a DECK server, how long DEALER waits before its next lease call there. Each
-    # further failure doubles the wait, up to the maximum. A refresh that sees the server answer after a failure ends it
+    # further failure doubles the wait, up to the maximum. A refresh that the server answers after a failed refresh
+    # ends the wait (D430)
     unreachable-backoff-millis: 1000
     unreachable-backoff-max-millis: 30000
   timeouts:
