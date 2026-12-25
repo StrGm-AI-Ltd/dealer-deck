@@ -237,8 +237,9 @@ class SchedulerTest {
      * each try at debug (#463). Any other failure is still a warning.
      */
     @Test
-    void aLeaseCallToAServerOutOfReachIsntAWarning(final CapturedOutput output)
-            throws LeaseBlockedException {
+    void aLeaseCallToAServerOutOfReachIsntAWarning(
+            final CapturedOutput output
+    ) throws LeaseBlockedException {
         when(decks.acquireLease(SMALL_A, ref(AGENT_B, "s-1")))
                 .thenThrow(new DeckUnreachableException("DECK server stub unreachable"));
         when(decks.acquireLease(SMALL_B, ref(AGENT_B, "s-1")))
