@@ -6,9 +6,10 @@ import java.util.Set;
 
 /**
  * The workers that a lease's next placement leaves out, once they couldn't take its instance (D411). A worker that fell
- * short of memory, or gave no reading, is left out of every part. A worker whose report no longer has the model's files
- * is left out of the MAIN part only. It may still take a HELPER part, because a helper gets its share over the link
- * (D419, D421). Each worker tried joins one set or the other, so a lease's placements end.
+ * short of memory, or gave no reading, is left out of every part. So is one whose link was down for a split's part
+ * (D429). A worker whose report no longer has the model's files is left out of the MAIN part only. It may still take a
+ * HELPER part, because a helper gets its share over the link (D419, D421). Each worker tried joins one set or the
+ * other, so a lease's placements end.
  */
 public record ExcludedWorkers(Set<WorkerId> fromEveryPart, Set<WorkerId> fromMainPart) {
     /** None left out: a lease's first placement. */

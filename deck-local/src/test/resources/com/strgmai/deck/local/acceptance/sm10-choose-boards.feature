@@ -7,8 +7,9 @@ Feature: SM10. Have DECK choose which boards run a model
   DECK spreads a model's instances over its boards, so that two models rarely share a board's GPU, and puts several on
   one board when only that board has room. A model no board can hold alone is split across boards: its main part runs on
   one, and uses helper parts on the others. The main part reads the model's files, so it runs on a board that holds
-  them; a helper gets its share over the link. Before it starts anything on a board, it checks the board's real free
-  memory, and its models, as well as its own records.
+  them; a helper gets its share over the link. A board whose link is down takes no part in a split, though it still runs
+  a model alone. Before it starts anything on a board, it checks the board's real free memory, its models and its link,
+  as well as its own records.
 
   Background:
     Given the LOCAL DECK server has workers "board-1" and "board-2", each with 14 GiB, which run llama.cpp
@@ -43,3 +44,11 @@ Feature: SM10. Have DECK choose which boards run a model
     When a session takes a lease on "boards/qwen3-8b-128k"
     Then DECK starts the model's main part on "board-2", which uses its helper part on "board-1"
     And the lease is ready once the instance runs
+
+  Scenario: A board whose link is down runs only instances on one board
+    Given it offers profile "boards/qwen3-8b-128k", which needs 20 GiB on llama.cpp
+    And the last reading of "board-2" says its link is down
+    When a session asks for a lease on "boards/qwen3-8b-128k"
+    Then DECK refuses the lease, naming "board-2", and still offers "boards/qwen3-8b-128k"
+    When two sessions take leases on "boards/qwen3-8b"
+    Then both leases are ready, with an instance on "board-1" and one on "board-2"

@@ -1,5 +1,7 @@
 package com.strgmai.deck.local.acceptance;
 
+import static com.strgmai.worker.api.model.LinkState.UP;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -39,6 +41,7 @@ final class StandInBoards {
         BOARDS.values().forEach(board -> {
             board.listsNoInstances();
             board.readsFreeMemory(StandInBoard.BOARD_FREE_MEMORY_BYTES);
+            board.readsItsLink(UP);
             board.holdsTheModelsFiles(true);
         });
     }

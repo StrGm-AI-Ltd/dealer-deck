@@ -4,6 +4,8 @@ import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static com.strgmai.worker.api.model.LinkState.DOWN;
+import static com.strgmai.worker.api.model.LinkState.UP;
 import static java.lang.Math.min;
 import static java.util.Comparator.comparing;
 import static java.util.Comparator.comparingInt;
@@ -18,6 +20,7 @@ import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
+import com.strgmai.deck.model.WorkerName;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.MemoryBytes;
@@ -27,6 +30,7 @@ import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
 import com.strgmai.worker.api.model.InstanceRole;
+import com.strgmai.worker.api.model.LinkState;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -79,6 +83,8 @@ final class WorkerChoice {
      * changed configuration, or until the server restarts (D424, D426).
      */
     private final Map<WorkerId, Set<Refusal>> refusals;
+    /** Whether each worker's link was up at its last reading (D429); a worker with no kept reading isn't in it. */
+    private final Map<WorkerId, LinkState> reportedLinkStates;
 
     WorkerChoice(
             final List<Worker> workers,
@@ -86,7 +92,8 @@ final class WorkerChoice {
             final Map<WorkerId, FreeMemoryBytes> readings,
             final Map<WorkerId, Set<Engine>> reportedEngines,
             final Map<WorkerId, WorkerModelFiles> reportedModelFiles,
-            final Map<WorkerId, Set<Refusal>> refusals
+            final Map<WorkerId, Set<Refusal>> refusals,
+            final Map<WorkerId, LinkState> reportedLinkStates
     ) {
         this.workers = List.copyOf(workers);
         this.instances = List.copyOf(instances);
@@ -95,6 +102,7 @@ final class WorkerChoice {
         this.reportedModelFiles = Map.copyOf(reportedModelFiles);
         this.refusals = refusals.entrySet().stream()
                 .collect(toMap(Map.Entry::getKey, refused -> Set.copyOf(refused.getValue())));
+        this.reportedLinkStates = Map.copyOf(reportedLinkStates);
     }
 
     /** A worker chosen for a new instance, and the idle instances to stop there first, the one unused longest first. */
@@ -236,10 +244,11 @@ final class WorkerChoice {
     }
 
     /**
-     * Whether the workers that may take a part could ever hold a split of an instance of {@code profileId} that needs
-     * {@code needs}, with its MAIN part on one holding the files of {@code modelName} that hasn't refused a MAIN start
-     * of it, and its HELPER parts on ones that haven't refused a HELPER start (D424), by their size alone (D409, D419):
-     * such a profile is offered, though no one worker holding the files could hold it.
+     * Whether the workers could ever hold a split of an instance of {@code profileId} that needs {@code needs}, by
+     * their size alone (D409, D419). If they could, the profile is offered, though no one worker holding the files
+     * could hold it. Only workers that may take a part count, whatever their link: a link that is down doesn't hide the
+     * profile (D429). The MAIN part goes on one that holds the files of {@code modelName} and hasn't refused a MAIN
+     * start of the profile. The HELPER parts go on ones that haven't refused a HELPER start (D424).
      */
     boolean couldSplit(
             final ModelProfileId profileId,
@@ -377,10 +386,10 @@ final class WorkerChoice {
      * to its worker's memory counted so (free, or free and idle), and its share of the layers in proportion to its
      * memory; the MAIN part goes on the worker holding the files of {@code modelName} with the most, first in
      * the list (D419), and that hasn't refused a MAIN start of it, its HELPER parts on workers that haven't refused a
-     * HELPER start (D424). Only workers that may take a part (D421), have a reading (D411) and that
-     * {@code excludedWorkers} don't leave out take a part, the MAIN part only on one they don't leave out of it; one
-     * with no more memory than the overhead can't help,
-     * since it would add more to the split than it holds. None if no workers can hold it.
+     * HELPER start (D424). A worker takes a part only if it may take a part (D421), has a reading (D411) and has its
+     * link up (D429). {@code excludedWorkers} mustn't leave it out either, and the MAIN part goes only on a worker that
+     * they don't leave out of it. A worker with no more memory than the overhead can't help, since it would add more
+     * to the split than it holds. None if no workers can hold it.
      */
     Optional<SplitChoice> splitFor(
             final ModelProfileId profileId,
@@ -392,6 +401,7 @@ final class WorkerChoice {
         final var candidates = workers.stream()
                 .filter(worker -> mayTakeAPart(worker, needs.engine())
                         && hasReading(worker)
+                        && linkIsUp(worker)
                         && excludedWorkers.mayTakeAPart(worker.id()))
                 .toList();
         final var splitWithRoom = splitOver(
@@ -593,6 +603,22 @@ final class WorkerChoice {
      */
     private boolean hasReading(final Worker worker) {
         return readings.containsKey(worker.id());
+    }
+
+    /**
+     * Whether {@code worker}'s link was up at its last reading, so it may take a part of a split (D429). A worker with
+     * no kept reading counts as down, which fails closed.
+     */
+    private boolean linkIsUp(final Worker worker) {
+        return reportedLinkStates.getOrDefault(worker.id(), DOWN) == UP;
+    }
+
+    /** The workers that may take a part with {@code engine} but whose last reading says their link is down (D429). */
+    List<WorkerName> workersWhoseLinkIsDown(final Engine engine) {
+        return workers.stream()
+                .filter(worker -> mayTakeAPart(worker, engine) && !linkIsUp(worker))
+                .map(Worker::name)
+                .toList();
     }
 
     /** Workers by D412's order: the fewest model instances first, then the most free memory. */

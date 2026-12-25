@@ -12,11 +12,13 @@ import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static com.strgmai.worker.api.model.LinkState.UP;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toMap;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
+import com.strgmai.worker.api.model.LinkState;
 import java.net.URI;
 import java.util.Map;
 
@@ -43,6 +45,8 @@ final class StandInBoard {
             """;
 
     private final WireMockServer server = new WireMockServer(wireMockConfig().dynamicPort());
+    private long freeMemoryBytes = BOARD_FREE_MEMORY_BYTES;
+    private LinkState linkState = UP;
 
     StandInBoard() {
         server.start();
@@ -63,11 +67,24 @@ final class StandInBoard {
 
     /** The board's status from now on: it reads {@code freeMemoryBytes} free, of its 15.2 GiB. */
     void readsFreeMemory(final long freeMemoryBytes) {
+        this.freeMemoryBytes = freeMemoryBytes;
+        stubStatus();
+    }
+
+    /** The board's status from now on: its link is {@code linkState} (D429). */
+    void readsItsLink(final LinkState linkState) {
+        this.linkState = linkState;
+        stubStatus();
+    }
+
+    /** Has the board's worker answer its status with what the board reads now. */
+    private void stubStatus() {
         server.stubFor(get(urlEqualTo("/status")).willReturn(okJson("""
                 {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": %s, "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
-                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000}, "storage": {"readBytesPerSecond": 1500000000},
+                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000, "state": "%s"},
+                 "storage": {"readBytesPerSecond": 1500000000},
                  "engines": ["llama_cpp"]}"""
-                .formatted(freeMemoryBytes))));
+                .formatted(freeMemoryBytes, linkState.getValue()))));
     }
 
     /** The board's list of models from now on: the profiles' model, with its files there or not (D419). */

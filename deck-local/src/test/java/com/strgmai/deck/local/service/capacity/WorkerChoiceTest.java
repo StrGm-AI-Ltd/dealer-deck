@@ -8,6 +8,8 @@ import static com.strgmai.deck.model.ModelInstanceState.PLANNED;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static com.strgmai.worker.api.model.LinkState.DOWN;
+import static com.strgmai.worker.api.model.LinkState.UP;
 import static com.strgmai.worker.api.model.ModelFileState.PRESENT;
 import static java.util.stream.Collectors.toMap;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,6 +32,7 @@ import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.Share;
 import com.strgmai.types.WorkerModelName;
+import com.strgmai.worker.api.model.LinkState;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -85,7 +88,8 @@ class WorkerChoiceTest {
                 readings,
                 reportsOfEveryEngine(workers),
                 filesOfTheLargeModel(workers),
-                refusals
+                refusals,
+                linksUpOn(workers)
         );
 
         workers.clear();
@@ -110,7 +114,8 @@ class WorkerChoiceTest {
                 Map.of(BOARD_1, new FreeMemoryBytes(gib(2).value())),
                 reportsOfEveryEngine(List.of(BOARD)),
                 filesOfTheLargeModel(List.of(BOARD)),
-                Map.of()
+                Map.of(),
+                linksUpOn(List.of(BOARD))
         );
         final var eightGib = new LocalProfileNeeds(LLAMA_CPP, gib(8));
         final var fourteenGib = new LocalProfileNeeds(LLAMA_CPP, gib(14));
@@ -215,7 +220,8 @@ class WorkerChoiceTest {
                 )),
                 reportsOfEveryEngine(boards),
                 filesOfTheLargeModel(boards),
-                Map.of(refusing.id(), Set.of(new Refusal(LARGE, MAIN), new Refusal(LARGE, HELPER)))
+                Map.of(refusing.id(), Set.of(new Refusal(LARGE, MAIN), new Refusal(LARGE, HELPER))),
+                linksUpOn(boards)
         );
 
         final var parts = choice.splitFor(
@@ -269,7 +275,8 @@ class WorkerChoiceTest {
                 readingsOf(Map.of(board(1), gib(12), board(2), gib(10))),
                 reportsOfEveryEngine(List.of(board(1), board(2))),
                 filesOfTheLargeModel(List.of(board(1), board(2))),
-                Map.of()
+                Map.of(),
+                linksUpOn(List.of(board(1), board(2)))
         );
 
         final var parts = splitOf(choice, gib(16)).orElseThrow();
@@ -441,6 +448,79 @@ class WorkerChoiceTest {
                 .isFalse();
     }
 
+    /** A board whose link is down takes no part of a split, in either role (D429). */
+    @Test
+    void aSplitLeavesOutABoardWhoseLinkIsDown() {
+        final var holder = board(1);
+        final var boardWithItsLinkDown = board(2);
+        final var other = board(3);
+        final var choice = choiceWithTheLinkDownOn(
+                Map.of(holder, gib(10), boardWithItsLinkDown, gib(14), other, gib(12)),
+                Set.of(holder, boardWithItsLinkDown),
+                boardWithItsLinkDown
+        );
+
+        assertThat(splitOf(choice, gib(14)).orElseThrow())
+                .extracting(ModelInstancePart::workerId, ModelInstancePart::role)
+                .containsExactly(tuple(holder.id(), MAIN), tuple(other.id(), HELPER));
+    }
+
+    /**
+     * With the only other board's link down, the model stays offered, since a link that is down doesn't hide it. But no
+     * split is planned until the link is up, and the refusal can name that board (D429).
+     */
+    @Test
+    void aModelThatOnlyASplitOverALinkThatIsDownCouldHoldStaysOffered() {
+        final var holder = board(1);
+        final var boardWithItsLinkDown = board(2);
+        final var choice = choiceWithTheLinkDownOn(
+                Map.of(holder, gib(14), boardWithItsLinkDown, gib(14)),
+                Set.of(holder),
+                boardWithItsLinkDown
+        );
+
+        final var needs = new LocalProfileNeeds(LLAMA_CPP, gib(20));
+
+        assertThat(choice.couldSplit(LARGE, LARGE_MODEL, needs, gib(1))).isTrue();
+        assertThat(splitOf(choice, gib(20))).isEmpty();
+        assertThat(choice.workersWhoseLinkIsDown(LLAMA_CPP))
+                .containsExactly(boardWithItsLinkDown.name());
+    }
+
+    /** A board with no kept reading of its link counts as down: a split leaves it out, which fails closed (D429). */
+    @Test
+    void aBoardWithNoKeptLinkStateTakesNoPartOfASplit() {
+        final var holder = board(1);
+        final var withoutLinkState = board(2);
+        final var boards = List.of(holder, withoutLinkState);
+        final var choice = new WorkerChoice(
+                boards,
+                List.of(),
+                readingsOf(Map.of(holder, gib(14), withoutLinkState, gib(14))),
+                reportsOfEveryEngine(boards),
+                filesOfTheLargeModel(List.of(holder)),
+                Map.of(),
+                linksUpOn(List.of(holder))
+        );
+
+        assertThat(splitOf(choice, gib(20))).isEmpty();
+    }
+
+    /** A board whose link is down still takes an instance on one board, which needs no link (D429). */
+    @Test
+    void aBoardWhoseLinkIsDownStillTakesAnInstanceOnOneBoard() {
+        final var boardWithItsLinkDown = board(1);
+        final var choice = choiceWithTheLinkDownOn(
+                Map.of(boardWithItsLinkDown, gib(14)),
+                Set.of(boardWithItsLinkDown),
+                boardWithItsLinkDown
+        );
+
+        assertThat(choice.placementFor(LARGE, LARGE_MODEL, TEN_GIB, ExcludedWorkers.NONE))
+                .map(WorkerChoice.Choice::worker)
+                .contains(boardWithItsLinkDown);
+    }
+
     /** A board that refused a MAIN start of the profile still takes a HELPER part of its split (D424). */
     @Test
     void aBoardThatRefusedAMainStartStillTakesAHelperPart() {
@@ -541,7 +621,8 @@ class WorkerChoiceTest {
                 readingsOf(freeMemory),
                 reportsOfEveryEngine(boards),
                 filesOfTheLargeModel(boards),
-                Map.of()
+                Map.of(),
+                linksUpOn(boards)
         );
     }
 
@@ -603,7 +684,8 @@ class WorkerChoiceTest {
                 readingsOf(freeMemory),
                 reportsOfEveryEngine(boards),
                 filesOfTheLargeModel(boards),
-                Map.of()
+                Map.of(),
+                linksUpOn(boards)
         );
     }
 
@@ -635,8 +717,39 @@ class WorkerChoiceTest {
                 readingsOf(freeMemory),
                 reportsOfEveryEngine(List.copyOf(reportingLlamaCpp)),
                 filesOfTheLargeModel(List.copyOf(holders)),
-                refusals
+                refusals,
+                linksUpOn(List.copyOf(freeMemory.keySet()))
         );
+    }
+
+    /**
+     * A snapshot of {@code freeMemory}'s boards, each running llama.cpp, with that much free by its last reading.
+     * Only {@code holders} hold the large profile's model's files, and {@code boardWithItsLinkDown}'s last reading says
+     * its link is down.
+     */
+    private static WorkerChoice choiceWithTheLinkDownOn(
+            final Map<Worker, MemoryBytes> freeMemory,
+            final Set<Worker> holders,
+            final Worker boardWithItsLinkDown
+    ) {
+        final var boards = List.copyOf(freeMemory.keySet());
+        final var linkStates = new HashMap<>(linksUpOn(boards));
+        linkStates.put(boardWithItsLinkDown.id(), DOWN);
+        return new WorkerChoice(
+                boards,
+                List.of(),
+                readingsOf(freeMemory),
+                reportsOfEveryEngine(boards),
+                filesOfTheLargeModel(List.copyOf(holders)),
+                Map.of(),
+                linkStates
+        );
+    }
+
+    /** Each of {@code boards}' last reading says its link is up (D429). */
+    private static Map<WorkerId, LinkState> linksUpOn(final List<Worker> boards) {
+        return boards.stream()
+                .collect(toMap(Worker::id, board -> UP));
     }
 
     /** Each of {@code boards}' programs reports running llama.cpp. */

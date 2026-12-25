@@ -16,6 +16,8 @@ import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
 import static com.strgmai.worker.api.model.InstanceState.FAILED;
 import static com.strgmai.worker.api.model.InstanceState.STOPPING;
+import static com.strgmai.worker.api.model.LinkState.DOWN;
+import static com.strgmai.worker.api.model.LinkState.UP;
 import static java.lang.System.nanoTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -141,6 +143,7 @@ class WorkerClientTest {
                                 14.0,
                                 new IpAddress("10.0.0.1"),
                                 662500000L,
+                                UP,
                                 1500000000L,
                                 Set.of(LLAMA_CPP),
                                 new ConfigurationRevision("3f9c2a7b1d04")
@@ -180,6 +183,48 @@ class WorkerClientTest {
         final var resources = workerClient.workerResources();
         assertThat(resources.engines()).isEmpty();
         assertThat(resources.freeMemory()).isEqualTo(new FreeMemoryBytes(15728640000L));
+    }
+
+    /** D429: a worker whose link is down says so, and its link reads as down. */
+    @Test
+    void aLinkThatIsDownReadsAsDown() {
+        WORKER.stubFor(get("/status").willReturn(okJson("""
+                {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000,
+                         "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
+                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000, "state": "down"},
+                 "storage": {"readBytesPerSecond": 1500000000},
+                 "engines": ["llama_cpp"], "configurationRevision": "3f9c2a7b1d04"}""")));
+
+        assertThat(workerClient.workerResources().linkState()).isEqualTo(DOWN);
+    }
+
+    /** A worker before worker.yaml 0.6.0 doesn't report its link's state. Its link reads as up, as before (D429). */
+    @Test
+    void aWorkerBefore060ReadsAsALinkThatIsUp() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get("/status").willReturn(okJson("""
+                {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000,
+                         "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
+                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000},
+                 "storage": {"readBytesPerSecond": 1500000000},
+                 "engines": ["llama_cpp"], "configurationRevision": "3f9c2a7b1d04"}""")));
+
+        assertThat(workerClient.workerResources().linkState()).isEqualTo(UP);
+    }
+
+    /** A link state that this DECK doesn't know, which a newer worker may add, reads as down (D429). */
+    @Test
+    void aLinkStateThisDeckDoesntKnowReadsAsDown() {
+        responsesFollowTheContract = false;
+        WORKER.stubFor(get("/status").willReturn(okJson("""
+                {"gpu": {"memoryBytes": 16294871040, "freeMemoryBytes": 15728640000,
+                         "memoryBandwidthBytesPerSecond": 448000000000, "fp16Teraflops": 14.0},
+                 "link": {"address": "10.0.0.1", "bytesPerSecond": 662500000,
+                          "state": "flapping"},
+                 "storage": {"readBytesPerSecond": 1500000000},
+                 "engines": ["llama_cpp"], "configurationRevision": "3f9c2a7b1d04"}""")));
+
+        assertThat(workerClient.workerResources().linkState()).isEqualTo(DOWN);
     }
 
     /**
