@@ -174,6 +174,17 @@ token (`checkSecretDefaults`, run by `check`, #529). The check reads every YAML 
 under a module's main resources. The rule's own samples, in `gradle/secret-defaults`, show what it refuses and what it
 allows.
 
+`build` also fails if a class breaks the hexagonal architecture's rules (ArchUnit, in `architecture-rules`). Each
+module's `ArchitectureTest` runs them against the module's own main classes. Every class must be in a layer, except
+these:
+- generated code, the application class and `package-info` files;
+- the shared types, in `types`;
+- a module's helpers, in `util`. A helper uses only the JDK, JSpecify, the shared types and other helpers, and it
+  holds no state.
+
+`dealer-ui` runs every rule except the layers, since it's retired in v0.7 (D386). The rules' own samples, in
+`architecture-rules`' tests, show what each rule refuses and what it allows.
+
 DECK's LOCAL server tests start each lease's work after a random delay of up to 10 ms. So a test that assumes the
 order of two starts fails in about half the runs, not almost never. A failed test logs the delays' seed. To repeat its delays, run
 `DECK_TEST_THREAD_SEED=<seed> ./gradlew :deck-local:test --rerun`.
@@ -182,7 +193,8 @@ DEALER's database tests run on a real PostgreSQL in a container (Testcontainers)
 the build pins, with DEALER's own migrations applied, and one container serves the whole test run.
 - A repository's tests use `TestDatabase`, without a Spring context.
 - A Spring test imports `TestDatabaseConfiguration`.
-- `DatabaseAccessTest` (ArchUnit) fails the build if a class outside the `repository` package uses jOOQ.
+- `DatabaseAccessRule`, in each module's `ArchitectureTest`, fails the build if a class outside the `repository`
+  package uses jOOQ.
 
 PIT keeps each module's results in `build/pitHistory.txt` (PIT's history plugin). If neither a mutant's class nor the
 tests that cover it have changed, PIT reuses the mutant's result. So a second run with no changes takes seconds, not
