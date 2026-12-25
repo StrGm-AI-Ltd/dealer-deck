@@ -5,6 +5,7 @@ import static com.strgmai.worker.api.model.LinkState.UP;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.strgmai.types.IpAddress;
+import java.net.InetAddress;
 import java.net.SocketException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,9 +17,15 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 class JdkHostInterfacesTest {
     private final JdkHostInterfaces hostInterfaces = new JdkHostInterfaces();
 
-    /** An address that an interface that is up holds is up. */
+    /** The JDK's own reading: the loopback interface is up on every host, and it holds the loopback address. */
     @Test
-    void anAddressOnAnInterfaceThatIsUpIsUp() {
+    void theJdkReadsAnInterfaceThatIsUpAsUp() throws SocketException {
+        assertThat(JdkHostInterfaces.readLinkState(InetAddress.getLoopbackAddress())).isEqualTo(UP);
+    }
+
+    /** An address that isn't loopback is as the host's interfaces say. */
+    @Test
+    void anAddressThatIsntLoopbackIsAsTheInterfacesSay() {
         final var interfacesThatAreUp = new JdkHostInterfaces(address -> UP);
 
         assertThat(interfacesThatAreUp.linkStateOf(new IpAddress("10.0.0.1"))).isEqualTo(UP);

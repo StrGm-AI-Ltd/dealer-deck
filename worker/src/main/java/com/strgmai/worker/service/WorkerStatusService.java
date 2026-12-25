@@ -2,6 +2,7 @@ package com.strgmai.worker.service;
 
 import static com.strgmai.worker.api.model.InferenceEngine.LLAMA_CPP;
 import static com.strgmai.worker.api.model.LinkState.DOWN;
+import static com.strgmai.worker.exception.LinkDownException.whyDown;
 import static java.lang.Long.parseLong;
 import static java.lang.Math.max;
 import static java.lang.Math.min;
@@ -62,9 +63,9 @@ public class WorkerStatusService {
         this.lastLinkState = new AtomicReference<>(linkState);
         if (linkState == DOWN) {
             log.warn(
-                    "Link address {} is down: it's on no interface that is up, so this worker takes no part in a "
-                            + "split until it is",
-                    properties.link().address()
+                    "Link address {} is down: it {}, so this worker takes no part in a split",
+                    properties.link().address(),
+                    whyDown(properties.link().address())
             );
         } else {
             log.info("Link address {} is up", properties.link().address());
@@ -104,12 +105,16 @@ public class WorkerStatusService {
     private LinkState linkState() {
         final var linkState = hostInterfaces.linkStateOf(properties.link().address());
         final var previousLinkState = lastLinkState.getAndSet(linkState);
-        if (previousLinkState != linkState && linkState == DOWN) {
+        if (previousLinkState == linkState) {
+            return linkState;
+        }
+        if (linkState == DOWN) {
             log.warn(
-                    "Link address {} is now down, after up: this worker takes no part in a split until it's up",
-                    properties.link().address()
+                    "Link address {} is now down, after up: it {}, so this worker takes no part in a split",
+                    properties.link().address(),
+                    whyDown(properties.link().address())
             );
-        } else if (previousLinkState != linkState) {
+        } else {
             log.info("Link address {} is now up, after down", properties.link().address());
         }
         return linkState;

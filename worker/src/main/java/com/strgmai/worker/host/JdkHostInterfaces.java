@@ -37,9 +37,11 @@ public class JdkHostInterfaces implements HostInterfaces {
     @Override
     public LinkState linkStateOf(final IpAddress linkAddress) {
         try {
+            if (linkAddress.isLoopback()) {
+                return DOWN;
+            }
             // an address literal is parsed, never looked up
-            final var address = InetAddress.getByName(linkAddress.value());
-            return address.isLoopbackAddress() ? DOWN : interfaceReader.linkStateOf(address);
+            return interfaceReader.linkStateOf(InetAddress.getByName(linkAddress.value()));
         } catch (IOException exception) {
             log.warn(
                     "The host's interfaces can't be read, so link address {} counts as down",
@@ -50,8 +52,8 @@ public class JdkHostInterfaces implements HostInterfaces {
         }
     }
 
-    /** Whether an interface that is up holds {@code address}. */
-    private static LinkState readLinkState(final InetAddress address) throws SocketException {
+    /** Whether an interface that is up holds {@code address}, as the JDK reads the host's interfaces. */
+    static LinkState readLinkState(final InetAddress address) throws SocketException {
         final var linkInterface = NetworkInterface.getByInetAddress(address);
         return linkInterface != null && linkInterface.isUp() ? UP : DOWN;
     }

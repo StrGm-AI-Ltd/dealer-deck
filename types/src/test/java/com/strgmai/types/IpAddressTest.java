@@ -29,4 +29,18 @@ class IpAddressTest {
         assertThat(new IpAddress("2001:db8::1").isIpv6()).isTrue();
         assertThat(new IpAddress("192.0.2.11").isIpv6()).isFalse();
     }
+
+    /** A loopback address is the host's address for itself, in IPv4 or IPv6. */
+    @ParameterizedTest
+    @ValueSource(strings = {"127.0.0.1", "127.1.2.3", "::1"})
+    void aLoopbackAddressIsLoopback(final String literal) {
+        assertThat(new IpAddress(literal).isLoopback()).isTrue();
+    }
+
+    /** An address on a LAN or a link is no loopback address. */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.0.0.1", "192.0.2.11", "2001:db8::1"})
+    void anAddressOnANetworkIsNoLoopback(final String literal) {
+        assertThat(new IpAddress(literal).isLoopback()).isFalse();
+    }
 }
