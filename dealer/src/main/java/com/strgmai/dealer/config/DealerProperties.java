@@ -166,7 +166,23 @@ public record DealerProperties(
             int keepAliveSeconds,
             int unreachableBackoffMillis,
             int unreachableBackoffMaxMillis
-    ) {}
+    ) {
+        /** A first wait of 0 would turn the wait off, and a maximum below it would shrink the wait (D430). */
+        public Timers {
+            if (unreachableBackoffMillis <= 0) {
+                throw new IllegalArgumentException(
+                        "dealer.timers.unreachable-backoff-millis must be more than 0, not "
+                                + unreachableBackoffMillis
+                );
+            }
+            if (unreachableBackoffMaxMillis < unreachableBackoffMillis) {
+                throw new IllegalArgumentException(
+                        "dealer.timers.unreachable-backoff-max-millis is %s, less than unreachable-backoff-millis, %s"
+                                .formatted(unreachableBackoffMaxMillis, unreachableBackoffMillis)
+                );
+            }
+        }
+    }
 
     /**
      * DEALER's calls to DECK: the lease and model-profile calls ({@code deck*}), and a forwarded chat request
