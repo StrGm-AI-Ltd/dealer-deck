@@ -4,6 +4,8 @@ import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.ENUMS;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.simpleName;
+import static com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predicates.annotatedWith;
 
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
@@ -54,9 +56,25 @@ public final class Packages {
             resideInAPackage("com.strgmai..config..")
                     .and(not(resideInAPackage("com.strgmai..client.config..")))
                     .as("configuration");
-    /** The microtypes and the stateless helpers that every module shares (the types module). */
+    /** The microtypes and the helpers that every module shares (the types module). */
     public static final DescribedPredicate<JavaClass> SHARED_TYPES =
             resideInAnyPackage("com.strgmai.types..", "com.strgmai.util..").as("shared types");
+    /** The stateless helpers in a module's own {@code util} package (the code conventions' §15.12). */
+    public static final DescribedPredicate<JavaClass> HELPERS =
+            resideInAPackage("com.strgmai..util..").and(not(SHARED_TYPES)).as("helpers");
+    /**
+     * What no layer holds, by design: generated code, an application's main class, and a package's
+     * {@code package-info}, which holds only its documentation. {@link MainClasses} leaves generated code out already;
+     * this keeps the rule right for a caller that imports it. The shared types aren't layered either, since that
+     * library has no core to protect (the code conventions' §15.26). Nor are the stateless helpers in a module's
+     * {@code util}, which every layer but the domain model may use (the code conventions' §15.12).
+     */
+    public static final DescribedPredicate<JavaClass> UNLAYERED = GENERATED
+            .or(annotatedWith("org.springframework.boot.autoconfigure.SpringBootApplication"))
+            .or(simpleName("package-info"))
+            .or(SHARED_TYPES)
+            .or(HELPERS)
+            .as("generated code, applications, package documentation, shared types and helpers");
 
     private Packages() {}
 }
