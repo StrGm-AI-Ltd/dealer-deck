@@ -41,13 +41,26 @@ class ArchitectureRulesTest {
         );
     }
 
-    /** A class that no layer holds breaks the layers, so a new package can't escape every rule unseen. */
+    /** A class that no layer holds breaks the layers, so a new package can't escape the layer rule unseen. */
     @Test
     void aClassOutsideEveryLayerBreaksTheLayers() {
         assertBreaks(
                 LayerRule.rule(SAMPLES + ".layers.outsidealayer"),
                 "layers.outsidealayer",
                 "Stray"
+        );
+    }
+
+    /**
+     * Only Spring Boot's annotation makes a class an application's main class, so a class named like one is in no
+     * layer. Each module's own ArchitectureTest shows that its annotated main class passes.
+     */
+    @Test
+    void aClassNamedLikeAnApplicationBreaksTheLayers() {
+        assertBreaks(
+                LayerRule.rule(SAMPLES + ".layers.namedlikeanapplication"),
+                "layers.namedlikeanapplication",
+                "StrayApplication"
         );
     }
 

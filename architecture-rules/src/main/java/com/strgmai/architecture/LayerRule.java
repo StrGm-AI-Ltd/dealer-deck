@@ -25,7 +25,7 @@ import com.tngtech.archunit.lang.CompositeArchRule;
  * domain exceptions depend on nothing else.
  *
  * <p>Every class is in a layer, except what {@link Packages#UNLAYERED} names. The layers ignore a dependency on a class
- * outside them. So a new package fails the build until someone puts it in a layer, rather than escaping every rule
+ * outside them. So a new package fails the build until someone puts it in a layer, rather than escaping the layer rule
  * unseen (dealer-deck #547's review, 2026-12-25).
  *
  * <p>Each layer's rule is outgoing (mayOnlyAccessLayers). A module's test imports only its own classes, so an incoming
