@@ -233,8 +233,9 @@ request if the tests cover less than 90% of its new or changed lines.
     - after a lease call can't reach a DECK server, how long DEALER waits before it asks that server for a lease
       again: `unreachable-backoff-millis`, 1 s by default. Each further failure doubles the wait, up to
       `unreachable-backoff-max-millis`, 30 s by default. Suppose a refresh of the server failed, and a later refresh
-      sees the server answer. That refresh ends the wait, so the server gets leases again within about a second
-      (#463);
+      sees the server answer. That refresh ends the wait, so the server gets leases again within about a second.
+      DEALER refuses to start with a first wait of 0, or a maximum below the first wait. Only a failure to connect
+      starts a wait: a server that answers with an error can still be reached (D430);
   - `dealer.timeouts`:
     - the connect and read timeouts of DEALER's calls to DECK;
     - for a forwarded chat, how long its answer may send nothing before DEALER stops it, and the most time that the
