@@ -12,7 +12,10 @@ import static com.strgmai.deck.model.ModelInstanceState.STARTING;
 import static com.strgmai.deck.model.ModelInstanceState.STOPPING;
 import static com.strgmai.util.Uuids.uuidV7;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static com.strgmai.worker.api.model.LinkState.DOWN;
+import static com.strgmai.worker.api.model.LinkState.UP;
 import static java.util.Objects.requireNonNull;
+import static java.util.Objects.requireNonNullElse;
 import static java.util.Optional.empty;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toCollection;
@@ -32,6 +35,7 @@ import com.strgmai.deck.model.ModelInstanceState;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
+import com.strgmai.deck.model.WorkerName;
 import com.strgmai.types.ConfigurationRevision;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.InferenceServerAddress;
@@ -269,7 +273,8 @@ public final class LocalCapacity {
      * files and hasn't refused its MAIN part could hold it; or, when no worker that may take a part and hasn't refused
      * its MAIN part could hold it alone, with or without the files, a split could. That split has its MAIN part on such
      * a worker holding the files, and its HELPER parts on workers that haven't refused one (D409, D419, D421, D424).
-     * Until reconciliation has found the workers, any can.
+     * Until reconciliation has found the workers, any can. A link that is down doesn't change it. DECK refuses a lease
+     * that only a split over such a link could hold, and DEALER keeps the request's place (D429).
      */
     public boolean canPlace(
             final ModelProfileId profileId,
@@ -388,13 +393,34 @@ public final class LocalCapacity {
             reportedAt.put(workerId, now);
             reportedFreeMemory.put(workerId, reading.freeMemory());
             reportedEngines.put(workerId, reading.engines());
-            reportedLinkStates.put(workerId, reading.linkState());
+            final var previousLinkState = requireNonNullElse(
+                    reportedLinkStates.put(workerId, reading.linkState()),
+                    UP
+            );
+            if (reading.linkState() != previousLinkState) {
+                logLinkChange(workerId, reading.linkState());
+            }
             reportedModelFiles.put(workerId, modelFiles);
             final var revision = new ReportedRevision(reading.configurationRevision());
             final var previousRevision = reportedConfigurationRevisions.put(workerId, revision);
             if (previousRevision != null && !previousRevision.equals(revision)) {
                 endRefusals(workerId, previousRevision, revision);
             }
+        }
+    }
+
+    /** {@code workerId}'s reading says its link is now {@code linkState}, which decides its parts of splits (D429). */
+    private void logLinkChange(final WorkerId workerId, final LinkState linkState) {
+        if (linkState == DOWN) {
+            log.warn(
+                    "Worker {}'s link is down, so DECK gives it no part of a split until a reading says it's up",
+                    workerName(workerId)
+            );
+        } else {
+            log.info(
+                    "Worker {}'s link is up again, so DECK may give it parts of splits",
+                    workerName(workerId)
+            );
         }
     }
 
@@ -656,11 +682,10 @@ public final class LocalCapacity {
             final var placement = placementFor(profile.id(), modelName, needs);
             if (placement.isEmpty()) {
                 return grantOnSplitInstance(profile, modelName, sessionRef, needs, now)
-                        .orElseGet(() -> new Refused(leasesInTheWay(
-                                profile.id(),
-                                modelName,
-                                needs
-                        )));
+                        .orElseGet(() -> new Refused(
+                                leasesInTheWay(profile.id(), modelName, needs),
+                                workersASplitCantUse(profile.id(), needs)
+                        ));
             }
             // TODO(#172): a lease waiting for its room is WAITING_FOR_ROOM, not LOADING
             final var lease = leaseStore.register(profile, sessionRef, LOADING);
@@ -673,6 +698,20 @@ public final class LocalCapacity {
             );
             return new OnNewInstance(lease, instance, placement.get());
         }
+    }
+
+    /**
+     * The workers that could take a part of a split of {@code profileId}, but whose last reading says their link is
+     * down (D429). None if one worker could hold its {@code needs}, since then it isn't split. Under the lock.
+     */
+    private List<WorkerName> workersASplitCantUse(
+            final ModelProfileId profileId,
+            final LocalProfileNeeds needs
+    ) {
+        final var workerChoice = workerChoice();
+        return workerChoice.fitsOneWorkerThatMayTakeIt(profileId, needs)
+                ? List.of()
+                : workerChoice.workersWhoseLinkIsDown(needs.engine());
     }
 
     /**
@@ -774,8 +813,19 @@ public final class LocalCapacity {
         }
     }
 
-    /** No worker has room: the leases whose end would make room, the fewest on one worker. */
-    public record Refused(List<LeaseId> blockers) implements Grant {}
+    /**
+     * No worker has room. It names the leases whose end would make room, the fewest on one worker. It also names the
+     * workers that a split can't use, because their link is down (D429).
+     */
+    public record Refused(
+            List<LeaseId> blockers,
+            List<WorkerName> workersWithTheirLinkDown
+    ) implements Grant {
+        public Refused {
+            blockers = List.copyOf(blockers);
+            workersWithTheirLinkDown = List.copyOf(workersWithTheirLinkDown);
+        }
+    }
 
     /** Releases lease {@code leaseId}, and frees the instance it used, if any, at {@code now}; returns that instance's id. */
     public Optional<ModelInstanceId> releaseLease(final LeaseId leaseId, final Instant now) {
@@ -921,18 +971,18 @@ public final class LocalCapacity {
     }
 
     /**
-     * {@code instance}'s start was refused, after the instance was recorded, for a reason that passes. Either its MAIN
-     * part lacked the model's files (D422), or its worker's link was down for a split's part (D429). If a part of the
-     * instance may still run ({@code mayRun}), the instance stays stopping. Otherwise it leaves the view. Its victims
-     * are left as reconciliation finds them.
+     * {@code instance}'s start was turned down, after the instance was recorded, for a reason that passes. Either its
+     * MAIN part lacked the model's files (D422), or its worker's link was down for a split's part (D429). If a part of
+     * the instance may still run ({@code mayRun}), the instance stays stopping. Otherwise it leaves the view. Its
+     * victims are left as reconciliation finds them.
      * <p>
-     * If the instance still has its lease, the lease gets a new instance of the same kind, on one worker or split.
-     * That instance goes only on workers that {@code excludedWorkers} don't leave out, in the roles they don't leave
-     * them out of. If none is left, the lease fails (D425). The refusal's cause can pass, so the lease isn't failed
-     * while another worker can take it. One hold of the lock frees the old instance's memory and reserves the new
-     * instance. So no other lease can take that memory in between.
+     * If the instance still has its lease, the lease gets a new instance of the same kind, on one worker or split. That
+     * instance goes only on workers that {@code excludedWorkers} don't leave out, in the roles they don't leave them
+     * out of. If none is left, the lease fails (D425). The refusal's cause can pass, so the lease isn't failed while
+     * another worker can take it. One hold of the lock frees the old instance's memory and reserves the new instance.
+     * So no other lease can take that memory in between.
      */
-    public LeaseRelocation relocateFailedStart(
+    public LeaseRelocation relocateLeaseOfFailedStart(
             final LiveModelInstance instance,
             final List<LiveModelInstance> victims,
             final boolean mayRun,

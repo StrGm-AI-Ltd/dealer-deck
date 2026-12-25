@@ -3,9 +3,11 @@ package com.strgmai.deck.local.acceptance;
 import static com.strgmai.deck.local.acceptance.LocalDeckContext.GIB;
 import static com.strgmai.deck.local.acceptance.StandInBoard.WORKERS_MODEL_NAME;
 import static com.strgmai.deck.model.Engine.LLAMA_CPP;
+import static com.strgmai.worker.api.model.LinkState.DOWN;
 import static java.net.http.HttpClient.Version.HTTP_1_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.time.Instant.now;
+import static java.util.Objects.requireNonNull;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -71,6 +73,8 @@ public class LocalServerSteps {
     private final Map<String, Integer> instancesStartedBefore = new HashMap<>();
     private final Map<String, Integer> chatsAnsweredBefore = new HashMap<>();
     private @Nullable String leaseId;
+    /** The answer to the scenario's request for a lease that DECK is expected to refuse. */
+    private @Nullable Response refusedLease;
     private @Nullable JsonNode offeredProfile;
 
     private record Response(int status, String body) {
@@ -152,10 +156,31 @@ public class LocalServerSteps {
         localServer.reconcile();
     }
 
-    @Given("{string} reads its link down")
-    public void readsItsLinkDown(final String workerName) {
-        StandInBoards.board(workerName).readsItsLink(false);
+    @Given("the last reading of {string} says its link is down")
+    public void theLastReadingSaysTheLinkIsDown(final String workerName) {
+        StandInBoards.board(workerName).readsItsLink(DOWN);
         localServer.reconcile();
+    }
+
+    @When("a session asks for a lease on {string}")
+    public void aSessionAsksForALease(
+            final String profileName
+    ) throws IOException, InterruptedException {
+        refusedLease = requestLease(profileName, newSessionRef());
+    }
+
+    @Then("DECK refuses the lease, naming {string}, and still offers {string}")
+    public void deckRefusesTheLeaseNamingTheWorker(
+            final String workerName,
+            final String profileName
+    ) throws IOException, InterruptedException {
+        final var refusal = requireNonNull(refusedLease, "the scenario's request for a lease");
+        assertThat(refusal.status()).isEqualTo(409);
+        assertThat(refusal.json().path("error").path("type").asString())
+                .isEqualTo("lease_conflict");
+        assertThat(refusal.json().path("error").path("message").asString())
+                .endsWith("A split can't use a worker whose link is down: " + workerName);
+        assertThat(offeredProfile(profileName)).isNotNull();
     }
 
     @Given("only {string} holds the model's files")
@@ -202,23 +227,6 @@ public class LocalServerSteps {
         await()
                 .atMost(WAIT)
                 .until(() -> !splitInstanceIds(mainBoard, helperBoard).isEmpty());
-    }
-
-    @And("{string}, which only a split could hold, isn't offered")
-    public void theProfileIsntOffered(
-            final String profileName
-    ) throws IOException, InterruptedException {
-        assertThat(offeredProfile(profileName)).isNull();
-    }
-
-    @And("once {string} reads its link up, {string} is offered again")
-    public void theProfileIsOfferedOnceTheLinkIsUp(
-            final String workerName,
-            final String profileName
-    ) throws IOException, InterruptedException {
-        StandInBoards.board(workerName).readsItsLink(true);
-        localServer.reconcile();
-        assertThat(offeredProfile(profileName)).isNotNull();
     }
 
     @And("DECK starts nothing on {string}")

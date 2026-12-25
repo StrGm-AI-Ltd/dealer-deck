@@ -1015,13 +1015,18 @@ class LocalServerTest {
     }
 
     /**
-     * A board's link goes down after its reading, and the board refuses a split's part. The board isn't refused the
-     * profile: the lease goes to a split without that board, in any part (D429).
+     * A board's link goes down after its reading, and the board refuses a split's helper. The board isn't refused the
+     * profile: the lease goes to a split without that board, in any part (D429). The helper was the first part asked,
+     * so nothing of the split ran. No board is asked to stop anything, though board 1 wouldn't answer. The record goes
+     * from STARTING to STOPPED (§15.32).
      */
     @Test
     void aSplitPartRefusedForALinkDownSinceTheReadingMovesItsLeaseToASplitWithoutThatBoard(
             final CapturedOutput output
     ) {
+        final var records = new RecordedStateChanges();
+        modelInstanceRepository = records;
+        server = newServer();
         offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
         addWorker(BOARD_3, "board-3", gib(14));
         workers.reportFreeMemory(BOARD_1, free(14));
@@ -1029,17 +1034,119 @@ class LocalServerTest {
         workers.reportFreeMemory(BOARD_3, free(10));
         server.reconcile();
         workers.takeLinkDownSinceTheReading(BOARD_2);
+        workers.refuseStops(BOARD_1);
 
         final var lease = server.acquireLease(HUGE, SESSION_A).lease();
 
         awaitReady(lease.id());
         assertThat(partsOfTheRunningInstance())
                 .containsExactly(tuple(BOARD_1, MAIN), tuple(BOARD_3, HELPER));
+        assertThat(workers.stopRequestWorkers()).isEmpty();
+        assertThat(records.statesMovedTo()).containsExactly(STARTING, STOPPED, STARTING);
         awaitThreadsEnded();
         assertThat(output.getOut())
                 .contains("Worker board-2's link is down, so instance")
                 .contains("gets another split, without worker board-2 in any part")
                 .doesNotContain("refused to start");
+    }
+
+    /**
+     * On two boards, board 1's link goes down after its reading, and board 1 refuses the MAIN part. The helper that ran
+     * is stopped, and the record passes through STOPPING. Board 1 is left out of every part, so no split fits, and the
+     * lease fails (D429).
+     */
+    @Test
+    void aMainPartRefusedForALinkDownOnTwoBoardsStopsItsHelperAndFailsTheLease(
+            final CapturedOutput output
+    ) {
+        final var records = new RecordedStateChanges();
+        modelInstanceRepository = records;
+        server = newServer();
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        workers.reportFreeMemory(BOARD_1, free(14));
+        workers.reportFreeMemory(BOARD_2, free(12));
+        server.reconcile();
+        workers.takeLinkDownSinceTheReading(BOARD_1);
+
+        final var lease = server.acquireLease(HUGE, SESSION_A).lease();
+
+        awaitState(lease.id(), EVICTED);
+        awaitNoLiveInstances();
+        assertThat(workers.stopRequestWorkers()).containsExactly(BOARD_2);
+        assertThat(records.statesMovedTo()).containsExactly(STARTING, STOPPING, STOPPED);
+        awaitThreadsEnded();
+        assertThat(output.getOut())
+                .contains("Worker board-1's link is down, so instance")
+                .contains("failed: no new instance of it fits the workers left")
+                .doesNotContain("refused to start");
+    }
+
+    /**
+     * Suppose a board's reading for the plan said its link was up, but its fresh reading at the split's start says
+     * down. The board takes no part. The lease goes to a split without it before anything is recorded or started
+     * (D411, D429).
+     */
+    @Test
+    void aSplitsStartLeavesOutABoardWhoseFreshReadingSaysItsLinkIsDown(
+            final CapturedOutput output
+    ) {
+        final var records = new RecordedStateChanges();
+        modelInstanceRepository = records;
+        server = newServer();
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        addWorker(BOARD_3, "board-3", gib(14));
+        workers.reportFreeMemory(BOARD_1, free(14));
+        workers.reportFreeMemory(BOARD_2, free(12));
+        workers.reportFreeMemory(BOARD_3, free(10));
+        server.reconcile();
+        workers.takeLinkDown(BOARD_2);
+
+        final var lease = server.acquireLease(HUGE, SESSION_A).lease();
+
+        awaitReady(lease.id());
+        assertThat(partsOfTheRunningInstance())
+                .containsExactly(tuple(BOARD_1, MAIN), tuple(BOARD_3, HELPER));
+        assertThat(records.statesMovedTo()).containsExactly(STARTING);
+        awaitThreadsEnded();
+        assertThat(output.getOut())
+                .contains("worker board-2's link is down, so it takes no part in a split")
+                .doesNotContain("so instance");
+    }
+
+    /**
+     * While the only other board's link is down, a model that only a split could hold stays offered. Its lease is
+     * refused with a reason that names that board, so DEALER keeps the request waiting. Once a reading says the link is
+     * up again, DECK logs it, and the next lease runs on both boards (D429).
+     */
+    @Test
+    void aSplitOnlyModelStaysOfferedAndItsLeaseIsRefusedNamingTheBoardWhoseLinkIsDown(
+            final CapturedOutput output
+    ) {
+        offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
+        workers.reportFreeMemory(BOARD_1, free(14));
+        workers.reportFreeMemory(BOARD_2, free(12));
+        workers.takeLinkDown(BOARD_2);
+        server.reconcile();
+
+        assertThat(server.modelProfiles().profiles())
+                .extracting(OfferedProfile::id)
+                .contains(HUGE);
+        assertThatThrownBy(() -> server.acquireLease(HUGE, SESSION_A))
+                .isInstanceOf(LeaseConflictException.class)
+                .hasMessage("No worker has room for %s. %s".formatted(
+                        HUGE,
+                        "A split can't use a worker whose link is down: board-2"
+                ));
+
+        workers.bringLinkUp(BOARD_2);
+        server.reconcile();
+
+        final var lease = server.acquireLease(HUGE, SESSION_B).lease();
+        awaitReady(lease.id());
+        assertThat(partsOfTheRunningInstance())
+                .containsExactly(tuple(BOARD_1, MAIN), tuple(BOARD_2, HELPER));
+        assertThat(output.getOut())
+                .contains("Worker board-2's link is up again, so DECK may give it parts of splits");
     }
 
     /**
@@ -1058,6 +1165,7 @@ class LocalServerTest {
 
         awaitState(failed.id(), EVICTED);
         awaitNoLiveInstances();
+        assertThat(workers.stopRequestWorkers()).isEmpty();
         workers.bringLinkUp(BOARD_2);
         final var helped = server.acquireLease(HUGE, SESSION_B).lease();
         awaitReady(helped.id());
@@ -1070,7 +1178,10 @@ class LocalServerTest {
                 .doesNotContain("refused to start");
     }
 
-    /** A board whose reading says its link is down gets no part of a split, so it refuses none (D429). */
+    /**
+     * A board whose reading says its link is down gets no part of a split, so it refuses none, and DECK logs why
+     * (D429).
+     */
     @Test
     void aBoardWhoseReadingSaysItsLinkIsDownGetsNoPartOfASplit(final CapturedOutput output) {
         offerProfile(HUGE, "qwen4-35b-a3b", 20 * GIB);
@@ -1087,7 +1198,10 @@ class LocalServerTest {
         assertThat(partsOfTheRunningInstance())
                 .containsExactly(tuple(BOARD_1, MAIN), tuple(BOARD_3, HELPER));
         awaitThreadsEnded();
-        assertThat(output.getOut()).doesNotContain("link is down");
+        assertThat(output.getOut())
+                .contains("Worker board-2's link is down, so DECK gives it no part of a split "
+                        + "until a reading says it's up")
+                .doesNotContain("so instance");
     }
 
     /** A MAIN start refused for want of the files after its lease ended starts nothing else: no lease is left. */

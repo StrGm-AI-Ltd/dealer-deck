@@ -179,8 +179,8 @@ class LocalCapacityTest {
                         )
                 ),
                 entry(
-                        "relocateFailedStart",
-                        () -> capacity.relocateFailedStart(
+                        "relocateLeaseOfFailedStart",
+                        () -> capacity.relocateLeaseOfFailedStart(
                                 given,
                                 List.of(),
                                 false,
@@ -275,7 +275,7 @@ class LocalCapacityTest {
 
         final var grant = capacity.grant(profile(LARGE), OTHER_SESSION, NOW);
 
-        assertThat(grant).isEqualTo(new Refused(List.of(holder.id())));
+        assertThat(grant).isEqualTo(new Refused(List.of(holder.id()), List.of()));
         assertThat(leaseStore.activeLeases()).containsExactly(holder);
     }
 

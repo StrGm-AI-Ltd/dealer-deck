@@ -47,8 +47,8 @@ Feature: SM10. Have DECK choose which boards run a model
 
   Scenario: A board whose link is down runs only instances on one board
     Given it offers profile "boards/qwen3-8b-128k", which needs 20 GiB on llama.cpp
-    And "board-2" reads its link down
+    And the last reading of "board-2" says its link is down
+    When a session asks for a lease on "boards/qwen3-8b-128k"
+    Then DECK refuses the lease, naming "board-2", and still offers "boards/qwen3-8b-128k"
     When two sessions take leases on "boards/qwen3-8b"
     Then both leases are ready, with an instance on "board-1" and one on "board-2"
-    And "boards/qwen3-8b-128k", which only a split could hold, isn't offered
-    And once "board-2" reads its link up, "boards/qwen3-8b-128k" is offered again

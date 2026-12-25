@@ -11,6 +11,7 @@ import static com.strgmai.util.Nulls.mapNullable;
 import static java.lang.Math.toIntExact;
 import static java.time.Instant.now;
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.joining;
 
 import com.strgmai.deck.config.DeckProperties;
 import com.strgmai.deck.exception.LeaseConflictException;
@@ -348,33 +349,50 @@ public class LocalServer extends AbstractDeckServer implements SmartInitializing
                 lifecycle.startSplitInstanceInBackground(lease, instance, victims, profile);
                 yield lease;
             }
-            case Refused(var blockers) -> throw refusal(profile, sessionRef, blockers);
+            case Refused(var blockers, var workersWithTheirLinkDown) -> throw refusal(
+                    profile,
+                    sessionRef,
+                    blockers,
+                    workersWithTheirLinkDown
+            );
         };
     }
 
     /**
      * The refusal of a lease on {@code profile} that no worker has room for, naming {@code blockers}, the leases whose end
-     * would make room, and logged, since an operator may ask why.
+     * would make room, and {@code workersWithTheirLinkDown}, which a split can't use (D429). It's logged, since an
+     * operator may ask why.
      */
     private static LeaseConflictException refusal(
             final ModelProfile profile,
             final SessionRef sessionRef,
-            final List<LeaseId> blockers
+            final List<LeaseId> blockers,
+            final List<WorkerName> workersWithTheirLinkDown
     ) {
         final var needs = requireNonNull(
                 profile.localNeeds(),
                 "a profile on offer here has its needs"
         );
+        final var workerNames = workersWithTheirLinkDown.stream()
+                .map(WorkerName::value)
+                .collect(joining(", "));
+        final var linkNote = workersWithTheirLinkDown.isEmpty()
+                ? ""
+                : ". A split can't use a worker whose link is down: " + workerNames;
         log.info(
                 "Lease on {} for {} refused: no worker has room for {} bytes with {}; "
-                        + "the leases whose end would make room: {}",
+                        + "the leases whose end would make room: {}{}",
                 profile.id(),
                 sessionRef,
                 needs.memoryBytes(),
                 needs.engine(),
+                blockers,
+                linkNote
+        );
+        return new LeaseConflictException(
+                "No worker has room for %s%s".formatted(profile.id(), linkNote),
                 blockers
         );
-        return new LeaseConflictException("No worker has room for " + profile.id(), blockers);
     }
 
     @Override

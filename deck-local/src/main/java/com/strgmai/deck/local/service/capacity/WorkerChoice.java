@@ -4,6 +4,7 @@ import static com.strgmai.deck.model.LifecycleState.ACTIVE;
 import static com.strgmai.deck.model.ModelInstanceState.RUNNING;
 import static com.strgmai.worker.api.model.InstanceRole.HELPER;
 import static com.strgmai.worker.api.model.InstanceRole.MAIN;
+import static com.strgmai.worker.api.model.LinkState.DOWN;
 import static com.strgmai.worker.api.model.LinkState.UP;
 import static java.lang.Math.min;
 import static java.util.Comparator.comparing;
@@ -19,6 +20,7 @@ import com.strgmai.deck.model.LocalProfileNeeds;
 import com.strgmai.deck.model.ModelInstancePart;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
+import com.strgmai.deck.model.WorkerName;
 import com.strgmai.types.FreeMemoryBytes;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.MemoryBytes;
@@ -81,7 +83,7 @@ final class WorkerChoice {
      * changed configuration, or until the server restarts (D424, D426).
      */
     private final Map<WorkerId, Set<Refusal>> refusals;
-    /** Whether each worker's link was up at its last reading (D429); up for a worker that hasn't said. */
+    /** Whether each worker's link was up at its last reading (D429); a worker with no kept reading isn't in it. */
     private final Map<WorkerId, LinkState> reportedLinkStates;
 
     WorkerChoice(
@@ -244,9 +246,9 @@ final class WorkerChoice {
     /**
      * Whether the workers could ever hold a split of an instance of {@code profileId} that needs {@code needs}, by
      * their size alone (D409, D419). If they could, the profile is offered, though no one worker holding the files
-     * could hold it. Only workers that may take a part, and whose link is up (D429), count. The MAIN part goes on one
-     * that holds the files of {@code modelName} and hasn't refused a MAIN start of the profile. The HELPER parts go on
-     * ones that haven't refused a HELPER start (D424).
+     * could hold it. Only workers that may take a part count, whatever their link: a link that is down doesn't hide the
+     * profile (D429). The MAIN part goes on one that holds the files of {@code modelName} and hasn't refused a MAIN
+     * start of the profile. The HELPER parts go on ones that haven't refused a HELPER start (D424).
      */
     boolean couldSplit(
             final ModelProfileId profileId,
@@ -255,7 +257,7 @@ final class WorkerChoice {
             final MemoryBytes overheadPerExtraWorker
     ) {
         final var mayTakeAPart = workers.stream()
-                .filter(worker -> mayTakeAPart(worker, needs.engine()) && linkIsUp(worker))
+                .filter(worker -> mayTakeAPart(worker, needs.engine()))
                 .toList();
         return splitOver(
                 mayTakeAPart,
@@ -603,9 +605,20 @@ final class WorkerChoice {
         return readings.containsKey(worker.id());
     }
 
-    /** Whether {@code worker}'s link was up at its last reading, so it may take a part of a split (D429). */
+    /**
+     * Whether {@code worker}'s link was up at its last reading, so it may take a part of a split (D429). A worker with
+     * no kept reading counts as down, which fails closed.
+     */
     private boolean linkIsUp(final Worker worker) {
-        return reportedLinkStates.getOrDefault(worker.id(), UP) == UP;
+        return reportedLinkStates.getOrDefault(worker.id(), DOWN) == UP;
+    }
+
+    /** The workers that may take a part with {@code engine} but whose last reading says their link is down (D429). */
+    List<WorkerName> workersWhoseLinkIsDown(final Engine engine) {
+        return workers.stream()
+                .filter(worker -> mayTakeAPart(worker, engine) && !linkIsUp(worker))
+                .map(Worker::name)
+                .toList();
     }
 
     /** Workers by D412's order: the fewest model instances first, then the most free memory. */

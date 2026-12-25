@@ -176,8 +176,8 @@ class SplitStartTest {
                 .containsExactly(HELPER);
         assertThat(workers.stopped()).contains(split.instance().id());
         assertThat(workers.stopRequestWorkers())
-                .as("the MAIN part's worker is asked first (D402), though its part never started")
-                .containsExactly(BOARD_2.id(), BOARD_1.id());
+                .as("only the helper's worker: DECK never asked the MAIN part's worker to start")
+                .containsExactly(BOARD_1.id());
     }
 
     /** A MAIN part its worker refuses ends the whole split too: its lease fails, and the running helper is stopped. */
