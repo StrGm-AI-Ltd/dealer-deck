@@ -357,6 +357,7 @@ class DealerIntegrationTest {
         assertThat(response.status()).isEqualTo(200);
         assertThat(response.headers().firstValue("X-Dealer-Server")).hasValue("stub");
         assertThat(response.headers().firstValue("X-Dealer-Profile")).hasValue("small-a");
+        assertThat(response.headers().firstValue("X-Dealer-Egress")).hasValue("local");
         assertThat(response.body()).isEqualTo(CHUNK + DONE);
         // the request ends on its lease just after its last bytes are written
         await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {

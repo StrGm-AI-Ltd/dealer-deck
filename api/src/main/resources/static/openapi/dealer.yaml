@@ -39,11 +39,12 @@ paths:
         below. Once the stream has started, its status is sent: a failure is an event carrying an
         `ErrorResponse` (`data: {"error": {...}}`), and the stream ends without `[DONE]`.
 
-        `X-Dealer-Server` and `X-Dealer-Profile` name the profile that the request is on when the stream
-        starts. If DECK loses the lease after that, DEALER places the request again, and writes a comment that
-        names the new lease before the answer: `: dealer-placement server=<server> profile=<profile>`. Its
-        values are those that the two headers carry. The last such comment, or the headers if there's none,
-        names where the completion ran.
+        `X-Dealer-Server`, `X-Dealer-Profile` and `X-Dealer-Egress` name the profile that the request is on
+        when the stream starts, and say whether its server is inside or outside. If DECK loses the lease after
+        that, DEALER places the request again, and writes a comment that names the new lease before the
+        answer: `: dealer-placement server=<server> profile=<profile> egress=<egress>`. Its values are those
+        that the three headers carry. The last such comment, or the headers if there's none, names where the
+        completion ran.
       parameters:
         - name: X-Session-Id
           in: header
@@ -66,8 +67,8 @@ paths:
       responses:
         '200':
           description: >-
-            The streamed completion. `X-Dealer-Server` and `X-Dealer-Profile` name where it runs when the
-            stream starts; a later `: dealer-placement` comment names where it ran instead.
+            The streamed completion. `X-Dealer-Server`, `X-Dealer-Profile` and `X-Dealer-Egress` name where
+            it runs when the stream starts; a later `: dealer-placement` comment names where it ran instead.
           headers:
             X-Dealer-Server:
               schema:
@@ -75,6 +76,10 @@ paths:
             X-Dealer-Profile:
               schema:
                 type: string
+            X-Dealer-Egress:
+              description: Whether the server that the stream starts on is inside (`local`) or outside (`external`)
+              schema:
+                $ref: '#/components/schemas/ServerType'
           content:
             text/event-stream:
               schema:

@@ -1,5 +1,7 @@
 package com.strgmai.dealer.controller;
 
+import static com.strgmai.dealer.api.model.ServerType.EXTERNAL;
+import static com.strgmai.dealer.api.model.ServerType.LOCAL;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
@@ -131,6 +133,7 @@ public class ChatController {
                             "X-Dealer-Profile",
                             profileRef.profile().id().value()
                     );
+                    servletResponse.setHeader("X-Dealer-Egress", egress(profileRef));
                 }
         );
         return ResponseEntity.ok().contentType(TEXT_EVENT_STREAM).body(responseBody);
@@ -138,12 +141,22 @@ public class ChatController {
 
     /**
      * The comment that names a profile decided after the headers went out (#553). It carries the facts that the headers
-     * carry. The standard for event streams tells a client to ignore it.
+     * carry: the server, the profile, and whether the server is inside or outside. The standard for event streams tells
+     * a client to ignore it.
      */
     static byte[] placementComment(final ModelProfileRef profileRef) {
-        return ": dealer-placement server=%s profile=%s\n\n"
-                .formatted(profileRef.serverRef().name(), profileRef.profile().id())
+        return ": dealer-placement server=%s profile=%s egress=%s\n\n"
+                .formatted(
+                        profileRef.serverRef().name(),
+                        profileRef.profile().id(),
+                        egress(profileRef)
+                )
                 .getBytes(UTF_8);
+    }
+
+    /** Whether the profile's server is inside or outside, in the API's words: {@code local} or {@code external}. */
+    private static String egress(final ModelProfileRef profileRef) {
+        return (profileRef.external() ? EXTERNAL : LOCAL).getValue();
     }
 
     /** {@code cause}: why the header isn't a valid session id, or null when it's missing. */

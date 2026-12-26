@@ -1,6 +1,7 @@
 package com.strgmai.dealer.controller;
 
 import static com.strgmai.dealer.DealerFixtures.AGENT_A;
+import static com.strgmai.dealer.DealerFixtures.QWEN;
 import static com.strgmai.dealer.DealerFixtures.SMALL_B;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -69,10 +70,16 @@ class ChatControllerTest {
                 .hasCauseInstanceOf(IllegalArgumentException.class);
     }
 
-    /** A placement comment carries what the headers carry: the DECK server and the profile (#553). */
+    /**
+     * A placement comment carries what the headers carry: the DECK server, the profile, and whether the server is
+     * inside or outside (#553).
+     */
     @Test
-    void aPlacementCommentNamesTheServerAndTheProfile() {
+    void aPlacementCommentNamesTheServerTheProfileAndItsEgress() {
         assertThat(new String(ChatController.placementComment(SMALL_B), UTF_8))
-                .isEqualTo(": dealer-placement server=stub profile=small-b\n\n");
+                .isEqualTo(": dealer-placement server=stub profile=small-b egress=local\n\n");
+        assertThat(new String(ChatController.placementComment(QWEN), UTF_8))
+                .startsWith(": dealer-placement server=nebius ")
+                .endsWith(" egress=external\n\n");
     }
 }
