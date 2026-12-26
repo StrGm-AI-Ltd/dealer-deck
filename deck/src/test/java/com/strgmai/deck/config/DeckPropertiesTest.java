@@ -43,6 +43,19 @@ class DeckPropertiesTest {
                 .doesNotContain(SHORT_REAL_KEY);
     }
 
+    /** DECK's name goes unchanged into DEALER's headers and comment, so a name in another form stops DECK (D432). */
+    @Test
+    void aServerNameThatIsntHeaderSafeStopsTheStart() {
+        assertThatThrownBy(() -> start(
+                "--deck.api-key=the-deck-key-of-at-least-32-characters",
+                "--deck.server-name=the boards"
+        ))
+                .hasRootCauseMessage(
+                        "A DECK server's name must have 1 to 128 characters: a letter or a digit, then letters, "
+                                + "digits, dots, underscores, colons, slashes or hyphens"
+                );
+    }
+
     /** A configuration without the key at all, for example one that replaces the jar's application.yml. */
     @Test
     void aMissingKeyStopsTheStart() {

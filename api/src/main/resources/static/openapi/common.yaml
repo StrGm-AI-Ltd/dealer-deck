@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Shared OpenAI-compatible schemas for DEALER and DECK
-  version: 0.5.0
+  version: 0.6.0
   description: >-
     The subset of the OpenAI chat completions API that DEALER and DECK use. Both API documents
     reference these schemas, so they are defined once (D102).
@@ -14,7 +14,12 @@ components:
       example: lease-24af55a1
     ModelProfileId:
       type: string
-      description: A model profile's id, unique on its DECK server
+      description: >-
+        A model profile's id, unique on its DECK server. It goes unchanged into DEALER's placement headers
+        and comment, so it holds only letters, digits and `. _ : / -` (D432).
+      minLength: 1
+      maxLength: 128
+      pattern: '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$'
       example: small-a
     SessionRef:
       type: string
@@ -40,7 +45,12 @@ components:
       example: agent-a
     ServerName:
       type: string
-      description: A DECK server's name
+      description: >-
+        A DECK server's name. It goes unchanged into DEALER's placement headers and comment, so it holds only
+        letters, digits and `. _ : / -` (D432).
+      minLength: 1
+      maxLength: 128
+      pattern: '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$'
       example: stub
     Priority:
       type: integer

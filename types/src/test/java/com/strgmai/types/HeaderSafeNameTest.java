@@ -1,0 +1,67 @@
+package com.strgmai.types;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * A DECK server's name and a profile's id go unchanged into DEALER's placement headers and comment (D432). So each is a
+ * short run of safe characters, and creating either in another form throws.
+ */
+class HeaderSafeNameTest {
+    private static final String RULE = " must have 1 to 128 characters: a letter or a digit, "
+            + "then letters, digits, dots, underscores, colons, slashes or hyphens";
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "",
+            " ",
+            "boards ",
+            "small a",
+            "server=boards",
+            "boards\n",
+            "small-a\r\n: dealer-placement server=boards",
+            "-small-a",
+            ".small-a",
+            "/small-a",
+            "small\"a"
+    })
+    void aNameInAnotherFormIsRefused(final String badName) {
+        assertThatThrownBy(() -> new ServerName(badName))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("A DECK server's name" + RULE);
+        assertThatThrownBy(() -> new ModelProfileId(badName))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("A profile's id" + RULE);
+    }
+
+    /** Every name in the repository, and the names of the check on the boards (2026-12-19), are accepted. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "boards",
+            "nebius",
+            "stub",
+            "small-a",
+            "qwen3.6-35b-a3b",
+            "qwen4-35b-a3b-64k",
+            "boards/qwen3-8b",
+            "nebius/Qwen/Qwen3-30B-A3B-Instruct-2507",
+            "qwen3:30b",
+            "Qwen3_8B"
+    })
+    void namesInTheFormAreAccepted(final String name) {
+        assertThat(new ServerName(name).value()).isEqualTo(name);
+        assertThat(new ModelProfileId(name).value()).isEqualTo(name);
+    }
+
+    @Test
+    void aNameHasAtMost128Characters() {
+        final var longest = "q".repeat(HeaderSafeName.MAX_LENGTH);
+        assertThat(new ModelProfileId(longest).value()).hasSize(128);
+        assertThatThrownBy(() -> new ModelProfileId(longest + "q"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+}

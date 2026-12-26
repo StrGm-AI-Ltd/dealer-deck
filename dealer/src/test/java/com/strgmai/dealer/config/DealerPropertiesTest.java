@@ -160,6 +160,27 @@ class DealerPropertiesTest {
     }
 
     /**
+     * A DECK server's name goes unchanged into DEALER's headers and comment. So a name in another form stops DEALER
+     * (D432).
+     */
+    @Test
+    void aDeckServerNameThatIsntHeaderSafeStopsDealer() {
+        dealerContextRunner.withPropertyValues(
+                        METRICS_KEY_SETTING,
+                        "dealer.servers[0].name=the boards",
+                        "dealer.servers[0].url=http://deck-local:8084",
+                        "dealer.servers[0].egress=local",
+                        "dealer.servers[0].key=the-boards-key-of-at-least-32-characters"
+                )
+                .run(context -> assertThat(context)
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageStartingWith(
+                                "A DECK server's name must have 1 to 128 characters"
+                        ));
+    }
+
+    /**
      * After a lease call that can't connect, a first wait of 0 would turn the wait off. A maximum below the first wait
      * would shrink it. Either stops DEALER at startup, with a message that names the key (D430).
      */
