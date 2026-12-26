@@ -77,8 +77,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     /**
      * A chat stream that failed before it sent anything has its headers set but not sent (#116). Before an exception
      * handler runs, Spring clears the content type and the buffer, but leaves the other headers in place. The stream's
-     * {@code X-Dealer-Server} and {@code X-Dealer-Profile} would then name a server for a request that failed. So this
-     * method resets all the headers, and the error response carries only its own headers.
+     * placement headers ({@code X-Dealer-Server}, {@code X-Dealer-Profile} and {@code X-Dealer-Egress}) would then
+     * name a server for a request that failed. So this method resets all the headers, and the error response carries
+     * only its own headers.
      */
     private static void resetUnsentStream(final HttpServletResponse response) {
         if (!response.isCommitted()) {

@@ -6,7 +6,8 @@ import org.jspecify.annotations.Nullable;
  * One server-sent event of a chat completion.
  * <ul>
  * <li>{@code text}: the event as DECK sent it, to relay unchanged. It holds the event's lines, each ending in
- * {@code \n}. Then comes the blank line that ends the event, unless the stream ended first.</li>
+ * {@code \n}. Then comes the blank line that ends the event, unless the stream ended first. The one exception: a line
+ * that starts with {@code : dealer-} is dropped, because only DEALER may write such a comment (D431).</li>
  * <li>{@code kind}: what the event is.</li>
  * <li>{@code usage}: the tokens that it reports, if any.</li>
  * </ul>

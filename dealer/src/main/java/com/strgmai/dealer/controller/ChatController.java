@@ -1,10 +1,14 @@
 package com.strgmai.dealer.controller;
 
+import static com.strgmai.dealer.api.model.ServerType.EXTERNAL;
+import static com.strgmai.dealer.api.model.ServerType.LOCAL;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 import static org.springframework.http.MediaType.TEXT_EVENT_STREAM;
 
 import com.strgmai.dealer.config.DealerProperties.ClientConfig;
+import com.strgmai.dealer.model.ModelProfileRef;
 import com.strgmai.dealer.security.AuthFilter;
 import com.strgmai.dealer.service.ChatService;
 import com.strgmai.types.ChatRequest;
@@ -114,13 +118,45 @@ public class ChatController {
                 priority,
                 chatRequest
         );
-        // the headers are set as the stream starts, so they name the lease that the completion runs on. If a lost
-        // lease's request was placed again on another lease (#118), the headers name that other lease
-        final StreamingResponseBody responseBody = out -> chatRelay.relayTo(out, chatErrorEvents::errorEvent, () -> {
-            servletResponse.setHeader("X-Dealer-Server", chatRelay.serverName().value());
-            servletResponse.setHeader("X-Dealer-Profile", chatRelay.profileId().value());
-        });
+        // the headers are set as the stream starts, and name the profile that the request is on then. If a lost lease's
+        // request is placed again after that (#118), a comment names the new profile (#553)
+        final StreamingResponseBody responseBody = out -> chatRelay.relayTo(
+                out,
+                chatErrorEvents::errorEvent,
+                ChatController::placementComment,
+                profileRef -> {
+                    servletResponse.setHeader(
+                            "X-Dealer-Server",
+                            profileRef.serverRef().name().value()
+                    );
+                    servletResponse.setHeader(
+                            "X-Dealer-Profile",
+                            profileRef.profile().id().value()
+                    );
+                    servletResponse.setHeader("X-Dealer-Egress", egress(profileRef));
+                }
+        );
         return ResponseEntity.ok().contentType(TEXT_EVENT_STREAM).body(responseBody);
+    }
+
+    /**
+     * The comment that names a profile decided after the headers went out (#553). It carries the facts that the headers
+     * carry: the server, the profile, and whether the server is inside or outside. The standard for event streams tells
+     * a client to ignore it.
+     */
+    static byte[] placementComment(final ModelProfileRef profileRef) {
+        return ": dealer-placement server=%s profile=%s egress=%s\n\n"
+                .formatted(
+                        profileRef.serverRef().name(),
+                        profileRef.profile().id(),
+                        egress(profileRef)
+                )
+                .getBytes(UTF_8);
+    }
+
+    /** Whether the profile's server is inside or outside, in the API's words: {@code local} or {@code external}. */
+    private static String egress(final ModelProfileRef profileRef) {
+        return (profileRef.external() ? EXTERNAL : LOCAL).getValue();
     }
 
     /** {@code cause}: why the header isn't a valid session id, or null when it's missing. */

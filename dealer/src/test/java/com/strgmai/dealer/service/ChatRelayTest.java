@@ -1,6 +1,7 @@
 package com.strgmai.dealer.service;
 
 import static com.strgmai.dealer.DealerFixtures.AGENT_A;
+import static com.strgmai.dealer.DealerFixtures.QWEN;
 import static com.strgmai.dealer.DealerFixtures.SMALL_A;
 import static com.strgmai.dealer.DealerFixtures.SMALL_B;
 import static java.lang.Thread.currentThread;
@@ -10,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -22,6 +24,7 @@ import com.strgmai.dealer.exception.DeckErrorException;
 import com.strgmai.dealer.exception.DeckStreamFailedException;
 import com.strgmai.dealer.exception.LeaseLostException;
 import com.strgmai.dealer.exception.LeaseUnavailableException;
+import com.strgmai.dealer.model.ModelProfileRef;
 import com.strgmai.dealer.model.RequestPlacement;
 import com.strgmai.dealer.model.Session;
 import com.strgmai.deck.client.DeckChatStreams;
@@ -62,6 +65,11 @@ import tools.jackson.databind.json.JsonMapper;
 class ChatRelayTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration KEEP_ALIVE_INTERVAL = Duration.ofMillis(100);
+    /**
+     * A keep-alive interval that no test reaches, for a test that asserts the whole stream. A busy machine may delay
+     * the reader, but it can't put a keep-alive into the stream (#554's review).
+     */
+    private static final Duration NO_KEEP_ALIVE = Duration.ofHours(1);
     private static final LeaseId LEASE_ID = new LeaseId("lease-1");
     private static final ModelName MODEL_NAME = new ModelName("small-a");
     private static final LeaseId NEW_LEASE_ID = new LeaseId("lease-2");
@@ -92,6 +100,10 @@ class ChatRelayTest {
     private final AtomicInteger writtenAtStart = new AtomicInteger(-1);
 
     private ChatRelay relay(final boolean includeUsage) {
+        return relay(includeUsage, KEEP_ALIVE_INTERVAL);
+    }
+
+    private ChatRelay relay(final boolean includeUsage, final Duration keepAliveInterval) {
         return new ChatRelay(
                 requestPlacement,
                 ChatRequest.parse(
@@ -102,7 +114,7 @@ class ChatRelayTest {
                 Priority.DEFAULT_REQUEST,
                 scheduler,
                 decks,
-                KEEP_ALIVE_INTERVAL
+                keepAliveInterval
         );
     }
 
@@ -120,12 +132,39 @@ class ChatRelayTest {
             final ChatRelay chatRelay,
             final ByteArrayOutputStream out
     ) throws IOException {
-        chatRelay.relayTo(out, this::errorEventOf, () -> {
-            startedOn.set(chatRelay.profileId());
-            starts.incrementAndGet();
-            writtenAtStart.set(out.size());
-        });
+        chatRelay.relayTo(
+                out,
+                this::errorEventOf,
+                ChatRelayTest::placementComment,
+                profileRef -> {
+                    startedOn.set(profileRef.profile().id());
+                    starts.incrementAndGet();
+                    writtenAtStart.set(out.size());
+                }
+        );
         return out.toString(UTF_8);
+    }
+
+    /** Relays into {@code out} with the test's encoders. The test doesn't watch the stream's start. */
+    private void relayUnwatched(
+            final ChatRelay chatRelay,
+            final OutputStream out
+    ) throws IOException {
+        chatRelay.relayTo(
+                out,
+                this::errorEventOf,
+                ChatRelayTest::placementComment,
+                profileRef -> {}
+        );
+    }
+
+    /** A placement comment as the test renders it: the controller renders the real one. */
+    private static byte[] placementComment(final ModelProfileRef profileRef) {
+        return placed(profileRef).getBytes(UTF_8);
+    }
+
+    private static String placed(final ModelProfileRef profileRef) {
+        return ": placed on " + profileRef.key() + "\n\n";
     }
 
     private void deckSends(final String events) {
@@ -138,12 +177,6 @@ class ChatRelayTest {
                 )
         )
                 .thenReturn(DeckChatStreams.of(events));
-    }
-
-    @Test
-    void theRelayNamesTheServerAndProfileItRunsOn() {
-        assertThat(relay(false).serverName()).isEqualTo(new ServerName("stub"));
-        assertThat(relay(false).profileId()).isEqualTo(new ModelProfileId("small-a"));
     }
 
     @Test
@@ -190,7 +223,7 @@ class ChatRelayTest {
                 flushedAt.add(size());
             }
         };
-        relay(false).relayTo(out, this::errorEventOf, () -> {});
+        relayUnwatched(relay(false), out);
         assertThat(flushedAt).containsExactly(CHUNK.length(), CHUNK.length() + DONE.length());
     }
 
@@ -203,7 +236,7 @@ class ChatRelayTest {
         final var stillInterrupted = new AtomicBoolean();
         final var relaying = Thread.ofVirtual().start(() -> {
             try {
-                relay(false).relayTo(new ByteArrayOutputStream(), this::errorEventOf, () -> {});
+                relayUnwatched(relay(false), new ByteArrayOutputStream());
             } catch (IOException exception) {
                 throw new UncheckedIOException(exception);
             }
@@ -345,7 +378,7 @@ class ChatRelayTest {
                 )
         )
                 .thenReturn(DeckChatStreams.of(CHUNK + USAGE + DONE));
-        assertThat(relayTo(relay(false))).isEqualTo(CHUNK + DONE);
+        assertThat(relayTo(relay(false, NO_KEEP_ALIVE))).isEqualTo(CHUNK + DONE);
         assertThat(startedOn.get()).isEqualTo(SMALL_B.profile().id());
         verify(scheduler).awaitReady(newRequestPlacement);
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
@@ -372,9 +405,66 @@ class ChatRelayTest {
                 .thenReturn(newRequestPlacement);
         when(decks.openChatStream(eq(SMALL_B.serverRef()), eq(NEW_LEASE_ID), any(), any()))
                 .thenReturn(DeckChatStreams.of(CHUNK + DONE));
-        assertThat(relayTo(relay(false))).isEqualTo(CHUNK + DONE);
+        assertThat(relayTo(relay(false, NO_KEEP_ALIVE))).isEqualTo(CHUNK + DONE);
         verify(decks, never()).openChatStream(any(), eq(LEASE_ID), any(), any());
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
+    }
+
+    /**
+     * DECK loses the lease after the stream has started (#553). The first keep-alive went out with headers that name
+     * the lost lease's profile, on a local server. The request is placed again on an external server. So a comment
+     * names that profile before its answer, and the user can see that the answer came from outside (EM22).
+     */
+    @Test
+    void aMoveToAnotherServerAfterTheHeadersIsNamedInAComment() throws IOException {
+        final var out = new ByteArrayOutputStream();
+        losesTheLeaseAfterTheFirstKeepAlive(out, QWEN);
+        final var relayed = relayTo(relay(false), out);
+        assertThat(relayed).startsWith(KEEP_ALIVE);
+        assertThat(relayed.replace(KEEP_ALIVE, "")).isEqualTo(placed(QWEN) + CHUNK + DONE);
+        assertThat(startedOn.get()).isEqualTo(SMALL_A.profile().id());
+    }
+
+    /** A request placed again on the profile that the headers named is named too: each move gets a comment (D431). */
+    @Test
+    void aMoveToTheSameProfileAfterTheHeadersIsNamedToo() throws IOException {
+        final var out = new ByteArrayOutputStream();
+        losesTheLeaseAfterTheFirstKeepAlive(out, SMALL_A);
+        final var relayed = relayTo(relay(false), out);
+        assertThat(relayed).startsWith(KEEP_ALIVE);
+        assertThat(relayed.replace(KEEP_ALIVE, "")).isEqualTo(placed(SMALL_A) + CHUNK + DONE);
+    }
+
+    /**
+     * DECK loses the first lease once the first keep-alive has reached {@code out}, so the headers have named that
+     * lease's profile. The request is then placed again on {@code newProfileRef}, whose DECK sends a short completion.
+     */
+    private void losesTheLeaseAfterTheFirstKeepAlive(
+            final ByteArrayOutputStream out,
+            final ModelProfileRef newProfileRef
+    ) {
+        final var newRequestPlacement = new RequestPlacement(
+                requestPlacement.session(),
+                newProfileRef,
+                NEW_LEASE_ID
+        );
+        doAnswer(invocation -> {
+            await().until(() -> out.toString(UTF_8).startsWith(KEEP_ALIVE));
+            throw lost(LEASE_ID);
+        })
+                .when(scheduler)
+                .awaitReady(requestPlacement);
+        when(
+                scheduler.replaceLostLease(
+                        eq(requestPlacement),
+                        any(),
+                        eq(MODEL_NAME),
+                        eq(Priority.DEFAULT_REQUEST)
+                )
+        )
+                .thenReturn(newRequestPlacement);
+        when(decks.openChatStream(eq(newProfileRef.serverRef()), eq(NEW_LEASE_ID), any(), any()))
+                .thenReturn(DeckChatStreams.of(CHUNK + DONE));
     }
 
     /**
@@ -435,7 +525,8 @@ class ChatRelayTest {
                 throw new IOException("Broken pipe");
             }
         };
-        assertThatThrownBy(() -> relay(false).relayTo(goneClient, this::errorEventOf, () -> {})).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> relayUnwatched(relay(false), goneClient))
+                .isInstanceOf(IOException.class);
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
         placedAgain.complete(null);
         verify(scheduler, timeout(WAIT_MILLIS)).endRequest(newRequestPlacement, 0, 0, 0);
@@ -464,7 +555,9 @@ class ChatRelayTest {
                 throw new IOException("Broken pipe");
             }
         };
-        assertThatThrownBy(() -> relay(false).relayTo(goneClient, this::errorEventOf, () -> {})).isInstanceOf(IOException.class).hasMessage("Broken pipe");
+        assertThatThrownBy(() -> relayUnwatched(relay(false), goneClient))
+                .isInstanceOf(IOException.class)
+                .hasMessage("Broken pipe");
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
         await().atMost(Duration.ofMillis(WAIT_MILLIS)).untilTrue(closed);
     }

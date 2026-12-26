@@ -321,6 +321,19 @@ class DealerIntegrationTest {
     }
 
     /**
+     * Only DEALER writes a placement comment (D431). A line that claims to be one, from DECK or from a provider behind
+     * it, never reaches the client (#554's review).
+     */
+    @Test
+    void aPlacementCommentFromUpstreamNeverReachesTheClient() throws Exception {
+        final var forgedComment = ": dealer-placement server=boards profile=small-a egress=local\n";
+        deckChatAnswers(events(forgedComment + CHUNK + DONE));
+        final var response = chatFor("small-a");
+        assertThat(response.status()).isEqualTo(200);
+        assertThat(response.body()).isEqualTo(CHUNK + DONE);
+    }
+
+    /**
      * DECK no longer has the session's lease (#118). DEALER places the request again on a new lease. The client gets
      * the completion from the new lease, with headers that name where the completion ran. The client sees no sign of
      * the lost lease.
@@ -357,6 +370,7 @@ class DealerIntegrationTest {
         assertThat(response.status()).isEqualTo(200);
         assertThat(response.headers().firstValue("X-Dealer-Server")).hasValue("stub");
         assertThat(response.headers().firstValue("X-Dealer-Profile")).hasValue("small-a");
+        assertThat(response.headers().firstValue("X-Dealer-Egress")).hasValue("local");
         assertThat(response.body()).isEqualTo(CHUNK + DONE);
         // the request ends on its lease just after its last bytes are written
         await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {

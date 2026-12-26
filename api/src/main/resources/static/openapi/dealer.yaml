@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: DEALER API
-  version: 0.7.0
+  version: 0.8.0
   description: >-
     DEALER is the router for agent fleets: one OpenAI-compatible endpoint that routes agent sessions
     across a DECK of local and cloud LLM servers by client priority, availability and cost.
@@ -38,6 +38,14 @@ paths:
         the response's `200`. A failure before anything is sent is an error response with one of the statuses
         below. Once the stream has started, its status is sent: a failure is an event carrying an
         `ErrorResponse` (`data: {"error": {...}}`), and the stream ends without `[DONE]`.
+
+        `X-Dealer-Server`, `X-Dealer-Profile` and `X-Dealer-Egress` name the profile that the request is on
+        when the stream starts, and say whether its server is inside or outside. If DECK loses the lease after
+        that, DEALER places the request again, and writes a comment that names the new lease before the
+        answer: `: dealer-placement server=<server> profile=<profile> egress=<egress>`. Its values are those
+        that the three headers carry. The last such comment, or the headers if there's none, names where the
+        completion ran. Only DEALER writes a line that starts with `: dealer-`: DEALER drops any such line that
+        comes from DECK or from a provider behind it.
       parameters:
         - name: X-Session-Id
           in: header
@@ -59,7 +67,9 @@ paths:
               $ref: 'common.yaml#/components/schemas/ChatCompletionRequest'
       responses:
         '200':
-          description: The streamed completion. `X-Dealer-Server` and `X-Dealer-Profile` name where it ran.
+          description: >-
+            The streamed completion. `X-Dealer-Server`, `X-Dealer-Profile` and `X-Dealer-Egress` name where
+            it runs when the stream starts; a later `: dealer-placement` comment names where it ran instead.
           headers:
             X-Dealer-Server:
               schema:
@@ -67,6 +77,10 @@ paths:
             X-Dealer-Profile:
               schema:
                 type: string
+            X-Dealer-Egress:
+              description: Whether the server that the stream starts on is inside (`local`) or outside (`external`)
+              schema:
+                $ref: '#/components/schemas/ServerType'
           content:
             text/event-stream:
               schema:

@@ -75,14 +75,19 @@ class ChatServiceTest {
                                 new LeaseId("lease-1")
                         )
                 );
-        final var chatRelay = chatService.openChatStream(
+        chatService.openChatStream(
                 AGENT_A,
                 sessionId,
                 new ModelName("small-a"),
                 Priority.DEFAULT_REQUEST,
                 CHAT_REQUEST
         );
-        assertThat(chatRelay.profileId()).isEqualTo(SMALL_A.profile().id());
+        verify(scheduler).placeRequest(
+                AGENT_A,
+                sessionId,
+                new ModelName("small-a"),
+                Priority.DEFAULT_REQUEST
+        );
     }
 
     /**
