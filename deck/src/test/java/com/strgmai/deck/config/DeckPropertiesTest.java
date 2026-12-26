@@ -52,8 +52,8 @@ class DeckPropertiesTest {
         ))
                 .hasStackTraceContaining("Failed to bind properties under 'deck.server-name'")
                 .hasRootCauseMessage(
-                        "A DECK server's name must have 1 to 128 characters: a letter or a digit, then letters, "
-                                + "digits, dots, underscores, colons, slashes or hyphens"
+                        "A DECK server's name must have 1 to 128 characters from A to Z, a to z, 0 to 9 and "
+                                + ". _ : / -, starting with a letter or a digit"
                 );
     }
 

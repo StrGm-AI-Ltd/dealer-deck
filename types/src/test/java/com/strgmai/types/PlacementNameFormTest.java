@@ -12,8 +12,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * a short run of safe characters, and creating either in another form throws.
  */
 class PlacementNameFormTest {
-    private static final String RULE = " must have 1 to 128 characters: a letter or a digit, "
-            + "then letters, digits, dots, underscores, colons, slashes or hyphens";
+    private static final String RULE = " must have 1 to 128 characters from A to Z, a to z, 0 to 9 "
+            + "and . _ : / -, starting with a letter or a digit";
 
     @ParameterizedTest
     @ValueSource(strings = {

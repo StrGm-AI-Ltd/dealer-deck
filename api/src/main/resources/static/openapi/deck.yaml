@@ -94,8 +94,8 @@ paths:
                     usage: {cachedTokens: 0, completionTokens: 0, estimated: false, promptTokens: 0}
         '400':
           description: >-
-            `profileId` isn't a profile name in the form: 1 to 128 letters, digits and `. _ : / -`, starting with
-            a letter or a digit (D432); `param` names it
+            `profileId` isn't a profile name in the form: 1 to 128 characters from A–Z, a–z, 0–9 and `. _ : / -`,
+            starting with a letter or a digit (D432); `param` names it
           content:
             application/json:
               schema:

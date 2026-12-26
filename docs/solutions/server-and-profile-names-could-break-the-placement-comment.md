@@ -12,9 +12,9 @@ of the name would become new lines in the stream.
 **Root cause:** neither `ServerName` nor `ModelProfileId` checked anything but null, `common.yaml` gave neither schema
 a pattern, and DECK's `model_profile.name` was any text. Only operators set these names, so the risk was low.
 
-**Fix (D432):** both records check one shared form, `PlacementNameForm`: 1 to 128 letters, digits and `. _ : / -`, the
-first a letter or a digit. `common.yaml` states the form as each schema's `pattern`. DECK's migration `V5` adds a
-`CHECK` on `model_profile.name`.
+**Fix (D432):** both records check one shared form, `PlacementNameForm`: 1 to 128 characters from A–Z, a–z, 0–9 and
+`. _ : / -`, the first a letter or a digit. `common.yaml` states the form as each schema's `pattern`. DECK's migration
+`V5` adds a `CHECK` on `model_profile.name`.
 
 One surprise: OpenAPI Generator copies a schema's `pattern`, `minLength` and `maxLength` onto a query parameter, even
 when the parameter's type is a record. `GET /leases?profileId=` then failed with

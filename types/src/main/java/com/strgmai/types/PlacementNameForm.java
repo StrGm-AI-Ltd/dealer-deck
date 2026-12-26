@@ -29,8 +29,8 @@ final class PlacementNameForm {
      */
     static void require(final String value, final String subject) {
         if (!FORM.matcher(value).matches()) {
-            final var rule = "%s must have 1 to %s characters: a letter or a digit, "
-                    + "then letters, digits, dots, underscores, colons, slashes or hyphens";
+            final var rule = "%s must have 1 to %s characters from A to Z, a to z, 0 to 9 "
+                    + "and . _ : / -, starting with a letter or a digit";
             throw new IllegalArgumentException(rule.formatted(subject, MAX_LENGTH));
         }
     }
