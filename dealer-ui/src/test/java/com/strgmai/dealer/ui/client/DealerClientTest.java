@@ -16,6 +16,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.strgmai.api.contract.ApiContract;
 import com.strgmai.dealer.ui.config.UiProperties;
+import com.strgmai.dealer.ui.config.UiProperties.DeckServerConfig;
 import com.strgmai.dealer.ui.config.UiProperties.Endpoint;
 import com.strgmai.dealer.ui.model.ConfiguredClient;
 import com.strgmai.dealer.ui.model.Eviction;
@@ -82,13 +83,13 @@ class DealerClientTest {
      */
     private boolean responsesFollowTheContract = true;
 
-    static UiProperties properties(final String dealerUrl, final List<Endpoint> decks) {
+    static UiProperties properties(final String dealerUrl, final List<DeckServerConfig> decks) {
         return properties(dealerUrl, decks, TIMEOUT_SECONDS);
     }
 
     private static UiProperties properties(
             final String dealerUrl,
-            final List<Endpoint> decks,
+            final List<DeckServerConfig> decks,
             final int timeoutSeconds
     ) {
         return new UiProperties(

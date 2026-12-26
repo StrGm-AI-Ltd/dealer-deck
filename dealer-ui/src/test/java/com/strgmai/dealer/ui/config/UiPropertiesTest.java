@@ -3,8 +3,9 @@ package com.strgmai.dealer.ui.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.strgmai.dealer.ui.config.UiProperties.Endpoint;
+import com.strgmai.dealer.ui.config.UiProperties.DeckServerConfig;
 import com.strgmai.types.ApiKey;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.SpringApplication;
@@ -60,6 +61,47 @@ class UiPropertiesTest {
                         .hasMessage("ui has no key for boards"));
     }
 
+    /**
+     * The UI keys each DECK server's client by its name. So two servers with one name stop the UI, even when their
+     * cases differ (#565).
+     */
+    @Test
+    void twoDeckServersWithOneNameStopTheUi() {
+        List.of("boards", "Boards").forEach(secondName -> uiContextRunner.withPropertyValues(
+                        "DEALER_METRICS_KEY=the-metrics-key-of-at-least-32-characters",
+                        "ui.decks[0].name=boards",
+                        "ui.decks[0].url=http://deck-local:8084",
+                        "ui.decks[0].key=the-boards-key-of-at-least-32-characters",
+                        "ui.decks[1].name=" + secondName,
+                        "ui.decks[1].url=http://deck-other:8084",
+                        "ui.decks[1].key=the-other-key-of-at-least-32-characters"
+                )
+                .run(context -> assertThat(context)
+                        .getFailure()
+                        .rootCause()
+                        .hasMessage(
+                                "ui.decks gives boards and " + secondName
+                                        + " one name: each DECK server needs its own, even when case is ignored"
+                        )));
+    }
+
+    /** A DECK server's name in another form stops the UI, as it stops DEALER (D432). */
+    @Test
+    void aDeckServerNameInAnotherFormStopsTheUi() {
+        uiContextRunner.withPropertyValues(
+                        "DEALER_METRICS_KEY=the-metrics-key-of-at-least-32-characters",
+                        "ui.decks[0].name=the boards",
+                        "ui.decks[0].url=http://deck-local:8084",
+                        "ui.decks[0].key=the-boards-key-of-at-least-32-characters"
+                )
+                .run(context -> assertThat(context)
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageStartingWith(
+                                "A DECK server's name must have 1 to 128 characters"
+                        ));
+    }
+
     /** The demo's settings, outside the jar, have the quick start's keys and servers, on this computer. */
     @Test
     void theDemoHasTheQuickStartsKeys() {
@@ -71,7 +113,7 @@ class UiPropertiesTest {
                     assertThat(properties.dealer().key())
                             .isEqualTo(new ApiKey("demo-metrics-key-published-in-this-repository"));
                     assertThat(properties.decks())
-                            .extracting(Endpoint::key)
+                            .extracting(DeckServerConfig::key)
                             .containsExactly(
                                     new ApiKey("demo-deck-stub-key-published-in-this-repository"),
                                     new ApiKey("demo-deck-nebius-key-published-in-this-repository")

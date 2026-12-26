@@ -204,9 +204,9 @@ class DashboardViewTest {
         // a German default locale writes a decimal comma: the view's numbers must not follow the JVM's locale (#445)
         defaultLocale = Locale.getDefault();
         Locale.setDefault(Locale.GERMANY);
-        final var clientsByName = new LinkedHashMap<String, DeckClient>();
-        clientsByName.put("stub", stubClient);
-        clientsByName.put("nebius", nebiusClient);
+        final var clientsByName = new LinkedHashMap<ServerName, DeckClient>();
+        clientsByName.put(new ServerName("stub"), stubClient);
+        clientsByName.put(new ServerName("nebius"), nebiusClient);
         when(deckClients.clientsByName()).thenReturn(clientsByName);
         view = new DashboardView(
                 dealerClient,

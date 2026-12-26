@@ -17,6 +17,7 @@ import com.strgmai.dealer.ui.model.SessionSnapshot;
 import com.strgmai.deck.client.model.DeckProfileState;
 import com.strgmai.deck.client.model.DeckServerState;
 import com.strgmai.deck.client.model.DeckWorker;
+import com.strgmai.types.ServerName;
 import com.vaadin.flow.component.AttachEvent;
 import com.vaadin.flow.component.ClientCallable;
 import com.vaadin.flow.component.DetachEvent;
@@ -54,9 +55,9 @@ public class DashboardView extends VerticalLayout {
     private final Grid<SessionSnapshot> sessions = new Grid<>();
     private final Grid<Eviction> evictions = new Grid<>();
     private final Grid<ConfiguredClient> clientGrid = new Grid<>();
-    private final Map<String, Grid<DeckProfileState>> profileGrids = new LinkedHashMap<>();
-    private final Map<String, Grid<DeckWorker>> workerGrids = new LinkedHashMap<>();
-    private final Map<String, Span> deckStatus = new LinkedHashMap<>();
+    private final Map<ServerName, Grid<DeckProfileState>> profileGrids = new LinkedHashMap<>();
+    private final Map<ServerName, Grid<DeckWorker>> workerGrids = new LinkedHashMap<>();
+    private final Map<ServerName, Span> deckStatus = new LinkedHashMap<>();
 
     public DashboardView(
             final DealerClient dealerClient,
@@ -189,8 +190,8 @@ public class DashboardView extends VerticalLayout {
     private record RefreshedMetrics(
             @Nullable DealerSnapshot dealer,
             @Nullable String dealerError,
-            Map<String, @Nullable DeckServerState> decks,
-            Map<String, String> deckErrors
+            Map<ServerName, @Nullable DeckServerState> decks,
+            Map<ServerName, String> deckErrors
     ) {}
 
     @Override
@@ -227,8 +228,8 @@ public class DashboardView extends VerticalLayout {
         } catch (Exception exception) {
             error = exception.getMessage();
         }
-        final Map<String, @Nullable DeckServerState> decks = new LinkedHashMap<>();
-        final Map<String, String> deckErrors = new LinkedHashMap<>();
+        final Map<ServerName, @Nullable DeckServerState> decks = new LinkedHashMap<>();
+        final Map<ServerName, String> deckErrors = new LinkedHashMap<>();
         deckClients.clientsByName().forEach((deckName, deckClient) -> {
             try {
                 decks.put(deckName, deckClient.state());

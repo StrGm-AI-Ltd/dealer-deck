@@ -325,7 +325,8 @@ request if the tests cover less than 90% of its new or changed lines.
   ```
 
 - **DEALER UI** (`dealer-ui/src/main/resources/application.yml`): DEALER's and each DECK server's URL and key,
-  how often the page refreshes, and the timeouts of its calls.
+  how often the page refreshes, and the timeouts of its calls. Each DECK server's name has the form of a name in
+  `dealer.servers`, and two servers can't share a name, even one that differs only in case: the UI refuses to start.
 
 Every timeout, interval and limit has its default in these files. You can override it like any other key, without a
 rebuild: for example, `--dealer.timers.readiness-timeout-seconds=120`.
