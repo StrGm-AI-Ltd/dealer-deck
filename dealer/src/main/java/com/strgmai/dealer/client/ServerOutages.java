@@ -57,8 +57,8 @@ final class ServerOutages {
     }
 
     /**
-     * DECK answered a refresh with an error. That isn't an outage, and a run of such answers is logged once. DECK did
-     * answer, so the answer ends an outage that a refresh's answer ends.
+     * DECK answered a refresh with an error, or with a list that DEALER can't read. That isn't an outage, and a run
+     * of such answers is logged once. DECK did answer, so the answer ends an outage that a refresh's answer ends.
      */
     synchronized void recordRefreshError(
             final ServerName serverName,
@@ -67,13 +67,15 @@ final class ServerOutages {
     ) {
         if (refreshErrors.add(serverName)) {
             log.warn(
-                    "DECK server {} answered its profile refresh with an error; keeping the profiles it last offered",
+                    "DECK server {} answered its profile refresh with an error, or with a list that DEALER can't read; "
+                            + "keeping the profiles it last offered",
                     serverName,
                     failure
             );
         } else {
             log.debug(
-                    "DECK server {} still answers its profile refresh with an error: {}",
+                    "DECK server {} still answers its profile refresh with an error, or with a list that DEALER "
+                            + "can't read: {}",
                     serverName,
                     failure.getMessage()
             );

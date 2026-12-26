@@ -213,8 +213,8 @@ class DeckRegistryTest {
         DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
         final var registry = registry(null);
         DECK.stubFor(get("/model-profiles").willReturn(serverError()));
-        final var errorLine = "DECK server stub answered its profile refresh with an error; "
-                + "keeping the profiles it last offered";
+        final var errorLine = "DECK server stub answered its profile refresh with an error, "
+                + "or with a list that DEALER can't read; keeping the profiles it last offered";
         registry.refreshProfiles();
         registry.refreshProfiles();
         assertThat(registry.profiles()).hasSize(1);
@@ -244,7 +244,10 @@ class DeckRegistryTest {
         assertThat(registry.profiles()).hasSize(1);
         assertThat(registry.profiles().getFirst().profile().id().value()).isEqualTo("small-a");
         assertThat(output.getOut())
-                .contains("DECK server stub answered its profile refresh with an error");
+                .contains(
+                        "DECK server stub answered its profile refresh with an error, "
+                                + "or with a list that DEALER can't read"
+                );
     }
 
     private static int occurrences(final CapturedOutput output, final String text) {
