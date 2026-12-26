@@ -39,6 +39,7 @@ import com.strgmai.dealer.config.DealerProperties.ClientConfig;
 import com.strgmai.dealer.config.DealerProperties.DeckServerConfig;
 import com.strgmai.dealer.config.DealerProperties.Timeouts;
 import com.strgmai.dealer.config.DealerProperties.Timers;
+import com.strgmai.dealer.exception.DeckUnreachableException;
 import com.strgmai.dealer.exception.LeaseBlockedException;
 import com.strgmai.dealer.exception.LeaseLostException;
 import com.strgmai.dealer.exception.LeaseUnavailableException;
@@ -122,7 +123,17 @@ class SchedulerTest {
                 decks,
                 new DealerProperties(
                         new ApiKey("metrics-key-of-at-least-32-characters"),
-                        new Timers(minLeaseSeconds, 10, readinessTimeoutSeconds, 5, 500, 1000, 5),
+                        new Timers(
+                                minLeaseSeconds,
+                                10,
+                                readinessTimeoutSeconds,
+                                5,
+                                500,
+                                1000,
+                                5,
+                                1000,
+                                30000
+                        ),
                         new Timeouts(5, 10, 5, 300, 5),
                         evictionHistory,
                         List.of(AGENT_A, AGENT_B, VIP),
@@ -219,6 +230,29 @@ class SchedulerTest {
         when(decks.acquireLease(LARGE, ref(AGENT_B, "s-1"))).thenReturn(ready("lease-2"));
         assertThat(placeRequest(AGENT_B, "s-1", new ModelName("auto-32k")).profileRef())
                 .isEqualTo(LARGE);
+    }
+
+    /**
+     * A lease call to a server out of reach is routine. DeckRegistry logs the server's outage once, so dispatch logs
+     * each try at debug (#463). Any other failure is still a warning.
+     */
+    @Test
+    void aLeaseCallToAServerOutOfReachIsntAWarning(
+            final CapturedOutput output
+    ) throws LeaseBlockedException {
+        when(decks.acquireLease(SMALL_A, ref(AGENT_B, "s-1")))
+                .thenThrow(new DeckUnreachableException("DECK server stub unreachable"));
+        when(decks.acquireLease(SMALL_B, ref(AGENT_B, "s-1")))
+                .thenThrow(new IllegalStateException("DECK said no"));
+        when(decks.acquireLease(LARGE, ref(AGENT_B, "s-1"))).thenReturn(ready("lease-2"));
+        assertThat(placeRequest(AGENT_B, "s-1", new ModelName("auto-32k")).profileRef())
+                .isEqualTo(LARGE);
+        assertThat(output.getOut().lines())
+                .filteredOn(line -> line.contains("Lease on " + SMALL_A.key() + " failed"))
+                .noneMatch(line -> line.contains("WARN"));
+        assertThat(output.getOut().lines())
+                .anyMatch(line -> line.contains("WARN")
+                        && line.contains("Lease on " + SMALL_B.key() + " failed: DECK said no"));
     }
 
     /**
@@ -923,7 +957,7 @@ class SchedulerTest {
                 decks,
                 new DealerProperties(
                         new ApiKey("metrics-key-of-at-least-32-characters"),
-                        new Timers(10, 0, 1, 5, 500, 1000, 5),
+                        new Timers(10, 0, 1, 5, 500, 1000, 5, 1000, 30000),
                         new Timeouts(5, 10, 5, 300, 5),
                         10,
                         List.of(AGENT_A),

@@ -284,6 +284,8 @@ public final class DeckClient {
 
     /** Makes a request, and turns an error status or a connection failure into this client's exceptions. */
     private <T> T call(final Supplier<T> request) {
+        // TODO(#211): a RestClientException caused by an IOException, such as a POST whose connection DECK drops after
+        // the body, becomes a DeckConnectionException too
         try {
             return request.get();
         } catch (RestClientResponseException exception) {

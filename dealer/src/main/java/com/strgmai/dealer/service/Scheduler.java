@@ -15,6 +15,7 @@ import static java.util.Objects.requireNonNullElse;
 import com.strgmai.dealer.client.DeckRegistry;
 import com.strgmai.dealer.config.DealerProperties;
 import com.strgmai.dealer.config.DealerProperties.ClientConfig;
+import com.strgmai.dealer.exception.DeckUnreachableException;
 import com.strgmai.dealer.exception.LeaseBlockedException;
 import com.strgmai.dealer.exception.LeaseLostException;
 import com.strgmai.dealer.exception.LeaseUnavailableException;
@@ -471,6 +472,13 @@ public class Scheduler {
                             firstBlocked = candidate;
                             firstBlockers = exception.blockers();
                         }
+                    } catch (DeckUnreachableException exception) {
+                        // DeckRegistry logs the server's outage once, so each failed or skipped try is routine (#463)
+                        log.debug(
+                                "Lease on {} failed: {}",
+                                candidate.key(),
+                                exception.getMessage()
+                        );
                     } catch (Exception exception) {
                         log.warn("Lease on {} failed: {}", candidate.key(), exception.getMessage());
                     }

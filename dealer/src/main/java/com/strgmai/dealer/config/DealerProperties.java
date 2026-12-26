@@ -151,6 +151,9 @@ public record DealerProperties(
      * <li>{@code deckRefreshMillis}: how often DEALER refreshes every DECK server's model profiles.</li>
      * <li>{@code keepAliveSeconds}: how long a chat's stream may be silent before DEALER writes a keep-alive
      * comment.</li>
+     * <li>{@code unreachableBackoffMillis}: after a lease call can't reach a DECK server, how long DEALER waits before
+     * it asks that server for a lease again. Each further failure doubles the wait, up to
+     * {@code unreachableBackoffMaxMillis} (#463).</li>
      * </ul>
      */
     public record Timers(
@@ -160,8 +163,26 @@ public record DealerProperties(
             int readinessPollMillis,
             int tickMillis,
             int deckRefreshMillis,
-            int keepAliveSeconds
-    ) {}
+            int keepAliveSeconds,
+            int unreachableBackoffMillis,
+            int unreachableBackoffMaxMillis
+    ) {
+        /** A first wait of 0 would turn the wait off, and a maximum below it would shrink the wait (D430). */
+        public Timers {
+            if (unreachableBackoffMillis <= 0) {
+                throw new IllegalArgumentException(
+                        "dealer.timers.unreachable-backoff-millis must be more than 0, not "
+                                + unreachableBackoffMillis
+                );
+            }
+            if (unreachableBackoffMaxMillis < unreachableBackoffMillis) {
+                throw new IllegalArgumentException(
+                        "dealer.timers.unreachable-backoff-max-millis is %s, less than unreachable-backoff-millis, %s"
+                                .formatted(unreachableBackoffMaxMillis, unreachableBackoffMillis)
+                );
+            }
+        }
+    }
 
     /**
      * DEALER's calls to DECK: the lease and model-profile calls ({@code deck*}), and a forwarded chat request

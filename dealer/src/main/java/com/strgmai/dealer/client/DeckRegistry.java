@@ -1,6 +1,7 @@
 package com.strgmai.dealer.client;
 
 import static com.strgmai.util.Nulls.mapNullable;
+import static java.time.Instant.now;
 import static java.util.Objects.requireNonNull;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
@@ -50,7 +51,8 @@ public class DeckRegistry {
 
     private final Map<ServerName, DeckServerRef> servers = new LinkedHashMap<>();
     private final Map<ServerName, DeckClient> deckClients = new HashMap<>();
-    private final Map<ServerName, Boolean> reachable = new ConcurrentHashMap<>();
+    /** The servers' outages, and when lease calls may go to each server again (D430). */
+    private final ServerOutages serverOutages;
     private volatile List<ModelProfileRef> profiles = List.of();
     /**
      * The releases and evictions that DECK hasn't confirmed. DECK never expires a lease, so each one is retried until
@@ -65,6 +67,10 @@ public class DeckRegistry {
                 Duration.ofSeconds(properties.timeouts().chatConnectSeconds()),
                 Duration.ofSeconds(properties.timeouts().chatIdleSeconds()),
                 Duration.ofMinutes(properties.timeouts().chatMaxMinutes())
+        );
+        serverOutages = new ServerOutages(
+                Duration.ofMillis(properties.timers().unreachableBackoffMillis()),
+                Duration.ofMillis(properties.timers().unreachableBackoffMaxMillis())
         );
         if (properties.servers().isEmpty()) {
             log.warn("DEALER has no DECK servers (dealer.servers), so it offers no models");
@@ -106,24 +112,24 @@ public class DeckRegistry {
                 clientOf(serverRef)
                         .modelProfiles()
                         .forEach(profile -> next.add(new ModelProfileRef(serverRef, profile)));
-                if (Boolean.FALSE.equals(reachable.put(serverRef.name(), true))) {
-                    log.info("DECK server {} is reachable again", serverRef.name());
-                }
+                serverOutages.recordRefreshedProfiles(serverRef.name(), now());
+            } catch (DeckConnectionException exception) {
+                serverOutages.recordRefreshFailure(serverRef.name(), exception, now());
+                keepLastProfiles(serverRef, next);
             } catch (RuntimeException exception) {
-                // a failure of one server must not stop the other servers from being refreshed
-                if (!Boolean.FALSE.equals(reachable.put(serverRef.name(), false))) {
-                    log.warn(
-                            "DECK server {} can't be reached; keeping the profiles it last offered",
-                            serverRef.name(),
-                            exception
-                    );
-                }
-                profiles.stream()
-                        .filter(profileRef -> profileRef.serverRef() == serverRef)
-                        .forEach(next::add);
+                // DECK answered with an error. A failure of one server must not stop the others from being refreshed
+                serverOutages.recordRefreshError(serverRef.name(), exception, now());
+                keepLastProfiles(serverRef, next);
             }
         });
         profiles = List.copyOf(next);
+    }
+
+    /** Adds the profiles that the server offered last, so that its sessions' leases can still be released. */
+    private void keepLastProfiles(final DeckServerRef serverRef, final List<ModelProfileRef> next) {
+        profiles.stream()
+                .filter(profileRef -> profileRef.serverRef() == serverRef)
+                .forEach(next::add);
     }
 
     public List<ModelProfileRef> profiles() {
@@ -134,19 +140,51 @@ public class DeckRegistry {
         return servers;
     }
 
+    /** Whether DEALER can connect to the server: the server is configured, and has no outage (D430). */
     public boolean reachable(final ServerName serverName) {
-        return reachable.getOrDefault(serverName, false);
+        return servers.containsKey(serverName) && serverOutages.reachable(serverName);
     }
 
+    /**
+     * Acquires a lease on the profile's server. When the server holds the capacity for other leases, throws
+     * {@link LeaseBlockedException}. When the server answers with another error, throws {@link DeckErrorException}.
+     * When the server can't be reached, throws {@link DeckUnreachableException}, and DEALER waits before it asks that
+     * server for a lease again. Until the wait ends, this method throws {@link DeckUnreachableException} without
+     * calling the server (D430).
+     */
     public DeckLease acquireLease(
             final ModelProfileRef profileRef,
             final SessionRef sessionRef
     ) throws LeaseBlockedException {
+        final var serverRef = profileRef.serverRef();
+        final var retryAt = serverOutages.leaseCallsWaitUntil(serverRef.name(), now());
+        if (retryAt.isPresent()) {
+            throw new DeckUnreachableException(
+                    "DECK server %s unreachable; DEALER asks it for a lease again at %s"
+                            .formatted(serverRef.name(), retryAt.get())
+            );
+        }
         try {
-            return clientOf(profileRef.serverRef())
-                    .acquireLease(profileRef.profile().id(), sessionRef);
+            final var lease = clientOf(serverRef).acquireLease(
+                    profileRef.profile().id(),
+                    sessionRef
+            );
+            serverOutages.recordLeaseCallAnswer(serverRef.name(), now());
+            return lease;
         } catch (DeckLeaseConflictException exception) {
+            serverOutages.recordLeaseCallAnswer(serverRef.name(), now());
             throw new LeaseBlockedException(exception.blockers());
+        } catch (DeckResponseException exception) {
+            serverOutages.recordLeaseCallAnswer(serverRef.name(), now());
+            throw new DeckErrorException(exception.status(), exception.body(), exception);
+        } catch (DeckConnectionException exception) {
+            // TODO(#211): DeckClient also turns a connection that DECK drops after the POST into this exception, so
+            // that it starts an outage too. Today it comes as Spring's RestClientException, which no catch here takes
+            serverOutages.recordLeaseCallFailure(serverRef.name(), exception, now());
+            throw new DeckUnreachableException(
+                    "DECK server " + serverRef.name() + " unreachable",
+                    exception
+            );
         }
     }
 

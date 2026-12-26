@@ -350,6 +350,9 @@ components:
           $ref: '#/components/schemas/ServerType'
         reachable:
           type: boolean
+          description: >-
+            Whether DEALER can connect to the server. It's false during an outage, which starts with a call that can't
+            connect (D430). A server that answers with an error can still be reached.
         profiles:
           type: integer
     DealerState:

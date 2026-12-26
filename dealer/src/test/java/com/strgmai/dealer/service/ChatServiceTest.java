@@ -47,7 +47,7 @@ class ChatServiceTest {
             decks,
             new DealerProperties(
                     new ApiKey("metrics-key-of-at-least-32-characters"),
-                    new Timers(10, 10, 5, 5, 500, 1000, 5),
+                    new Timers(10, 10, 5, 5, 500, 1000, 5, 1000, 30000),
                     new Timeouts(5, 10, 5, 300, 5),
                     10,
                     List.of(),

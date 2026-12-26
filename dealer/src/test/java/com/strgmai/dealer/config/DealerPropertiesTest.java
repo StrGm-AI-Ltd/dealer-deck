@@ -56,7 +56,7 @@ class DealerPropertiesTest {
     private static DealerProperties withClients(final ClientConfig... clientConfigs) {
         return new DealerProperties(
                 new ApiKey("the-metrics-key-of-at-least-32-characters"),
-                new Timers(10, 10, 5, 5, 500, 1000, 5),
+                new Timers(10, 10, 5, 5, 500, 1000, 5, 1000, 30000),
                 new Timeouts(5, 10, 5, 300, 5),
                 10,
                 List.of(clientConfigs),
@@ -157,6 +157,35 @@ class DealerPropertiesTest {
                         .getFailure()
                         .rootCause()
                         .hasMessage(SHORT_KEY_MESSAGE));
+    }
+
+    /**
+     * After a lease call that can't connect, a first wait of 0 would turn the wait off. A maximum below the first wait
+     * would shrink it. Either stops DEALER at startup, with a message that names the key (D430).
+     */
+    @Test
+    void aWaitThatCantGrowStopsDealer() {
+        dealerContextRunner.withPropertyValues(
+                        METRICS_KEY_SETTING,
+                        "dealer.timers.unreachable-backoff-millis=0"
+                )
+                .run(context -> assertThat(context)
+                        .getFailure()
+                        .rootCause()
+                        .hasMessage(
+                                "dealer.timers.unreachable-backoff-millis must be more than 0, not 0"
+                        ));
+        dealerContextRunner.withPropertyValues(
+                        METRICS_KEY_SETTING,
+                        "dealer.timers.unreachable-backoff-max-millis=500"
+                )
+                .run(context -> assertThat(context)
+                        .getFailure()
+                        .rootCause()
+                        .hasMessage(
+                                "dealer.timers.unreachable-backoff-max-millis is 500, less than "
+                                        + "unreachable-backoff-millis, 1000"
+                        ));
     }
 
     /** DEALER has no clients and no DECK servers until its deployment sets them. */
