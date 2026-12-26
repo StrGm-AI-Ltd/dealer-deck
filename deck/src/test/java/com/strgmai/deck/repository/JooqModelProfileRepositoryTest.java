@@ -391,7 +391,8 @@ class JooqModelProfileRepositoryTest {
 
     /**
      * A profile's name goes unchanged into DEALER's headers and comment, so the database refuses a name in another form
-     * (D432). The deployment's migrations insert the profiles, so the check is where every name passes.
+     * (D432). The deployment's migrations insert the profiles, so each insert passes the check. A migration could drop
+     * the check, since it runs as the same role. The record then still refuses the name when DECK reads it.
      */
     @Test
     void aProfileNameInAnotherFormIsRefused() {
