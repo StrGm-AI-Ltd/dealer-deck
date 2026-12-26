@@ -2,7 +2,7 @@
 title: Server and profile names could break DEALER's placement comment
 date: 2026-12-26
 tags: [dealer, deck, types, openapi, bean-validation, server-sent-events]
-pr: StrGm-AI-Ltd/dealer-deck#559
+pr: StrGm-AI-Ltd/dealer-deck#560
 ---
 **Symptoms:** found in #554's review, filed as #556. No name broke anything yet. DEALER writes a DECK server's name
 and a profile's id unchanged into `X-Dealer-Server`, `X-Dealer-Profile` and `: dealer-placement server=… profile=…`
