@@ -217,6 +217,7 @@ request if the tests cover less than 90% of its new or changed lines.
   - `dealer.clients`: each client's name, API key, priority and `external-routing`. There are none by default.
     - The priority goes from 1 to 100. Only client priority can evict.
     - `external-routing` says whether the client's sessions may run on external servers. It's off by default.
+    - Two clients can't share a name, even one that differs only in case: DEALER refuses to start.
   - `dealer.servers`: for each DECK server. There are none by default.
     - its name: 1 to 128 characters from A–Z, a–z, 0–9 and `. _ : / -`, starting with a letter or a digit (D432).
       The name goes into DEALER's placement headers and comment, so DEALER refuses to start with a name in another
