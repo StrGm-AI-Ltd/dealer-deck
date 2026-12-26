@@ -27,7 +27,11 @@ class PlacementNameFormTest {
             "-small-a",
             ".small-a",
             "/small-a",
-            "small\"a"
+            "small\"a",
+            "small\ta",
+            "qwen3@2025",
+            "qwén3",
+            "Ｑwen3"
     })
     void aNameInAnotherFormIsRefused(final String badName) {
         assertThatThrownBy(() -> new ServerName(badName))
@@ -38,17 +42,27 @@ class PlacementNameFormTest {
                 .hasMessage("A profile's name" + RULE);
     }
 
-    /** Every name in the repository, and the names of the check on the boards (2026-12-19), are accepted. */
+    /**
+     * The server names in the repository's configuration, the profile names in its deployments' migrations, and those
+     * of the check on the boards (2026-12-19) are accepted. So is a name with each mark.
+     */
     @ParameterizedTest
     @ValueSource(strings = {
             "boards",
             "nebius",
             "stub",
             "small-a",
-            "qwen3.6-35b-a3b",
-            "qwen4-35b-a3b-64k",
-            "boards/qwen3-8b",
+            "small-b",
+            "large",
+            "fake/single",
+            "fake/stream",
+            "nebius/Qwen3-30B",
             "nebius/Qwen/Qwen3-30B-A3B-Instruct-2507",
+            "boards/qwen3-8b",
+            "boards/qwen3.6-35b-a3b",
+            "boards/qwen3.8-27b",
+            "boards/qwen4-35b-a3b",
+            "boards/qwen4-35b-a3b-64k",
             "qwen3:30b",
             "Qwen3_8B"
     })
