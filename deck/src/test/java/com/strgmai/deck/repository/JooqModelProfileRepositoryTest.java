@@ -386,6 +386,21 @@ class JooqModelProfileRepositoryTest {
                 .execute();
     }
 
+    /**
+     * A profile's name goes unchanged into DEALER's headers and comment, so the database refuses a name in another form
+     * (D432). The deployment's migrations insert the profiles, so the check is where every name passes.
+     */
+    @Test
+    void aProfileNameThatIsntHeaderSafeIsRefused() {
+        assertThatThrownBy(() -> insertProfile("boards/qwen 3"))
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("model_profile_name_is_header_safe");
+        assertThatThrownBy(() -> insertProfile("boards/qwen3\n: dealer-placement server=boards"))
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("model_profile_name_is_header_safe");
+        assertThat(insertProfile("nebius/Qwen/Qwen3-30B-A3B-Instruct-2507")).isNotNull();
+    }
+
     private static UUID insertProfile(final String name) {
         return insertProfile(name, QWEN_ID);
     }

@@ -230,6 +230,23 @@ class DeckRegistryTest {
                 .isEqualTo(1);
     }
 
+    /**
+     * A profile id in another form can't come from DECK, since DECK's database refuses it (D432). If one comes anyway,
+     * DEALER can't read the list, and counts the refresh as an error: it keeps the server's last profiles.
+     */
+    @Test
+    void aProfileIdThatIsntHeaderSafeIsARefreshError(final CapturedOutput output) {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        final var registry = registry(null);
+        final var notHeaderSafe = PROFILES.replace("\"small-a\"", "\"small a\"");
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(notHeaderSafe)));
+        registry.refreshProfiles();
+        assertThat(registry.profiles()).hasSize(1);
+        assertThat(registry.profiles().getFirst().profile().id().value()).isEqualTo("small-a");
+        assertThat(output.getOut())
+                .contains("DECK server stub answered its profile refresh with an error");
+    }
+
     private static int occurrences(final CapturedOutput output, final String text) {
         return output.getOut().split(Pattern.quote(text), -1).length - 1;
     }

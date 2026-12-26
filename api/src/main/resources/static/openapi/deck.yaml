@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: DECK API
-  version: 0.6.0
+  version: 0.7.0
   description: >-
     One interface for every DECK server, local or external (D105). A DECK server publishes its
     capacity-aware model profiles and grants leases on them; DEALER routes and evicts

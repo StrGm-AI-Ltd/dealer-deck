@@ -259,6 +259,13 @@ class DeckWebIntegrationTest {
         assertThat(notJson.status()).isEqualTo(400);
         assertThat(notJson.json().path("error").path("message").asString())
                 .isEqualTo("The request body isn't valid JSON");
+        final var badProfileId = send(
+                "POST",
+                "/leases",
+                DECK_KEY,
+                "{\"profileId\": \"small a\", \"sessionRef\": \"agent-a/s-1\"}"
+        );
+        assertThat(badProfileId.status()).isEqualTo(400);
         final var incomplete = send("POST", "/leases", DECK_KEY, "{\"profileId\": \"small-a\"}");
         assertThat(incomplete.status()).isEqualTo(400);
         assertThat(incomplete.json().path("error").path("param").asString())

@@ -218,6 +218,8 @@ request if the tests cover less than 90% of its new or changed lines.
     - The priority goes from 1 to 100. Only client priority can evict.
     - `external-routing` says whether the client's sessions may run on external servers. It's off by default.
   - `dealer.servers`: for each DECK server. There are none by default.
+    - its name, which uses only letters, digits and `. _ : / -`, from 1 to 128 characters (D432). The name goes into
+      DEALER's placement headers and comment, so DEALER refuses to start with a name in another form;
     - its URL;
     - its egress class, `local` or `external`, which the operator sets, not the server;
     - its DECK key;
@@ -275,7 +277,10 @@ request if the tests cover less than 90% of its new or changed lines.
 
   `deck-openai/deployment-example` has the Nebius server's migrations, and the stub ships its own
   (`deck-stub/src/main/resources/db/stub-deployment`). Give every row a fixed id, as the examples do. Then a database
-  that's rebuilt from the migrations has the same ids. A profile's id in DECK's API is its name.
+  that's rebuilt from the migrations has the same ids. A profile's id in DECK's API is its name. A profile's name, like
+  a server's name, uses only letters, digits and `. _ : / -`, from 1 to 128 characters, and starts with a letter or a
+  digit (D432). DECK's database refuses a profile in another form. A deployment that already holds one fails at
+  DECK's next start, so check the names before an upgrade.
 
   A profile without a price in force isn't offered. To change a price, add a migration that inserts the new price,
   from the date it starts. A server that offers no profile at startup logs a warning.
