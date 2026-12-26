@@ -140,7 +140,7 @@ paths:
         '400':
           description: >-
             The body is missing, isn't valid JSON, lacks `profileId` or `sessionRef`, or has a value of the wrong
-            type; `param` names the field
+            type or form, such as a profile name with a space (D432); `param` names the field
           content:
             application/json:
               schema:

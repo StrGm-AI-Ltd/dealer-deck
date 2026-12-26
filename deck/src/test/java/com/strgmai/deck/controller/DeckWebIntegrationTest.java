@@ -266,6 +266,10 @@ class DeckWebIntegrationTest {
                 "{\"profileId\": \"small a\", \"sessionRef\": \"agent-a/s-1\"}"
         );
         assertThat(badProfileId.status()).isEqualTo(400);
+        assertThat(badProfileId.json().path("error").path("param").asString())
+                .isEqualTo("profileId");
+        assertThat(badProfileId.json().path("error").path("message").asString())
+                .isEqualTo("The request body doesn't match the expected schema at profileId");
         final var incomplete = send("POST", "/leases", DECK_KEY, "{\"profileId\": \"small-a\"}");
         assertThat(incomplete.status()).isEqualTo(400);
         assertThat(incomplete.json().path("error").path("param").asString())
