@@ -45,7 +45,7 @@ class DeckPropertiesTest {
 
     /** DECK's name goes unchanged into DEALER's headers and comment, so a name in another form stops DECK (D432). */
     @Test
-    void aServerNameThatIsntHeaderSafeStopsTheStart() {
+    void aServerNameInAnotherFormStopsTheStart() {
         assertThatThrownBy(() -> start(
                 "--deck.api-key=the-deck-key-of-at-least-32-characters",
                 "--deck.server-name=the boards"

@@ -164,7 +164,7 @@ class DealerPropertiesTest {
      * (D432).
      */
     @Test
-    void aDeckServerNameThatIsntHeaderSafeStopsDealer() {
+    void aDeckServerNameInAnotherFormStopsDealer() {
         dealerContextRunner.withPropertyValues(
                         METRICS_KEY_SETTING,
                         "dealer.servers[0].name=the boards",

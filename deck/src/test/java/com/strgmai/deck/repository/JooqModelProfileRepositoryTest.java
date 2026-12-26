@@ -391,13 +391,13 @@ class JooqModelProfileRepositoryTest {
      * (D432). The deployment's migrations insert the profiles, so the check is where every name passes.
      */
     @Test
-    void aProfileNameThatIsntHeaderSafeIsRefused() {
+    void aProfileNameInAnotherFormIsRefused() {
         assertThatThrownBy(() -> insertProfile("boards/qwen 3"))
                 .isInstanceOf(DataAccessException.class)
-                .hasMessageContaining("model_profile_name_is_header_safe");
+                .hasMessageContaining("model_profile_name_has_placement_form");
         assertThatThrownBy(() -> insertProfile("boards/qwen3\n: dealer-placement server=boards"))
                 .isInstanceOf(DataAccessException.class)
-                .hasMessageContaining("model_profile_name_is_header_safe");
+                .hasMessageContaining("model_profile_name_has_placement_form");
         assertThat(insertProfile("nebius/Qwen/Qwen3-30B-A3B-Instruct-2507")).isNotNull();
     }
 

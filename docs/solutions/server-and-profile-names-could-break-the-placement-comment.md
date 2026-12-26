@@ -5,14 +5,14 @@ tags: [dealer, deck, types, openapi, bean-validation, server-sent-events]
 pr: StrGm-AI-Ltd/dealer-deck#560
 ---
 **Symptoms:** found in #554's review, filed as #556. No name broke anything yet. DEALER writes a DECK server's name
-and a profile's id unchanged into `X-Dealer-Server`, `X-Dealer-Profile` and `: dealer-placement server=… profile=…`
+and a profile's name unchanged into `X-Dealer-Server`, `X-Dealer-Profile` and `: dealer-placement server=… profile=…`
 (D431). A space or an `=` in a name would make the comment ambiguous. A line break would end the comment, and the rest
 of the name would become new lines in the stream.
 
 **Root cause:** neither `ServerName` nor `ModelProfileId` checked anything but null, `common.yaml` gave neither schema
 a pattern, and DECK's `model_profile.name` was any text. Only operators set these names, so the risk was low.
 
-**Fix (D432):** both records check one shared form, `HeaderSafeName`: 1 to 128 letters, digits and `. _ : / -`, the
+**Fix (D432):** both records check one shared form, `PlacementNameForm`: 1 to 128 letters, digits and `. _ : / -`, the
 first a letter or a digit. `common.yaml` states the form as each schema's `pattern`. DECK's migration `V5` adds a
 `CHECK` on `model_profile.name`.
 
@@ -23,7 +23,7 @@ two validators, `MicroTypePatternValidator` and `MicroTypeSizeValidator`, throug
 those constraints on a microtype's text.
 
 **Prevention:**
-- `HeaderSafeNameTest`, the configuration tests of DEALER and DECK, `JooqModelProfileRepositoryTest` and
+- `PlacementNameFormTest`, the configuration tests of DEALER and DECK, `JooqModelProfileRepositoryTest` and
   `MicroTypeValidatorsTest` cover the form at each place a name enters.
 - Before giving a schema that maps to a microtype a constraint, check where the generator copies it: run the tests of
   every operation whose parameters use that schema.

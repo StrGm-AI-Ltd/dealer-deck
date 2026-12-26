@@ -8,10 +8,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * A DECK server's name and a profile's id go unchanged into DEALER's placement headers and comment (D432). So each is a
- * short run of safe characters, and creating either in another form throws.
+ * A DECK server's name and a profile's name go unchanged into DEALER's placement headers and comment (D432). So each is
+ * a short run of safe characters, and creating either in another form throws.
  */
-class HeaderSafeNameTest {
+class PlacementNameFormTest {
     private static final String RULE = " must have 1 to 128 characters: a letter or a digit, "
             + "then letters, digits, dots, underscores, colons, slashes or hyphens";
 
@@ -35,7 +35,7 @@ class HeaderSafeNameTest {
                 .hasMessage("A DECK server's name" + RULE);
         assertThatThrownBy(() -> new ModelProfileId(badName))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("A profile's id" + RULE);
+                .hasMessage("A profile's name" + RULE);
     }
 
     /** Every name in the repository, and the names of the check on the boards (2026-12-19), are accepted. */
@@ -59,7 +59,7 @@ class HeaderSafeNameTest {
 
     @Test
     void aNameHasAtMost128Characters() {
-        final var longest = "q".repeat(HeaderSafeName.MAX_LENGTH);
+        final var longest = "q".repeat(ModelProfileId.MAX_LENGTH);
         assertThat(new ModelProfileId(longest).value()).hasSize(128);
         assertThatThrownBy(() -> new ModelProfileId(longest + "q"))
                 .isInstanceOf(IllegalArgumentException.class);
