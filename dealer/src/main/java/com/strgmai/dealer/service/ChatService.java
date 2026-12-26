@@ -32,10 +32,10 @@ public class ChatService {
     }
 
     /**
-     * Places the request on a lease for its session, and returns the relay that streams the completion from the lease's
-     * DECK server. The relay waits for the lease to be ready, then opens the completion. Throws
-     * {@link ModelNotFoundException} when no profile serves the model for the client. Also throws the scheduler's
-     * exceptions while the request is queued.
+     * Returns the relay that places the request on a lease for its session, and streams the completion from the lease's
+     * DECK server. The request waits for its lease inside the stream, so a client that has gone is noticed at the next
+     * write (D431). Throws {@link ModelNotFoundException} when no profile serves the model for the client, before
+     * anything is queued.
      */
     public ChatRelay openChatStream(
             final ClientConfig clientConfig,
@@ -55,14 +55,8 @@ public class ChatService {
                             + routingNote
             );
         }
-        final var requestPlacement = scheduler.placeRequest(
-                clientConfig,
-                sessionId,
-                modelName,
-                priority
-        );
         return new ChatRelay(
-                requestPlacement,
+                () -> scheduler.placeRequest(clientConfig, sessionId, modelName, priority),
                 chatRequest,
                 modelName,
                 priority,

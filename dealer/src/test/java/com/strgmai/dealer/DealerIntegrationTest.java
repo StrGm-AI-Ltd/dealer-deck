@@ -1,6 +1,7 @@
 package com.strgmai.dealer;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.delete;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
@@ -22,7 +23,10 @@ import com.strgmai.api.contract.ApiContract;
 import com.strgmai.dealer.repository.TestDatabaseConfiguration;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
@@ -79,6 +83,11 @@ class DealerIntegrationTest {
     private static final String LEASE = """
             {"id": "lease-1", "profileId": "small-a", "sessionRef": "agent-a/s-1", "state": "ready", "createdAtMs": 1000, "readyAtMs": 2000,
              "usage": {"promptTokens": 0, "cachedTokens": 0, "completionTokens": 0, "estimated": false}}""";
+    /** DECK's answer to a lease call that other leases block: the request waits in DEALER's queue. */
+    private static final String LEASE_BLOCKED = """
+            {"error": {"message": "Profile small-a is blocked by active leases",
+                       "type": "lease_conflict", "code": null, "param": null},
+             "blockers": ["lease-0"]}""";
     private static final String CHUNK = "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"stub/small-a\"," + "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}\n\n";
     private static final String DONE = "data: [DONE]\n\n";
 
@@ -318,6 +327,69 @@ class DealerIntegrationTest {
                 .withHeader("X-Lease-Id", equalTo("lease-1"))
                 .withRequestBody(matchingJsonPath("$.model", equalTo("stub/small-a")))
                 .withRequestBody(matchingJsonPath("$.stream_options.include_usage", equalTo("true"))));
+    }
+
+    /**
+     * A client that leaves while its request waits in the queue (#463, D431). DECK refuses every lease, so the request
+     * waits. The client reads the first keep-alive, which came without placement headers, and closes its connection.
+     * DEALER's next write fails, and the queued request is cancelled. So the queue no longer holds it, and DEALER stops
+     * asking DECK for a lease for it. The client is a raw socket, so that closing it closes the connection.
+     */
+    @Test
+    void aClientThatLeavesWhileQueuedLeavesTheQueue() throws Exception {
+        DECK.stubFor(
+                post("/leases")
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(409)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(LEASE_BLOCKED)
+                        )
+        );
+        final var sessionId = newSessionId();
+        final var body = "{\"model\": \"small-a\", \"stream\": true, \"messages\": []}";
+        try (var client = new Socket("localhost", port)) {
+            final var request = "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\n"
+                    + "Authorization: Bearer " + AGENT_A_KEY + "\r\nX-Session-Id: " + sessionId + "\r\n"
+                    + "Content-Type: application/json\r\nContent-Length: " + body.length() + "\r\n\r\n"
+                    + body;
+            client.getOutputStream().write(request.getBytes(UTF_8));
+            final var response = new BufferedReader(
+                    new InputStreamReader(client.getInputStream(), UTF_8)
+            );
+            final var head = new StringBuilder();
+            String line;
+            while ((line = response.readLine()) != null && !line.equals(": keep-alive")) {
+                head.append(line).append('\n');
+            }
+            assertThat(head.toString())
+                    .startsWith("HTTP/1.1 200")
+                    .doesNotContainIgnoringCase("X-Dealer-Server");
+            assertThat(queuedSessionIds()).contains(sessionId);
+        }
+        await().atMost(Duration.ofSeconds(15)).until(() -> !queuedSessionIds().contains(sessionId));
+        final var leaseCalls = leaseCallsFor(sessionId);
+        assertThat(leaseCalls).isPositive();
+        // ten of DEALER's ticks, each of which would ask DECK again for a request still in the queue
+        await().during(Duration.ofSeconds(1))
+                .atMost(Duration.ofSeconds(5))
+                .until(() -> leaseCallsFor(sessionId) == leaseCalls);
+    }
+
+    /** The session ids of the requests in DEALER's queue, from its state report. */
+    private List<String> queuedSessionIds() throws IOException, InterruptedException {
+        return JSON.readTree(send("GET", "/metrics/state", METRICS_KEY, null).body())
+                .path("queue")
+                .valueStream()
+                .map(queued -> queued.path("session_id").asString())
+                .toList();
+    }
+
+    /** How many lease calls DECK's stand-in has had for a session. */
+    private static int leaseCallsFor(final String sessionId) {
+        final var leaseCalls = postRequestedFor(urlEqualTo("/leases"))
+                .withRequestBody(containing(sessionId));
+        return DECK.findAll(leaseCalls).size();
     }
 
     /**

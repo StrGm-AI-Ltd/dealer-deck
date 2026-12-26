@@ -5,6 +5,7 @@ import static com.strgmai.deck.client.model.DeckChatEvent.Kind.ERROR;
 import static com.strgmai.deck.client.model.DeckChatEvent.Kind.USAGE_ONLY;
 import static java.lang.Thread.currentThread;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.Objects.requireNonNull;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 
 import com.strgmai.dealer.client.DeckRegistry;
@@ -27,24 +28,28 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Relays a chat completion from DECK to the client, once the request is placed on a lease.
+ * Relays a chat completion from DECK to the client. The request waits for its lease inside the stream (D431).
  * <ul>
- * <li>A reader thread waits for the lease to be ready, opens the completion on the lease's DECK server, and reads
- * DECK's events. The relay writes them to the client as they arrive, and drops the usage-only chunk that the client
- * didn't ask for. When the stream ends, the relay ends the request on its lease with the usage that DECK reported.</li>
- * <li>While DECK sends nothing for the keep-alive interval, the relay writes a comment line, which SSE clients ignore.
- * For example, DECK is silent while a model loads or a long prompt is processed. Once the client has gone, a write
- * fails. The request then ends, and the reader stops and closes DECK's stream.</li>
+ * <li>A reader thread places the request on a lease, which may wait in DEALER's queue. Then it waits for the lease to
+ * be ready, opens the completion on the lease's DECK server, and reads DECK's events. The relay writes them to the
+ * client as they arrive, and drops the usage-only chunk that the client didn't ask for. When the stream ends, the relay
+ * ends the request on its lease with the usage that DECK reported.</li>
+ * <li>While nothing comes for the keep-alive interval, the relay writes a comment line, which SSE clients ignore. For
+ * example, the request waits in the queue, a model loads, or a long prompt is processed. Once the client has gone, a
+ * write fails. The relay then ends, and stops the reader: a queued request is cancelled, and DECK's stream is closed.
+ * </li>
+ * <li>The response's headers name the request's placement if the reader reported it before the stream started. A
+ * placement reported after that is named in a comment, before the answer.</li>
  * <li>If a failure happens before anything is written, the relay throws it, so the client gets an error status. Once
  * something is written, the status is already sent. The relay then writes an error event, and the stream ends without
  * {@code [DONE]} (#116).</li>
  * <li>DECK may end a lease, or lose it in a restart. If DECK no longer has the lease, the reader places the request one
- * more time, and opens the completion on the new lease (#118). By then, only keep-alive comments have been written. If
- * the response's headers have gone out, they name the lost lease's profile. So the relay then writes a comment that
- * names the new lease's profile, before the answer (#553).</li>
+ * more time, and opens the completion on the new lease (#118). By then, only comments have been written, so a comment
+ * can still name the new lease's profile, before the answer (#553).</li>
  * </ul>
  */
 public final class ChatRelay {
@@ -63,20 +68,22 @@ public final class ChatRelay {
     private final Scheduler scheduler;
     private final DeckRegistry decks;
     private final Duration keepAliveInterval;
+    /** Places the request on a lease for its session. It may wait in DEALER's queue, until an interrupt cancels it. */
+    private final Supplier<RequestPlacement> placeRequest;
     /**
-     * Guards {@link #requestPlacement} and {@link #ended}: the reader moves the request to a new lease, or the relay
-     * ends the request, never both.
+     * Guards {@link #requestPlacement} and {@link #ended}: the reader places the request or moves it to a new lease, or
+     * the relay ends the request, never both.
      */
     private final Object placementLock = new Object();
     /**
-     * The lease that the request is on: the first placement's lease, or the lease that the request was placed on again
-     * after a loss.
+     * The lease that the request is on. It's null until the reader places the request. Then it's the first placement's
+     * lease, or the lease that the request was placed on again after a loss.
      */
-    private volatile RequestPlacement requestPlacement;
+    private volatile @Nullable RequestPlacement requestPlacement;
     private boolean ended;
 
     ChatRelay(
-            final RequestPlacement requestPlacement,
+            final Supplier<RequestPlacement> placeRequest,
             final ChatRequest chatRequest,
             final ModelName modelName,
             final Priority requestPriority,
@@ -84,7 +91,7 @@ public final class ChatRelay {
             final DeckRegistry decks,
             final Duration keepAliveInterval
     ) {
-        this.requestPlacement = requestPlacement;
+        this.placeRequest = placeRequest;
         this.chatRequest = chatRequest;
         this.modelName = modelName;
         this.requestPriority = requestPriority;
@@ -93,18 +100,21 @@ public final class ChatRelay {
         this.keepAliveInterval = keepAliveInterval;
     }
 
-    /** The DECK server serving the completion. */
+    /** The DECK server serving the completion. DECK's stream opens only once the request is placed. */
     private ServerName serverName() {
-        return requestPlacement.profileRef().serverRef().name();
+        return requireNonNull(requestPlacement, "DECK's stream opens on a placement")
+                .profileRef()
+                .serverRef()
+                .name();
     }
 
     /**
      * Relays the completion to {@code out} until the completion ends, then ends the request on its lease.
      * <ul>
-     * <li>{@code beforeFirstWrite} runs once, just before the stream's first bytes. It gets the profile that the
-     * request is on then, so that the response's headers can name it.</li>
-     * <li>If the request is placed again after that, {@code placementCommentOf} writes a comment that names its new
-     * profile, before its answer (#553).</li>
+     * <li>{@code beforeFirstWrite} runs just before the stream's first bytes, if the request is placed by then. It gets
+     * the profile that the request is on, so that the response's headers can name it.</li>
+     * <li>If the request is placed, or placed again, after the stream started, {@code placementCommentOf} writes a
+     * comment that names its profile, before its answer (#553, D431).</li>
      * <li>{@code errorEventOf} writes a failure as the error event that's sent once the stream has started.</li>
      * </ul>
      */
@@ -116,15 +126,15 @@ public final class ChatRelay {
     ) throws IOException {
         final BlockingQueue<ReaderOutcome> readerOutcomes = new ArrayBlockingQueue<>(QUEUED_EVENTS);
         final var reader = Thread.ofVirtual()
-                .name("deck-reader-" + requestPlacement.leaseId())
+                .name("deck-reader-" + modelName)
                 .start(() -> readDeck(readerOutcomes));
         long promptTokens = 0;
         long cachedTokens = 0;
         long completionTokens = 0;
         boolean started = false;
-        // the profile that the request is on, as the reader reports it: the first placement, then each new one. The
-        // relay reads it from the queue, so the headers and the comments follow the order of the reader's reports
-        var placedProfileRef = requestPlacement.profileRef();
+        // the profile that the request is on, as the reader reports it: null until the first placement, then each new
+        // one. The relay reads it from the queue, so the headers and the comments follow the order of the reports
+        ModelProfileRef placedProfileRef = null;
         boolean completionEnded = false;
         try {
             while (true) {
@@ -133,7 +143,7 @@ public final class ChatRelay {
                         MILLISECONDS
                 );
                 if (readerOutcome == null) {
-                    if (!started) {
+                    if (!started && placedProfileRef != null) {
                         beforeFirstWrite.accept(placedProfileRef);
                     }
                     write(out, KEEP_ALIVE);
@@ -157,7 +167,12 @@ public final class ChatRelay {
                             continue;
                         }
                         if (!started) {
-                            beforeFirstWrite.accept(placedProfileRef);
+                            beforeFirstWrite.accept(
+                                    requireNonNull(
+                                            placedProfileRef,
+                                            "DECK's events follow a placement"
+                                    )
+                            );
                         }
                         write(out, event.text().getBytes(UTF_8));
                         started = true;
@@ -189,19 +204,22 @@ public final class ChatRelay {
             currentThread().interrupt();
         } finally {
             reader.interrupt();
-            final RequestPlacement endedRequestPlacement;
+            final @Nullable RequestPlacement endedRequestPlacement;
             synchronized (placementLock) {
                 ended = true;
                 endedRequestPlacement = requestPlacement;
             }
-            // TODO(#114): log the request's usage whether or not the client asked for it, for metrics and possibly
-            // routing decisions
-            scheduler.endRequest(
-                    endedRequestPlacement,
-                    promptTokens,
-                    cachedTokens,
-                    completionTokens
-            );
+            // a request that was never placed has nothing to end: the interrupt cancels it in the queue
+            if (endedRequestPlacement != null) {
+                // TODO(#114): log the request's usage whether or not the client asked for it, for metrics and possibly
+                // routing decisions
+                scheduler.endRequest(
+                        endedRequestPlacement,
+                        promptTokens,
+                        cachedTokens,
+                        completionTokens
+                );
+            }
         }
     }
 
@@ -227,13 +245,19 @@ public final class ChatRelay {
     }
 
     /**
-     * Waits for the lease, opens the completion on DECK and queues its events. A request placed again is queued first.
-     * Then the reader queues how the stream ended.
+     * Places the request, waits for the lease, opens the completion on DECK and queues its events. Each placement is
+     * queued ahead of its lease's events. Then the reader queues how the stream ended.
      */
     private void readDeck(final BlockingQueue<ReaderOutcome> readerOutcomes) {
         ReaderOutcome streamEnd = new DeckEnded();
         try {
-            final var openedEvents = openCompletion(readerOutcomes);
+            final var firstRequestPlacement = placeRequest.get();
+            if (!placeFirst(firstRequestPlacement)) {
+                // the relay ended while the request waited: nothing waits for the completion
+                return;
+            }
+            readerOutcomes.put(new Placed(firstRequestPlacement));
+            final var openedEvents = openCompletion(firstRequestPlacement, readerOutcomes);
             if (openedEvents == null) {
                 // the relay ended while the request was placed again: nothing waits for the completion
                 return;
@@ -284,9 +308,9 @@ public final class ChatRelay {
      * when the relay ended while the request was placed again.
      */
     private @Nullable DeckChatStream openCompletion(
+            final RequestPlacement firstRequestPlacement,
             final BlockingQueue<ReaderOutcome> readerOutcomes
     ) throws InterruptedException {
-        final var firstRequestPlacement = requestPlacement;
         try {
             return openCompletionOn(firstRequestPlacement);
         } catch (LeaseLostException exception) {
@@ -326,6 +350,22 @@ public final class ChatRelay {
     }
 
     /**
+     * Records the request's first placement. If the relay has ended meanwhile, because the client left while the
+     * request waited, the request isn't placed: the new placement is ended instead. Whether the request was placed.
+     * These are {@link #moveTo}'s steps, without a lost placement to end.
+     */
+    private boolean placeFirst(final RequestPlacement firstRequestPlacement) {
+        synchronized (placementLock) {
+            if (!ended) {
+                requestPlacement = firstRequestPlacement;
+                return true;
+            }
+        }
+        scheduler.endRequest(firstRequestPlacement, 0, 0, 0);
+        return false;
+    }
+
+    /**
      * Moves the request to {@code newRequestPlacement}, and ends the request on the lost lease. If the relay has ended
      * meanwhile, the request doesn't move: the new placement is ended instead, because the relay ended the lost one.
      * Whether the request moved.
@@ -336,7 +376,10 @@ public final class ChatRelay {
             if (ended) {
                 lostRequestPlacement = null;
             } else {
-                lostRequestPlacement = requestPlacement;
+                lostRequestPlacement = requireNonNull(
+                        requestPlacement,
+                        "a lease is lost only once it was placed"
+                );
                 requestPlacement = newRequestPlacement;
             }
         }
@@ -349,8 +392,7 @@ public final class ChatRelay {
     }
 
     /**
-     * What the reader tells the relay: that the request was placed again, one of DECK's events, the end of DECK's
-     * stream, or a failure.
+     * What the reader tells the relay: a placement, one of DECK's events, the end of DECK's stream, or a failure.
      */
     private sealed interface ReaderOutcome {}
 

@@ -228,8 +228,9 @@ request if the tests cover less than 90% of its new or changed lines.
     - how long a request waits for its lease to be ready, and how often it asks DECK meanwhile;
     - how often idle leases are released and the queue is dispatched;
     - how often DEALER refreshes the DECK servers' model profiles;
-    - how long DECK may be silent before DEALER writes a keep-alive comment to the client. A write is also how
-      DEALER notices that a client has gone, and then DEALER frees the client's lease;
+    - how long a stream may be silent before DEALER writes a keep-alive comment to the client: while the request
+      waits in the queue, or while DECK sends nothing. A write is also how DEALER notices that a client has gone.
+      Then DEALER cancels a queued request, or frees the client's lease (D431);
     - after a lease call can't reach a DECK server, how long DEALER waits before it asks that server for a lease
       again: `unreachable-backoff-millis`, 1 s by default. Each further failure doubles the wait, up to
       `unreachable-backoff-max-millis`, 30 s by default. Suppose a refresh of the server failed, and a later refresh
