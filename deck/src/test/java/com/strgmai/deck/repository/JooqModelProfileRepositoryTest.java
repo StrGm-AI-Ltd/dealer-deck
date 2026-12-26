@@ -20,12 +20,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.jooq.conf.Settings;
 import org.jooq.exception.DataAccessException;
 import org.jooq.exception.IntegrityConstraintViolationException;
 import org.jooq.types.YearToSecond;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /** The server's profiles and their prices, as the deployment's migrations insert them, on a real PostgreSQL. */
 class JooqModelProfileRepositoryTest {
@@ -399,6 +402,59 @@ class JooqModelProfileRepositoryTest {
                 .isInstanceOf(DataAccessException.class)
                 .hasMessageContaining("model_profile_name_has_placement_form");
         assertThat(insertProfile("nebius/Qwen/Qwen3-30B-A3B-Instruct-2507")).isNotNull();
+    }
+
+    /**
+     * Names where PostgreSQL's regular expressions and Java's could differ: letters outside ASCII, line breaks, and the
+     * limit's length.
+     */
+    static Stream<String> namesAtTheFormsEdges() {
+        return Stream.of(
+                "small-a",
+                "Qwen3_8B",
+                "qwen3:30b",
+                "boards/qwen3.6-35b-a3b",
+                "small a",
+                "small=a",
+                "-small-a",
+                "boards\n",
+                "boards\r",
+                "\nboards",
+                "small\u2028a",
+                "qwén3",
+                "Ｑwen3",
+                "q".repeat(ModelProfileId.MAX_LENGTH),
+                "q".repeat(ModelProfileId.MAX_LENGTH + 1)
+        );
+    }
+
+    /**
+     * The database's check and the record agree on each name, so DECK can read back every profile that the database
+     * holds (D432). They state the form in two languages, so a change to one must be made to the other.
+     */
+    @ParameterizedTest
+    @MethodSource("namesAtTheFormsEdges")
+    void theDatabaseAndTheRecordAgreeOnEachName(final String name) {
+        assertThat(theDatabaseStores(name)).isEqualTo(theRecordAccepts(name));
+    }
+
+    private static boolean theDatabaseStores(final String name) {
+        try {
+            insertProfile(name);
+            return true;
+        } catch (DataAccessException exception) {
+            assertThat(exception).hasMessageContaining("model_profile_name_has_placement_form");
+            return false;
+        }
+    }
+
+    private static boolean theRecordAccepts(final String name) {
+        try {
+            new ModelProfileId(name);
+            return true;
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
     }
 
     private static UUID insertProfile(final String name) {
