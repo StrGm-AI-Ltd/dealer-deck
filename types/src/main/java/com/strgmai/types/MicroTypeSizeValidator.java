@@ -1,6 +1,5 @@
-package com.strgmai.deck.controller;
+package com.strgmai.types;
 
-import com.strgmai.types.MicroType;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
 import jakarta.validation.constraints.Size;
@@ -8,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Checks {@link Size} on a microtype's text. OpenAPI Generator copies a schema's {@code minLength} and
- * {@code maxLength} onto a query parameter whose type is the microtype. It copies the pattern the same way (see
+ * {@code maxLength} onto a parameter whose type is the microtype. It copies the pattern the same way (see
  * {@link MicroTypePatternValidator}).
  */
 public class MicroTypeSizeValidator implements ConstraintValidator<Size, MicroType<String>> {

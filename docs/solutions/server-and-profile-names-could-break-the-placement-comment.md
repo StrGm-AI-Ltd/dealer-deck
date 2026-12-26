@@ -18,12 +18,14 @@ first a letter or a digit. `common.yaml` states the form as each schema's `patte
 
 One surprise: OpenAPI Generator copies a schema's `pattern`, `minLength` and `maxLength` onto a query parameter, even
 when the parameter's type is a record. `GET /leases?profileId=` then failed with
-`HV000030: No validator could be found for constraint 'jakarta.validation.constraints.Pattern'`. DECK now registers
-two validators, `MicroTypePatternValidator` and `MicroTypeSizeValidator`, through Java's service loader. They check
-those constraints on a microtype's text.
+`HV000030: No validator could be found for constraint 'jakarta.validation.constraints.Pattern'`. DEALER's generated
+chat operation had the same gap already: `@Size` on a `SessionId`, and `@Min` and `@Max` on a `Priority`. Four
+validators in `types` now check `@Pattern` and `@Size` on a microtype's text, and `@Min` and `@Max` on its number.
+Java's service loader registers them in each service that has bean validation.
 
 **Prevention:**
 - `PlacementNameFormTest`, the configuration tests of DEALER and DECK, `JooqModelProfileRepositoryTest` and
-  `MicroTypeValidatorsTest` cover the form at each place a name enters.
-- Before giving a schema that maps to a microtype a constraint, check where the generator copies it: run the tests of
-  every operation whose parameters use that schema.
+  `DeckWebIntegrationTest` cover the form at each place a name enters.
+- `NameSchemasTest` and `JooqModelProfileRepositoryTest` fail when a copy of the form drifts from the records'.
+- `GeneratedConstraintsTest` validates every operation of the generated server interfaces. A constraint without a
+  validator fails it with `HV000030`, as DEALER's chat operation and DECK's `listLeases` did without the validators.

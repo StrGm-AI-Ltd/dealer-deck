@@ -1,8 +1,7 @@
-package com.strgmai.deck.controller;
+package com.strgmai.types;
 
 import static java.util.Arrays.stream;
 
-import com.strgmai.types.MicroType;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
 import jakarta.validation.constraints.Pattern;
@@ -10,9 +9,10 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Checks {@link Pattern} on a microtype's text. The API documents give a name's schema a pattern (D432). OpenAPI
- * Generator copies it onto a query parameter whose type is the microtype, such as {@code GET /leases?profileId=}, and
- * bean validation checks a pattern only on text. Without this validator, such a call failed with {@code HV000030}.
- * Hibernate Validator finds it through Java's service loader, as {@code META-INF/services} lists it.
+ * Generator copies it onto a parameter whose type is the microtype, such as {@code GET /leases?profileId=}, and bean
+ * validation checks a pattern only on text. Without this validator, such a call failed with {@code HV000030}. Hibernate
+ * Validator finds it through Java's service loader, as {@code META-INF/services} lists it, in each service that has
+ * bean validation. {@code GeneratedConstraintsTest} checks that every generated constraint has a validator.
  */
 public class MicroTypePatternValidator implements ConstraintValidator<Pattern, MicroType<String>> {
     /** The constraint's regular expression with its flags, compiled once. {@link #initialize} sets it first. */
