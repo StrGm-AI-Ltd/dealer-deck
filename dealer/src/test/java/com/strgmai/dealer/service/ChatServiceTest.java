@@ -6,6 +6,7 @@ import static com.strgmai.dealer.DealerFixtures.QWEN;
 import static com.strgmai.dealer.DealerFixtures.SMALL_A;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -19,12 +20,15 @@ import com.strgmai.dealer.config.DealerProperties.Timers;
 import com.strgmai.dealer.exception.ModelNotFoundException;
 import com.strgmai.dealer.model.RequestPlacement;
 import com.strgmai.dealer.model.Session;
+import com.strgmai.deck.client.DeckChatStreams;
 import com.strgmai.types.ApiKey;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.Priority;
 import com.strgmai.types.SessionId;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -55,8 +59,12 @@ class ChatServiceTest {
             )
     );
 
+    /**
+     * Opening the stream places nothing: the relay places the request once the stream runs, so the request waits inside
+     * the stream (D431). It's placed for the client's session, model and priority.
+     */
     @Test
-    void aModelThatAProfileServesIsPlacedOnALease() {
+    void aModelThatAProfileServesIsPlacedInsideItsStream() throws IOException {
         final var sessionId = new SessionId("s-1");
         when(scheduler.candidateProfiles(AGENT_A, new ModelName("small-a")))
                 .thenReturn(List.of(SMALL_A));
@@ -75,13 +83,19 @@ class ChatServiceTest {
                                 new LeaseId("lease-1")
                         )
                 );
-        chatService.openChatStream(
+        when(decks.openChatStream(any(), any(), any(), any()))
+                .thenReturn(DeckChatStreams.of("data: [DONE]\n\n"));
+        final var chatRelay = chatService.openChatStream(
                 AGENT_A,
                 sessionId,
                 new ModelName("small-a"),
                 Priority.DEFAULT_REQUEST,
                 CHAT_REQUEST
         );
+        verify(scheduler, never()).placeRequest(any(), any(), any(), any());
+        final var out = new ByteArrayOutputStream();
+        chatRelay.relayTo(out, failure -> new byte[0], profileRef -> new byte[0], profileRef -> {});
+        assertThat(out.toString(UTF_8)).isEqualTo("data: [DONE]\n\n");
         verify(scheduler).placeRequest(
                 AGENT_A,
                 sessionId,

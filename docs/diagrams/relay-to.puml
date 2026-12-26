@@ -23,9 +23,19 @@ Spring -> Relay : relayTo(out, errorEventOf, placementCommentOf, beforeFirstWrit
 activate Relay
 Relay -> Reader ** : Thread.ofVirtual().start(readDeck)
 
-par reader thread: open the completion and queue its events
+par reader thread: place the request, open the completion and queue its events
     activate Reader
-    Reader -> Reader : openCompletion(readerOutcomes)
+    Reader -> Scheduler : placeRequest(client, session, model, priority)
+    note right of Scheduler : may wait in the queue (D431);\nthe relay's interrupt cancels it\n(awaitPlacement -> cancel)
+    Scheduler --> Reader : firstPlacement
+    Reader -> Reader : placeFirst(firstPlacement)\nsynchronized (placementLock)
+    alt the relay has ended meanwhile (the client left)
+        Reader -> Scheduler : endRequest(firstPlacement, 0, 0, 0)
+        note over Reader : the reader stops: no completion is opened
+    else placed
+        Reader -> Queue : put(Placed(firstPlacement))
+    end
+    Reader -> Reader : openCompletion(firstPlacement, readerOutcomes)
     group openCompletionOn(placement)
         Reader -> Scheduler : awaitReady(placement)
         activate Scheduler
@@ -98,7 +108,7 @@ else request thread: relay to the client
     loop until the stream ends or a write fails
         Relay -> Queue : poll(keepAliveInterval)
         alt nothing for keepAliveInterval (DECK silent)
-            opt nothing written yet
+            opt nothing written yet, and the request is placed
                 Relay -> Spring : beforeFirstWrite.accept(placedProfileRef)
                 note right of Spring : sets X-Dealer-Server and\nX-Dealer-Profile from the profile\nthat the reader last reported
             end
@@ -139,7 +149,8 @@ group finally (always, also when a write or fail() throws)
     Relay -> Reader : interrupt()
     note right of Reader : stops a reader still waiting:\nfor readiness, a placement,\nDECK's stream or the queue
     Relay -> Relay : synchronized (placementLock)\nended = true; endedPlacement = placement
-    Relay -> Scheduler : endRequest(endedPlacement, promptTokens, cachedTokens, completionTokens)
+    note over Relay : a request that was never placed has nothing to end:\nthe interrupt cancelled it in the queue
+    Relay -> Scheduler : endRequest(endedPlacement, promptTokens, cachedTokens, completionTokens)\nif the request was placed
     activate Scheduler
     Scheduler -> Session : endRequest(usage, prices)
     opt an eviction is due (evictPending, nothing in flight)

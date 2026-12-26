@@ -32,17 +32,20 @@ paths:
         waits until the session's requests in flight end. The response is a server-sent event stream of
         `ChatCompletionChunk` objects, ending with `data: [DONE]` when the completion succeeds.
 
-        While DECK sends nothing for `dealer.timers.keep-alive-seconds` (a model loading, a long prompt
-        being processed), DEALER writes a comment line, `: keep-alive`, which SSE clients ignore; a write
-        also tells DEALER when the client has gone, so the request's lease is freed. The first comment sends
-        the response's `200`. A failure before anything is sent is an error response with one of the statuses
-        below. Once the stream has started, its status is sent: a failure is an event carrying an
-        `ErrorResponse` (`data: {"error": {...}}`), and the stream ends without `[DONE]`.
+        The request waits for its lease inside the stream. While nothing comes for
+        `dealer.timers.keep-alive-seconds` (a wait in the queue, a model loading, a long prompt being
+        processed), DEALER writes a comment line, `: keep-alive`, which SSE clients ignore. A write also tells
+        DEALER when the client has gone: a queued request is then cancelled, and a placed request's lease is
+        freed. The first comment sends the response's `200`. A failure before anything is sent is an error
+        response with one of the statuses below. Once the stream has started, its status is sent: a failure
+        is an event carrying an `ErrorResponse` (`data: {"error": {...}}`), and the stream ends without
+        `[DONE]`.
 
         `X-Dealer-Server`, `X-Dealer-Profile` and `X-Dealer-Egress` name the profile that the request is on
-        when the stream starts, and say whether its server is inside or outside. If DECK loses the lease after
-        that, DEALER places the request again, and writes a comment that names the new lease before the
-        answer: `: dealer-placement server=<server> profile=<profile> egress=<egress>`. Its values are those
+        when the stream starts, and say whether its server is inside or outside. If the request still waits
+        in the queue when the stream starts, the response has none of the three headers. Once DEALER places it,
+        or places it again because DECK lost its lease, DEALER writes a comment that names the lease before
+        the answer: `: dealer-placement server=<server> profile=<profile> egress=<egress>`. Its values are those
         that the three headers carry. The last such comment, or the headers if there's none, names where the
         completion ran. Only DEALER writes a line that starts with `: dealer-`: DEALER drops any such line that
         comes from DECK or from a provider behind it.
@@ -69,7 +72,8 @@ paths:
         '200':
           description: >-
             The streamed completion. `X-Dealer-Server`, `X-Dealer-Profile` and `X-Dealer-Egress` name where
-            it runs when the stream starts; a later `: dealer-placement` comment names where it ran instead.
+            it runs when the stream starts, if it's placed by then; a later `: dealer-placement` comment names
+            where it ran instead.
           headers:
             X-Dealer-Server:
               schema:
