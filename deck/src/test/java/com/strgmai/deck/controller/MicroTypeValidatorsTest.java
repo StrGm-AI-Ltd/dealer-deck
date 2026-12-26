@@ -1,51 +1,58 @@
 package com.strgmai.deck.controller;
 
+import static java.util.stream.Collectors.toSet;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelProfileId;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
-import jakarta.validation.Validator;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /**
- * Bean validation runs {@code @Pattern} and {@code @Size} on a microtype's text, as on plain text. The validators are
- * found through Java's service loader, so this test uses the default validator, as the server does (D432).
+ * Bean validation runs {@code @Pattern} and {@code @Size} on a microtype's text, as on plain text (D432). Java's
+ * service loader finds the validators, so this test builds the default validator with no other setup. The server uses
+ * Spring's validator instead: {@code DeckWebIntegrationTest}'s calls of {@code GET /leases?profileId=} show that it
+ * finds them too.
  */
 class MicroTypeValidatorsTest {
-    private static final Validator VALIDATOR = Validation.buildDefaultValidatorFactory()
-            .getValidator();
-
     /** A microtype with the constraints that OpenAPI Generator copies onto a query parameter. */
     private record Constrained(
             @Pattern(regexp = "[a-z-]+") @Size(min = 1, max = 7) @Nullable ModelProfileId profileId
     ) {}
 
-    /** A microtype that takes any text, so a size below the minimum can be tried. */
-    private record Sized(@Size(min = 1, max = 7) LeaseId leaseId) {}
+    /** A microtype whose pattern has a flag. */
+    private record CaseInsensitive(
+            @Pattern(regexp = "[a-z-]+", flags = Pattern.Flag.CASE_INSENSITIVE)
+            ModelProfileId profileId
+    ) {}
+
+    /** A microtype that takes any text, so lengths below and at a minimum above 1 can be tried. */
+    private record Sized(@Size(min = 2, max = 7) LeaseId leaseId) {}
 
     private static Set<String> violatedConstraints(final Object constrained) {
-        return VALIDATOR.validate(constrained)
-                .stream()
-                .map(ConstraintViolation::getConstraintDescriptor)
-                .map(descriptor -> descriptor.getAnnotation().annotationType().getSimpleName())
-                .collect(Collectors.toSet());
+        try (final var validatorFactory = Validation.buildDefaultValidatorFactory()) {
+            return validatorFactory.getValidator()
+                    .validate(constrained)
+                    .stream()
+                    .map(ConstraintViolation::getConstraintDescriptor)
+                    .map(descriptor -> descriptor.getAnnotation().annotationType().getSimpleName())
+                    .collect(toSet());
+        }
     }
 
     @Test
     void textInTheFormPasses() {
-        assertThat(VALIDATOR.validate(new Constrained(new ModelProfileId("small-a")))).isEmpty();
+        assertThat(violatedConstraints(new Constrained(new ModelProfileId("small-a")))).isEmpty();
     }
 
     @Test
     void aMissingValuePasses() {
-        assertThat(VALIDATOR.validate(new Constrained(null))).isEmpty();
+        assertThat(violatedConstraints(new Constrained(null))).isEmpty();
     }
 
     @Test
@@ -55,10 +62,23 @@ class MicroTypeValidatorsTest {
     }
 
     @Test
+    void aPatternsFlagsApply() {
+        assertThat(violatedConstraints(new CaseInsensitive(new ModelProfileId("Small-A"))))
+                .isEmpty();
+    }
+
+    @Test
     void textThatIsTooLongOrTooShortFails() {
         assertThat(violatedConstraints(new Constrained(new ModelProfileId("small-ab"))))
                 .containsExactly("Size");
-        assertThat(violatedConstraints(new Sized(new LeaseId(""))))
+        assertThat(violatedConstraints(new Sized(new LeaseId("a"))))
                 .containsExactly("Size");
+        assertThat(violatedConstraints(new Sized(new LeaseId("")))).containsExactly("Size");
+    }
+
+    @Test
+    void textAtEachLimitPasses() {
+        assertThat(violatedConstraints(new Sized(new LeaseId("ab")))).isEmpty();
+        assertThat(violatedConstraints(new Sized(new LeaseId("abcdefg")))).isEmpty();
     }
 }

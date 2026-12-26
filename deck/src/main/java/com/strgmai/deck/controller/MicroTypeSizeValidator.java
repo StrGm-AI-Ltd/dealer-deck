@@ -12,13 +12,13 @@ import org.jspecify.annotations.Nullable;
  * {@link MicroTypePatternValidator}).
  */
 public class MicroTypeSizeValidator implements ConstraintValidator<Size, MicroType<String>> {
-    private int min;
-    private int max;
+    private int minLength;
+    private int maxLength;
 
     @Override
     public void initialize(final Size constraint) {
-        min = constraint.min();
-        max = constraint.max();
+        minLength = constraint.min();
+        maxLength = constraint.max();
     }
 
     /** A missing value passes, as for text: whether a parameter is required is a constraint of its own. */
@@ -27,6 +27,10 @@ public class MicroTypeSizeValidator implements ConstraintValidator<Size, MicroTy
             final @Nullable MicroType<String> value,
             final ConstraintValidatorContext context
     ) {
-        return value == null || value.value().length() >= min && value.value().length() <= max;
+        if (value == null) {
+            return true;
+        }
+        final var length = value.value().length();
+        return length >= minLength && length <= maxLength;
     }
 }

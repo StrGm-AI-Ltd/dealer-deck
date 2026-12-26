@@ -1,5 +1,7 @@
 package com.strgmai.deck.controller;
 
+import static java.util.Arrays.stream;
+
 import com.strgmai.types.MicroType;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
@@ -13,11 +15,15 @@ import org.jspecify.annotations.Nullable;
  * Hibernate Validator finds it through Java's service loader, as {@code META-INF/services} lists it.
  */
 public class MicroTypePatternValidator implements ConstraintValidator<Pattern, MicroType<String>> {
-    private String regexp = "";
+    /** The constraint's regular expression with its flags, compiled once. {@link #initialize} sets it first. */
+    private java.util.regex.Pattern compiledPattern = java.util.regex.Pattern.compile("");
 
     @Override
     public void initialize(final Pattern constraint) {
-        regexp = constraint.regexp();
+        final var flags = stream(constraint.flags())
+                .mapToInt(Pattern.Flag::getValue)
+                .reduce(0, (combinedFlags, flag) -> combinedFlags | flag);
+        compiledPattern = java.util.regex.Pattern.compile(constraint.regexp(), flags);
     }
 
     /** A missing value passes, as for text: whether a parameter is required is a constraint of its own. */
@@ -26,6 +32,6 @@ public class MicroTypePatternValidator implements ConstraintValidator<Pattern, M
             final @Nullable MicroType<String> value,
             final ConstraintValidatorContext context
     ) {
-        return value == null || value.value().matches(regexp);
+        return value == null || compiledPattern.matcher(value.value()).matches();
     }
 }
