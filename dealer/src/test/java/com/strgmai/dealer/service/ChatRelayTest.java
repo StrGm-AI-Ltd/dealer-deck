@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
@@ -45,9 +46,11 @@ import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import tools.jackson.databind.json.JsonMapper;
@@ -104,8 +107,21 @@ class ChatRelayTest {
     }
 
     private ChatRelay relay(final boolean includeUsage, final Duration keepAliveInterval) {
+        return relay(() -> requestPlacement, includeUsage, keepAliveInterval);
+    }
+
+    /** A relay whose request {@code placeRequest} places: it may wait in the queue first. */
+    private ChatRelay relayPlacedBy(final Supplier<RequestPlacement> placeRequest) {
+        return relay(placeRequest, false, KEEP_ALIVE_INTERVAL);
+    }
+
+    private ChatRelay relay(
+            final Supplier<RequestPlacement> placeRequest,
+            final boolean includeUsage,
+            final Duration keepAliveInterval
+    ) {
         return new ChatRelay(
-                requestPlacement,
+                placeRequest,
                 ChatRequest.parse(
                         "{\"stream\": true, \"stream_options\": {\"include_usage\": " + includeUsage + "}, \"messages\": []}",
                         JSON
@@ -158,6 +174,23 @@ class ChatRelayTest {
         );
     }
 
+    /** A placement that waits in the queue until an interrupt cancels it, as the scheduler's placement does. */
+    private static Supplier<RequestPlacement> queuedUntilInterrupted(
+            final AtomicBoolean cancelled
+    ) {
+        return () -> {
+            try {
+                return new CompletableFuture<RequestPlacement>().get();
+            } catch (InterruptedException exception) {
+                cancelled.set(true);
+                currentThread().interrupt();
+                throw new LeaseUnavailableException("Interrupted while queued", exception);
+            } catch (ExecutionException exception) {
+                throw new IllegalStateException(exception);
+            }
+        };
+    }
+
     /** A placement comment as the test renders it: the controller renders the real one. */
     private static byte[] placementComment(final ModelProfileRef profileRef) {
         return placed(profileRef).getBytes(UTF_8);
@@ -182,7 +215,7 @@ class ChatRelayTest {
     @Test
     void decksEventsAreRelayedWithoutTheUsageChunkTheClientDidntAskFor() throws IOException {
         deckSends(CHUNK + USAGE + DONE);
-        assertThat(relayTo(relay(false))).isEqualTo(CHUNK + DONE);
+        assertThat(relayTo(relay(false, NO_KEEP_ALIVE))).isEqualTo(CHUNK + DONE);
         verify(scheduler).awaitReady(requestPlacement);
         verify(scheduler).endRequest(requestPlacement, 12, 4, 3);
     }
@@ -190,7 +223,7 @@ class ChatRelayTest {
     @Test
     void aClientThatAsksForUsageGetsTheUsageChunk() throws IOException {
         deckSends(CHUNK + USAGE + DONE);
-        assertThat(relayTo(relay(true))).isEqualTo(CHUNK + USAGE + DONE);
+        assertThat(relayTo(relay(true, NO_KEEP_ALIVE))).isEqualTo(CHUNK + USAGE + DONE);
     }
 
     /**
@@ -223,7 +256,7 @@ class ChatRelayTest {
                 flushedAt.add(size());
             }
         };
-        relayUnwatched(relay(false), out);
+        relayUnwatched(relay(false, NO_KEEP_ALIVE), out);
         assertThat(flushedAt).containsExactly(CHUNK.length(), CHUNK.length() + DONE.length());
     }
 
@@ -257,7 +290,7 @@ class ChatRelayTest {
                 "{\"error\":{\"message\":\"Rate limit reached\",\"type\":\"rate_limit\"}}"
         );
         when(decks.openChatStream(any(), any(), any(), any())).thenThrow(deckError);
-        assertThatThrownBy(() -> relayTo(relay(false))).isSameAs(deckError);
+        assertThatThrownBy(() -> relayTo(relay(false, NO_KEEP_ALIVE))).isSameAs(deckError);
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
         assertThat(renderedFailure.get()).isNull();
     }
@@ -266,7 +299,7 @@ class ChatRelayTest {
     void aLeaseThatNeverBecomesReadyIsThrown() {
         final var unavailable = new LeaseUnavailableException("Lease lease-1 never became ready");
         doThrow(unavailable).when(scheduler).awaitReady(requestPlacement);
-        assertThatThrownBy(() -> relayTo(relay(false))).isSameAs(unavailable);
+        assertThatThrownBy(() -> relayTo(relay(false, NO_KEEP_ALIVE))).isSameAs(unavailable);
     }
 
     /**
@@ -292,7 +325,7 @@ class ChatRelayTest {
     void aDeckStreamThatBreaksOffAfterAnEventEndsWithAnErrorEvent() throws IOException {
         when(decks.openChatStream(any(), any(), any(), any()))
                 .thenReturn(DeckChatStreams.breakingAfter(CHUNK));
-        assertThat(relayTo(relay(false))).isEqualTo(CHUNK + ERROR_EVENT);
+        assertThat(relayTo(relay(false, NO_KEEP_ALIVE))).isEqualTo(CHUNK + ERROR_EVENT);
         assertThat(renderedFailure.get())
                 .isInstanceOf(DeckStreamFailedException.class)
                 .hasMessage("DECK server stub's stream broke off")
@@ -305,7 +338,7 @@ class ChatRelayTest {
     void aDeckStreamThatGoesSilentEndsWithAnErrorEventThatSaysSo() throws IOException {
         when(decks.openChatStream(any(), any(), any(), any()))
                 .thenReturn(DeckChatStreams.goingSilentAfter(CHUNK, Duration.ofSeconds(360)));
-        assertThat(relayTo(relay(false))).isEqualTo(CHUNK + ERROR_EVENT);
+        assertThat(relayTo(relay(false, NO_KEEP_ALIVE))).isEqualTo(CHUNK + ERROR_EVENT);
         assertThat(renderedFailure.get())
                 .isInstanceOf(DeckStreamFailedException.class)
                 .hasMessage("DECK server stub sent nothing for 360 s")
@@ -315,7 +348,7 @@ class ChatRelayTest {
     @Test
     void aDeckStreamThatEndsBeforeTheCompletionDidEndsWithAnErrorEvent() throws IOException {
         deckSends(CHUNK);
-        assertThat(relayTo(relay(false))).isEqualTo(CHUNK + ERROR_EVENT);
+        assertThat(relayTo(relay(false, NO_KEEP_ALIVE))).isEqualTo(CHUNK + ERROR_EVENT);
         assertThat(renderedFailure.get())
                 .isInstanceOf(DeckStreamFailedException.class)
                 .hasMessage("DECK server stub's stream ended before the completion did");
@@ -325,7 +358,7 @@ class ChatRelayTest {
     @Test
     void anEmptyDeckStreamIsThrown() {
         deckSends("");
-        assertThatThrownBy(() -> relayTo(relay(false)))
+        assertThatThrownBy(() -> relayTo(relay(false, NO_KEEP_ALIVE)))
                 .isInstanceOf(DeckStreamFailedException.class)
                 .hasMessage("DECK server stub's stream ended before the completion did");
     }
@@ -333,7 +366,7 @@ class ChatRelayTest {
     @Test
     void decksOwnErrorEventIsRelayedAndEndsTheStream() throws IOException {
         deckSends(CHUNK + DECK_ERROR);
-        assertThat(relayTo(relay(false))).isEqualTo(CHUNK + DECK_ERROR);
+        assertThat(relayTo(relay(false, NO_KEEP_ALIVE))).isEqualTo(CHUNK + DECK_ERROR);
         assertThat(renderedFailure.get()).isNull();
     }
 
@@ -408,6 +441,76 @@ class ChatRelayTest {
         assertThat(relayTo(relay(false, NO_KEEP_ALIVE))).isEqualTo(CHUNK + DONE);
         verify(decks, never()).openChatStream(any(), eq(LEASE_ID), any(), any());
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
+    }
+
+    /**
+     * The request still waits in the queue when the first keep-alive goes out (D431). The stream starts without
+     * placement headers. Once the request is placed, a comment names its profile before the answer.
+     */
+    @Test
+    void aRequestStillQueuedWhenTheStreamStartsIsNamedInAComment() throws IOException {
+        final var out = new ByteArrayOutputStream();
+        deckSends(CHUNK + DONE);
+        final var queued = relayPlacedBy(() -> {
+            await().until(() -> out.toString(UTF_8).startsWith(KEEP_ALIVE));
+            return requestPlacement;
+        });
+        final var relayed = relayTo(queued, out);
+        assertThat(relayed).startsWith(KEEP_ALIVE);
+        assertThat(relayed.replace(KEEP_ALIVE, "")).isEqualTo(placed(SMALL_A) + CHUNK + DONE);
+        assertThat(starts).hasValue(0);
+        verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
+    }
+
+    /**
+     * A client that leaves while its request waits in the queue (#463). The keep-alive fails, and the relay interrupts
+     * the reader, which cancels the queued request. Nothing is placed, so nothing is ended.
+     */
+    @Test
+    void aClientThatLeavesWhileQueuedCancelsItsRequest() {
+        final var cancelled = new AtomicBoolean();
+        final OutputStream goneClient = new OutputStream() {
+            @Override
+            public void write(final int oneByte) throws IOException {
+                throw new IOException("Broken pipe");
+            }
+        };
+        final var queued = relayPlacedBy(queuedUntilInterrupted(cancelled));
+        assertThatThrownBy(() -> relayUnwatched(queued, goneClient))
+                .isInstanceOf(IOException.class);
+        await().atMost(Duration.ofMillis(WAIT_MILLIS)).untilTrue(cancelled);
+        verify(scheduler, never()).endRequest(any(), anyLong(), anyLong(), anyLong());
+        verify(decks, never()).openChatStream(any(), any(), any(), any());
+    }
+
+    /**
+     * The request is placed just as its client leaves. The placement arrives after the relay has ended, so the reader
+     * ends it at once, and opens no completion. The client's write fails only once the placement is under way.
+     */
+    @Test
+    void aPlacementThatArrivesAfterTheClientLeftIsEnded() {
+        final var placing = new CompletableFuture<Void>();
+        final var placed = new CompletableFuture<Void>();
+        final OutputStream goneClient = new OutputStream() {
+            @Override
+            public void write(final int oneByte) throws IOException {
+                placing.join();
+                throw new IOException("Broken pipe");
+            }
+        };
+        // join() ignores the reader's interrupt, because a placement that DECK has already granted would arrive anyway
+        final var placedLate = relayPlacedBy(() -> {
+            placing.complete(null);
+            placed.join();
+            return requestPlacement;
+        });
+        assertThatThrownBy(() -> relayUnwatched(placedLate, goneClient))
+                .isInstanceOf(IOException.class);
+        verify(scheduler, never()).endRequest(any(), anyLong(), anyLong(), anyLong());
+        placed.complete(null);
+        verify(scheduler, timeout(WAIT_MILLIS)).endRequest(requestPlacement, 0, 0, 0);
+        verify(scheduler, never()).awaitReady(any());
+        verify(decks, never()).openChatStream(any(), any(), any(), any());
     }
 
     /**
@@ -491,7 +594,7 @@ class ChatRelayTest {
                 .thenReturn(newRequestPlacement);
         when(decks.openChatStream(eq(SMALL_B.serverRef()), eq(NEW_LEASE_ID), any(), any()))
                 .thenThrow(lost(NEW_LEASE_ID));
-        assertThatThrownBy(() -> relayTo(relay(false)))
+        assertThatThrownBy(() -> relayTo(relay(false, NO_KEEP_ALIVE)))
                 .isInstanceOf(LeaseUnavailableException.class)
                 .hasMessage("DECK server stub lost lease lease-2 too: try again later")
                 .hasCauseInstanceOf(LeaseLostException.class);
@@ -502,7 +605,9 @@ class ChatRelayTest {
 
     /**
      * A client that leaves while its request is placed again. The relay ends the request on the lost lease. Once the
-     * new placement arrives, the reader ends it without opening the completion. Nothing stays counted in flight.
+     * new placement arrives, the reader ends it without opening the completion. Nothing stays counted in flight. The
+     * client's keep-alive fails only once the reader is placing the request again, so a delayed reader can't end the
+     * test before that (#555).
      */
     @Test
     void aClientThatLeavesWhileItsRequestIsPlacedAgainLeavesNothingInFlight() {
@@ -511,17 +616,28 @@ class ChatRelayTest {
                 SMALL_B,
                 NEW_LEASE_ID
         );
+        final var placingAgain = new CompletableFuture<Void>();
         final var placedAgain = new CompletableFuture<Void>();
         when(decks.openChatStream(eq(SMALL_A.serverRef()), eq(LEASE_ID), any(), any()))
                 .thenThrow(lost(LEASE_ID));
         // join() ignores the reader's interrupt, because a placement that DECK has already granted would arrive anyway
-        when(scheduler.replaceLostLease(eq(requestPlacement), any(), eq(MODEL_NAME), eq(Priority.DEFAULT_REQUEST))).thenAnswer(invocation -> {
-            placedAgain.join();
-            return newRequestPlacement;
-        });
+        when(
+                scheduler.replaceLostLease(
+                        eq(requestPlacement),
+                        any(),
+                        eq(MODEL_NAME),
+                        eq(Priority.DEFAULT_REQUEST)
+                )
+        )
+                .thenAnswer(invocation -> {
+                    placingAgain.complete(null);
+                    placedAgain.join();
+                    return newRequestPlacement;
+                });
         final OutputStream goneClient = new OutputStream() {
             @Override
             public void write(final int oneByte) throws IOException {
+                placingAgain.join();
                 throw new IOException("Broken pipe");
             }
         };
@@ -555,7 +671,7 @@ class ChatRelayTest {
                 throw new IOException("Broken pipe");
             }
         };
-        assertThatThrownBy(() -> relayUnwatched(relay(false), goneClient))
+        assertThatThrownBy(() -> relayUnwatched(relay(false, NO_KEEP_ALIVE), goneClient))
                 .isInstanceOf(IOException.class)
                 .hasMessage("Broken pipe");
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);

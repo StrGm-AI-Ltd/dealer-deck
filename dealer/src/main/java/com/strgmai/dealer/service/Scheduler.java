@@ -279,14 +279,18 @@ public class Scheduler {
 
     /**
      * Waits for the request's own acquisition to be placed. Only this request's own thread cancels the acquisition,
-     * when the thread is interrupted. A placement never completes with a failure, so an {@link ExecutionException} is a
-     * bug, and propagates.
+     * when the thread is interrupted: its stream has ended, because the client left or the stream's time limit passed
+     * (D431). A placement never completes with a failure, so an {@link ExecutionException} is a bug, and propagates.
      */
     private RequestPlacement awaitPlacement(final LeaseRequest leaseRequest) {
         try {
             return leaseRequest.requestPlacement().get();
         } catch (InterruptedException exception) {
             currentThread().interrupt();
+            log.info(
+                    "{}'s queued request is cancelled: its stream ended while it waited",
+                    leaseRequest.session().ref()
+            );
             cancel(leaseRequest);
             throw new LeaseUnavailableException("Interrupted while queued", exception);
         } catch (ExecutionException exception) {

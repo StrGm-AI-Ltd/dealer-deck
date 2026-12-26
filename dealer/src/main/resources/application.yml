@@ -6,12 +6,14 @@ spring:
   threads:
     virtual:
       enabled: true
-  # A chat's streamed answer includes the wait for its lease to be ready (dealer.timers.readiness-timeout-seconds, 11
-  # minutes). It also includes the chat itself (dealer.timeouts.chat-max-minutes, 62). This limit covers both, so that
-  # DEALER's own limits end the answer with an error event, instead of this one (#426).
+  # A chat's streamed answer includes the request's wait in DEALER's queue (D431): 30 minutes, the queue's time limit in
+  # the domain model, which #163 builds. It also includes the wait for its lease to be ready
+  # (dealer.timers.readiness-timeout-seconds, 11 minutes), and the chat itself (dealer.timeouts.chat-max-minutes, 62).
+  # This limit covers all three, with 2 minutes to spare. So DEALER's own limits end the answer with an error event,
+  # instead of this one (#426).
   mvc:
     async:
-      request-timeout: 75m
+      request-timeout: 105m
   # DEALER's database: PostgreSQL, migrated by Flyway at startup (db/migration) and read through jOOQ.
   # The password has no default: set DEALER_DB_PASSWORD, which compose.yaml's database uses too.
   datasource:
