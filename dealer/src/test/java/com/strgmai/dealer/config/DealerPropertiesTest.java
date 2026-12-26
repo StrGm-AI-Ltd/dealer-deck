@@ -174,6 +174,9 @@ class DealerPropertiesTest {
                 )
                 .run(context -> assertThat(context)
                         .getFailure()
+                        .hasStackTraceContaining(
+                                "Failed to bind properties under 'dealer.servers[0].name'"
+                        )
                         .rootCause()
                         .hasMessageStartingWith(
                                 "A DECK server's name must have 1 to 128 characters"

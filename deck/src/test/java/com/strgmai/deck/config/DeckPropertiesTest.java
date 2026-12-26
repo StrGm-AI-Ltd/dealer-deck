@@ -50,6 +50,7 @@ class DeckPropertiesTest {
                 "--deck.api-key=the-deck-key-of-at-least-32-characters",
                 "--deck.server-name=the boards"
         ))
+                .hasStackTraceContaining("Failed to bind properties under 'deck.server-name'")
                 .hasRootCauseMessage(
                         "A DECK server's name must have 1 to 128 characters: a letter or a digit, then letters, "
                                 + "digits, dots, underscores, colons, slashes or hyphens"
