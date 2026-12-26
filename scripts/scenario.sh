@@ -33,27 +33,33 @@ auth_header() { # api-key: the one place that the script writes how an API key i
 }
 
 ask() { # name key session model prompt
-  local hdr text status server profile
+  local hdr answer placed text status server profile
   hdr=$(mktemp)
-  text=$(curl -s -N -D "$hdr" -H "$(auth_header "$2")" -H "X-Session-Id: $3" -H 'Content-Type: application/json' \
+  # the answer's text, after where the last placement comment says it ran (D431), if there is one
+  answer=$(curl -s -N -D "$hdr" -H "$(auth_header "$2")" -H "X-Session-Id: $3" -H 'Content-Type: application/json' \
     -d "{\"model\":\"$4\",\"stream\":true,\"max_tokens\":${MAX_TOKENS:-60},\"messages\":[{\"role\":\"user\",\"content\":\"$5\"}]}" \
     "$DEALER/v1/chat/completions" | python3 -c '
 import sys, json
-out = []
+out, placed = [], ""
 for line in sys.stdin:
     line = line.strip()
-    if line.startswith("data: {"):
+    if line.startswith(": dealer-placement "):
+        fields = dict(field.split("=", 1) for field in line.split()[2:] if "=" in field)
+        placed = fields.get("server", "-") + "/" + fields.get("profile", "-")
+    elif line.startswith("data: {"):
         chunk = json.loads(line[6:])
         for c in chunk.get("choices") or []:
             out.append((c.get("delta") or {}).get("content") or "")
     elif line.startswith("{"):
         out.append(json.loads(line).get("error", {}).get("message", line))
-print("".join(out).replace("\n", " ").strip())')
+print(placed + "\x1f" + "".join(out).replace("\n", " ").strip())')
+  IFS=$'\x1f' read -r placed text <<< "$answer"
   status=$(head -1 "$hdr" | awk '{print $2}')
   server=$(grep -i '^x-dealer-server:' "$hdr" | awk '{print $2}' | tr -d '\r')
   profile=$(grep -i '^x-dealer-profile:' "$hdr" | awk '{print $2}' | tr -d '\r')
   rm -f "$hdr"
-  printf '%s %-9s %-4s %-50s %s\n' "$(date +%H:%M:%S)" "[$1]" "$status" "${server:--}/${profile:--}" "${text:0:110}"
+  placed=${placed:-${server:--}/${profile:--}}
+  printf '%s %-9s %-4s %-50s %s\n' "$(date +%H:%M:%S)" "[$1]" "$status" "$placed" "${text:0:110}"
 }
 
 agent() { # name key session seconds
