@@ -10,7 +10,7 @@ autonumber "<b>0."
 
 participant "Spring MVC\n(StreamingResponseBody)" as Spring
 participant "ChatRelay\n<i>request thread</i>" as Relay
-queue "deckOutcomes\n(ArrayBlockingQueue, 16)" as Queue
+queue "readerOutcomes\n(ArrayBlockingQueue, 16)" as Queue
 participant "ChatRelay reader\n<i>virtual thread</i>" as Reader
 participant "Scheduler" as Scheduler
 participant "Session" as Session
@@ -19,13 +19,13 @@ participant "DeckClient" as Client
 participant "DECK server\n(HTTP)" as Deck
 participant "Client's\nOutputStream" as Out
 
-Spring -> Relay : relayTo(out, errorEventOf, beforeFirstWrite)
+Spring -> Relay : relayTo(out, errorEventOf, placementCommentOf, beforeFirstWrite)
 activate Relay
 Relay -> Reader ** : Thread.ofVirtual().start(readDeck)
 
 par reader thread: open the completion and queue its events
     activate Reader
-    Reader -> Reader : openCompletion()
+    Reader -> Reader : openCompletion(readerOutcomes)
     group openCompletionOn(placement)
         Reader -> Scheduler : awaitReady(placement)
         activate Scheduler
@@ -72,6 +72,8 @@ par reader thread: open the completion and queue its events
             note over Reader : the reader stops: no completion is opened
         else the request moves to the new lease
             Reader -> Scheduler : endRequest(lostPlacement, 0, 0, 0)
+            Reader -> Queue : put(Placed(newPlacement))
+            note right of Queue : ahead of the new\nlease's events (#553)
             Reader -> Reader : openCompletionOn(newPlacement)
             note right of Reader : the same calls as above;\na second loss becomes\nLeaseUnavailableException (503)
         end
@@ -97,18 +99,23 @@ else request thread: relay to the client
         Relay -> Queue : poll(keepAliveInterval)
         alt nothing for keepAliveInterval (DECK silent)
             opt nothing written yet
-                Relay -> Spring : beforeFirstWrite.run()
-                note right of Spring : sets X-Dealer-Server and\nX-Dealer-Profile from the\nplacement current now
+                Relay -> Spring : beforeFirstWrite.accept(profileRef)
+                note right of Spring : sets X-Dealer-Server and\nX-Dealer-Profile from the\nprofile the request is on now;\nthe relay keeps its key
             end
             Relay -> Out : write(": keep-alive"), flush()
             note right of Out : the first write commits the 200;\na write fails once the client is gone
+        else Placed(newPlacement)
+            opt the headers went out, and named another profile
+                Relay -> Out : write(placementCommentOf(profileRef)), flush()
+                note right of Out : ": dealer-placement server=… profile=…",\nbefore the new lease's answer (#553)
+            end
         else DeckEvent
             Relay -> Relay : keep its usage, if it carries any
             opt a usage-only chunk the client didn't ask for
                 Relay -> Relay : skip it
             end
             opt nothing written yet
-                Relay -> Spring : beforeFirstWrite.run()
+                Relay -> Spring : beforeFirstWrite.accept(profileRef)
             end
             Relay -> Out : write(event), flush()
             opt DONE or ERROR

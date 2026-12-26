@@ -1,6 +1,8 @@
 package com.strgmai.dealer.controller;
 
 import static com.strgmai.dealer.DealerFixtures.AGENT_A;
+import static com.strgmai.dealer.DealerFixtures.SMALL_B;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -15,8 +17,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * What only a direct call shows. Normally, the filter stops a request without a client key before the request reaches
- * the controller. And a rejection keeps an exception as its cause: the exception that showed that the request is at
- * fault.
+ * the controller. A rejection keeps an exception as its cause: the exception that showed that the request is at fault.
+ * And a placement comment's text: only a request placed again on another profile, after its stream started, gets one.
  */
 class ChatControllerTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -65,5 +67,12 @@ class ChatControllerTest {
         )
                 .hasMessage("X-Request-Priority must be between 1 and 100")
                 .hasCauseInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** A placement comment carries what the headers carry: the DECK server and the profile (#553). */
+    @Test
+    void aPlacementCommentNamesTheServerAndTheProfile() {
+        assertThat(new String(ChatController.placementComment(SMALL_B), UTF_8))
+                .isEqualTo(": dealer-placement server=stub profile=small-b\n\n");
     }
 }

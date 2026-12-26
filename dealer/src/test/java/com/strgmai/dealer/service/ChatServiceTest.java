@@ -82,7 +82,13 @@ class ChatServiceTest {
                 Priority.DEFAULT_REQUEST,
                 CHAT_REQUEST
         );
-        assertThat(chatRelay.profileId()).isEqualTo(SMALL_A.profile().id());
+        verify(scheduler).placeRequest(
+                AGENT_A,
+                sessionId,
+                new ModelName("small-a"),
+                Priority.DEFAULT_REQUEST
+        );
+        assertThat(chatRelay.serverName()).isEqualTo(SMALL_A.serverRef().name());
     }
 
     /**

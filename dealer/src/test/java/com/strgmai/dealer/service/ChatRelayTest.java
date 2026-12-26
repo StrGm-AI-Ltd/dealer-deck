@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -22,6 +23,7 @@ import com.strgmai.dealer.exception.DeckErrorException;
 import com.strgmai.dealer.exception.DeckStreamFailedException;
 import com.strgmai.dealer.exception.LeaseLostException;
 import com.strgmai.dealer.exception.LeaseUnavailableException;
+import com.strgmai.dealer.model.ModelProfileRef;
 import com.strgmai.dealer.model.RequestPlacement;
 import com.strgmai.dealer.model.Session;
 import com.strgmai.deck.client.DeckChatStreams;
@@ -120,12 +122,34 @@ class ChatRelayTest {
             final ChatRelay chatRelay,
             final ByteArrayOutputStream out
     ) throws IOException {
-        chatRelay.relayTo(out, this::errorEventOf, () -> {
-            startedOn.set(chatRelay.profileId());
+        chatRelay.relayTo(out, this::errorEventOf, ChatRelayTest::placementComment, profileRef -> {
+            startedOn.set(profileRef.profile().id());
             starts.incrementAndGet();
             writtenAtStart.set(out.size());
         });
         return out.toString(UTF_8);
+    }
+
+    /** Relays into {@code out} with the test's encoders. The test doesn't watch the stream's start. */
+    private void relayUnwatched(
+            final ChatRelay chatRelay,
+            final OutputStream out
+    ) throws IOException {
+        chatRelay.relayTo(
+                out,
+                this::errorEventOf,
+                ChatRelayTest::placementComment,
+                profileRef -> {}
+        );
+    }
+
+    /** A placement comment as the test renders it: the controller renders the real one. */
+    private static byte[] placementComment(final ModelProfileRef profileRef) {
+        return placed(profileRef).getBytes(UTF_8);
+    }
+
+    private static String placed(final ModelProfileRef profileRef) {
+        return ": placed on " + profileRef.key() + "\n\n";
     }
 
     private void deckSends(final String events) {
@@ -141,9 +165,8 @@ class ChatRelayTest {
     }
 
     @Test
-    void theRelayNamesTheServerAndProfileItRunsOn() {
+    void theRelayNamesTheServerItRunsOn() {
         assertThat(relay(false).serverName()).isEqualTo(new ServerName("stub"));
-        assertThat(relay(false).profileId()).isEqualTo(new ModelProfileId("small-a"));
     }
 
     @Test
@@ -190,7 +213,7 @@ class ChatRelayTest {
                 flushedAt.add(size());
             }
         };
-        relay(false).relayTo(out, this::errorEventOf, () -> {});
+        relayUnwatched(relay(false), out);
         assertThat(flushedAt).containsExactly(CHUNK.length(), CHUNK.length() + DONE.length());
     }
 
@@ -203,7 +226,7 @@ class ChatRelayTest {
         final var stillInterrupted = new AtomicBoolean();
         final var relaying = Thread.ofVirtual().start(() -> {
             try {
-                relay(false).relayTo(new ByteArrayOutputStream(), this::errorEventOf, () -> {});
+                relayUnwatched(relay(false), new ByteArrayOutputStream());
             } catch (IOException exception) {
                 throw new UncheckedIOException(exception);
             }
@@ -378,6 +401,63 @@ class ChatRelayTest {
     }
 
     /**
+     * DECK loses the lease after the stream has started (#553). The first keep-alive went out with headers that name
+     * the lost lease's profile. The request is placed again on another profile, so a comment names that profile before
+     * its answer.
+     */
+    @Test
+    void aMoveToAnotherProfileAfterTheHeadersIsNamedInAComment() throws IOException {
+        final var out = new ByteArrayOutputStream();
+        losesTheLeaseAfterTheFirstKeepAlive(out, SMALL_B);
+        final var relayed = relayTo(relay(false), out);
+        assertThat(relayed).startsWith(KEEP_ALIVE);
+        assertThat(relayed.replace(KEEP_ALIVE, "")).isEqualTo(placed(SMALL_B) + CHUNK + DONE);
+        assertThat(startedOn.get()).isEqualTo(SMALL_A.profile().id());
+    }
+
+    /** A request placed again on the profile that the headers named needs no comment: the headers are still right. */
+    @Test
+    void aMoveToTheSameProfileAfterTheHeadersNeedsNoComment() throws IOException {
+        final var out = new ByteArrayOutputStream();
+        losesTheLeaseAfterTheFirstKeepAlive(out, SMALL_A);
+        final var relayed = relayTo(relay(false), out);
+        assertThat(relayed).startsWith(KEEP_ALIVE);
+        assertThat(relayed.replace(KEEP_ALIVE, "")).isEqualTo(CHUNK + DONE);
+    }
+
+    /**
+     * DECK loses the first lease once the first keep-alive has reached {@code out}, so the headers have named that
+     * lease's profile. The request is then placed again on {@code newProfileRef}, whose DECK sends a short completion.
+     */
+    private void losesTheLeaseAfterTheFirstKeepAlive(
+            final ByteArrayOutputStream out,
+            final ModelProfileRef newProfileRef
+    ) {
+        final var newRequestPlacement = new RequestPlacement(
+                requestPlacement.session(),
+                newProfileRef,
+                NEW_LEASE_ID
+        );
+        doAnswer(invocation -> {
+            await().until(() -> out.toString(UTF_8).startsWith(KEEP_ALIVE));
+            throw lost(LEASE_ID);
+        })
+                .when(scheduler)
+                .awaitReady(requestPlacement);
+        when(
+                scheduler.replaceLostLease(
+                        eq(requestPlacement),
+                        any(),
+                        eq(MODEL_NAME),
+                        eq(Priority.DEFAULT_REQUEST)
+                )
+        )
+                .thenReturn(newRequestPlacement);
+        when(decks.openChatStream(eq(newProfileRef.serverRef()), eq(NEW_LEASE_ID), any(), any()))
+                .thenReturn(DeckChatStreams.of(CHUNK + DONE));
+    }
+
+    /**
      * When the lease is lost again on the new placement, the client is told to try later, with nothing written. The
      * request ends on both leases.
      */
@@ -435,7 +515,8 @@ class ChatRelayTest {
                 throw new IOException("Broken pipe");
             }
         };
-        assertThatThrownBy(() -> relay(false).relayTo(goneClient, this::errorEventOf, () -> {})).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> relayUnwatched(relay(false), goneClient))
+                .isInstanceOf(IOException.class);
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
         placedAgain.complete(null);
         verify(scheduler, timeout(WAIT_MILLIS)).endRequest(newRequestPlacement, 0, 0, 0);
@@ -464,7 +545,9 @@ class ChatRelayTest {
                 throw new IOException("Broken pipe");
             }
         };
-        assertThatThrownBy(() -> relay(false).relayTo(goneClient, this::errorEventOf, () -> {})).isInstanceOf(IOException.class).hasMessage("Broken pipe");
+        assertThatThrownBy(() -> relayUnwatched(relay(false), goneClient))
+                .isInstanceOf(IOException.class)
+                .hasMessage("Broken pipe");
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
         await().atMost(Duration.ofMillis(WAIT_MILLIS)).untilTrue(closed);
     }

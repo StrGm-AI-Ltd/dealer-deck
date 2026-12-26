@@ -36,7 +36,7 @@ Method <com.strgmai.dealer.model.Session.clientConfig()> has return type <com.st
 Method <com.strgmai.dealer.model.Session.ref()> calls method <com.strgmai.dealer.config.DealerProperties$ClientConfig.name()> in (Session.java:71)
 Method <com.strgmai.dealer.model.Session.snapshot(java.time.Instant)> calls method <com.strgmai.dealer.config.DealerProperties$ClientConfig.name()> in (Session.java:238)
 Method <com.strgmai.dealer.model.Session.snapshot(java.time.Instant)> calls method <com.strgmai.dealer.config.DealerProperties$DeckServerConfig.egress()> in (Session.java:240)
-Method <com.strgmai.dealer.service.ChatRelay.openCompletion()> has return type <com.strgmai.deck.client.DeckChatStream> in (ChatRelay.java:0)
+Method <com.strgmai.dealer.service.ChatRelay.openCompletion(java.util.concurrent.BlockingQueue)> has return type <com.strgmai.deck.client.DeckChatStream> in (ChatRelay.java:0)
 Method <com.strgmai.dealer.service.ChatRelay.openCompletionOn(com.strgmai.dealer.model.RequestPlacement)> calls method <com.strgmai.dealer.client.DeckRegistry.openChatStream(com.strgmai.dealer.model.DeckServerRef, com.strgmai.types.LeaseId, com.strgmai.types.ModelName, com.strgmai.types.ChatRequest)> in (ChatRelay.java:276)
 Method <com.strgmai.dealer.service.ChatRelay.openCompletionOn(com.strgmai.dealer.model.RequestPlacement)> calls method <com.strgmai.dealer.client.DeckRegistry.openChatStream(com.strgmai.dealer.model.DeckServerRef, com.strgmai.types.LeaseId, com.strgmai.types.ModelName, com.strgmai.types.ChatRequest)> in (ChatRelay.java:276)
 Method <com.strgmai.dealer.service.ChatRelay.openCompletionOn(com.strgmai.dealer.model.RequestPlacement)> has return type <com.strgmai.deck.client.DeckChatStream> in (ChatRelay.java:0)
