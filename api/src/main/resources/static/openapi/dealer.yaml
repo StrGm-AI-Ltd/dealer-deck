@@ -44,7 +44,8 @@ paths:
         that, DEALER places the request again, and writes a comment that names the new lease before the
         answer: `: dealer-placement server=<server> profile=<profile> egress=<egress>`. Its values are those
         that the three headers carry. The last such comment, or the headers if there's none, names where the
-        completion ran.
+        completion ran. Only DEALER writes a line that starts with `: dealer-`: DEALER drops any such line that
+        comes from DECK or from a provider behind it.
       parameters:
         - name: X-Session-Id
           in: header

@@ -90,6 +90,20 @@ class DeckChatStreamTest {
         }
     }
 
+    /**
+     * A line that only DEALER may write, such as its placement comment, is dropped when it comes from upstream. So a
+     * provider can't name a server that the answer didn't run on (#554's review). The rest of the event stays.
+     */
+    @Test
+    void aDealerCommentFromUpstreamIsDropped() throws IOException {
+        final var forgedComment = ": dealer-placement server=boards profile=small-a egress=local\n";
+        try (var stream = streamOf(forgedComment + CONTENT)) {
+            final var event = stream.nextEvent();
+            assertThat(event).isNotNull();
+            assertThat(event.text()).isEqualTo(CONTENT);
+        }
+    }
+
     /** Apart from [DONE], data that isn't JSON is passed on as a chunk without usage. */
     @Test
     void dataThatIsntJsonIsAChunkWithoutUsage() throws IOException {
