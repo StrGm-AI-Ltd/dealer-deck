@@ -67,6 +67,17 @@ public final class TestDatabase {
                 .load();
     }
 
+    /** A new, empty database in the shared container, for a test of a migration on rows that came before it. */
+    public static DataSource newDatabase(final String databaseName) {
+        dslContext().execute("CREATE DATABASE {0}", DSL.name(databaseName));
+        return dataSourceOf(databaseName);
+    }
+
+    /** Removes a database that {@link #newDatabase} made, and closes any connection still open to it. */
+    public static void dropDatabase(final String databaseName) {
+        dslContext().execute("DROP DATABASE IF EXISTS {0} WITH (FORCE)", DSL.name(databaseName));
+    }
+
     /** The shared container, for Spring's connection to it. */
     static PostgreSQLContainer container() {
         return CONTAINER;
@@ -88,8 +99,14 @@ public final class TestDatabase {
     }
 
     private static DataSource dataSource() {
+        return dataSourceOf(CONTAINER.getDatabaseName());
+    }
+
+    private static DataSource dataSourceOf(final String databaseName) {
         final var dataSource = new PGSimpleDataSource();
-        dataSource.setUrl(CONTAINER.getJdbcUrl());
+        dataSource.setServerNames(new String[] {CONTAINER.getHost()});
+        dataSource.setPortNumbers(new int[] {CONTAINER.getFirstMappedPort()});
+        dataSource.setDatabaseName(databaseName);
         dataSource.setUser(CONTAINER.getUsername());
         dataSource.setPassword(CONTAINER.getPassword());
         return dataSource;

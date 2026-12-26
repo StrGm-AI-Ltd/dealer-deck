@@ -2,10 +2,17 @@ package com.strgmai.deck.config;
 
 import static com.strgmai.deck.config.DatabaseMigrations.DEPLOYMENT_HISTORY_TABLE;
 import static com.strgmai.deck.jooq.Tables.DECK_SETTINGS;
+import static com.strgmai.deck.jooq.Tables.MODEL_DEFINITION;
+import static com.strgmai.deck.jooq.Tables.MODEL_PROFILE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.strgmai.deck.repository.TestDatabase;
 import java.util.List;
+import java.util.UUID;
+import javax.sql.DataSource;
+import org.flywaydb.core.Flyway;
+import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -66,6 +73,54 @@ class DatabaseMigrationsTest {
         } finally {
             forgetTheLaterMigration();
         }
+    }
+
+    /**
+     * A deployment that holds a profile name from before D432, in another form. DECK's migration V5 fails on it, and
+     * stays pending with nothing applied. So DECK doesn't start until the name is fixed, and then V5 runs.
+     */
+    @Test
+    void aProfileNameInAnotherFormHoldsBackTheFormsMigrationUntilItIsFixed() {
+        final var databaseName = "before_the_form";
+        try {
+            final var dataSource = TestDatabase.newDatabase(databaseName);
+            flywayUpTo(dataSource, "4").migrate();
+            final var dslContext = DSL.using(dataSource, SQLDialect.POSTGRES);
+            final var definitionId = UUID.fromString("019b0c2e-4f1a-7b3c-8d2e-1a2b3c4d5e6f");
+            dslContext.insertInto(MODEL_DEFINITION)
+                    .set(MODEL_DEFINITION.ID, definitionId)
+                    .set(MODEL_DEFINITION.NAME, "Qwen3-8B")
+                    .execute();
+            dslContext.insertInto(MODEL_PROFILE)
+                    .set(MODEL_PROFILE.NAME, "boards/qwen 3")
+                    .set(MODEL_PROFILE.MODEL_DEFINITION_ID, definitionId)
+                    .set(MODEL_PROFILE.CONTEXT_WINDOW, 32768)
+                    .set(MODEL_PROFILE.CAPABILITIES, new String[] {})
+                    .set(MODEL_PROFILE.UPSTREAM_MODEL_NAME, "qwen3-8b")
+                    .execute();
+            final var flyway = flywayUpTo(dataSource, "5");
+
+            assertThatThrownBy(flyway::migrate)
+                    .hasMessageContaining("model_profile_name_has_placement_form");
+            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("4");
+
+            dslContext.update(MODEL_PROFILE)
+                    .set(MODEL_PROFILE.NAME, "boards/qwen3")
+                    .execute();
+            flyway.migrate();
+            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("5");
+        } finally {
+            TestDatabase.dropDatabase(databaseName);
+        }
+    }
+
+    /** A Flyway that runs DECK's own migrations on {@code dataSource}, up to {@code targetVersion}. */
+    private static Flyway flywayUpTo(final DataSource dataSource, final String targetVersion) {
+        return Flyway.configure()
+                .dataSource(dataSource)
+                .defaultSchema("public")
+                .target(targetVersion)
+                .load();
     }
 
     private static List<String> appliedDeploymentVersions() {
