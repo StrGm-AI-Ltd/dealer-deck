@@ -12,7 +12,6 @@ import com.strgmai.types.Priority;
 import com.strgmai.types.ServerName;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
@@ -82,13 +81,13 @@ public record DealerProperties(
                 });
         // DEALER finds a server by its name, so a second server with the same name would replace the first. The
         // domain model makes names unique when case is ignored (D306, #562)
-        final var serverNamesByComparedName = servers.stream()
+        final var serverNamesByCaseFoldedName = servers.stream()
                 .collect(groupingBy(
-                        serverConfig -> comparedName(serverConfig.name().value()),
+                        serverConfig -> serverConfig.name().caseFolded(),
                         LinkedHashMap::new,
                         mapping(DeckServerConfig::name, toList())
                 ));
-        serverNamesByComparedName.values()
+        serverNamesByCaseFoldedName.values()
                 .stream()
                 .filter(namesOfServersWithOneName -> namesOfServersWithOneName.size() > 1)
                 .findFirst()
@@ -101,11 +100,6 @@ public record DealerProperties(
                                     + " one name: each server needs its own, even when case is ignored"
                     );
                 });
-    }
-
-    /** A name as the domain model compares names, with case ignored (D306). */
-    private static String comparedName(final String name) {
-        return name.toLowerCase(Locale.ROOT);
     }
 
     /**

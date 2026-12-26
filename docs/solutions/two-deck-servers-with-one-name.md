@@ -16,4 +16,6 @@ names are unique when case is ignored.
 **Fix:** `DealerProperties` refuses two servers whose names are equal when case is ignored, and names both entries.
 
 **Prevention:** `DealerPropertiesTest.twoDeckServersWithOneNameStopDealer`. When the servers move into a table (#156),
-a unique index on `lower(name)` keeps the rule.
+a unique index on `lower(name)` keeps the rule. The general problem is a configuration list that the code keys by name,
+with nothing that checks each name is unique. #563's review found two more: DEALER's clients (#564) and dealer-ui's
+DECK servers (#565).
