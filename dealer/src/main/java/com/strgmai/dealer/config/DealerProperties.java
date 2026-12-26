@@ -12,6 +12,7 @@ import com.strgmai.types.Priority;
 import com.strgmai.types.ServerName;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
@@ -20,7 +21,7 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
  * DEALER's configuration; {@code evictionHistory} is how many eviction events {@code /metrics/state} keeps. No key has
  * a default (#413): a missing or short key stops DEALER at startup. Each record binds its key as text, so that a
  * refused key is never printed (#534). Each client's key is its own: two clients with one key, or a client with the
- * metrics key, stop DEALER too.
+ * metrics key, stop DEALER too. So do two servers whose names are equal when case is ignored (#562).
  */
 @ConfigurationProperties("dealer")
 public record DealerProperties(
@@ -77,6 +78,26 @@ public record DealerProperties(
                 .ifPresent(clientConfig -> {
                     throw new IllegalArgumentException(
                             "dealer.clients gives " + clientConfig.name() + " the metrics key"
+                    );
+                });
+        // DEALER finds a server by its name, so a second server with the same name would replace the first. The
+        // model's names are unique when case is ignored (#562)
+        servers.stream()
+                .collect(groupingBy(
+                        serverConfig -> serverConfig.name().value().toLowerCase(Locale.ROOT),
+                        LinkedHashMap::new,
+                        mapping(DeckServerConfig::name, toList())
+                ))
+                .values()
+                .stream()
+                .filter(namesOfOneServer -> namesOfOneServer.size() > 1)
+                .findFirst()
+                .ifPresent(namesOfOneServer -> {
+                    final var serverNames = namesOfOneServer.stream()
+                            .map(ServerName::toString)
+                            .collect(joining(" and "));
+                    throw new IllegalArgumentException(
+                            "dealer.servers names servers " + serverNames + ", which are one name when case is ignored"
                     );
                 });
     }

@@ -160,6 +160,31 @@ class DealerPropertiesTest {
     }
 
     /**
+     * DEALER finds a server by its name, so two servers with one name stop DEALER, even when their cases differ (#562).
+     */
+    @Test
+    void twoDeckServersWithOneNameStopDealer() {
+        List.of("boards", "Boards").forEach(secondName -> dealerContextRunner.withPropertyValues(
+                        METRICS_KEY_SETTING,
+                        "dealer.servers[0].name=boards",
+                        "dealer.servers[0].url=http://deck-local:8084",
+                        "dealer.servers[0].egress=local",
+                        "dealer.servers[0].key=the-boards-key-of-at-least-32-characters",
+                        "dealer.servers[1].name=" + secondName,
+                        "dealer.servers[1].url=http://deck-other:8084",
+                        "dealer.servers[1].egress=local",
+                        "dealer.servers[1].key=the-other-key-of-at-least-32-characters"
+                )
+                .run(context -> assertThat(context)
+                        .getFailure()
+                        .rootCause()
+                        .hasMessage(
+                                "dealer.servers names servers boards and " + secondName
+                                        + ", which are one name when case is ignored"
+                        )));
+    }
+
+    /**
      * A DECK server's name goes unchanged into DEALER's headers and comment. So a name in another form stops DEALER
      * (D432).
      */

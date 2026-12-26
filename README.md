@@ -220,7 +220,7 @@ request if the tests cover less than 90% of its new or changed lines.
   - `dealer.servers`: for each DECK server. There are none by default.
     - its name: 1 to 128 characters from A–Z, a–z, 0–9 and `. _ : / -`, starting with a letter or a digit (D432).
       The name goes into DEALER's placement headers and comment, so DEALER refuses to start with a name in another
-      form;
+      form. Each server's name is its own, even when case is ignored;
     - its URL;
     - its egress class, `local` or `external`, which the operator sets, not the server;
     - its DECK key;
