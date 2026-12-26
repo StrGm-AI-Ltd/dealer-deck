@@ -5,7 +5,8 @@ tags: [dealer, configuration]
 pr: StrGm-AI-Ltd/dealer-deck#563
 ---
 **Symptoms:** found in #560's domain-model review, filed as #562. Nothing had broken yet. With two entries in
-`dealer.servers` named `boards`, DEALER started, and it sent nothing to the first server.
+`dealer.servers` named `boards`, DEALER would start and send nothing to the first server. That's read from
+`DeckRegistry.java:83`, not observed.
 
 **Root cause:** `DeckRegistry` keeps each server and its client in a map by the server's name (`DeckRegistry.java:83`),
 so the second entry replaced the first. `DealerProperties` refused two clients with one key, but it never compared

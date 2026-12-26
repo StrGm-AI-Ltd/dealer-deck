@@ -81,25 +81,31 @@ public record DealerProperties(
                     );
                 });
         // DEALER finds a server by its name, so a second server with the same name would replace the first. The
-        // model's names are unique when case is ignored (#562)
-        servers.stream()
+        // domain model makes names unique when case is ignored (D306, #562)
+        final var serverNamesByComparedName = servers.stream()
                 .collect(groupingBy(
-                        serverConfig -> serverConfig.name().value().toLowerCase(Locale.ROOT),
+                        serverConfig -> comparedName(serverConfig.name().value()),
                         LinkedHashMap::new,
                         mapping(DeckServerConfig::name, toList())
-                ))
-                .values()
+                ));
+        serverNamesByComparedName.values()
                 .stream()
-                .filter(namesOfOneServer -> namesOfOneServer.size() > 1)
+                .filter(namesOfServersWithOneName -> namesOfServersWithOneName.size() > 1)
                 .findFirst()
-                .ifPresent(namesOfOneServer -> {
-                    final var serverNames = namesOfOneServer.stream()
+                .ifPresent(namesOfServersWithOneName -> {
+                    final var serverNames = namesOfServersWithOneName.stream()
                             .map(ServerName::toString)
                             .collect(joining(" and "));
                     throw new IllegalArgumentException(
-                            "dealer.servers names servers " + serverNames + ", which are one name when case is ignored"
+                            "dealer.servers gives " + serverNames
+                                    + " one name: each server needs its own, even when case is ignored"
                     );
                 });
+    }
+
+    /** A name as the domain model compares names, with case ignored (D306). */
+    private static String comparedName(final String name) {
+        return name.toLowerCase(Locale.ROOT);
     }
 
     /**

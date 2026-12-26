@@ -179,8 +179,8 @@ class DealerPropertiesTest {
                         .getFailure()
                         .rootCause()
                         .hasMessage(
-                                "dealer.servers names servers boards and " + secondName
-                                        + ", which are one name when case is ignored"
+                                "dealer.servers gives boards and " + secondName
+                                        + " one name: each server needs its own, even when case is ignored"
                         )));
     }
 
