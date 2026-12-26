@@ -338,6 +338,19 @@ class DeckWebIntegrationTest {
         assertThat(conflict.json().path("blockers").get(0).asString()).isEqualTo("lease-0");
     }
 
+    /**
+     * A filter's profile name in another form can't name any profile. So DECK refuses it, as it refuses the same name
+     * in a lease body (D432).
+     */
+    @Test
+    void aLeaseFilterWithAProfileNameInAnotherFormIsRejected() throws Exception {
+        final var withASpace = send("GET", "/leases?profileId=small%20a", DECK_KEY, null);
+        assertThat(withASpace.status()).isEqualTo(400);
+        assertThat(withASpace.json().path("error").path("param").asString())
+                .isEqualTo("profileId");
+        assertThat(send("GET", "/leases?profileId=", DECK_KEY, null).status()).isEqualTo(400);
+    }
+
     @Test
     void theLeasesAreListedReadReleasedAndEvicted() throws Exception {
         when(server.leases(PROFILE_ID, SESSION_REF)).thenReturn(List.of(LEASE));

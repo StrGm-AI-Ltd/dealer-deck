@@ -61,7 +61,8 @@ paths:
           required: false
           description: >-
             Only the leases on this profile. A filter, not a reference: a profile id this server doesn't serve
-            matches no leases, so the list is empty.
+            matches no leases, so the list is empty. A value that isn't a profile name in the form gets a `400`
+            (D432).
           schema:
             $ref: 'common.yaml#/components/schemas/ModelProfileId'
           example: small-a
@@ -91,6 +92,17 @@ paths:
                     readyAtMs: 1795545070814
                     sessionRef: agent-a/a-1
                     usage: {cachedTokens: 0, completionTokens: 0, estimated: false, promptTokens: 0}
+        '400':
+          description: >-
+            `profileId` isn't a profile name in the form: 1 to 128 letters, digits and `. _ : / -`, starting with
+            a letter or a digit (D432); `param` names it
+          content:
+            application/json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/ErrorResponse'
+              examples:
+                nameInAnotherForm:
+                  $ref: '#/components/examples/ProfileNameInAnotherForm'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -522,6 +534,14 @@ components:
       summary: A field has a value of the wrong type
       value:
         error: {message: The request body doesn't match the expected schema at profileId, type: invalid_request_error, code: null, param: profileId}
+    ProfileNameInAnotherForm:
+      summary: A filter's profile name has a space
+      value:
+        error:
+          message: 'Invalid value for profileId: small a'
+          type: invalid_request_error
+          code: null
+          param: profileId
     MissingRequiredField:
       summary: A required field is missing
       value:
