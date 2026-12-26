@@ -99,14 +99,15 @@ else request thread: relay to the client
         Relay -> Queue : poll(keepAliveInterval)
         alt nothing for keepAliveInterval (DECK silent)
             opt nothing written yet
-                Relay -> Spring : beforeFirstWrite.accept(profileRef)
-                note right of Spring : sets X-Dealer-Server and\nX-Dealer-Profile from the\nprofile the request is on now;\nthe relay keeps its key
+                Relay -> Spring : beforeFirstWrite.accept(placedProfileRef)
+                note right of Spring : sets X-Dealer-Server and\nX-Dealer-Profile from the profile\nthat the reader last reported
             end
             Relay -> Out : write(": keep-alive"), flush()
             note right of Out : the first write commits the 200;\na write fails once the client is gone
         else Placed(newPlacement)
-            opt the headers went out, and named another profile
-                Relay -> Out : write(placementCommentOf(profileRef)), flush()
+            Relay -> Relay : placedProfileRef = newPlacement's profile
+            opt the stream has started: the headers went out
+                Relay -> Out : write(placementCommentOf(placedProfileRef)), flush()
                 note right of Out : ": dealer-placement server=… profile=…",\nbefore the new lease's answer (#553)
             end
         else DeckEvent
@@ -115,7 +116,7 @@ else request thread: relay to the client
                 Relay -> Relay : skip it
             end
             opt nothing written yet
-                Relay -> Spring : beforeFirstWrite.accept(profileRef)
+                Relay -> Spring : beforeFirstWrite.accept(placedProfileRef)
             end
             Relay -> Out : write(event), flush()
             opt DONE or ERROR

@@ -17,13 +17,13 @@ on those headers to show a user whether their work went outside.
 So after a keep-alive, the headers had gone out with the lost lease's profile, and the answer came from another one.
 
 **Fix:** the reader reports a new placement through the queue that carries DECK's events (`Placed`), ahead of the new
-lease's events. If the headers have gone out and named another profile, the relay writes
-`: dealer-placement server=<server> profile=<profile>` before the answer. The controller encodes the comment, since a
+lease's events. If the headers have gone out, the relay writes `: dealer-placement server=<server> profile=<profile>`
+before the answer, even for a new lease on the same profile (D431). The controller encodes the comment, since a
 service writes no wire format. `dealer.yaml` 0.8.0 documents the comment, and says that the last one counts (D431).
 
 **Prevention:**
-- `ChatRelayTest.aMoveToAnotherProfileAfterTheHeadersIsNamedInAComment` loses the lease only after the first keep-alive
-  has reached the client, so the headers have gone out. Five probes broke the fix, and the tests or NullAway caught
-  each one.
+- `ChatRelayTest.aMoveToAnotherServerAfterTheHeadersIsNamedInAComment` loses the lease only after the first keep-alive
+  has reached the client, so the headers have gone out. The new lease is on an external server, which is EM22's case.
+  Five probes broke the fix, and a test caught each one.
 - Whatever a response sends "before the first byte" can't change once a byte has gone out. When a later step can change
   what it said, the stream itself has to correct it.

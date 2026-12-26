@@ -40,10 +40,10 @@ paths:
         `ErrorResponse` (`data: {"error": {...}}`), and the stream ends without `[DONE]`.
 
         `X-Dealer-Server` and `X-Dealer-Profile` name the profile that the request is on when the stream
-        starts. If DECK loses the lease after that, DEALER places the request again. If the new lease is on
-        another profile, DEALER writes a comment that names it before the answer:
-        `: dealer-placement server=<server> profile=<profile>`. The last such comment, or the headers if
-        there's none, names where the completion ran.
+        starts. If DECK loses the lease after that, DEALER places the request again, and writes a comment that
+        names the new lease before the answer: `: dealer-placement server=<server> profile=<profile>`. Its
+        values are those that the two headers carry. The last such comment, or the headers if there's none,
+        names where the completion ran.
       parameters:
         - name: X-Session-Id
           in: header

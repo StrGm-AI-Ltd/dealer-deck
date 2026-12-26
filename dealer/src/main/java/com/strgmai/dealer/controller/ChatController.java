@@ -117,7 +117,7 @@ public class ChatController {
                 chatRequest
         );
         // the headers are set as the stream starts, and name the profile that the request is on then. If a lost lease's
-        // request is placed again on another profile after that (#118), a comment names the new profile (#553)
+        // request is placed again after that (#118), a comment names the new profile (#553)
         final StreamingResponseBody responseBody = out -> chatRelay.relayTo(
                 out,
                 chatErrorEvents::errorEvent,

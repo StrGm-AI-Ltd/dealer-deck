@@ -75,7 +75,7 @@ class ChatServiceTest {
                                 new LeaseId("lease-1")
                         )
                 );
-        final var chatRelay = chatService.openChatStream(
+        chatService.openChatStream(
                 AGENT_A,
                 sessionId,
                 new ModelName("small-a"),
@@ -88,7 +88,6 @@ class ChatServiceTest {
                 new ModelName("small-a"),
                 Priority.DEFAULT_REQUEST
         );
-        assertThat(chatRelay.serverName()).isEqualTo(SMALL_A.serverRef().name());
     }
 
     /**

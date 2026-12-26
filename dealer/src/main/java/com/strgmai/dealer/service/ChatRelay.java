@@ -42,9 +42,9 @@ import org.jspecify.annotations.Nullable;
  * something is written, the status is already sent. The relay then writes an error event, and the stream ends without
  * {@code [DONE]} (#116).</li>
  * <li>DECK may end a lease, or lose it in a restart. If DECK no longer has the lease, the reader places the request one
- * more time, and opens the completion on the new lease (#118). By then, only keep-alive comments have been written. The
- * response's headers may already name the lost lease's profile. If the new lease is on another profile, the relay then
- * writes a comment that names it, before the answer (#553).</li>
+ * more time, and opens the completion on the new lease (#118). By then, only keep-alive comments have been written. If
+ * the response's headers have gone out, they name the lost lease's profile. So the relay then writes a comment that
+ * names the new lease's profile, before the answer (#553).</li>
  * </ul>
  */
 public final class ChatRelay {
@@ -94,7 +94,7 @@ public final class ChatRelay {
     }
 
     /** The DECK server serving the completion. */
-    public ServerName serverName() {
+    private ServerName serverName() {
         return requestPlacement.profileRef().serverRef().name();
     }
 
@@ -103,8 +103,8 @@ public final class ChatRelay {
      * <ul>
      * <li>{@code beforeFirstWrite} runs once, just before the stream's first bytes. It gets the profile that the
      * request is on then, so that the response's headers can name it.</li>
-     * <li>If the request moves to another profile after that, {@code placementCommentOf} writes a comment that names
-     * the new profile, before its answer (#553).</li>
+     * <li>If the request is placed again after that, {@code placementCommentOf} writes a comment that names its new
+     * profile, before its answer (#553).</li>
      * <li>{@code errorEventOf} writes a failure as the error event that's sent once the stream has started.</li>
      * </ul>
      */
@@ -121,9 +121,10 @@ public final class ChatRelay {
         long promptTokens = 0;
         long cachedTokens = 0;
         long completionTokens = 0;
-        // the key of the profile that the response's headers named, null until the stream starts. A request is placed
-        // again once at most, so one comment at most follows the headers
-        String headersProfileKey = null;
+        boolean started = false;
+        // the profile that the request is on, as the reader reports it: the first placement, then each new one. The
+        // relay reads it from the queue, so the headers and the comments follow the order of the reader's reports
+        var placedProfileRef = requestPlacement.profileRef();
         boolean completionEnded = false;
         try {
             while (true) {
@@ -132,18 +133,18 @@ public final class ChatRelay {
                         MILLISECONDS
                 );
                 if (readerOutcome == null) {
-                    if (headersProfileKey == null) {
-                        headersProfileKey = startStream(beforeFirstWrite);
+                    if (!started) {
+                        beforeFirstWrite.accept(placedProfileRef);
                     }
                     write(out, KEEP_ALIVE);
+                    started = true;
                     continue;
                 }
                 switch (readerOutcome) {
                     case Placed(final var newRequestPlacement) -> {
-                        final var newProfileRef = newRequestPlacement.profileRef();
-                        if (headersProfileKey != null
-                                && !headersProfileKey.equals(newProfileRef.key())) {
-                            write(out, placementCommentOf.apply(newProfileRef));
+                        placedProfileRef = newRequestPlacement.profileRef();
+                        if (started) {
+                            write(out, placementCommentOf.apply(placedProfileRef));
                         }
                     }
                     case DeckEvent(final var event) -> {
@@ -155,23 +156,31 @@ public final class ChatRelay {
                         if (event.kind() == USAGE_ONLY && !chatRequest.includeUsage()) {
                             continue;
                         }
-                        if (headersProfileKey == null) {
-                            headersProfileKey = startStream(beforeFirstWrite);
+                        if (!started) {
+                            beforeFirstWrite.accept(placedProfileRef);
                         }
                         write(out, event.text().getBytes(UTF_8));
+                        started = true;
                         if (event.kind() == DONE || event.kind() == ERROR) {
                             completionEnded = true;
                         }
                     }
                     case DeckEnded() -> {
                         if (!completionEnded) {
-                            fail(out, errorEventOf, headersProfileKey != null,
-                                    new DeckStreamFailedException("DECK server " + serverName() + "'s stream ended before the completion did"));
+                            fail(
+                                    out,
+                                    errorEventOf,
+                                    started,
+                                    new DeckStreamFailedException(
+                                            "DECK server " + serverName()
+                                                    + "'s stream ended before the completion did"
+                                    )
+                            );
                         }
                         return;
                     }
                     case DeckFailed(final var failure) -> {
-                        fail(out, errorEventOf, headersProfileKey != null, failure);
+                        fail(out, errorEventOf, started, failure);
                         return;
                     }
                 }
@@ -215,16 +224,6 @@ public final class ChatRelay {
     private static void write(final OutputStream out, final byte[] bytes) throws IOException {
         out.write(bytes);
         out.flush();
-    }
-
-    /**
-     * Runs {@code beforeFirstWrite} with the profile that the request is on now, so that the response's headers can
-     * name it. Returns that profile's key.
-     */
-    private String startStream(final Consumer<ModelProfileRef> beforeFirstWrite) {
-        final var profileRef = requestPlacement.profileRef();
-        beforeFirstWrite.accept(profileRef);
-        return profileRef.key();
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.strgmai.dealer.service;
 
 import static com.strgmai.dealer.DealerFixtures.AGENT_A;
+import static com.strgmai.dealer.DealerFixtures.QWEN;
 import static com.strgmai.dealer.DealerFixtures.SMALL_A;
 import static com.strgmai.dealer.DealerFixtures.SMALL_B;
 import static java.lang.Thread.currentThread;
@@ -64,6 +65,11 @@ import tools.jackson.databind.json.JsonMapper;
 class ChatRelayTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration KEEP_ALIVE_INTERVAL = Duration.ofMillis(100);
+    /**
+     * A keep-alive interval that no test reaches, for a test that asserts the whole stream. A busy machine may delay
+     * the reader, but it can't put a keep-alive into the stream (#554's review).
+     */
+    private static final Duration NO_KEEP_ALIVE = Duration.ofHours(1);
     private static final LeaseId LEASE_ID = new LeaseId("lease-1");
     private static final ModelName MODEL_NAME = new ModelName("small-a");
     private static final LeaseId NEW_LEASE_ID = new LeaseId("lease-2");
@@ -94,6 +100,10 @@ class ChatRelayTest {
     private final AtomicInteger writtenAtStart = new AtomicInteger(-1);
 
     private ChatRelay relay(final boolean includeUsage) {
+        return relay(includeUsage, KEEP_ALIVE_INTERVAL);
+    }
+
+    private ChatRelay relay(final boolean includeUsage, final Duration keepAliveInterval) {
         return new ChatRelay(
                 requestPlacement,
                 ChatRequest.parse(
@@ -104,7 +114,7 @@ class ChatRelayTest {
                 Priority.DEFAULT_REQUEST,
                 scheduler,
                 decks,
-                KEEP_ALIVE_INTERVAL
+                keepAliveInterval
         );
     }
 
@@ -122,11 +132,16 @@ class ChatRelayTest {
             final ChatRelay chatRelay,
             final ByteArrayOutputStream out
     ) throws IOException {
-        chatRelay.relayTo(out, this::errorEventOf, ChatRelayTest::placementComment, profileRef -> {
-            startedOn.set(profileRef.profile().id());
-            starts.incrementAndGet();
-            writtenAtStart.set(out.size());
-        });
+        chatRelay.relayTo(
+                out,
+                this::errorEventOf,
+                ChatRelayTest::placementComment,
+                profileRef -> {
+                    startedOn.set(profileRef.profile().id());
+                    starts.incrementAndGet();
+                    writtenAtStart.set(out.size());
+                }
+        );
         return out.toString(UTF_8);
     }
 
@@ -162,11 +177,6 @@ class ChatRelayTest {
                 )
         )
                 .thenReturn(DeckChatStreams.of(events));
-    }
-
-    @Test
-    void theRelayNamesTheServerItRunsOn() {
-        assertThat(relay(false).serverName()).isEqualTo(new ServerName("stub"));
     }
 
     @Test
@@ -368,7 +378,7 @@ class ChatRelayTest {
                 )
         )
                 .thenReturn(DeckChatStreams.of(CHUNK + USAGE + DONE));
-        assertThat(relayTo(relay(false))).isEqualTo(CHUNK + DONE);
+        assertThat(relayTo(relay(false, NO_KEEP_ALIVE))).isEqualTo(CHUNK + DONE);
         assertThat(startedOn.get()).isEqualTo(SMALL_B.profile().id());
         verify(scheduler).awaitReady(newRequestPlacement);
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
@@ -395,34 +405,34 @@ class ChatRelayTest {
                 .thenReturn(newRequestPlacement);
         when(decks.openChatStream(eq(SMALL_B.serverRef()), eq(NEW_LEASE_ID), any(), any()))
                 .thenReturn(DeckChatStreams.of(CHUNK + DONE));
-        assertThat(relayTo(relay(false))).isEqualTo(CHUNK + DONE);
+        assertThat(relayTo(relay(false, NO_KEEP_ALIVE))).isEqualTo(CHUNK + DONE);
         verify(decks, never()).openChatStream(any(), eq(LEASE_ID), any(), any());
         verify(scheduler).endRequest(requestPlacement, 0, 0, 0);
     }
 
     /**
      * DECK loses the lease after the stream has started (#553). The first keep-alive went out with headers that name
-     * the lost lease's profile. The request is placed again on another profile, so a comment names that profile before
-     * its answer.
+     * the lost lease's profile, on a local server. The request is placed again on an external server. So a comment
+     * names that profile before its answer, and the user can see that the answer came from outside (EM22).
      */
     @Test
-    void aMoveToAnotherProfileAfterTheHeadersIsNamedInAComment() throws IOException {
+    void aMoveToAnotherServerAfterTheHeadersIsNamedInAComment() throws IOException {
         final var out = new ByteArrayOutputStream();
-        losesTheLeaseAfterTheFirstKeepAlive(out, SMALL_B);
+        losesTheLeaseAfterTheFirstKeepAlive(out, QWEN);
         final var relayed = relayTo(relay(false), out);
         assertThat(relayed).startsWith(KEEP_ALIVE);
-        assertThat(relayed.replace(KEEP_ALIVE, "")).isEqualTo(placed(SMALL_B) + CHUNK + DONE);
+        assertThat(relayed.replace(KEEP_ALIVE, "")).isEqualTo(placed(QWEN) + CHUNK + DONE);
         assertThat(startedOn.get()).isEqualTo(SMALL_A.profile().id());
     }
 
-    /** A request placed again on the profile that the headers named needs no comment: the headers are still right. */
+    /** A request placed again on the profile that the headers named is named too: each move gets a comment (D431). */
     @Test
-    void aMoveToTheSameProfileAfterTheHeadersNeedsNoComment() throws IOException {
+    void aMoveToTheSameProfileAfterTheHeadersIsNamedToo() throws IOException {
         final var out = new ByteArrayOutputStream();
         losesTheLeaseAfterTheFirstKeepAlive(out, SMALL_A);
         final var relayed = relayTo(relay(false), out);
         assertThat(relayed).startsWith(KEEP_ALIVE);
-        assertThat(relayed.replace(KEEP_ALIVE, "")).isEqualTo(CHUNK + DONE);
+        assertThat(relayed.replace(KEEP_ALIVE, "")).isEqualTo(placed(SMALL_A) + CHUNK + DONE);
     }
 
     /**
