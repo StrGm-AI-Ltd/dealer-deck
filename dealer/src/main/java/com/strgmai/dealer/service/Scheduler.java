@@ -75,8 +75,8 @@ import org.springframework.stereotype.Component;
  * <li>When an {@code auto-*} session has no lease, it is placed again at dispatch (D96). Local servers come first.
  * External servers come only for the clients that allow them (D79, D96).</li>
  * <li>One thread of the scheduler's own runs dispatch, and every DECK call that dispatch makes for the queued requests
- * (D434). A request's thread only queues, waits and wakes it. So a client's interrupt can stop only its own request's
- * wait, never a DECK call made for another client (#571).</li>
+ * (D434). A request's thread queues, waits and wakes it, and asks DECK only whether its own lease is ready. So a
+ * client's interrupt can stop only its own request's calls, never a DECK call made for another client (#571).</li>
  * </ul>
  */
 @Component
@@ -130,7 +130,7 @@ public class Scheduler {
         this.properties = properties;
     }
 
-    /** Stops the dispatcher thread, after the dispatch that it's running, if any. */
+    /** Stops the dispatcher thread, once the dispatches already asked for have run. */
     @PreDestroy
     public void close() {
         dispatcher.close();

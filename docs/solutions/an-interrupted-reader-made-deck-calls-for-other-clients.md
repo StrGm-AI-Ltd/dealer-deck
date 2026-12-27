@@ -8,14 +8,15 @@ pr: StrGm-AI-Ltd/dealer-deck#576
 at the wrong moment could make DEALER record an outage of a healthy DECK server. Every client's lease calls to that
 server then waited 1 s, and the wait doubled.
 
-**Root cause:** `Scheduler.placeRequest` and `endRequest` ran `dispatch()` on the calling thread, and `dispatch()` asks
-DECK for every queued request's lease. Since #558, that thread can be a relay's reader, which the relay interrupts when
-its client leaves. On a virtual thread with its interrupt flag set, `HttpURLConnection`'s socket calls fail at once
-("Closed by interrupt"), so other clients' lease calls failed. The reviewers' probes on JDK 21.0.12 showed it.
-`ChatRelayTest` mocks the scheduler, so no test saw what `dispatch()` did on the reader.
+**Root cause:** `Scheduler.placeRequest` and `endRequest` ran `dispatch()` on the calling thread, and `dispatch()`
+asks DECK for a lease for each queued request that holds none yet. Since #558, that thread can be a relay's reader,
+which the relay interrupts when its client leaves. On a virtual thread with its interrupt flag set,
+`HttpURLConnection`'s socket calls fail at once ("Closed by interrupt"), so other clients' lease calls failed. The
+reviewers' probes on JDK 21.0.12 showed it. `ChatRelayTest` mocks the scheduler, so no test saw what `dispatch()` did
+on the reader.
 
 **Fix:** a dispatcher thread that the scheduler owns runs `dispatch()`, and with it every DECK call made for the queued
-requests (D434). A request's thread only queues, waits and wakes it. The eviction that `endRequest` started moved into
+requests (D434). A request's thread queues, waits and wakes it. The eviction that `endRequest` started moved into
 `dispatch()`. A request's own reads, its lease's readiness and its chat stream, stay on its thread: an interrupt there
 is meant to stop them, and the registry records no outage for them.
 
