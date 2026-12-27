@@ -12,9 +12,10 @@ dependencies {
     testImplementation testFixtures(project(':deck'))
 }
 
-// the database tests' PostgreSQL image (deck's test fixtures), for Gradle's test JVM and for the JVMs PIT runs the tests in
+// the database tests' PostgreSQL image (deck's test fixtures), for every Gradle test task's JVM, and for the JVMs
+// that PIT runs the tests in
 def postgresImage = rootProject.postgresImage
-tasks.named('test') {
+tasks.withType(Test).configureEach {
     systemProperty 'deck.test.postgres-image', postgresImage
 }
 pitest {

@@ -35,6 +35,7 @@ import java.nio.file.Files;
 import java.time.Duration;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,6 +57,7 @@ import tools.jackson.databind.json.JsonMapper;
         "deck.server-name=boards", "deck.api-key=" + DeckLocalIntegrationTest.DECK_KEY, "deck.local.readiness-interval=20ms",
         "deck.local.load-timeout=10s", "deck.local.reconcile-interval=10m"})
 @Import(TestDatabaseConfiguration.class)
+@Tag("concurrency")
 class DeckLocalIntegrationTest {
     static final String DECK_KEY = "deck-key-of-at-least-32-characters";
     private static final String WORKER_KEY = "the-worker-key";

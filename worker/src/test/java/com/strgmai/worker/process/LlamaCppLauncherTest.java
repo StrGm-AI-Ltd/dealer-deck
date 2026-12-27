@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.io.TempDir;
  * The launcher starts real processes, and finds them again by their id and start time. Here, the processes are the fake
  * servers.
  */
+@Tag("concurrency")
 class LlamaCppLauncherTest {
     private static final Duration WAIT = Duration.ofSeconds(10);
     private static final ModelInstanceId INSTANCE = new ModelInstanceId(

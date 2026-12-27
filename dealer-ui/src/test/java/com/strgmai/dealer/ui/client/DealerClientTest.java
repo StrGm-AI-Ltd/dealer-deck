@@ -35,12 +35,14 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.ResourceAccessException;
 
 /** The DEALER UI reads DEALER's state with the metrics key, and maps it to its own records. */
+@Tag("concurrency")
 class DealerClientTest {
     private static final String METRICS_KEY = "metrics-key-of-at-least-32-characters";
     /**

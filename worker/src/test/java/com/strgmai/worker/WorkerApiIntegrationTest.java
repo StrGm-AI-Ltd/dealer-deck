@@ -16,6 +16,7 @@ import java.util.Locale;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -34,6 +35,7 @@ import tools.jackson.databind.JsonNode;
  */
 @SpringBootTest(classes = WorkerApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(WorkerApiIntegrationTest.LinkThatIsUp.class)
+@Tag("concurrency")
 class WorkerApiIntegrationTest {
     private static final WorkerTestServer WORKER = new WorkerTestServer();
     private static final Duration WAIT = Duration.ofSeconds(15);

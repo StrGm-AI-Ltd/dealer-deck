@@ -84,6 +84,7 @@ import org.assertj.core.api.InstanceOfAssertFactories;
 import org.assertj.core.groups.Tuple;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -98,6 +99,7 @@ import tools.jackson.databind.json.JsonMapper;
  * brings DECK's records in line with the boards. {@code DeckLocalIntegrationTest} runs a lease on the real repositories.
  */
 @ExtendWith(OutputCaptureExtension.class)
+@Tag("concurrency")
 class LocalServerTest {
     /** DEALER's key for the DECK server, as an {@link ApiKey}. */
     private static final ApiKey DECK_KEY = new ApiKey("deck-key-of-at-least-32-characters");

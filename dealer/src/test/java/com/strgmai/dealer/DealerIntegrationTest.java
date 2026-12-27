@@ -39,6 +39,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -69,6 +70,7 @@ import tools.jackson.databind.json.JsonMapper;
 // can't call the WireMock that stops with the class. DEALER can't write its log lines into the next test class's output
 // either
 @DirtiesContext
+@Tag("concurrency")
 class DealerIntegrationTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().version(HTTP_1_1).build();
