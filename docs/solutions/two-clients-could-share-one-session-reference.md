@@ -12,7 +12,10 @@ Client `team` with session `a/1`, and client `team/a` with session `1`, both got
 session.
 
 **Fix:** `SessionRef.of` escapes `%` as `%25` and then `/` as `%2F` in the client's name, so the first `/` always ends
-the name. A name with neither keeps its plain reference, so DECK's leases from before an upgrade still match.
+the name. A name with neither keeps its plain reference, so DECK's leases from before an upgrade still match. A name
+with a `%` or a `/` gets a new reference at the upgrade, and DECK's acquire, which matches by reference, no longer
+finds its old leases. An operator releases those with DECK's `DELETE /leases/{id}`, or restarts DECK. That's read
+from `LeaseStore.java:48-66`; no repository configuration has such a name.
 
 **Prevention:** `SessionRefTest`; swapping the two replacements fails it. #155 (v0.7) gives each session an id of
 DEALER's own, as the domain model says, which replaces the joined reference.

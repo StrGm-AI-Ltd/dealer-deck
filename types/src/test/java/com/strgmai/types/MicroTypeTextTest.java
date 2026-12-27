@@ -30,10 +30,4 @@ class MicroTypeTextTest {
         assertThat(JSON.readValue(json, samples.microType().getClass()))
                 .isEqualTo(samples.microType());
     }
-
-    @Test
-    void aSessionsReferenceNamesItsClientAndItsId() {
-        assertThat(SessionRef.of(new ClientName("agent-a"), new SessionId("s-1")))
-                .isEqualTo(new SessionRef("agent-a/s-1"));
-    }
 }
