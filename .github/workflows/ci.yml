@@ -173,6 +173,7 @@ jobs:
           cache-read-only: true
       # A failing run stops the step at once, and so does the time limit
       - name: Run the concurrency tests ${{ env.RUNS_PER_JOB }} times
+        shell: bash
         timeout-minutes: 20
         run: |
           for run in $(seq 1 "$RUNS_PER_JOB"); do
