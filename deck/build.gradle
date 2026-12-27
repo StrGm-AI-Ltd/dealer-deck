@@ -63,7 +63,7 @@ tasks.named('generateJooqClasses') {
     basePackageName.set('com.strgmai.deck.jooq')
 }
 
-// the database tests' PostgreSQL image, for every Gradle test task's JVM and for the JVMs PIT runs the tests in
+// the database tests' PostgreSQL image, for every Gradle test task's JVM, and for the JVMs in which PIT runs the tests
 tasks.withType(Test).configureEach {
     systemProperty 'deck.test.postgres-image', postgresImage
 }
