@@ -29,6 +29,7 @@ import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -73,6 +74,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import org.awaitility.core.ThrowingRunnable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -112,6 +114,11 @@ class SchedulerTest {
 
     SchedulerTest() {
         when(decks.profiles()).thenReturn(List.of(SMALL_A, SMALL_B, LARGE, QWEN));
+    }
+
+    @AfterEach
+    void closeTheScheduler() {
+        scheduler.close();
     }
 
     private Scheduler scheduler(
@@ -168,6 +175,29 @@ class SchedulerTest {
                 .filter(session -> session.clientName().equals(clientConfig.name()) && session.sessionId().value().equals(sessionId))
                 .findFirst()
                 .orElseThrow();
+    }
+
+    /**
+     * Stubs DECK's lease call for {@code sessionRef} on {@code profileRef}. Its first try is blocked, so the request
+     * queues. A later try from an interrupted thread fails, as the JDK's sockets do on a virtual thread. Any other try
+     * grants {@code leaseId}. Counts the tries.
+     */
+    private AtomicInteger failsWhenInterrupted(
+            final ModelProfileRef profileRef,
+            final SessionRef sessionRef,
+            final String leaseId
+    ) throws LeaseBlockedException {
+        final var tries = new AtomicInteger();
+        when(decks.acquireLease(profileRef, sessionRef)).thenAnswer(invocation -> {
+            if (tries.getAndIncrement() == 0) {
+                throw new LeaseBlockedException(List.of(new LeaseId("lease-other")));
+            }
+            if (currentThread().isInterrupted()) {
+                throw new DeckUnreachableException("Closed by interrupt");
+            }
+            return ready(leaseId);
+        });
+        return tries;
     }
 
     /** Waits up to {@link #WAIT} for the assertion to hold, checking it every {@link #POLL_INTERVAL}. */
@@ -274,9 +304,9 @@ class SchedulerTest {
             assertThat(queuedRequest.reservedProfile()).isNull();
             assertThat(queued.isDone()).isFalse();
             scheduler.tick();
-            assertThat(scheduler.queuedLeaseRequests()).isEmpty();
             assertThat(queued.get(WAIT.toSeconds(), SECONDS).leaseId())
                     .isEqualTo(new LeaseId("lease-3"));
+            assertThat(scheduler.queuedLeaseRequests()).isEmpty();
         }
         assertThat(scheduler.evictions()).isEmpty();
     }
@@ -338,7 +368,7 @@ class SchedulerTest {
                     .isEqualTo("stub/large");
             verify(decks, never()).evictLease(any(), any());
             scheduler.endRequest(victimRequestPlacement, 10, 0, 5);
-            verify(decks).evictLease(STUB, new LeaseId("lease-1"));
+            verify(decks, timeout(WAIT.toMillis())).evictLease(STUB, new LeaseId("lease-1"));
             assertThat(vip.get(WAIT.toSeconds(), SECONDS).leaseId())
                     .isEqualTo(new LeaseId("lease-9"));
         }
@@ -581,9 +611,9 @@ class SchedulerTest {
             final var reservedRequests = vipWaitsForBothSmallProfiles(executor, smallAFree);
             smallAFree.set(true);
             scheduler.endRequest(reservedRequests.agentARequestPlacement(), 0, 0, 0);
-            assertThat(scheduler.queuedLeaseRequests())
+            awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests())
                     .extracting(LeaseRequestSnapshot::reservedProfile)
-                    .containsExactly("stub/small-b");
+                    .containsExactly("stub/small-b"));
             assertThat(reservedRequests.smallARequest().get(WAIT.toSeconds(), SECONDS).leaseId())
                     .isEqualTo(new LeaseId("lease-8"));
         }
@@ -982,6 +1012,86 @@ class SchedulerTest {
             verify(decks).releaseLease(QWEN.serverRef(), new LeaseId("lease-1"));
         });
         assertThat(idleScheduler.sessions().getFirst().leaseState()).isEqualTo(RELEASED_IDLE);
+    }
+
+    /**
+     * A request's stream can end on a thread that its client interrupted. Ending the request there makes no DECK call,
+     * so the dispatcher thread places another client's queued request (#571).
+     */
+    @Test
+    void endingARequestOnAnInterruptedThreadLeavesOtherClientsLeaseCallsAlone() throws Exception {
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
+        final var agentARequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
+        final var agentBTries = failsWhenInterrupted(SMALL_B, ref(AGENT_B, "s-2"), "lease-2");
+        try (var executor = new InterruptingExecutor()) {
+            final var agentBRequest = executor.submit(
+                    () -> placeRequest(AGENT_B, "s-2", new ModelName("small-b"))
+            );
+            awaitAsserted(() -> assertThat(agentBTries.get()).isEqualTo(1));
+            currentThread().interrupt();
+            try {
+                scheduler.endRequest(agentARequestPlacement, 0, 0, 0);
+            } finally {
+                Thread.interrupted();
+            }
+            assertThat(agentBRequest.get(WAIT.toSeconds(), SECONDS).leaseId())
+                    .isEqualTo(new LeaseId("lease-2"));
+        }
+    }
+
+    /**
+     * A request whose client has already gone queues, and its own thread cancels it at once. The dispatch that its
+     * queueing wakes still places another client's queued request, from a thread that no client interrupts (#571).
+     */
+    @Test
+    void aRequestQueuedOnAnInterruptedThreadLeavesOtherClientsLeaseCallsAlone() throws Exception {
+        final var agentBTries = failsWhenInterrupted(SMALL_B, ref(AGENT_B, "s-2"), "lease-2");
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1")))
+                .thenThrow(new LeaseBlockedException(List.of(new LeaseId("lease-other"))));
+        try (var executor = new InterruptingExecutor()) {
+            final var agentBRequest = executor.submit(
+                    () -> placeRequest(AGENT_B, "s-2", new ModelName("small-b"))
+            );
+            awaitAsserted(() -> assertThat(agentBTries.get()).isEqualTo(1));
+            currentThread().interrupt();
+            try {
+                assertThatThrownBy(() -> placeRequest(AGENT_A, "s-1", SMALL_A_MODEL))
+                        .isInstanceOf(LeaseUnavailableException.class);
+            } finally {
+                Thread.interrupted();
+            }
+            assertThat(agentBRequest.get(WAIT.toSeconds(), SECONDS).leaseId())
+                    .isEqualTo(new LeaseId("lease-2"));
+        }
+    }
+
+    /** A dispatch that fails is logged, and the dispatcher places the request at its next wake. */
+    @Test
+    void aFailedDispatchIsLoggedAndTheNextWakeDispatchesAgain(
+            final CapturedOutput output
+    ) throws Exception {
+        when(decks.profiles())
+                .thenThrow(new IllegalStateException("profiles unreadable"))
+                .thenReturn(List.of(SMALL_A, SMALL_B, LARGE, QWEN));
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
+        try (var executor = new InterruptingExecutor()) {
+            final var queued = executor.submit(() -> placeRequest(AGENT_A, "s-1", SMALL_A_MODEL));
+            awaitAsserted(() -> assertThat(output.getOut())
+                    .contains("Dispatch failed; the next wake dispatches again"));
+            scheduler.tick();
+            assertThat(queued.get(WAIT.toSeconds(), SECONDS).leaseId())
+                    .isEqualTo(new LeaseId("lease-1"));
+        }
+    }
+
+    /** A closed scheduler dispatches nothing more, and a request that ends after it closes still ends. */
+    @Test
+    void aClosedSchedulerStopsDispatching() throws Exception {
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
+        final var requestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
+        scheduler.close();
+        scheduler.endRequest(requestPlacement, 0, 0, 0);
+        assertThat(session(AGENT_A, "s-1").inFlight()).isZero();
     }
 
     /**
