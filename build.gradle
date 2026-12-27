@@ -149,6 +149,47 @@ tasks.register('checkSecretDefaultsRule') {
     }
 }
 
+// A test class that starts a thread, waits for one, or races a timer carries @Tag("concurrency"), so that
+// concurrencyTest and CI's 20 runs include it (#581). A class may instead give its reason in a line
+// "// Not a concurrency test: <why>". A test class has a @Test, @ParameterizedTest or @RepeatedTest method, so helpers
+// and Cucumber's steps don't count. The rule returns the first timing marker of an untagged test class, or null.
+ext.timingMarkers = [
+        'new Thread', 'Thread.of', 'startThread(', 'startVirtualThread',
+        'Executors.', 'ExecutorService',
+        'CountDownLatch', 'CyclicBarrier', 'Phaser', 'Semaphore',
+        'Awaitility', 'await()', 'awaitAsserted', 'succeedsWithin',
+        'withFixedDelay', 'withChunkedDribbleDelay', 'withUniformRandomDelay', 'withLogNormalRandomDelay',
+]
+ext.untaggedTimingMarker = { String source ->
+    def isTestClass = source =~ /@(Test|ParameterizedTest|RepeatedTest)\b/
+    def isExempt = source.contains('@Tag("concurrency")') || source =~ /(?m)^\s*\/\/ Not a concurrency test: \S/
+    if (!isTestClass || isExempt) {
+        return null
+    }
+    timingMarkers.find { marker -> source.contains(marker) }
+}
+
+// The rule's own samples: each marker in an untagged test class is refused, and so is the file whose name starts with
+// "Refused"; every other file in gradle/concurrency-tags is allowed
+tasks.register('checkConcurrencyTagsRule') {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = 'Runs the concurrency-tag rule on each marker and on its samples in gradle/concurrency-tags (#581)'
+    def samples = fileTree('gradle/concurrency-tags')
+    doLast {
+        def sampleClass = { String body ->
+            ['class SampleTest {', '    @Test', '    void sample() {', "        ${body}", '    }', '}'].join('\n')
+        }
+        def missedMarkers = timingMarkers.findAll { marker -> untaggedTimingMarker(sampleClass(marker)) != marker }
+        def wrongSamples = samples.files.sort().findAll { sample ->
+            (untaggedTimingMarker(sample.getText('UTF-8')) != null) != sample.name.startsWith('Refused')
+        }
+        if (missedMarkers || wrongSamples) {
+            throw new GradleException('The concurrency-tag rule is wrong. Missed markers: %s. Wrong samples: %s.'
+                    .formatted(missedMarkers, wrongSamples*.name))
+        }
+    }
+}
+
 subprojects {
     plugins.withType(JavaPlugin).configureEach {
         def checkSecretDefaults = tasks.register('checkSecretDefaults') {
@@ -175,8 +216,32 @@ subprojects {
                 }
             }
         }
+        def checkConcurrencyTags = tasks.register('checkConcurrencyTags') {
+            group = LifecycleBasePlugin.VERIFICATION_GROUP
+            description = 'Refuses a test class with a timing marker but without @Tag("concurrency") (#581)'
+            dependsOn ':checkConcurrencyTagsRule'
+            def testSources = project.fileTree('src/test/java') {
+                include '**/*.java'
+            }
+            def repositoryRoot = rootDir.toPath()
+            doLast {
+                def untaggedClasses = testSources.files.sort().findResults { file ->
+                    def marker = rootProject.untaggedTimingMarker(file.getText('UTF-8'))
+                    marker == null ? null : "${repositoryRoot.relativize(file.toPath())}: ${marker}"
+                }
+                if (untaggedClasses) {
+                    throw new GradleException(
+                            'A test class starts a thread, waits for one, or races a timer, but has no '
+                                    + '@Tag("concurrency"), so CI\'s 20 runs leave it out. Tag it, or give its '
+                                    + 'reason in a line "// Not a concurrency test: <why>" (#581):\n'
+                                    + untaggedClasses.join('\n')
+                    )
+                }
+            }
+        }
         tasks.named('check') {
             dependsOn checkSecretDefaults
+            dependsOn checkConcurrencyTags
         }
     }
 }
