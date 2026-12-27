@@ -13,12 +13,14 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
  * A streamed answer that keeps sending may take as long as it needs. A streamed answer that goes silent is cut off
  * (#426).
  */
+@Tag("concurrency")
 class IdleTimeoutInputStreamTest {
     private static final Duration IDLE_TIMEOUT = Duration.ofMillis(300);
     /** Shorter than the idle timeout: the gap between chunks of a server that keeps sending. */

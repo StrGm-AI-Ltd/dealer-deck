@@ -51,6 +51,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import tools.jackson.databind.json.JsonMapper;
@@ -60,6 +61,7 @@ import tools.jackson.databind.json.JsonMapper;
  * how failures become this client's exceptions. Each request that the client sends is checked against the DECK
  * document. So is each response that the stand-in gives. The document is the contract between DECK and its clients.
  */
+@Tag("concurrency")
 class DeckClientTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration TIMEOUT = Duration.ofSeconds(5);

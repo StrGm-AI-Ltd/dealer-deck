@@ -48,6 +48,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -60,6 +61,7 @@ import tools.jackson.databind.json.JsonMapper;
  * chats, and their failures as DEALER's own failures.
  */
 @ExtendWith(OutputCaptureExtension.class)
+@Tag("concurrency")
 class DeckRegistryTest {
     /** DEALER's key for the DECK server, as an {@link ApiKey}. */
     private static final ApiKey DECK_KEY = new ApiKey("deck-key-of-at-least-32-characters");

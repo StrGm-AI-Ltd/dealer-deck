@@ -29,6 +29,7 @@ import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.time.Duration;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -39,6 +40,7 @@ import tools.jackson.databind.json.JsonMapper;
  * A client of an OpenAI-compatible server, against a stand-in server: the request that it sends, its events and its
  * failures.
  */
+@Tag("concurrency")
 class OpenAiChatClientTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String LABEL = "Provider nebius";

@@ -9,6 +9,7 @@ import static org.awaitility.Awaitility.await;
 import java.time.Duration;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -17,6 +18,7 @@ import org.springframework.context.ConfigurableApplicationContext;
  * #159: after the program itself restarts, what the worker lists is right, since its inference servers outlive the
  * program.
  */
+@Tag("concurrency")
 class WorkerRestartTest {
     private static final Duration WAIT = Duration.ofSeconds(15);
     private static final String PATH = "/instances/019b01f4-6c2a-7d3e-9a41-5f0c2b7e8d20";

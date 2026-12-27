@@ -78,6 +78,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import org.awaitility.core.ThrowingRunnable;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -95,6 +96,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 // the mutant as timed out, and doesn't start a new JVM for the next mutant
 @Timeout(3)
 @ExtendWith(OutputCaptureExtension.class)
+@Tag("concurrency")
 class SchedulerTest {
     private static final ModelName SMALL_A_MODEL = new ModelName("small-a");
     private static final ModelName LARGE_MODEL = new ModelName("large");

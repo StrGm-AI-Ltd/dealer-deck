@@ -9,8 +9,10 @@ import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+@Tag("concurrency")
 class TrackedLifecycleThreadsTest {
     private static final Duration WAIT = Duration.ofSeconds(10);
     /** A bound that a thread waiting for its release outlasts, so the wait fails. */

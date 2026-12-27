@@ -46,6 +46,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -54,6 +55,7 @@ import tools.jackson.databind.json.JsonMapper;
  * completion is paced. The server's pauses are recorded instead of slept, so every simulated duration is checked
  * exactly.
  */
+@Tag("concurrency")
 class StubServerTest {
     /** DEALER's key for the DECK server, as an {@link ApiKey}. */
     private static final ApiKey DECK_KEY = new ApiKey("deck-key-of-at-least-32-characters");

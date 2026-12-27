@@ -50,6 +50,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.util.unit.DataSize;
@@ -58,6 +59,7 @@ import org.springframework.util.unit.DataSize;
  * The start of an instance split over several workers (D415, D416), through the capacity's grant and the lifecycle
  * directly, so a test can hold or fail each step of it.
  */
+@Tag("concurrency")
 class SplitStartTest {
     private static final Duration WAIT = Duration.ofSeconds(10);
     private static final SessionRef SESSION = new SessionRef("agent-a/s-1");
