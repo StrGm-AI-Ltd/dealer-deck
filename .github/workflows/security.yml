@@ -54,3 +54,5 @@ jobs:
           # exclusions. These configurations don't use the build's version rules. Nothing runs with them, and they
           # reported the versions that the build replaces as vulnerable (#186).
           dependency-graph-exclude-configurations: 'detachedConfiguration.*'
+          # CI's Dependencies job is the only job that saves the Gradle cache, so the CI jobs restore its entry (#586)
+          cache-read-only: true

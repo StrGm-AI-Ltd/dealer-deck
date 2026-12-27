@@ -1,10 +1,12 @@
-# CI has four kinds of job:
+# CI has five kinds of job:
+#  - the dependencies: one job downloads them, and saves them in the Gradle cache. The other jobs start after it, and
+#    only read that cache (#586);
 #  - the build: unit and integration tests, and JaCoCo's coverage gate. The build sends its coverage to Codecov, whose
 #    codecov/patch status gates the coverage of each pull request's new code;
 #  - the end-to-end tests;
 #  - PIT's mutation testing;
 #  - on a pull request, the concurrency tests 20 times (#581).
-# Each job runs on its own, so a slow job doesn't delay the other jobs' results.
+# After the dependencies, each job runs on its own, so a slow job doesn't delay the other jobs' results.
 name: CI
 
 on:
@@ -22,13 +24,15 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
-    name: Build, unit and integration tests, coverage gate
+  # Maven Central refused a burst of jobs that downloaded the same new files, and a retry of 90 s didn't help (#586).
+  # So this job downloads them once, and saves the cache even on a pull request. It's the only job that saves one, so
+  # the other jobs restore its entry, the latest for the OS.
+  #
+  # Each job after it runs even when it failed (!cancelled()), since GitHub passes a required check whose job it
+  # skipped. That job then stops at its first step, because its own downloads would repeat the burst.
+  dependencies:
+    name: Dependencies
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      # Codecov's upload authenticates with an OIDC token instead of a stored secret
-      id-token: write
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-java@v6.2.0
@@ -36,6 +40,33 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-read-only: false
+      - run: ./gradlew downloadDependencies
+
+  build:
+    name: Build, unit and integration tests, coverage gate
+    needs: dependencies
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Codecov's upload authenticates with an OIDC token instead of a stored secret
+      id-token: write
+    steps:
+      - name: Stop if the Dependencies job failed
+        if: ${{ needs.dependencies.result != 'success' }}
+        run: |
+          echo "::error::The Dependencies job failed, and this job doesn't download on its own (#586)"
+          exit 1
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-java@v6.2.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-read-only: true
       - run: ./gradlew build
       - name: Send the coverage to Codecov
         if: ${{ !cancelled() }}
@@ -52,14 +83,23 @@ jobs:
 
   functional:
     name: End-to-end tests
+    needs: dependencies
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
+      - name: Stop if the Dependencies job failed
+        if: ${{ needs.dependencies.result != 'success' }}
+        run: |
+          echo "::error::The Dependencies job failed, and this job doesn't download on its own (#586)"
+          exit 1
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-java@v6.2.0
         with:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-read-only: true
       - run: ./gradlew functionalTest
       - name: Keep the end-to-end test reports
         if: failure()
@@ -70,14 +110,23 @@ jobs:
 
   mutation:
     name: Mutation tests (PIT)
+    needs: dependencies
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
+      - name: Stop if the Dependencies job failed
+        if: ${{ needs.dependencies.result != 'success' }}
+        run: |
+          echo "::error::The Dependencies job failed, and this job doesn't download on its own (#586)"
+          exit 1
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-java@v6.2.0
         with:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-read-only: true
       # PIT's history: a run reuses the result of each mutant whose class and covering tests haven't changed. A pull
       # request restores its own latest history, or else main's. Each run saves its own history (#130)
       - uses: actions/cache@v6.1.0
@@ -99,7 +148,8 @@ jobs:
   # Four jobs run them five times each. Each run tests every tagged module at once, as the build does (#581).
   repeated-tests:
     name: Concurrency tests (batch ${{ matrix.batch }})
-    if: ${{ github.event_name == 'pull_request' }}
+    needs: dependencies
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -108,33 +158,26 @@ jobs:
     env:
       RUNS_PER_JOB: 5
     steps:
+      - name: Stop if the Dependencies job failed
+        if: ${{ needs.dependencies.result != 'success' }}
+        run: |
+          echo "::error::The Dependencies job failed, and this job doesn't download on its own (#586)"
+          exit 1
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-java@v6.2.0
         with:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6.4.1
-      # Maven Central can refuse a burst of jobs with 429 Too Many Requests (#583). So a run that fails to download a
-      # dependency tries again, up to three times. A failing test stops the step at once, and so does a time limit.
+        with:
+          cache-read-only: true
+      # A failing run stops the step at once, and so does the time limit
       - name: Run the concurrency tests ${{ env.RUNS_PER_JOB }} times
-        shell: bash
         timeout-minutes: 20
         run: |
-          log="$RUNNER_TEMP/run.log"
           for run in $(seq 1 "$RUNS_PER_JOB"); do
-            for attempt in 1 2 3; do
-              echo "Run $run of $RUNS_PER_JOB, attempt $attempt"
-              if ./gradlew concurrencyTest --rerun 2>&1 | tee "$log"; then
-                break
-              fi
-              if grep -q "There were failing tests" "$log" || ! grep -q "Could not resolve" "$log"; then
-                exit 1
-              fi
-              if [ "$attempt" -eq 3 ]; then
-                exit 1
-              fi
-              sleep $((attempt * 30))
-            done
+            echo "Run $run of $RUNS_PER_JOB"
+            ./gradlew concurrencyTest --rerun
           done
       - name: Keep the failed run's test reports
         if: failure()
@@ -143,8 +186,8 @@ jobs:
           name: concurrency-reports-${{ matrix.batch }}
           path: '**/build/reports/tests/concurrencyTest/'
 
-  # It fails if any batch failed, or never ran. Once #581's PR merges, the ruleset on main requires it (C5). Its name
-  # states the four batches times RUNS_PER_JOB, so a change to either renames the required check too.
+  # It fails if any batch failed, or never ran. The ruleset on main requires it. Its name states the four batches times
+  # RUNS_PER_JOB, so a change to either renames the required check too.
   repeated-tests-gate:
     name: Concurrency tests, 20 runs
     needs: repeated-tests

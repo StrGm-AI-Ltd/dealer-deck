@@ -25,8 +25,21 @@ Could not resolve org.jacoco:org.jacoco.agent:0.8.16.
 **Fix:**
 - `concurrencyTest` runs without the JaCoCo agent (`jacoco.enabled = false`), since nothing reads its coverage.
 - CI runs four jobs, each testing every tagged module at once, instead of ten jobs of one module each.
-- A run that fails to download a dependency tries again, up to three times, after pauses of 30 s and 60 s. A failing
-  test still stops the job at once (`ci.yml`, the step "Run the concurrency tests").
+- A run that fails to download a dependency tries again, up to three times, after pauses of 30 s and 60 s. #586
+  removed this retry, which didn't help (below).
 
-**Prevention:** the retry itself. A job that starts beside many others needs its downloads checked, not only its tests.
-That the retry covers a real 429 is my inference: no run has shown a retry yet.
+**Prevention:** one job downloads the dependencies, and the other jobs only read its cache (#586). A job that starts
+beside many others needs its downloads checked, not only its tests.
+
+**Later, the retry failed (#586):**
+1. On 2026-12-27 at 18:15, three PRs merged within a minute, and GitHub updated two open branches.
+2. About 25 jobs then downloaded Vaadin 25.3.10 at once, by my count from the workflows.
+3. One concurrency job's three attempts, 30 s and 60 s apart, each got a 429, the last at 18:17:50 (run 52150911398).
+4. Gradle had also retried each of them, three times within 3 s (`ErrorHandlingModuleComponentRepository.java:246-276`
+   at Gradle's tag v8.14.4).
+
+Sonatype's [FAQ on 429](https://central.sonatype.org/faq/429-error/) says that "the right answer is not to retry
+harder". It recommends "avoiding repeated downloads from clean or ephemeral environments".
+
+So CI's first job, "Dependencies", runs `./gradlew downloadDependencies` and saves the cache, on a pull request too. The
+other jobs restore its entry and save none (`cache-read-only: true`).
