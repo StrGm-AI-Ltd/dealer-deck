@@ -44,7 +44,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6.4.1
         with:
           cache-read-only: false
-      - run: exit 1
+      - run: ./gradlew downloadDependencies
 
   build:
     name: Build, unit and integration tests, coverage gate
