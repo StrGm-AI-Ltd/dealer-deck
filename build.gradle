@@ -78,13 +78,12 @@ subprojects {
     }
 
     // CI's first job runs this, and saves what it downloads in the Gradle cache. The run's other jobs restore that
-    // cache, so they don't ask Maven Central again (#586). It resolves each configuration that's resolvable and not
-    // consumable: the classpaths, and the tools' own, such as PIT's and JaCoCo's agent.
+    // cache, so they don't ask Maven Central again (#586). It resolves each resolvable configuration: the classpaths,
+    // and the tools' own, such as PIT's, JaCoCo's agent and jOOQ's code generator. The PIT and jOOQ plugins make theirs
+    // consumable too, so a filter on consumable ones would skip them; the offline probe on #588 showed PIT's.
     tasks.register('downloadDependencies') {
         description = 'Downloads the files of each configuration that this module resolves.'
-        def resolvedConfigurations = configurations.matching { configuration ->
-            configuration.canBeResolved && !configuration.canBeConsumed
-        }
+        def resolvedConfigurations = configurations.matching { configuration -> configuration.canBeResolved }
         doLast {
             resolvedConfigurations.each { configuration -> configuration.resolve() }
         }
