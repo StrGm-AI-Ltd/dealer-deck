@@ -128,6 +128,23 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6.4.1
+      # Maven Central can answer a burst of requests with 429 Too Many Requests, and these jobs start together (#583).
+      # So the first resolution tries three times, and the runs then use this job's own Gradle cache. The dependency
+      # report marks a dependency it couldn't resolve as FAILED, without failing, so the step reads the report too.
+      - name: Resolve the module's dependencies
+        env:
+          MODULE: ${{ matrix.module }}
+        run: |
+          report="$RUNNER_TEMP/dependencies.txt"
+          for attempt in 1 2 3; do
+            if ./gradlew ":$MODULE:testClasses" ":$MODULE:dependencies" > "$report" && ! grep -q FAILED "$report"; then
+              exit 0
+            fi
+            echo "Attempt $attempt to resolve the dependencies failed"
+            sleep $((attempt * 30))
+          done
+          grep FAILED "$report"
+          exit 1
       - name: Run the module's concurrency tests 10 times
         env:
           MODULE: ${{ matrix.module }}
