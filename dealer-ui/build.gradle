@@ -25,10 +25,6 @@ dependencyManagement {
         // where the two BOMs overlap (SLF4J today), and the UI gets the same security fixes as DEALER and DECK (#186).
         mavenBom SpringBootPlugin.BOM_COORDINATES
     }
-    dependencies {
-        // Vaadin's 1.23.1 has a known vulnerability (#186)
-        dependency 'org.jsoup:jsoup:1.23.2'
-    }
 }
 
 bootJar { archiveFileName = 'dealer-ui.jar' }

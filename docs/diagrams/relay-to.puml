@@ -1,5 +1,6 @@
 @startuml relay-to
-' DEALER's chat relay: ChatRelay.relayTo and every call it makes, on its request thread and its reader thread.
+' DEALER's chat relay: ChatRelay.relayTo and every call it makes, on its request thread and its reader thread. Both
+' threads wake the scheduler's dispatcher thread, which makes the DECK calls for queued requests (D434, #571).
 ' Regenerate the SVG beside it after a change: plantuml -tsvg docs/diagrams/relay-to.puml
 title ChatRelay.relayTo and the calls it makes
 
@@ -13,6 +14,7 @@ participant "ChatRelay\n<i>request thread</i>" as Relay
 queue "readerOutcomes\n(ArrayBlockingQueue, 16)" as Queue
 participant "ChatRelay reader\n<i>virtual thread</i>" as Reader
 participant "Scheduler" as Scheduler
+participant "Scheduler's dispatcher\n<i>platform thread</i>" as Dispatcher
 participant "Session" as Session
 participant "DeckRegistry" as Registry
 participant "DeckClient" as Client
@@ -26,7 +28,7 @@ Relay -> Reader ** : Thread.ofVirtual().start(readDeck)
 par reader thread: place the request, open the completion and queue its events
     activate Reader
     Reader -> Scheduler : placeRequest(client, session, model, priority)
-    note right of Scheduler : may wait in the queue (D431);\nthe relay's interrupt cancels it\n(awaitPlacement -> cancel)
+    note right of Scheduler : may queue, wake the dispatcher thread\nand wait (D431, D434);\nthe relay's interrupt cancels it\n(awaitPlacement -> cancel)
     Scheduler --> Reader : firstPlacement
     Reader -> Reader : placeFirst(firstPlacement)\nsynchronized (placementLock)
     alt the relay has ended meanwhile (the client left)
@@ -72,7 +74,7 @@ par reader thread: place the request, open the completion and queue its events
         Scheduler -> Session : clearLostLease(leaseId)
         note right of Session : clears it only if the session\nstill holds that same lease;\nstate LOST, logged once per lease
         Scheduler -> Scheduler : place(session, modelName, priority)
-        note right of Scheduler : reuses a lease another request\nalready got, or queues, dispatch()es\n(DeckRegistry.acquireLease) and\nawaitPlacement()s; not counted again
+        note right of Scheduler : reuses a lease another request\nalready got, or queues, wakes the\ndispatcher thread and\nawaitPlacement()s; not counted again
         Scheduler --> Reader : newPlacement
         deactivate Scheduler
         Reader -> Reader : moveTo(newPlacement)\nsynchronized (placementLock)
@@ -153,12 +155,23 @@ group finally (always, also when a write or fail() throws)
     Relay -> Scheduler : endRequest(endedPlacement, promptTokens, cachedTokens, completionTokens)\nif the request was placed
     activate Scheduler
     Scheduler -> Session : endRequest(usage, prices)
+    Scheduler ->> Dispatcher : wakeDispatcher()
+    note right of Scheduler : no DECK call here, so a thread\nthat a client interrupted can end\nits request (#571)
+    deactivate Scheduler
+end
+
+group dispatcher thread: one dispatch() for all the wakes that come before it starts
+    activate Dispatcher
+    note right of Dispatcher : placeRequest and replaceLostLease\nwake it too, when they queue
     opt an eviction is due (evictPending, nothing in flight)
-        Scheduler -> Registry : evictLease(serverRef, leaseId)
+        Dispatcher -> Registry : evictLease(serverRef, leaseId)
         note right of Registry : logged and retried\nuntil DECK confirms it
     end
-    Scheduler -> Scheduler : dispatch()
-    deactivate Scheduler
+    opt a model switch: the session's old lease goes first
+        Dispatcher -> Registry : releaseLease(serverRef, leaseId)
+    end
+    Dispatcher -> Registry : acquireLease(profileRef, sessionRef)\nfor each queued request, in dispatch order
+    deactivate Dispatcher
 end
 Relay --> Spring : return, or throw
 deactivate Relay
