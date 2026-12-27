@@ -64,11 +64,14 @@ import com.strgmai.types.SessionRef;
 import com.strgmai.types.TokenPrices;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -128,24 +131,32 @@ class SchedulerTest {
     ) {
         return new Scheduler(
                 decks,
-                new DealerProperties(
-                        new ApiKey("metrics-key-of-at-least-32-characters"),
-                        new Timers(
-                                minLeaseSeconds,
-                                10,
-                                readinessTimeoutSeconds,
-                                5,
-                                500,
-                                1000,
-                                5,
-                                1000,
-                                30000
-                        ),
-                        new Timeouts(5, 10, 5, 300, 5),
-                        evictionHistory,
-                        List.of(AGENT_A, AGENT_B, VIP),
-                        List.of()
-                )
+                properties(readinessTimeoutSeconds, minLeaseSeconds, evictionHistory)
+        );
+    }
+
+    private static DealerProperties properties(
+            final int readinessTimeoutSeconds,
+            final int minLeaseSeconds,
+            final int evictionHistory
+    ) {
+        return new DealerProperties(
+                new ApiKey("metrics-key-of-at-least-32-characters"),
+                new Timers(
+                        minLeaseSeconds,
+                        10,
+                        readinessTimeoutSeconds,
+                        5,
+                        500,
+                        1000,
+                        5,
+                        1000,
+                        30000
+                ),
+                new Timeouts(5, 10, 5, 300, 5),
+                evictionHistory,
+                List.of(AGENT_A, AGENT_B, VIP),
+                List.of()
         );
     }
 
@@ -1094,6 +1105,21 @@ class SchedulerTest {
         assertThat(session(AGENT_A, "s-1").inFlight()).isZero();
     }
 
+    /** Wakes that come while a dispatch is due, and before it starts, make that one dispatch (D434). */
+    @Test
+    void wakesBeforeADispatchStartsMakeOneDispatch() {
+        final var heldDispatches = new HeldTasks();
+        final var heldScheduler = new Scheduler(decks, properties(1, 10, 1), heldDispatches);
+        heldScheduler.tick();
+        heldScheduler.tick();
+        heldScheduler.tick();
+        assertThat(heldDispatches.heldTaskCount()).isEqualTo(1);
+        heldDispatches.runHeldTasks();
+        heldScheduler.tick();
+        assertThat(heldDispatches.heldTaskCount()).isEqualTo(1);
+        heldScheduler.close();
+    }
+
     /**
      * Runs a test's concurrent requests. When the test ends, the executor interrupts any requests still waiting,
      * whereas an {@link ExecutorService}'s {@code close()} would wait for them. So a request can't block the test when
@@ -1115,6 +1141,53 @@ class SchedulerTest {
                         "A request was still waiting " + WAIT + " after its interrupt"
                 );
             }
+        }
+    }
+
+    /** An executor that holds its tasks until the test runs them, so a test decides when a dispatch runs. */
+    private static final class HeldTasks extends AbstractExecutorService {
+        private final List<Runnable> heldTasks = new ArrayList<>();
+        private boolean shutDown;
+
+        @Override
+        public void execute(final Runnable task) {
+            heldTasks.add(task);
+        }
+
+        int heldTaskCount() {
+            return heldTasks.size();
+        }
+
+        void runHeldTasks() {
+            final var tasksToRun = List.copyOf(heldTasks);
+            heldTasks.clear();
+            tasksToRun.forEach(Runnable::run);
+        }
+
+        @Override
+        public void shutdown() {
+            shutDown = true;
+        }
+
+        @Override
+        public List<Runnable> shutdownNow() {
+            shutDown = true;
+            return List.copyOf(heldTasks);
+        }
+
+        @Override
+        public boolean isShutdown() {
+            return shutDown;
+        }
+
+        @Override
+        public boolean isTerminated() {
+            return shutDown;
+        }
+
+        @Override
+        public boolean awaitTermination(final long timeout, final TimeUnit unit) {
+            return true;
         }
     }
 }

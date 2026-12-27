@@ -56,6 +56,7 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -116,18 +117,33 @@ public class Scheduler {
     private final Deque<Eviction> evictions = new ArrayDeque<>();
     private long nextArrivalOrder;
     /** The one thread that runs {@link #dispatch()} (D434). No client can interrupt it. */
-    private final ExecutorService dispatcher = Executors.newSingleThreadExecutor(
-            Thread.ofPlatform()
-                    .name("dealer-dispatcher")
-                    .daemon(true)
-                    .factory()
-    );
+    private final ExecutorService dispatcher;
     /** Whether a dispatch is due and hasn't started yet. Several wakes before it starts make one dispatch. */
     private final AtomicBoolean dispatchDue = new AtomicBoolean();
 
+    @Autowired
     public Scheduler(final DeckRegistry decks, final DealerProperties properties) {
+        this(
+                decks,
+                properties,
+                Executors.newSingleThreadExecutor(
+                        Thread.ofPlatform()
+                                .name("dealer-dispatcher")
+                                .daemon(true)
+                                .factory()
+                )
+        );
+    }
+
+    /** A scheduler whose dispatches run on {@code dispatcher}: its own thread, or a test's executor. */
+    Scheduler(
+            final DeckRegistry decks,
+            final DealerProperties properties,
+            final ExecutorService dispatcher
+    ) {
         this.decks = decks;
         this.properties = properties;
+        this.dispatcher = dispatcher;
     }
 
     /** Stops the dispatcher thread, once the dispatches already asked for have run. */
