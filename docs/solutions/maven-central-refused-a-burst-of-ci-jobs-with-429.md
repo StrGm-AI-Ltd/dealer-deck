@@ -15,8 +15,8 @@ Could not resolve org.jacoco:org.jacoco.agent:0.8.16.
 ```
 
 **Root cause:**
-1. `io.cucumber:ci-environment:15.1.0` asks for `org.jspecify:jspecify:[1.0.0,2.0.0)`, a range. Only dealer and
-   deck-local use Cucumber.
+1. `io.cucumber:ci-environment:15.1.0` asks for `org.jspecify:jspecify:[1.0.0,2.0.0)`, a range. Only deck-local uses
+   Cucumber (`deck-local/build.gradle`).
 2. To settle a range, Gradle reads Maven Central's list of versions once its cached list is 24 hours old (Gradle's
    user guide, "Dynamic versions").
 3. #582 starts ten jobs at once, beside CI's three others, and one request got 429.
