@@ -70,6 +70,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -80,6 +81,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /** Where a new instance goes, which free instance a lease reuses, and what the view keeps when reconciliation refreshes it. */
 @ExtendWith(OutputCaptureExtension.class)
+@Tag("concurrency")
 class LocalCapacityTest {
     private static final Instant EARLIER = Instant.parse("2026-12-12T10:00:00Z");
     private static final Instant LATER = Instant.parse("2026-12-12T11:00:00Z");

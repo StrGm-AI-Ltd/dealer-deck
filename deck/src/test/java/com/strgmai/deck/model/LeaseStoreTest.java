@@ -25,12 +25,14 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
  * A server's leases. The store is the only place where a lease changes, under the server's lock. The store takes that
  * lock itself.
  */
+@Tag("concurrency")
 class LeaseStoreTest {
     private static final ModelProfile SMALL = profile("small-a");
     private static final ModelProfile LARGE = profile("large");
