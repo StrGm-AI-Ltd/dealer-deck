@@ -22,22 +22,15 @@ public record UiProperties(
      * (#565).
      */
     public UiProperties {
-        requireUniqueIgnoringCase(
-                decks.stream()
-                        .map(DeckServerConfig::name)
-                        .toList(),
-                ServerName::caseFolded,
-                "ui.decks",
-                "DECK server"
-        );
+        final var serverNames = decks.stream()
+                .map(DeckServerConfig::name)
+                .toList();
+        requireUniqueIgnoringCase(serverNames, ServerName::caseFolded, "ui.decks", "DECK server");
     }
 
-    /** A server that the UI reads. Its key has no default: a missing or short one stops the UI at startup (#413). */
+    /** DEALER, which the UI reads. Its key has no default: a missing or short one stops the UI at startup (#413). */
     public record Endpoint(String name, String url, ApiKey key) {
-        /**
-         * The configuration's form: the key bound as text, so that a refused key is never printed (#534). A list entry
-         * without its key binds it as null.
-         */
+        /** The configuration's form: the key bound as text, so that a refused key is never printed (#534). */
         @ConstructorBinding
         public Endpoint(final String name, final String url, final @Nullable String key) {
             this(name, url, ApiKey.fromConfiguration(key, "ui has no key for " + name));

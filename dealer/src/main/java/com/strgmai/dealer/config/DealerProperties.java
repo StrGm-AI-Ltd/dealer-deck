@@ -83,23 +83,15 @@ public record DealerProperties(
                 });
         // DEALER keys a session by its client's name. So a second client with the same name would join the first's
         // sessions, and its requests would run with the first's configuration (#564)
-        requireUniqueIgnoringCase(
-                clients.stream()
-                        .map(ClientConfig::name)
-                        .toList(),
-                ClientName::caseFolded,
-                "dealer.clients",
-                "client"
-        );
+        final var clientNames = clients.stream()
+                .map(ClientConfig::name)
+                .toList();
+        requireUniqueIgnoringCase(clientNames, ClientName::caseFolded, "dealer.clients", "client");
         // DEALER finds a server by its name, so a second server with the same name would replace the first (#562)
-        requireUniqueIgnoringCase(
-                servers.stream()
-                        .map(DeckServerConfig::name)
-                        .toList(),
-                ServerName::caseFolded,
-                "dealer.servers",
-                "server"
-        );
+        final var serverNames = servers.stream()
+                .map(DeckServerConfig::name)
+                .toList();
+        requireUniqueIgnoringCase(serverNames, ServerName::caseFolded, "dealer.servers", "server");
     }
 
     /**

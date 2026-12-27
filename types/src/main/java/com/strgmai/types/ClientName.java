@@ -14,7 +14,8 @@ public record ClientName(String value) implements MicroType<String> {
 
     /**
      * This name in lower case. The domain model makes names unique when case is ignored (D306), so two names are the
-     * same name when their case-folded forms are equal.
+     * same name when their case-folded forms are equal. Outside ASCII, lower case isn't full case folding: {@code ß}
+     * and {@code SS} stay different.
      */
     public ClientName caseFolded() {
         return new ClientName(value.toLowerCase(Locale.ROOT));

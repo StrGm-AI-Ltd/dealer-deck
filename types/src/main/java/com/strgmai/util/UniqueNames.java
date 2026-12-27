@@ -6,7 +6,9 @@ import static java.util.stream.Collectors.toList;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Checks that each name in a configuration list is its own. The domain model makes names unique when case is ignored
@@ -19,14 +21,18 @@ public final class UniqueNames {
     /**
      * Throws when two of {@code names} have the same {@code caseFolded} form. The message starts with {@code listKey},
      * such as {@code dealer.servers}, and names the repeated name. It calls each entry a {@code entryKind}, such as
-     * "server".
+     * "server". A list entry without a name binds its name as null, so that throws too, with a message that names the
+     * list.
      */
-    public static <N> void requireUniqueIgnoringCase(
+    public static <N extends @Nullable Object> void requireUniqueIgnoringCase(
             final List<N> names,
             final Function<N, N> caseFolded,
             final String listKey,
             final String entryKind
     ) {
+        if (names.stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException(listKey + " has an entry without a name");
+        }
         final var namesByCaseFoldedName = names.stream()
                 .collect(groupingBy(caseFolded, LinkedHashMap::new, toList()));
         namesByCaseFoldedName.values()

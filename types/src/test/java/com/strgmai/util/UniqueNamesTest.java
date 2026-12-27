@@ -4,9 +4,11 @@ import static com.strgmai.util.UniqueNames.requireUniqueIgnoringCase;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.UnaryOperator;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /** A configuration list's names are each its own, even when case is ignored (D306). */
@@ -42,6 +44,20 @@ class UniqueNamesTest {
                         "dealer.servers gives boards and boards one name: each server needs its own, "
                                 + "even when case is ignored"
                 );
+    }
+
+    /** Spring Boot binds a list entry without a name as null. */
+    @Test
+    void anEntryWithoutANameIsRefused() {
+        final List<@Nullable String> namesWithAGap = Arrays.asList("stub", null);
+        assertThatThrownBy(() -> requireUniqueIgnoringCase(
+                namesWithAGap,
+                name -> name,
+                "dealer.servers",
+                "server"
+        ))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("dealer.servers has an entry without a name");
     }
 
     @Test

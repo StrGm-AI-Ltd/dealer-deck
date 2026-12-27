@@ -62,8 +62,8 @@ class UiPropertiesTest {
     }
 
     /**
-     * The UI keys each DECK server's client by its name. So two servers with one name stop the UI, even when their
-     * cases differ (#565).
+     * Two DECK servers with one name would hide the first, since the UI keys each server's client by its name (#565).
+     * Names that differ only in case are one name in the domain model (D306), so they stop the UI too.
      */
     @Test
     void twoDeckServersWithOneNameStopTheUi() {
@@ -96,10 +96,22 @@ class UiPropertiesTest {
                 )
                 .run(context -> assertThat(context)
                         .getFailure()
+                        .hasStackTraceContaining(
+                                "Failed to bind properties under 'ui.decks[0].name'"
+                        )
                         .rootCause()
                         .hasMessageStartingWith(
                                 "A DECK server's name must have 1 to 128 characters"
                         ));
+    }
+
+    /** With only its key, the UI starts, and reads no DECK server. */
+    @Test
+    void byDefaultTheUiHasNoDeckServers() {
+        uiContextRunner.withPropertyValues(
+                        "DEALER_METRICS_KEY=the-metrics-key-of-at-least-32-characters"
+                )
+                .run(context -> assertThat(context.getBean(UiProperties.class).decks()).isEmpty());
     }
 
     /** The demo's settings, outside the jar, have the quick start's keys and servers, on this computer. */

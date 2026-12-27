@@ -121,8 +121,8 @@ class DealerPropertiesTest {
     }
 
     /**
-     * DEALER keys a session by its client's name. So two clients with one name stop DEALER, even when their cases
-     * differ: the second client's requests would run with the first's configuration (#564).
+     * Two clients with one name would share sessions, since DEALER keys a session by its client's name (#564). Names
+     * that differ only in case are one name in the domain model (D306), so they stop DEALER too.
      */
     @Test
     void twoClientsWithOneNameStopDealer() {
