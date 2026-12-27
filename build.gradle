@@ -76,6 +76,18 @@ subprojects {
             options.compilerArgs += ['-parameters']
         }
     }
+
+    // CI's first job runs this, and saves what it downloads in the Gradle cache. The run's other jobs restore that
+    // cache, so they don't ask Maven Central again (#586). It resolves each resolvable configuration: the classpaths,
+    // and the tools' own, such as PIT's, JaCoCo's agent and jOOQ's code generator. The PIT and jOOQ plugins make theirs
+    // consumable too, so a filter on consumable ones would skip them; the offline probe on #588 showed PIT's.
+    tasks.register('downloadDependencies') {
+        description = 'Downloads the files of each configuration that this module resolves.'
+        def configurationsToResolve = configurations.matching { configuration -> configuration.canBeResolved }
+        doLast {
+            configurationsToResolve.each { configuration -> configuration.resolve() }
+        }
+    }
 }
 
 // No secret in a module's own configuration has a value or a default (#413, #529): no key, password, secret or token. A

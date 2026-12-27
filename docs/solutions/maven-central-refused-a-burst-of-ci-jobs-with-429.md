@@ -25,8 +25,8 @@ Could not resolve org.jacoco:org.jacoco.agent:0.8.16.
 **Fix:**
 - `concurrencyTest` runs without the JaCoCo agent (`jacoco.enabled = false`), since nothing reads its coverage.
 - CI runs four jobs, each testing every tagged module at once, instead of ten jobs of one module each.
-- A run that fails to download a dependency tries again, up to three times, after pauses of 30 s and 60 s. A failing
-  test still stops the job at once (`ci.yml`, the step "Run the concurrency tests").
+- A run that fails to download a dependency tries again, up to three times, after pauses of 30 s and 60 s. #588
+  removed this retry, which didn't help ([a retry of 90 s didn't stop the 429](a-retry-of-90-s-didnt-stop-the-429.md)).
 
-**Prevention:** the retry itself. A job that starts beside many others needs its downloads checked, not only its tests.
-That the retry covers a real 429 is my inference: no run has shown a retry yet.
+**Prevention:** one job downloads the dependencies, and the other jobs only read its cache (#588). A job that starts
+beside many others needs its downloads checked, not only its tests.
