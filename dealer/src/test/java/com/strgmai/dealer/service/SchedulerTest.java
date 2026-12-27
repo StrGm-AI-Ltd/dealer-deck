@@ -18,6 +18,7 @@ import static com.strgmai.dealer.api.model.SessionLeaseState.READY;
 import static com.strgmai.dealer.api.model.SessionLeaseState.RELEASED_IDLE;
 import static com.strgmai.deck.api.model.LeaseState.RELEASED;
 import static java.lang.Thread.State.TIMED_WAITING;
+import static java.lang.Thread.State.WAITING;
 import static java.lang.Thread.currentThread;
 import static java.time.Instant.now;
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -567,7 +568,7 @@ class SchedulerTest {
             awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(1));
             executor.submit(() -> placeRequest(AGENT_B, "s-2", new ModelName("small-b")));
             awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(2));
-            // a dispatch on the test's thread, under the scheduler's lock, sees agent-b's queued request
+            // so the never() below follows a dispatch that saw agent-b's queued request
             scheduler.dispatch();
             verify(decks, never()).acquireLease(eq(SMALL_B), any());
             scheduler.endRequest(victimRequestPlacement, 0, 0, 0);
@@ -1119,8 +1120,7 @@ class SchedulerTest {
     }
 
     /**
-     * A dispatch asked for while another runs, and not started when the scheduler closes, asks DECK for no lease. So
-     * DEALER takes no new lease while it shuts down.
+     * A dispatch asked for while another runs, and not started when the scheduler closes, asks DECK for no lease.
      */
     @Test
     void aDispatchNotStartedWhenTheSchedulerClosesTakesNoLease() throws Exception {
@@ -1140,37 +1140,51 @@ class SchedulerTest {
         try (var executor = new InterruptingExecutor()) {
             executor.submit(() -> placeRequest(AGENT_A, "s-1", SMALL_A_MODEL));
             assertThat(firstLeaseCallStarted.await(WAIT.toSeconds(), SECONDS)).isTrue();
-            final var closer = Thread.ofPlatform().start(scheduler::close);
-            // close() has marked the scheduler closed once it waits for the running dispatch
-            awaitAsserted(() -> assertThat(closer.getState()).isEqualTo(TIMED_WAITING));
+            final var closingThread = Thread.ofPlatform().start(scheduler::close);
+            // JDK 21's ExecutorService.close() calls shutdown(), then waits in awaitTermination(1 day): the closing
+            // thread's only timed wait. So TIMED_WAITING means the executor is shut down
+            awaitAsserted(() -> assertThat(closingThread.getState()).isEqualTo(TIMED_WAITING));
             firstLeaseCallMayEnd.countDown();
-            assertThat(closer.join(WAIT)).isTrue();
+            assertThat(closingThread.join(WAIT)).isTrue();
         }
         assertThat(leaseCalls.get()).isEqualTo(1);
     }
 
     /**
-     * Wakes that come while a dispatch runs make one more dispatch, which places what the first couldn't (D434). The
-     * stand-in for DECK wakes the scheduler three times from inside the first lease call, on the dispatcher thread.
+     * Wakes that come while a dispatch runs make one more dispatch (D434). The stand-in for DECK wakes the scheduler
+     * three times from inside the first lease call, on the dispatcher thread, and refuses the first two calls. The
+     * dispatcher thread then waits with nothing to run after two calls. A third wake places the request.
      */
     @Test
     void wakesDuringADispatchMakeOneMoreDispatch() throws Exception {
         final var leaseCalls = new AtomicInteger();
+        final var dispatcherThread = new AtomicReference<Thread>();
         when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenAnswer(invocation -> {
-            if (leaseCalls.incrementAndGet() > 1) {
-                return ready("lease-1");
+            final var leaseCall = leaseCalls.incrementAndGet();
+            if (leaseCall == 1) {
+                dispatcherThread.set(currentThread());
+                scheduler.tick();
+                scheduler.tick();
+                scheduler.tick();
             }
-            scheduler.tick();
-            scheduler.tick();
-            scheduler.tick();
-            throw new LeaseBlockedException(List.of(new LeaseId("lease-other")));
+            if (leaseCall < 3) {
+                throw new LeaseBlockedException(List.of(new LeaseId("lease-other")));
+            }
+            return ready("lease-1");
         });
         try (var executor = new InterruptingExecutor()) {
             final var queued = executor.submit(() -> placeRequest(AGENT_A, "s-1", SMALL_A_MODEL));
+            // an idle executor's thread waits for its next task; with a dispatch still queued, it never does
+            awaitAsserted(() -> {
+                assertThat(dispatcherThread.get()).isNotNull();
+                assertThat(dispatcherThread.get().getState()).isEqualTo(WAITING);
+                assertThat(leaseCalls.get()).isEqualTo(2);
+            });
+            scheduler.tick();
             assertThat(queued.get(WAIT.toSeconds(), SECONDS).leaseId())
                     .isEqualTo(new LeaseId("lease-1"));
         }
-        assertThat(leaseCalls.get()).isEqualTo(2);
+        assertThat(leaseCalls.get()).isEqualTo(3);
     }
 
     /**
@@ -1178,7 +1192,7 @@ class SchedulerTest {
      * from a thread that no client interrupts, and the higher-priority request is placed (#571).
      */
     @Test
-    void aVictimsRequestEndingOnAnInterruptedThreadLeavesTheEvictionAlone() throws Exception {
+    void theEvictionThatAnInterruptedRequestAllowsRunsOnTheDispatcherThread() throws Exception {
         when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
         final var victimRequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
         when(decks.acquireLease(LARGE, ref(VIP, "v-1")))

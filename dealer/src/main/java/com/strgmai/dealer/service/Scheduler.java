@@ -75,9 +75,9 @@ import org.springframework.stereotype.Component;
  * <li>When an {@code auto-*} session has no lease, it is placed again at dispatch (D96). Local servers come first.
  * External servers come only for the clients that allow them (D79, D96).</li>
  * <li>One thread of the scheduler's own runs dispatch, and every DECK call that dispatch makes for the queued requests
- * (D434). A request's thread queues its request, wakes the dispatcher thread and waits. It asks DECK only whether
- * its own lease is ready. So a client's interrupt can stop only its own request's calls, never a DECK call made for
- * another client (#571).</li>
+ * (D434). A request's thread queues its request, wakes the dispatcher thread and waits. In the scheduler, it asks
+ * DECK only whether its own lease is ready. So a client's interrupt can stop only its own request's calls, never a
+ * DECK call made for another client (#571).</li>
  * </ul>
  */
 @Component
@@ -130,8 +130,6 @@ public class Scheduler {
     );
     /** Whether a dispatch is due and hasn't started yet. Several wakes before it starts make one dispatch. */
     private final AtomicBoolean dispatchDue = new AtomicBoolean();
-    /** Whether the scheduler has closed. A dispatch that starts after that does nothing. */
-    private volatile boolean closed;
 
     public Scheduler(final DeckRegistry decks, final DealerProperties properties) {
         this.decks = decks;
@@ -139,12 +137,11 @@ public class Scheduler {
     }
 
     /**
-     * Stops the dispatcher thread. A dispatch already running finishes. A dispatch asked for but not started does
-     * nothing, so DEALER takes no new lease from DECK while it shuts down.
+     * Stops the dispatcher thread. A dispatch already running finishes, and may still place the requests that it
+     * hasn't reached. A dispatch asked for but not started takes no lease.
      */
     @PreDestroy
     public void close() {
-        closed = true;
         dispatcherExecutor.close();
     }
 
@@ -170,7 +167,9 @@ public class Scheduler {
      */
     private void runDueDispatch() {
         dispatchDue.set(false);
-        if (closed) {
+        // close() shuts the executor down before it waits, so a dispatch that starts after close() sees it here
+        if (dispatcherExecutor.isShutdown()) {
+            log.debug("Not dispatching: the scheduler is closed");
             return;
         }
         try {

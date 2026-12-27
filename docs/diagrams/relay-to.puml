@@ -160,11 +160,15 @@ group finally (always, also when a write or fail() throws)
     deactivate Scheduler
 end
 
-group dispatcher thread: one dispatch() per wake, however many wakes come before it starts
+group dispatcher thread: one dispatch() for all the wakes that come before it starts
     activate Dispatcher
+    note right of Dispatcher : placeRequest and replaceLostLease\nwake it too, when they queue
     opt an eviction is due (evictPending, nothing in flight)
         Dispatcher -> Registry : evictLease(serverRef, leaseId)
         note right of Registry : logged and retried\nuntil DECK confirms it
+    end
+    opt a model switch: the session's old lease goes first
+        Dispatcher -> Registry : releaseLease(serverRef, leaseId)
     end
     Dispatcher -> Registry : acquireLease(profileRef, sessionRef)\nfor each queued request, in dispatch order
     deactivate Dispatcher
