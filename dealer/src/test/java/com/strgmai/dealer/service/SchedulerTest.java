@@ -318,6 +318,9 @@ class SchedulerTest {
             assertThat(queuedRequest.modelName()).isEqualTo(SMALL_A_MODEL);
             assertThat(queuedRequest.reservedProfile()).isNull();
             assertThat(queued.isDone()).isFalse();
+            // A wake before the dispatcher's run starts joins that run. So the tick waits for the refused lease call.
+            // The dispatcher has then reset its flag, and the tick's wake starts a run of its own (#585)
+            awaitAsserted(() -> verify(decks).acquireLease(SMALL_A, ref(AGENT_B, "s-1")));
             scheduler.tick();
             assertThat(queued.get(WAIT.toSeconds(), SECONDS).leaseId())
                     .isEqualTo(new LeaseId("lease-3"));
