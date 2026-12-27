@@ -56,10 +56,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 /** DECK's client of a worker's program, against a stand-in that answers as worker.yaml says, checked against the document. */
+@Tag("concurrency")
 class WorkerClientTest {
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
     private static final WorkerTimeouts TIMEOUTS = new WorkerTimeouts(TIMEOUT, TIMEOUT);
