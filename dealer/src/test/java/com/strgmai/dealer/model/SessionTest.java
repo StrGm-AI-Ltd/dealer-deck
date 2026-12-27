@@ -17,6 +17,7 @@ import static com.strgmai.dealer.api.model.SessionLeaseState.RELEASED;
 import static com.strgmai.dealer.api.model.SessionLeaseState.RELEASED_IDLE;
 import static java.time.Instant.now;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.strgmai.dealer.model.Session.HeldLease;
 import com.strgmai.deck.api.model.LeaseState;
@@ -198,6 +199,52 @@ class SessionTest {
                 new DeckLease(LEASE_ID, LeaseState.LOADING, null)
         );
         assertThat(session.markEvicting(now(), MIN_LEASE)).isTrue();
+    }
+
+    /**
+     * A mark that its lease request no longer needs is undone (#572). The lease state goes back to what the mark
+     * replaced, and the lease can be reused, and released when idle, again.
+     */
+    @Test
+    void anUnmarkedLeaseGoesBackToItsStateAndCanBeReusedAgain() {
+        placeOnReadyLease(now().minusSeconds(60));
+        session.markEvicting(now(), MIN_LEASE);
+        session.endRequest(0, 0, 0, PRICES);
+        final var later = now().plus(IDLE).plusSeconds(1);
+        assertThat(session.clearLeaseIfIdle(later, IDLE)).as("an eviction pending").isNull();
+        session.unmarkEvicting();
+        final var snapshot = session.snapshot(now());
+        assertThat(snapshot.leaseState()).isEqualTo(READY);
+        assertThat(snapshot.evictPending()).isFalse();
+        assertThat(session.canReuseLease(SMALL_MODEL)).isTrue();
+        assertThat(session.evictionDue()).isFalse();
+        assertThat(session.clearLeaseIfIdle(later, IDLE))
+                .isEqualTo(new HeldLease(SMALL_A, LEASE_ID));
+    }
+
+    /** An unmarked lease that was loading goes back to loading, unless DECK reported it ready meanwhile. */
+    @Test
+    void anUnmarkedLeaseKeepsTheReadyStateThatDeckReportedMeanwhile() {
+        session.placeOnLease(
+                leaseRequest(SMALL_MODEL),
+                SMALL_A,
+                new DeckLease(LEASE_ID, LeaseState.LOADING, null)
+        );
+        session.markEvicting(now(), MIN_LEASE);
+        session.unmarkEvicting();
+        assertThat(session.snapshot(now()).leaseState()).isEqualTo(LOADING);
+        session.markEvicting(now(), MIN_LEASE);
+        session.markReady(new DeckLease(LEASE_ID, LeaseState.READY, null));
+        session.unmarkEvicting();
+        assertThat(session.snapshot(now()).leaseState()).isEqualTo(READY);
+    }
+
+    @Test
+    void aLeaseThatIsntMarkedCantBeUnmarked() {
+        placeOnReadyLease(now());
+        assertThatThrownBy(session::unmarkEvicting)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("agent-a/s-1's lease isn't marked for eviction");
     }
 
     /**

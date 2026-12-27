@@ -904,6 +904,116 @@ class SchedulerTest {
     }
 
     /**
+     * A queued request that's cancelled clears the eviction mark that it made (#572). The victim's lease goes back to
+     * ready, leaves the history, and isn't evicted when the victim's answer ends. The victim's next request reuses it.
+     */
+    @Test
+    void aCancelledRequestClearsItsEvictionMark() throws Exception {
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
+        final var victimRequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
+        when(decks.acquireLease(LARGE, ref(VIP, "v-1")))
+                .thenThrow(new LeaseBlockedException(List.of(new LeaseId("lease-1"))));
+        try (var executor = new InterruptingExecutor()) {
+            final var vipRequest = executor.submit(() -> placeRequest(VIP, "v-1", LARGE_MODEL));
+            awaitAsserted(
+                    () -> assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(EVICTING)
+            );
+            assertThat(scheduler.evictions()).hasSize(1);
+            vipRequest.cancel(true);
+            awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).isEmpty());
+        }
+        assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(READY);
+        assertThat(session(AGENT_A, "s-1").evictPending()).isFalse();
+        assertThat(scheduler.evictions()).isEmpty();
+        scheduler.endRequest(victimRequestPlacement, 0, 0, 0);
+        scheduler.dispatch();
+        verify(decks, never()).evictLease(any(), any());
+        assertThat(placeRequest(AGENT_A, "s-1", SMALL_A_MODEL).leaseId())
+                .isEqualTo(new LeaseId("lease-1"));
+    }
+
+    /**
+     * When the request that marked a lease is cancelled, another request that outranks the lease's session marks it
+     * again. It reserves the profile for itself, and the lease is evicted for it (#572).
+     */
+    @Test
+    void aRequestThatStillOutranksTheVictimMarksItAgain() throws Exception {
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
+        final var victimRequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
+        final var leaseOneEvicted = new AtomicBoolean();
+        doAnswer(invocation -> {
+            leaseOneEvicted.set(true);
+            return null;
+        }).when(decks).evictLease(STUB, new LeaseId("lease-1"));
+        when(decks.acquireLease(LARGE, ref(VIP, "v-1")))
+                .thenThrow(new LeaseBlockedException(List.of(new LeaseId("lease-1"))));
+        when(decks.acquireLease(LARGE, ref(VIP, "v-2"))).thenAnswer(invocation -> {
+            if (!leaseOneEvicted.get()) {
+                throw new LeaseBlockedException(List.of(new LeaseId("lease-1")));
+            }
+            return ready("lease-9");
+        });
+        try (var executor = new InterruptingExecutor()) {
+            final var firstVipRequest = executor.submit(
+                    () -> placeRequest(VIP, "v-1", LARGE_MODEL)
+            );
+            awaitAsserted(
+                    () -> assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(EVICTING)
+            );
+            final var secondVipRequest = executor.submit(
+                    () -> placeRequest(VIP, "v-2", LARGE_MODEL)
+            );
+            awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(2));
+            firstVipRequest.cancel(true);
+            awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests())
+                    .singleElement()
+                    .satisfies(queued -> {
+                        assertThat(queued.sessionId()).isEqualTo(new SessionId("v-2"));
+                        assertThat(queued.reservedProfile()).isEqualTo("stub/large");
+                    }));
+            assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(EVICTING);
+            assertThat(scheduler.evictions()).hasSize(1);
+            scheduler.endRequest(victimRequestPlacement, 0, 0, 0);
+            assertThat(secondVipRequest.get(WAIT.toSeconds(), SECONDS).leaseId())
+                    .isEqualTo(new LeaseId("lease-9"));
+        }
+        verify(decks).evictLease(STUB, new LeaseId("lease-1"));
+        assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(EVICTED);
+    }
+
+    /**
+     * A request that is placed before its victim's answer ends clears its mark too. The room came free another way,
+     * such as another lease's end, so the victim keeps its lease (#572).
+     */
+    @Test
+    void aRequestPlacedBeforeTheEvictionClearsItsMark() throws Exception {
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
+        final var victimRequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
+        final var blocked = new AtomicBoolean(true);
+        when(decks.acquireLease(LARGE, ref(VIP, "v-1"))).thenAnswer(invocation -> {
+            if (blocked.get()) {
+                throw new LeaseBlockedException(List.of(new LeaseId("lease-1")));
+            }
+            return ready("lease-9");
+        });
+        try (var executor = new InterruptingExecutor()) {
+            final var vipRequest = executor.submit(() -> placeRequest(VIP, "v-1", LARGE_MODEL));
+            awaitAsserted(
+                    () -> assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(EVICTING)
+            );
+            blocked.set(false);
+            scheduler.dispatch();
+            assertThat(vipRequest.get(WAIT.toSeconds(), SECONDS).leaseId())
+                    .isEqualTo(new LeaseId("lease-9"));
+        }
+        assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(READY);
+        assertThat(scheduler.evictions()).isEmpty();
+        scheduler.endRequest(victimRequestPlacement, 0, 0, 0);
+        scheduler.dispatch();
+        verify(decks, never()).evictLease(any(), any());
+    }
+
+    /**
      * When a session's queued request is cancelled (its client has gone), the request waiting behind it tries again.
      * The waiting request queues in the cancelled request's place, and gets the lease once a lease is free.
      */

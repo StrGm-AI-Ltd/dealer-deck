@@ -10,6 +10,7 @@ import static java.time.Instant.now;
 import static java.util.Comparator.comparing;
 import static java.util.Comparator.comparingInt;
 import static java.util.Comparator.reverseOrder;
+import static java.util.Objects.requireNonNull;
 import static java.util.Objects.requireNonNullElse;
 
 import com.strgmai.dealer.client.DeckRegistry;
@@ -27,6 +28,7 @@ import com.strgmai.dealer.model.LeaseRequestSnapshot;
 import com.strgmai.dealer.model.ModelProfileRef;
 import com.strgmai.dealer.model.RequestPlacement;
 import com.strgmai.dealer.model.Session;
+import com.strgmai.dealer.model.Session.HeldLease;
 import com.strgmai.dealer.model.SessionSnapshot;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
@@ -40,6 +42,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -104,16 +107,22 @@ public class Scheduler {
     private final DeckRegistry decks;
     private final DealerProperties properties;
     /**
-     * Guards the scheduler's state: the sessions, the lease requests, the reservations, the evictions and the arrival
-     * order. It also guards every {@link Session} in the sessions, because a session isn't thread-safe. Every read and
-     * write of the state holds the lock, so two requests in one session never touch the session at the same time.
+     * Guards the scheduler's state: the sessions, the lease requests, the reservations, the eviction marks, the
+     * evictions and the arrival order. It also guards every {@link Session} in the sessions, because a session isn't
+     * thread-safe. Every read and write of the state holds the lock, so two requests in one session never touch the
+     * session at the same time.
      */
     private final Object lock = new Object();
-    // TODO(#109): keep the sessions, lease requests, reservations and evictions in a persistent store. A DEALER restart
-    // then doesn't lose them, and doesn't leave the sessions' DECK leases without an owner
+    // TODO(#109): keep the sessions, lease requests, reservations, eviction marks and evictions in a persistent store.
+    // A DEALER restart then doesn't lose them, and doesn't leave the sessions' DECK leases without an owner
     private final Map<SessionRef, Session> sessions = new LinkedHashMap<>();
     private final List<LeaseRequest> leaseRequests = new ArrayList<>();
     private final Map<String, LeaseRequest> reservations = new HashMap<>();
+    /**
+     * The leases that each lease request marked for eviction. A request that's cancelled or placed no longer needs
+     * their room, so it clears them (#572). Keyed by identity, as the reservations' values are compared.
+     */
+    private final Map<LeaseRequest, List<EvictionMark>> evictionMarks = new IdentityHashMap<>();
     private final Deque<Eviction> evictions = new ArrayDeque<>();
     private long nextArrivalOrder;
     /**
@@ -130,6 +139,14 @@ public class Scheduler {
     );
     /** Whether a dispatch is due and hasn't started yet. Several wakes before it starts make one dispatch. */
     private final AtomicBoolean dispatchDue = new AtomicBoolean();
+
+    /** A lease that a lease request marked for eviction, and the eviction's entry in the history. */
+    private record EvictionMark(Session victim, HeldLease markedLease, Eviction eviction) {
+        /** Whether the victim still holds the marked lease, so the lease hasn't ended. */
+        boolean leaseHeld() {
+            return markedLease.equals(victim.heldLease());
+        }
+    }
 
     public Scheduler(final DeckRegistry decks, final DealerProperties properties) {
         this.decks = decks;
@@ -393,6 +410,7 @@ public class Scheduler {
             leaseRequests.remove(leaseRequest);
             reservations.values()
                     .removeIf(reservingLeaseRequest -> reservingLeaseRequest == leaseRequest);
+            unmarkEvictions(leaseRequest, "cancelled");
             leaseRequest.session().forgetQueuedLeaseRequest(leaseRequest);
             // wakes the requests waiting for the lease request; a placement made just before the cancel is undone
             if (!leaseRequest.requestPlacement().cancel(false)) {
@@ -542,6 +560,7 @@ public class Scheduler {
                                 .removeIf(
                                         reservingLeaseRequest -> reservingLeaseRequest == leaseRequest
                                 );
+                        unmarkEvictions(leaseRequest, "placed");
                         leaseRequest.requestPlacement().complete(requestPlacement);
                         log.info(
                                 "Placed {} on {} ({})",
@@ -593,25 +612,32 @@ public class Scheduler {
         final var minLease = Duration.ofSeconds(properties.timers().minLeaseSeconds());
         victims.forEach(victim -> {
             if (victim.markEvicting(now, minLease)) {
-                evictions.addLast(
-                        new Eviction(
-                                now,
-                                victim.clientConfig().name(),
-                                victim.id(),
-                                target.serverRef().name(),
-                                mapNullable(
-                                        victim.heldLease(),
-                                        victimLease -> victimLease.profileRef().profile().id()
-                                ),
-                                leaseRequest.session().clientConfig().name(),
-                                "priority %s > %s needs %s"
-                                        .formatted(
-                                                leaseRequest.session().clientConfig().priority(),
-                                                victim.clientConfig().priority(),
-                                                target.profile().id()
-                                        )
-                        )
+                final var eviction = new Eviction(
+                        now,
+                        victim.clientConfig().name(),
+                        victim.id(),
+                        target.serverRef().name(),
+                        mapNullable(
+                                victim.heldLease(),
+                                victimLease -> victimLease.profileRef().profile().id()
+                        ),
+                        leaseRequest.session().clientConfig().name(),
+                        "priority %s > %s needs %s"
+                                .formatted(
+                                        leaseRequest.session().clientConfig().priority(),
+                                        victim.clientConfig().priority(),
+                                        target.profile().id()
+                                )
                 );
+                evictions.addLast(eviction);
+                final var evictionMark = new EvictionMark(
+                        victim,
+                        requireNonNull(victim.heldLease(), "a lease's holder holds the lease"),
+                        eviction
+                );
+                evictionMarks
+                        .computeIfAbsent(leaseRequest, markingLeaseRequest -> new ArrayList<>())
+                        .add(evictionMark);
                 while (evictions.size() > properties.evictionHistory()) {
                     evictions.removeFirst();
                 }
@@ -626,6 +652,34 @@ public class Scheduler {
                 }
             }
         });
+    }
+
+    /**
+     * Clears the eviction marks that {@code leaseRequest} made, on the leases that haven't ended, and their entries in
+     * the history. The request no longer needs their room: it was cancelled, or placed (#572). Then wakes the
+     * dispatcher thread, so that a request that still outranks a victim marks it again.
+     */
+    private void unmarkEvictions(final LeaseRequest leaseRequest, final String outcome) {
+        final var marksMade = evictionMarks.remove(leaseRequest);
+        if (marksMade == null) {
+            return;
+        }
+        final var marksToClear = marksMade.stream()
+                .filter(EvictionMark::leaseHeld)
+                .toList();
+        marksToClear.forEach(evictionMark -> {
+            evictionMark.victim().unmarkEvicting();
+            evictions.removeIf(eviction -> eviction == evictionMark.eviction());
+            log.info(
+                    "No longer evicting {}: {}'s request was {}",
+                    evictionMark.victim().ref(),
+                    leaseRequest.session().ref(),
+                    outcome
+            );
+        });
+        if (!marksToClear.isEmpty()) {
+            wakeDispatcher();
+        }
     }
 
     /**
