@@ -14,6 +14,7 @@ import com.strgmai.dealer.ui.config.UiProperties.DeckServerConfig;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.strgmai.types.ApiKey;
 import com.strgmai.types.ServerName;
+import java.net.URI;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -44,8 +45,8 @@ class DeckClientsTest {
                 {"server": "stub", "implementation": "stub", "provider": null, "workers": [], "spendUsd": 0, "leases": [], "profiles": []}""")));
         final var deckClients = new DeckClients(DealerClientTest.properties("http://localhost:8080",
                 List.of(
-                        new DeckServerConfig(STUB_SERVER, DECK.baseUrl(), STUB_KEY),
-                        new DeckServerConfig(NEBIUS_SERVER, CLOSED_URL, NEBIUS_KEY)
+                        new DeckServerConfig(STUB_SERVER, URI.create(DECK.baseUrl()), STUB_KEY),
+                        new DeckServerConfig(NEBIUS_SERVER, URI.create(CLOSED_URL), NEBIUS_KEY)
                 )),
                 JsonMapper.builder().build());
         assertThat(deckClients.clientsByName().keySet())

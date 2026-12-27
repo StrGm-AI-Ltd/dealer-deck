@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.strgmai.api.contract.ApiContract;
 import com.strgmai.dealer.ui.config.UiProperties;
 import com.strgmai.dealer.ui.config.UiProperties.DeckServerConfig;
-import com.strgmai.dealer.ui.config.UiProperties.Endpoint;
+import com.strgmai.dealer.ui.config.UiProperties.DealerEndpoint;
 import com.strgmai.dealer.ui.model.ConfiguredClient;
 import com.strgmai.dealer.ui.model.Eviction;
 import com.strgmai.dealer.ui.model.LeaseRequestSnapshot;
@@ -93,7 +93,7 @@ class DealerClientTest {
             final int timeoutSeconds
     ) {
         return new UiProperties(
-                new Endpoint("dealer", dealerUrl, new ApiKey(METRICS_KEY)),
+                new DealerEndpoint(dealerUrl, new ApiKey(METRICS_KEY)),
                 decks,
                 1000,
                 timeoutSeconds,

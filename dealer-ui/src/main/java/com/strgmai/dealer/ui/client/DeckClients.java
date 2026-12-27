@@ -27,8 +27,18 @@ public class DeckClients {
                 readTimeout,
                 readTimeout
         );
-        properties.decks().forEach(deckConfig -> clientsByName.put(deckConfig.name(),
-                new DeckClient(new DeckEndpoint(deckConfig.url(), deckConfig.key(), null), timeouts, mapper)));
+        properties.decks().forEach(deckServerConfig -> clientsByName.put(
+                deckServerConfig.name(),
+                new DeckClient(
+                        new DeckEndpoint(
+                                deckServerConfig.url().toString(),
+                                deckServerConfig.key(),
+                                null
+                        ),
+                        timeouts,
+                        mapper
+                )
+        ));
     }
 
     /** Each DECK server's client, by the server's name in the configuration. */

@@ -22,7 +22,7 @@ import com.strgmai.deck.client.model.DeckWorker;
 import com.strgmai.dealer.ui.client.DealerClient;
 import com.strgmai.dealer.ui.client.DeckClients;
 import com.strgmai.dealer.ui.config.UiProperties;
-import com.strgmai.dealer.ui.config.UiProperties.Endpoint;
+import com.strgmai.dealer.ui.config.UiProperties.DealerEndpoint;
 import com.strgmai.dealer.ui.model.ConfiguredClient;
 import com.strgmai.dealer.ui.model.DealerSnapshot;
 import com.strgmai.dealer.ui.model.Eviction;
@@ -212,7 +212,7 @@ class DashboardViewTest {
                 dealerClient,
                 deckClients,
                 new UiProperties(
-                        new Endpoint("dealer", "http://dealer", METRICS_KEY),
+                        new DealerEndpoint("http://dealer", METRICS_KEY),
                         List.of(),
                         750,
                         1,

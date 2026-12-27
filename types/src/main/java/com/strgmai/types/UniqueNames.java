@@ -1,4 +1,4 @@
-package com.strgmai.util;
+package com.strgmai.types;
 
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.joining;
@@ -19,24 +19,27 @@ public final class UniqueNames {
     }
 
     /**
-     * Throws when two of {@code names} have the same {@code caseFolded} form. The message starts with {@code listKey},
-     * such as {@code dealer.servers}, and names the repeated name. It calls each entry a {@code entryKind}, such as
-     * "server". A list entry without a name binds its name as null, so that throws too, with a message that names the
-     * list.
+     * Throws when two of {@code entries} have names with one case-folded form. The message starts with
+     * {@code listKey}, such as {@code dealer.servers}, and names the repeated name. It calls each entry a
+     * {@code entryKind}, such as "server". A list entry without a name binds its name as null, so that throws too, with
+     * a message that names the list.
      */
-    public static <N extends @Nullable Object> void requireUniqueIgnoringCase(
-            final List<N> names,
-            final Function<N, N> caseFolded,
+    public static <E, N extends CaseInsensitiveName<N>> void requireUniqueIgnoringCase(
+            final List<E> entries,
+            final Function<E, ? extends @Nullable N> nameOf,
             final String listKey,
             final String entryKind
     ) {
+        final var names = entries.stream()
+                .map(nameOf)
+                .toList();
         if (names.stream().anyMatch(Objects::isNull)) {
             throw new IllegalArgumentException(listKey + " has an entry without a name");
         }
         final var namesByCaseFoldedName = names.stream()
-                .collect(groupingBy(caseFolded, LinkedHashMap::new, toList()));
-        namesByCaseFoldedName.values()
-                .stream()
+                .map(Objects::requireNonNull)
+                .collect(groupingBy(CaseInsensitiveName::caseFolded, LinkedHashMap::new, toList()));
+        namesByCaseFoldedName.values().stream()
                 .filter(namesOfEntriesWithOneName -> namesOfEntriesWithOneName.size() > 1)
                 .findFirst()
                 .ifPresent(namesOfEntriesWithOneName -> {

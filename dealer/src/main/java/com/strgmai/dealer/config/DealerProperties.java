@@ -1,6 +1,6 @@
 package com.strgmai.dealer.config;
 
-import static com.strgmai.util.UniqueNames.requireUniqueIgnoringCase;
+import static com.strgmai.types.UniqueNames.requireUniqueIgnoringCase;
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.mapping;
@@ -83,15 +83,9 @@ public record DealerProperties(
                 });
         // DEALER keys a session by its client's name. So a second client with the same name would join the first's
         // sessions, and its requests would run with the first's configuration (#564)
-        final var clientNames = clients.stream()
-                .map(ClientConfig::name)
-                .toList();
-        requireUniqueIgnoringCase(clientNames, ClientName::caseFolded, "dealer.clients", "client");
+        requireUniqueIgnoringCase(clients, ClientConfig::name, "dealer.clients", "client");
         // DEALER finds a server by its name, so a second server with the same name would replace the first (#562)
-        final var serverNames = servers.stream()
-                .map(DeckServerConfig::name)
-                .toList();
-        requireUniqueIgnoringCase(serverNames, ServerName::caseFolded, "dealer.servers", "server");
+        requireUniqueIgnoringCase(servers, DeckServerConfig::name, "dealer.servers", "server");
     }
 
     /**
