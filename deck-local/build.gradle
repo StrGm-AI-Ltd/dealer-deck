@@ -27,7 +27,7 @@ dependencies {
 }
 
 def postgresImage = rootProject.postgresImage
-tasks.named('test') {
+tasks.withType(Test).configureEach {
     systemProperty 'deck.test.postgres-image', postgresImage
 }
 pitest {

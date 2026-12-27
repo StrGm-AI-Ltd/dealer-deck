@@ -51,6 +51,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import tools.jackson.databind.json.JsonMapper;
@@ -65,6 +66,7 @@ import tools.jackson.databind.json.JsonMapper;
 // until this interrupt ends it, and the relay's test fails. So PIT doesn't mark the mutant as timed out, and doesn't
 // start a new JVM for the next mutant
 @Timeout(3)
+@Tag("concurrency")
 class ChatRelayTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration KEEP_ALIVE_INTERVAL = Duration.ofMillis(100);

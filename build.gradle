@@ -244,6 +244,19 @@ configure(subprojects.findAll { !(it.name in ['api', 'functional-tests']) }) {
             useJUnitPlatform()
             finalizedBy 'jacocoTestReport'
         }
+        // The tests that start threads or race timers, tagged "concurrency". CI runs them 20 times on every pull
+        // request, each run in a new JVM, so a flaky one shows before it merges (#581). `test` runs them too.
+        tasks.register('concurrencyTest', Test) {
+            description = 'Runs the tests tagged "concurrency": those that start threads or race timers.'
+            group = 'verification'
+            testClassesDirs = sourceSets.test.output.classesDirs
+            classpath = sourceSets.test.runtimeClasspath
+            // Jupiter's engine only: a Cucumber suite that the tag leaves empty fails with NoTestsDiscoveredException
+            useJUnitPlatform {
+                includeEngines 'junit-jupiter'
+                includeTags 'concurrency'
+            }
+        }
         tasks.named('jacocoTestReport') {
             dependsOn 'test'
             classDirectories.setFrom(measuredClasses())
