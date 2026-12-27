@@ -1,0 +1,23 @@
+---
+title: An interrupted reader made DECK calls for other clients
+date: 2026-12-27
+tags: [dealer, scheduler, threads, interrupts]
+pr: StrGm-AI-Ltd/dealer-deck#576
+---
+**Symptoms:** found in #558's post-merge review, filed as #571. Nothing had been seen in a run yet. A client that left
+at the wrong moment could make DEALER record an outage of a healthy DECK server. Every client's lease calls to that
+server then waited 1 s, and the wait doubled.
+
+**Root cause:** `Scheduler.placeRequest` and `endRequest` ran `dispatch()` on the calling thread, and `dispatch()` asks
+DECK for every queued request's lease. Since #558, that thread can be a relay's reader, which the relay interrupts when
+its client leaves. On a virtual thread with its interrupt flag set, `HttpURLConnection`'s socket calls fail at once
+("Closed by interrupt"), so other clients' lease calls failed. The reviewers' probes on JDK 21.0.12 showed it.
+`ChatRelayTest` mocks the scheduler, so no test saw what `dispatch()` did on the reader.
+
+**Fix:** a dispatcher thread that the scheduler owns runs `dispatch()`, and with it every DECK call made for the queued
+requests (D434). A request's thread only queues, waits and wakes it. The eviction that `endRequest` started moved into
+`dispatch()`. A request's own reads, its lease's readiness and its chat stream, stay on its thread: an interrupt there
+is meant to stop them, and the registry records no outage for them.
+
+**Prevention:** `SchedulerTest`'s two tests on interrupted threads, whose stand-in for DECK fails a call from an
+interrupted thread. Running `dispatch()` inline again fails both.
