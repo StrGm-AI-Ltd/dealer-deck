@@ -32,6 +32,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
  * the last reading, and none means nothing.
  */
 @ExtendWith(OutputCaptureExtension.class)
+// Not a concurrency test: it never holds FakeWorkerPrograms' status replies, so the helper's latch stays open
 class WorkerReadingsTest {
     private static final Worker BOARD = new Worker(
             new WorkerId(UUID.fromString("019b1a2c-3d4e-7f50-8a61-72b3c4d5e6f1")),

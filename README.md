@@ -195,6 +195,10 @@ A test class that starts threads, waits for another thread, or races a timer car
 request, CI runs the tagged tests 20 times, in four jobs of five runs (#581). Each run tests every module at once, as
 `build` does, and starts new test JVMs. So a test that fails one run in ten shows before it merges, nearly nine times
 in ten. Tag each new test class that starts threads, waits for another thread, or races a timer.
+`check` refuses an untagged test class that holds one of the timing markers listed in `build.gradle`
+(`checkConcurrencyTags`). A class that uses a helper holding a marker counts too, and a marker in a comment doesn't.
+The tag must come before the class's declaration. A class that doesn't depend on timing gives its reason instead, in a
+line `// Not a concurrency test: <why>`. The rule's samples are in `gradle/concurrency-tags`.
 
 DEALER's database tests run on a real PostgreSQL in a container (Testcontainers). The container uses the image that
 the build pins, with DEALER's own migrations applied, and one container serves the whole test run.
