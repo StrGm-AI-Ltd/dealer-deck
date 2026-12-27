@@ -244,6 +244,23 @@ configure(subprojects.findAll { !(it.name in ['api', 'functional-tests']) }) {
             useJUnitPlatform()
             finalizedBy 'jacocoTestReport'
         }
+        // CI runs the tests tagged "concurrency" 20 times on every pull request, to find a flaky one before it merges
+        // (#581). Each run starts new test JVMs. `test` runs these tests too.
+        tasks.register('concurrencyTest', Test) {
+            description = 'Runs the tests tagged "concurrency", which start threads or race timers.'
+            group = LifecycleBasePlugin.VERIFICATION_GROUP
+            testClassesDirs = sourceSets.test.output.classesDirs
+            classpath = sourceSets.test.runtimeClasspath
+            // Nothing reads this task's coverage, so it needs no JaCoCo agent, and CI downloads one file fewer (#583)
+            jacoco.enabled = false
+            // A test method with no timeout of its own fails after two minutes, so a deadlock names its test
+            systemProperty 'junit.jupiter.execution.timeout.testable.method.default', '2m'
+            // Jupiter's engine only: a Cucumber suite that the tag leaves empty fails with NoTestsDiscoveredException
+            useJUnitPlatform {
+                includeEngines 'junit-jupiter'
+                includeTags 'concurrency'
+            }
+        }
         tasks.named('jacocoTestReport') {
             dependsOn 'test'
             classDirectories.setFrom(measuredClasses())
