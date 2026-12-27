@@ -20,7 +20,7 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
  * DEALER's configuration; {@code evictionHistory} is how many eviction events {@code /metrics/state} keeps. No key has
  * a default (#413): a missing or short key stops DEALER at startup. Each record binds its key as text, so that a
  * refused key is never printed (#534). Each client's key is its own: two clients with one key, or a client with the
- * metrics key, stop DEALER too.
+ * metrics key, stop DEALER too. So do two servers whose names are equal when case is ignored (#562).
  */
 @ConfigurationProperties("dealer")
 public record DealerProperties(
@@ -77,6 +77,27 @@ public record DealerProperties(
                 .ifPresent(clientConfig -> {
                     throw new IllegalArgumentException(
                             "dealer.clients gives " + clientConfig.name() + " the metrics key"
+                    );
+                });
+        // DEALER finds a server by its name, so a second server with the same name would replace the first. The
+        // domain model makes names unique when case is ignored (D306, #562)
+        final var serverNamesByCaseFoldedName = servers.stream()
+                .collect(groupingBy(
+                        serverConfig -> serverConfig.name().caseFolded(),
+                        LinkedHashMap::new,
+                        mapping(DeckServerConfig::name, toList())
+                ));
+        serverNamesByCaseFoldedName.values()
+                .stream()
+                .filter(namesOfServersWithOneName -> namesOfServersWithOneName.size() > 1)
+                .findFirst()
+                .ifPresent(namesOfServersWithOneName -> {
+                    final var serverNames = namesOfServersWithOneName.stream()
+                            .map(ServerName::toString)
+                            .collect(joining(" and "));
+                    throw new IllegalArgumentException(
+                            "dealer.servers gives " + serverNames
+                                    + " one name: each server needs its own, even when case is ignored"
                     );
                 });
     }

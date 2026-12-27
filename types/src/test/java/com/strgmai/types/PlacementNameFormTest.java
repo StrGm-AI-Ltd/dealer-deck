@@ -72,6 +72,13 @@ class PlacementNameFormTest {
     }
 
     @Test
+    void aServerNamesCaseFoldedFormIgnoresCase() {
+        assertThat(new ServerName("Boards/Qwen3-8B").caseFolded())
+                .isEqualTo(new ServerName("boards/qwen3-8b"));
+        assertThat(new ServerName("boards").caseFolded()).isEqualTo(new ServerName("boards"));
+    }
+
+    @Test
     void aNameHasAtMost128Characters() {
         final var longest = "q".repeat(ModelProfileId.MAX_LENGTH);
         assertThat(new ModelProfileId(longest).value()).hasSize(128);
