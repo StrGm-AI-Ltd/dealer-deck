@@ -26,7 +26,7 @@ components:
       type: string
       description: >-
         The session a DECK lease is for, as `POST /leases` received it. Opaque to DECK; DEALER sends
-        `<client>/<session id>`.
+        `<client>/<session id>`, with any `%` and `/` in the client's name escaped as `%25` and `%2F`.
       example: agent-a/a-1
     SessionId:
       type: string

@@ -4,6 +4,7 @@ import com.strgmai.deck.client.DeckClient;
 import com.strgmai.deck.client.config.DeckEndpoint;
 import com.strgmai.deck.client.config.DeckTimeouts;
 import com.strgmai.dealer.ui.config.UiProperties;
+import com.strgmai.types.ServerName;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -13,7 +14,7 @@ import tools.jackson.databind.ObjectMapper;
 /** A {@link DeckClient} for each DECK server in the configuration. */
 @Component
 public class DeckClients {
-    private final Map<String, DeckClient> clientsByName = new LinkedHashMap<>();
+    private final Map<ServerName, DeckClient> clientsByName = new LinkedHashMap<>();
 
     public DeckClients(final UiProperties properties, final ObjectMapper mapper) {
         final var connectTimeout = Duration.ofSeconds(properties.connectTimeoutSeconds());
@@ -26,12 +27,22 @@ public class DeckClients {
                 readTimeout,
                 readTimeout
         );
-        properties.decks().forEach(deckConfig -> clientsByName.put(deckConfig.name(),
-                new DeckClient(new DeckEndpoint(deckConfig.url(), deckConfig.key(), null), timeouts, mapper)));
+        properties.decks().forEach(deckServerConfig -> clientsByName.put(
+                deckServerConfig.name(),
+                new DeckClient(
+                        new DeckEndpoint(
+                                deckServerConfig.url().toString(),
+                                deckServerConfig.key(),
+                                null
+                        ),
+                        timeouts,
+                        mapper
+                )
+        ));
     }
 
     /** Each DECK server's client, by the server's name in the configuration. */
-    public Map<String, DeckClient> clientsByName() {
+    public Map<ServerName, DeckClient> clientsByName() {
         return clientsByName;
     }
 }

@@ -35,9 +35,13 @@ final class DealerState {
                 .orElse(JSON.missingNode());
     }
 
-    /** The leases that the OpenAI-compatible DECK holds for a session. */
+    /**
+     * The leases that the OpenAI-compatible DECK holds for a session. The reference is written as DECK receives it:
+     * DEALER escapes {@code %} and then {@code /} in the client's name (#566).
+     */
     static long deckOpenAiLeasesOf(final String client, final String sessionId) {
-        final var sessionRef = client + "/" + sessionId;
+        final var escapedClient = client.replace("%", "%25").replace("/", "%2F");
+        final var sessionRef = escapedClient + "/" + sessionId;
         return get(
                 DealerDeckStack.stack().deckOpenAi().resolve("/leases"),
                 DealerDeckStack.DECK_OPENAI_KEY

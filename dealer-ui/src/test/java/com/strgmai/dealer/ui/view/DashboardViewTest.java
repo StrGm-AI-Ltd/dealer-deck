@@ -22,7 +22,7 @@ import com.strgmai.deck.client.model.DeckWorker;
 import com.strgmai.dealer.ui.client.DealerClient;
 import com.strgmai.dealer.ui.client.DeckClients;
 import com.strgmai.dealer.ui.config.UiProperties;
-import com.strgmai.dealer.ui.config.UiProperties.Endpoint;
+import com.strgmai.dealer.ui.config.UiProperties.DealerEndpoint;
 import com.strgmai.dealer.ui.model.ConfiguredClient;
 import com.strgmai.dealer.ui.model.DealerSnapshot;
 import com.strgmai.dealer.ui.model.Eviction;
@@ -204,15 +204,15 @@ class DashboardViewTest {
         // a German default locale writes a decimal comma: the view's numbers must not follow the JVM's locale (#445)
         defaultLocale = Locale.getDefault();
         Locale.setDefault(Locale.GERMANY);
-        final var clientsByName = new LinkedHashMap<String, DeckClient>();
-        clientsByName.put("stub", stubClient);
-        clientsByName.put("nebius", nebiusClient);
+        final var clientsByName = new LinkedHashMap<ServerName, DeckClient>();
+        clientsByName.put(new ServerName("stub"), stubClient);
+        clientsByName.put(new ServerName("nebius"), nebiusClient);
         when(deckClients.clientsByName()).thenReturn(clientsByName);
         view = new DashboardView(
                 dealerClient,
                 deckClients,
                 new UiProperties(
-                        new Endpoint("dealer", "http://dealer", METRICS_KEY),
+                        new DealerEndpoint("http://dealer", METRICS_KEY),
                         List.of(),
                         750,
                         1,

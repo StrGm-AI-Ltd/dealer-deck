@@ -1,5 +1,6 @@
 package com.strgmai.dealer.config;
 
+import static com.strgmai.types.UniqueNames.requireUniqueIgnoringCase;
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.mapping;
@@ -20,7 +21,8 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
  * DEALER's configuration; {@code evictionHistory} is how many eviction events {@code /metrics/state} keeps. No key has
  * a default (#413): a missing or short key stops DEALER at startup. Each record binds its key as text, so that a
  * refused key is never printed (#534). Each client's key is its own: two clients with one key, or a client with the
- * metrics key, stop DEALER too. So do two servers whose names are equal when case is ignored (#562).
+ * metrics key, stop DEALER too. So do two clients, or two servers, whose names are equal when case is ignored (#562,
+ * #564).
  */
 @ConfigurationProperties("dealer")
 public record DealerProperties(
@@ -79,27 +81,11 @@ public record DealerProperties(
                             "dealer.clients gives " + clientConfig.name() + " the metrics key"
                     );
                 });
-        // DEALER finds a server by its name, so a second server with the same name would replace the first. The
-        // domain model makes names unique when case is ignored (D306, #562)
-        final var serverNamesByCaseFoldedName = servers.stream()
-                .collect(groupingBy(
-                        serverConfig -> serverConfig.name().caseFolded(),
-                        LinkedHashMap::new,
-                        mapping(DeckServerConfig::name, toList())
-                ));
-        serverNamesByCaseFoldedName.values()
-                .stream()
-                .filter(namesOfServersWithOneName -> namesOfServersWithOneName.size() > 1)
-                .findFirst()
-                .ifPresent(namesOfServersWithOneName -> {
-                    final var serverNames = namesOfServersWithOneName.stream()
-                            .map(ServerName::toString)
-                            .collect(joining(" and "));
-                    throw new IllegalArgumentException(
-                            "dealer.servers gives " + serverNames
-                                    + " one name: each server needs its own, even when case is ignored"
-                    );
-                });
+        // DEALER keys a session by its client's name. So a second client with the same name would join the first's
+        // sessions, and its requests would run with the first's configuration (#564)
+        requireUniqueIgnoringCase(clients, ClientConfig::name, "dealer.clients", "client");
+        // DEALER finds a server by its name, so a second server with the same name would replace the first (#562)
+        requireUniqueIgnoringCase(servers, DeckServerConfig::name, "dealer.servers", "server");
     }
 
     /**

@@ -120,6 +120,28 @@ class DealerPropertiesTest {
                 .hasMessage("dealer.clients gives agent-a and vip the same key");
     }
 
+    /**
+     * Two clients with one name would share sessions, since DEALER keys a session by its client's name (#564). Names
+     * that differ only in case are one name in the domain model (D306), so they stop DEALER too.
+     */
+    @Test
+    void twoClientsWithOneNameStopDealer() {
+        List.of("agent-a", "Agent-A").forEach(secondName -> {
+            final var agentAWithAnotherKey = new ClientConfig(
+                    new ClientName(secondName),
+                    new ApiKey("another-agent-a-key-of-at-least-32-characters"),
+                    new Priority(80),
+                    true
+            );
+            assertThatThrownBy(() -> withClients(AGENT_A, agentAWithAnotherKey))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(
+                            "dealer.clients gives agent-a and " + secondName
+                                    + " one name: each client needs its own, even when case is ignored"
+                    );
+        });
+    }
+
     /** A client with the metrics key stops DEALER: the metrics key would act as that client's key. */
     @Test
     void aClientWithTheMetricsKeyStopsDealer() {

@@ -351,6 +351,17 @@ class DeckWebIntegrationTest {
         assertThat(send("GET", "/leases?profileId=", DECK_KEY, null).status()).isEqualTo(400);
     }
 
+    /**
+     * A reference whose client's name DEALER escaped, percent-encoded once more in the query, reaches DECK as DEALER
+     * wrote it (#566).
+     */
+    @Test
+    void aSessionReferenceWithAnEscapedNameFiltersTheLeases() throws Exception {
+        when(server.leases(null, new SessionRef("team%2Fa/1"))).thenReturn(List.of(LEASE));
+        final var filtered = send("GET", "/leases?sessionRef=team%252Fa/1", DECK_KEY, null);
+        assertThat(filtered.json().path("leases")).hasSize(1);
+    }
+
     @Test
     void theLeasesAreListedReadReleasedAndEvicted() throws Exception {
         when(server.leases(PROFILE_ID, SESSION_REF)).thenReturn(List.of(LEASE));

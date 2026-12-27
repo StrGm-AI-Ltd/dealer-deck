@@ -70,7 +70,8 @@ paths:
           in: query
           required: false
           description: >-
-            Only the leases of this session, as `POST /leases` received it (DEALER sends `<client>/<session id>`).
+            Only the leases of this session, as `POST /leases` received it. The `SessionRef` schema says how DEALER
+            writes it. Percent-encode it as any query value: `team%2Fa/1` is sent as `team%252Fa/1`.
             A filter like `profileId`: a session without an active lease matches nothing, so the list is empty.
             With both filters, a lease must match both.
           schema:
