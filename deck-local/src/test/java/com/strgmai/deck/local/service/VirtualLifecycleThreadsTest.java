@@ -32,6 +32,7 @@ class VirtualLifecycleThreadsTest {
                 () -> secondWorkThread.complete(currentThread())
         );
 
+        assertThat("planted").as("#582's upload probe").isEqualTo("failure");
         assertThat(firstWorkThread).succeedsWithin(WAIT).satisfies(thread -> {
             assertThat(thread).isSameAs(first);
             assertThat(thread.isVirtual()).isTrue();
