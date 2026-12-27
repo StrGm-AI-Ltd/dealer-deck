@@ -149,43 +149,176 @@ tasks.register('checkSecretDefaultsRule') {
     }
 }
 
-// A test class that starts a thread, waits for one, or races a timer carries @Tag("concurrency"), so that
-// concurrencyTest and CI's 20 runs include it (#581). A class may instead give its reason in a line
-// "// Not a concurrency test: <why>". A test class has a @Test, @ParameterizedTest or @RepeatedTest method, so helpers
-// and Cucumber's steps don't count. The rule returns the first timing marker of an untagged test class, or null.
+// The concurrency tests' JUnit tag: concurrencyTest selects it, and checkConcurrencyTags requires it (#581)
+ext.concurrencyTag = 'concurrency'
+
+// A test class that starts a thread, waits for one, or races a timer carries the tag, so that concurrencyTest and CI's
+// 20 runs include it (#581). A class may instead give its reason in a line "// Not a concurrency test: <why>".
+// A helper is a class without tests. It isn't refused itself, but a test class that names a helper with a marker
+// counts as holding that marker. Markers are matched outside comments, and never inside a longer name.
 ext.timingMarkers = [
-        'new Thread', 'Thread.of', 'startThread(', 'startVirtualThread',
-        'Executors.', 'ExecutorService',
+        // thread starts
+        'new Thread(', 'Thread.ofVirtual', 'Thread.ofPlatform', 'startThread(', 'startVirtualThread(',
+        // executors and asynchronous calls
+        'Executors.', 'ExecutorService', 'supplyAsync(', 'runAsync(', 'delayedExecutor(',
+        // synchronizers
         'CountDownLatch', 'CyclicBarrier', 'Phaser', 'Semaphore',
-        'Awaitility', 'await()', 'awaitAsserted', 'succeedsWithin',
-        'withFixedDelay', 'withChunkedDribbleDelay', 'withUniformRandomDelay', 'withLogNormalRandomDelay',
+        // waits and timeouts
+        'Awaitility', 'await()', 'awaitAsserted(', 'succeedsWithin(', 'failsWithin(', 'Thread.sleep(',
+        'assertTimeoutPreemptively(', '@Timeout', 'timeout(',
+        // WireMock delays
+        'withFixedDelay(', 'withChunkedDribbleDelay(', 'withUniformRandomDelay(', 'withLogNormalRandomDelay(',
+        'withRandomDelay(', 'setGlobalFixedDelay(',
 ]
-ext.untaggedTimingMarker = { String source ->
-    def isTestClass = source =~ /@(Test|ParameterizedTest|RepeatedTest)\b/
-    def isExempt = source.contains('@Tag("concurrency")') || source =~ /(?m)^\s*\/\/ Not a concurrency test: \S/
-    if (!isTestClass || isExempt) {
-        return null
+ext.testAnnotations = [
+        'Test', 'ParameterizedTest', 'RepeatedTest', 'TestFactory', 'TestTemplate',
+        'ParameterizedClass', 'ClassTemplate',
+]
+ext.testAnnotation = "@(${testAnnotations.join('|')})\\b"
+ext.typeDeclaration = /\b(?:class|interface|record|enum)\s+(\w+)/
+
+// The source without its comments, so that a marker in Javadoc or a comment doesn't count
+ext.codeOf = { String source -> source.replaceAll(/(?s)\/\*.*?\*\//, '').replaceAll(/\/\/[^\n]*/, '') }
+
+// Mockito's timeout(millis) is a static call; a method of the same name on another object, such as an HTTP request
+// builder's, isn't a marker
+ext.markersNeverAfterDot = ['timeout(']
+
+// The code's first marker, or null. A marker that starts or ends with a letter must not be part of a longer name:
+// "new Thread(" misses "new ThreadLocal". A marker in markersNeverAfterDot must not follow a dot either.
+ext.firstTimingMarker = { String code ->
+    timingMarkers.find { marker ->
+        def before = marker in markersNeverAfterDot ? '(?<![\\w.])' : marker ==~ /^\w.*/ ? '(?<!\\w)' : ''
+        def after = marker ==~ /.*\w$/ ? '(?!\\w)' : ''
+        code.find(before + java.util.regex.Pattern.quote(marker) + after) != null
     }
-    timingMarkers.find { marker -> source.contains(marker) }
 }
 
-// The rule's own samples: each marker in an untagged test class is refused, and so is the file whose name starts with
-// "Refused"; every other file in gradle/concurrency-tags is allowed
+// What the rule needs to know about other classes: the names of the test classes, a class that extends a test class
+// included, and each helper's marker, a marker it reaches through another helper included
+ext.timingIndexOf = { Collection<File> files ->
+    def codeByName = files.collectEntries { file ->
+        def code = codeOf(file.getText('UTF-8'))
+        def name = code.find(typeDeclaration) { declaration, typeName -> typeName }
+        name ? [(name): code] : [:]
+    }
+    def testClassNames = new LinkedHashSet(
+            codeByName.findAll { name, code -> code.find(testAnnotation) != null }.keySet()
+    )
+    def extendsTestClass = { String code -> testClassNames.any { testName -> code.find(/\bextends\s+${testName}\b/) } }
+    while (testClassNames.addAll(codeByName.findAll { name, code -> extendsTestClass(code) }.keySet())) {
+    }
+    def helperCode = codeByName.findAll { name, code -> !(name in testClassNames) }
+    def helperMarkers = helperCode
+            .collectEntries { name, code -> [(name): firstTimingMarker(code)] }
+            .findAll { name, marker -> marker }
+    def markerThroughHelper = { String code ->
+        helperMarkers.findResult { helper, marker ->
+            code.find(/\b${helper}\b/) ? "${marker} (through ${helper})" : null
+        }
+    }
+    def reached = true
+    while (reached) {
+        def newHelpers = helperCode.findAll { name, code -> !helperMarkers[name] && markerThroughHelper(code) }
+        newHelpers.each { name, code -> helperMarkers[name] = markerThroughHelper(code) }
+        reached = !newHelpers.isEmpty()
+    }
+    [testClassNames: testClassNames, helperMarkers: helperMarkers, markerThroughHelper: markerThroughHelper]
+}
+
+// The marker that the rule refuses an untagged test class for, or null. The tag counts only before the class's
+// declaration: a tag on one method leaves the class's other tests out of concurrencyTest.
+ext.refusedTimingMarker = { String source, Map timingIndex ->
+    def code = codeOf(source)
+    def declaration = code =~ typeDeclaration
+    if (!declaration.find()) {
+        return null
+    }
+    def isTestClass = code.find(testAnnotation) != null || declaration.group(1) in timingIndex.testClassNames
+    def tagAt = code.indexOf("@Tag(\"${concurrencyTag}\")")
+    def isTagged = tagAt >= 0 && tagAt < declaration.start()
+    def givesReason = source.find(/(?m)^\s*\/\/ Not a concurrency test: \S/) != null
+    if (!isTestClass || isTagged || givesReason) {
+        return null
+    }
+    firstTimingMarker(code) ?: timingIndex.markerThroughHelper(code)
+}
+
+// Every module's test sources and test fixtures, read once per build
+ext.timingIndex = { ->
+    timingIndexOf(subprojects.collectMany { module ->
+        ['src/test/java', 'src/testFixtures/java'].collectMany { directory ->
+            module.fileTree(directory) { include '**/*.java' }.files as List
+        }
+    })
+}.memoize()
+
+// The rule's own samples. Each marker, written as code uses it, is refused in an untagged test class, and so is each
+// kind of test class. Each file in gradle/concurrency-tags whose name starts with "Refused" is refused, and each other
+// file there is allowed.
 tasks.register('checkConcurrencyTagsRule') {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
     description = 'Runs the concurrency-tag rule on each marker and on its samples in gradle/concurrency-tags (#581)'
     def samples = fileTree('gradle/concurrency-tags')
     doLast {
-        def sampleClass = { String body ->
-            ['class SampleTest {', '    @Test', '    void sample() {', "        ${body}", '    }', '}'].join('\n')
+        def markerStatements = [
+                'new Thread(': 'new Thread(work).start();',
+                'Thread.ofVirtual': 'Thread.ofVirtual().start(work);',
+                'Thread.ofPlatform': 'Thread.ofPlatform().start(work);',
+                'startThread(': 'lifecycleThreads.startThread("start-lease-1", work);',
+                'startVirtualThread(': 'Thread.startVirtualThread(work);',
+                'Executors.': 'final var executor = Executors.newSingleThreadExecutor();',
+                'ExecutorService': 'final ExecutorService executor = newExecutor();',
+                'supplyAsync(': 'final var answer = CompletableFuture.supplyAsync(() -> 42);',
+                'runAsync(': 'CompletableFuture.runAsync(work);',
+                'delayedExecutor(': 'final var later = CompletableFuture.delayedExecutor(1, SECONDS);',
+                'CountDownLatch': 'final var done = new CountDownLatch(1);',
+                'CyclicBarrier': 'final var barrier = new CyclicBarrier(2);',
+                'Phaser': 'final var phaser = new Phaser(1);',
+                'Semaphore': 'final var permits = new Semaphore(1);',
+                'Awaitility': 'Awaitility.await().until(done::get);',
+                'await()': 'await().atMost(WAIT).until(done::get);',
+                'awaitAsserted(': 'awaitAsserted(() -> assertThat(queue).hasSize(1));',
+                'succeedsWithin(': 'assertThat(future).succeedsWithin(WAIT);',
+                'failsWithin(': 'assertThat(future).failsWithin(WAIT);',
+                'Thread.sleep(': 'Thread.sleep(100);',
+                'assertTimeoutPreemptively(': 'assertTimeoutPreemptively(WAIT, () -> work.run());',
+                '@Timeout': '@Timeout(3)',
+                'timeout(': 'verify(listener, timeout(100)).ended();',
+                'withFixedDelay(': 'stubFor(get("/").willReturn(ok().withFixedDelay(500)));',
+                'withChunkedDribbleDelay(': 'stubFor(get("/").willReturn(ok().withChunkedDribbleDelay(5, 500)));',
+                'withUniformRandomDelay(': 'stubFor(get("/").willReturn(ok().withUniformRandomDelay(10, 50)));',
+                'withLogNormalRandomDelay(': 'stubFor(get("/").willReturn(ok().withLogNormalRandomDelay(90, 0.1)));',
+                'withRandomDelay(': 'stubFor(get("/").willReturn(ok().withRandomDelay(distribution)));',
+                'setGlobalFixedDelay(': 'wireMock.setGlobalFixedDelay(500);',
+        ]
+        def sampleTestSource = { String classAnnotation, String methodAnnotation, String statement ->
+            [classAnnotation, 'class SampleTest {', "    ${methodAnnotation}", '    void sample() {',
+             "        ${statement}", '    }', '}'].join('\n')
         }
-        def missedMarkers = timingMarkers.findAll { marker -> untaggedTimingMarker(sampleClass(marker)) != marker }
+        def noIndex = timingIndexOf([])
+        // a statement that starts with "@" is an annotation on the class
+        def markerSample = { String statement ->
+            statement.startsWith('@') ? sampleTestSource(statement, '@Test', 'work.run();')
+                    : sampleTestSource('', '@Test', statement)
+        }
+        def missedMarkers = timingMarkers.findAll { marker ->
+            !markerStatements.containsKey(marker)
+                    || refusedTimingMarker(markerSample(markerStatements[marker]), noIndex) == null
+        }
+        def testForms = [['', '@Test'], ['', '@ParameterizedTest'], ['', '@RepeatedTest(2)'], ['', '@TestFactory'],
+                         ['', '@TestTemplate'], ['@ParameterizedClass', ''], ['@ClassTemplate', '']]
+        def missedTestForms = testForms.findAll { classAnnotation, methodAnnotation ->
+            def source = sampleTestSource(classAnnotation, methodAnnotation, 'Thread.sleep(100);')
+            refusedTimingMarker(source, noIndex) == null
+        }
+        def samplesIndex = timingIndexOf(samples.files)
         def wrongSamples = samples.files.sort().findAll { sample ->
-            (untaggedTimingMarker(sample.getText('UTF-8')) != null) != sample.name.startsWith('Refused')
+            (refusedTimingMarker(sample.getText('UTF-8'), samplesIndex) != null) != sample.name.startsWith('Refused')
         }
-        if (missedMarkers || wrongSamples) {
-            throw new GradleException('The concurrency-tag rule is wrong. Missed markers: %s. Wrong samples: %s.'
-                    .formatted(missedMarkers, wrongSamples*.name))
+        if (missedMarkers || missedTestForms || wrongSamples) {
+            throw new GradleException('The concurrency-tag rule is wrong. Missed markers: %s. Missed test forms: %s. '
+                    .formatted(missedMarkers, missedTestForms) + 'Wrong samples: %s.'.formatted(wrongSamples*.name))
         }
     }
 }
@@ -216,32 +349,8 @@ subprojects {
                 }
             }
         }
-        def checkConcurrencyTags = tasks.register('checkConcurrencyTags') {
-            group = LifecycleBasePlugin.VERIFICATION_GROUP
-            description = 'Refuses a test class with a timing marker but without @Tag("concurrency") (#581)'
-            dependsOn ':checkConcurrencyTagsRule'
-            def testSources = project.fileTree('src/test/java') {
-                include '**/*.java'
-            }
-            def repositoryRoot = rootDir.toPath()
-            doLast {
-                def untaggedClasses = testSources.files.sort().findResults { file ->
-                    def marker = rootProject.untaggedTimingMarker(file.getText('UTF-8'))
-                    marker == null ? null : "${repositoryRoot.relativize(file.toPath())}: ${marker}"
-                }
-                if (untaggedClasses) {
-                    throw new GradleException(
-                            'A test class starts a thread, waits for one, or races a timer, but has no '
-                                    + '@Tag("concurrency"), so CI\'s 20 runs leave it out. Tag it, or give its '
-                                    + 'reason in a line "// Not a concurrency test: <why>" (#581):\n'
-                                    + untaggedClasses.join('\n')
-                    )
-                }
-            }
-        }
         tasks.named('check') {
             dependsOn checkSecretDefaults
-            dependsOn checkConcurrencyTags
         }
     }
 }
@@ -312,7 +421,7 @@ configure(subprojects.findAll { !(it.name in ['api', 'functional-tests']) }) {
         // CI runs the tests tagged "concurrency" 20 times on every pull request, to find a flaky one before it merges
         // (#581). Each run starts new test JVMs. `test` runs these tests too.
         tasks.register('concurrencyTest', Test) {
-            description = 'Runs the tests tagged "concurrency", which start threads or race timers.'
+            description = "Runs the tests tagged \"${rootProject.concurrencyTag}\", which start threads or race timers."
             group = LifecycleBasePlugin.VERIFICATION_GROUP
             testClassesDirs = sourceSets.test.output.classesDirs
             classpath = sourceSets.test.runtimeClasspath
@@ -323,8 +432,37 @@ configure(subprojects.findAll { !(it.name in ['api', 'functional-tests']) }) {
             // Jupiter's engine only: a Cucumber suite that the tag leaves empty fails with NoTestsDiscoveredException
             useJUnitPlatform {
                 includeEngines 'junit-jupiter'
-                includeTags 'concurrency'
+                includeTags rootProject.concurrencyTag
             }
+        }
+        // Only where concurrencyTest runs: a tag that no task selects would have no effect
+        def checkConcurrencyTags = tasks.register('checkConcurrencyTags') {
+            def tag = rootProject.concurrencyTag
+            group = LifecycleBasePlugin.VERIFICATION_GROUP
+            description = "Refuses a test class that races a timer but has no @Tag(\"${tag}\") (#581)"
+            dependsOn ':checkConcurrencyTagsRule'
+            def testSources = project.fileTree('src/test/java') {
+                include '**/*.java'
+            }
+            def repositoryRoot = rootDir.toPath()
+            doLast {
+                def timingIndex = rootProject.timingIndex()
+                def refusedLines = testSources.files.sort().findResults { file ->
+                    def marker = rootProject.refusedTimingMarker(file.getText('UTF-8'), timingIndex)
+                    marker == null ? null : "${repositoryRoot.relativize(file.toPath())}: ${marker}"
+                }
+                if (refusedLines) {
+                    throw new GradleException(
+                            'A test class starts a thread, waits for one, or races a timer, but has no '
+                                    + "@Tag(\"${tag}\"), so CI's 20 runs leave it out. Tag it, or "
+                                    + 'give its reason in a line "// Not a concurrency test: <why>" (#581):\n'
+                                    + refusedLines.join('\n')
+                    )
+                }
+            }
+        }
+        tasks.named('check') {
+            dependsOn checkConcurrencyTags
         }
         tasks.named('jacocoTestReport') {
             dependsOn 'test'
