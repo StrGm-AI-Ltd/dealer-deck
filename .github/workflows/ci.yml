@@ -26,10 +26,12 @@ concurrency:
 jobs:
   # Maven Central refused a burst of jobs that downloaded the same new files, and a retry of 90 s didn't help (#586).
   # So this job downloads them once, and saves the cache even on a pull request. It's the only job that saves one, so
-  # the other jobs restore its entry, the latest for the OS.
+  # the later jobs restore its entry, the latest for the OS.
   #
-  # Each job after it runs even when it failed (!cancelled()), since GitHub passes a required check whose job it
-  # skipped. That job then stops at its first step, because its own downloads would repeat the burst.
+  # Each later job runs even when this job failed: !cancelled(), not always(), so a cancelled run starts none.
+  # Otherwise GitHub would skip the later job, and a skipped job passes a required check. The later job then stops at
+  # its first step, because its own downloads would repeat the burst. Its Gradle commands run with --offline, so a
+  # file that downloadDependencies missed fails the job, instead of being downloaded quietly.
   dependencies:
     name: Dependencies
     runs-on: ubuntu-latest
@@ -67,9 +69,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6.4.1
         with:
           cache-read-only: true
-      - run: ./gradlew build
+      - run: ./gradlew build --offline
       - name: Send the coverage to Codecov
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.dependencies.result == 'success' }}
         uses: codecov/codecov-action@v7.1.1
         with:
           use_oidc: true
@@ -100,7 +102,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6.4.1
         with:
           cache-read-only: true
-      - run: ./gradlew functionalTest
+      - run: ./gradlew functionalTest --offline
       - name: Keep the end-to-end test reports
         if: failure()
         uses: actions/upload-artifact@v7.0.2
@@ -136,9 +138,9 @@ jobs:
           restore-keys: |
             pit-history-${{ github.head_ref || github.ref_name }}-
             pit-history-main-
-      - run: ./gradlew pitest
+      - run: ./gradlew pitest --offline
       - name: Keep PIT's reports
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.dependencies.result == 'success' }}
         uses: actions/upload-artifact@v7.0.2
         with:
           name: mutation-reports
@@ -178,7 +180,7 @@ jobs:
         run: |
           for run in $(seq 1 "$RUNS_PER_JOB"); do
             echo "Run $run of $RUNS_PER_JOB"
-            ./gradlew concurrencyTest --rerun
+            ./gradlew concurrencyTest --rerun --offline
           done
       - name: Keep the failed run's test reports
         if: failure()
