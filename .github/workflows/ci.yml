@@ -1,8 +1,9 @@
-# CI has three jobs:
+# CI has four kinds of job:
 #  - the build: unit and integration tests, and JaCoCo's coverage gate. The build sends its coverage to Codecov, whose
 #    codecov/patch status gates the coverage of each pull request's new code;
 #  - the end-to-end tests;
-#  - PIT's mutation testing.
+#  - PIT's mutation testing;
+#  - on a pull request, the concurrency tests 20 times (#581).
 # Each job runs on its own, so a slow job doesn't delay the other jobs' results.
 name: CI
 
@@ -93,3 +94,63 @@ jobs:
         with:
           name: mutation-reports
           path: '**/build/reports/pitest/'
+
+  # The tests tagged "concurrency" start threads or race timers, so a flaky one can pass a single run. Each module's
+  # tagged tests run 20 times, in two jobs of 10, each run a new Gradle run with a new JVM (#581)
+  concurrency-modules:
+    name: Modules with concurrency tests
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    outputs:
+      modules: ${{ steps.find.outputs.modules }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # Found from the tags, so a newly tagged module runs without a change here
+      - id: find
+        run: |
+          modules=$(grep -rl --include='*.java' '@Tag("concurrency")' -- */src/test \
+            | cut -d/ -f1 | sort -u | jq -R . | jq -sc .)
+          echo "modules=$modules" >> "$GITHUB_OUTPUT"
+
+  concurrency-tests:
+    name: Concurrency tests (${{ matrix.module }}, half ${{ matrix.half }})
+    needs: concurrency-modules
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.concurrency-modules.outputs.modules) }}
+        half: [1, 2]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-java@v6.2.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6.4.1
+      - name: Run the module's concurrency tests 10 times
+        env:
+          MODULE: ${{ matrix.module }}
+          RUNS_PER_JOB: 10
+        run: |
+          for run in $(seq 1 "$RUNS_PER_JOB"); do
+            echo "Run $run of $RUNS_PER_JOB"
+            ./gradlew ":$MODULE:concurrencyTest" --rerun || exit 1
+          done
+      - name: Keep the failed run's test reports
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: concurrency-reports-${{ matrix.module }}-${{ matrix.half }}
+          path: ${{ matrix.module }}/build/reports/tests/concurrencyTest/
+
+  # The one check that the ruleset on main requires: it fails if any job of the matrix failed, or never ran
+  concurrency-gate:
+    name: Concurrency tests, 20 runs
+    needs: concurrency-tests
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULT: ${{ needs.concurrency-tests.result }}
+        run: test "$RESULT" = success

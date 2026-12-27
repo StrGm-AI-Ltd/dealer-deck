@@ -164,6 +164,7 @@ java -jar dealer/build/libs/dealer.jar --spring.config.additional-location=file:
 ./gradlew build             # the unit and integration tests, and each module's coverage gate (needs Docker)
 ./gradlew pitest            # mutation testing: each module's tests must kill at least 80% of PIT's mutants
 ./gradlew functionalTest    # end-to-end: DEALER and both DECK servers in containers (needs Docker)
+./gradlew concurrencyTest   # only the tests that start threads or race timers
 ```
 
 `build` fails if a module's tests cover less than 90% of its lines or 80% of its branches (JaCoCo). The check
@@ -188,6 +189,11 @@ these:
 DECK's LOCAL server tests start each lease's work after a random delay of up to 10 ms. So a test that assumes the
 order of two starts fails in about half the runs, not almost never. A failed test logs the delays' seed. To repeat its delays, run
 `DECK_TEST_THREAD_SEED=<seed> ./gradlew :deck-local:test --rerun`.
+
+The tests that start threads or race timers carry the JUnit tag `concurrency`, and `concurrencyTest` runs only them.
+On every pull request, CI runs each module's tagged tests 20 times, each run in a new JVM (#581). So a test that fails
+one run in ten shows before it merges, nearly nine times in ten. A test that starts threads or waits on a timer gets the
+tag too.
 
 DEALER's database tests run on a real PostgreSQL in a container (Testcontainers). The container uses the image that
 the build pins, with DEALER's own migrations applied, and one container serves the whole test run.
