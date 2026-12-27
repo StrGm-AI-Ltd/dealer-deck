@@ -83,9 +83,9 @@ subprojects {
     // consumable too, so a filter on consumable ones would skip them; the offline probe on #588 showed PIT's.
     tasks.register('downloadDependencies') {
         description = 'Downloads the files of each configuration that this module resolves.'
-        def resolvedConfigurations = configurations.matching { configuration -> configuration.canBeResolved }
+        def configurationsToResolve = configurations.matching { configuration -> configuration.canBeResolved }
         doLast {
-            resolvedConfigurations.each { configuration -> configuration.resolve() }
+            configurationsToResolve.each { configuration -> configuration.resolve() }
         }
     }
 }
