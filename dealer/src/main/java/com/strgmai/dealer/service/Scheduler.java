@@ -33,6 +33,7 @@ import com.strgmai.types.ModelName;
 import com.strgmai.types.Priority;
 import com.strgmai.types.SessionId;
 import com.strgmai.types.SessionRef;
+import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -44,7 +45,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
-import jakarta.annotation.PreDestroy;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -56,7 +56,6 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -76,8 +75,9 @@ import org.springframework.stereotype.Component;
  * <li>When an {@code auto-*} session has no lease, it is placed again at dispatch (D96). Local servers come first.
  * External servers come only for the clients that allow them (D79, D96).</li>
  * <li>One thread of the scheduler's own runs dispatch, and every DECK call that dispatch makes for the queued requests
- * (D434). A request's thread queues, waits and wakes it, and asks DECK only whether its own lease is ready. So a
- * client's interrupt can stop only its own request's calls, never a DECK call made for another client (#571).</li>
+ * (D434). A request's thread queues its request, wakes the dispatcher thread and waits. It asks DECK only whether
+ * its own lease is ready. So a client's interrupt can stop only its own request's calls, never a DECK call made for
+ * another client (#571).</li>
  * </ul>
  */
 @Component
@@ -116,40 +116,36 @@ public class Scheduler {
     private final Map<String, LeaseRequest> reservations = new HashMap<>();
     private final Deque<Eviction> evictions = new ArrayDeque<>();
     private long nextArrivalOrder;
-    /** The one thread that runs {@link #dispatch()} (D434). No client can interrupt it. */
-    private final ExecutorService dispatcher;
+    /**
+     * The executor whose one thread runs {@link #dispatch()} (D434). No client can interrupt that thread. It's a
+     * platform thread, because {@code dispatch()} calls DECK inside the scheduler's lock. On JDK 21, a virtual thread
+     * blocked inside {@code synchronized} pins its carrier (JEP 444). It's a daemon, so a scheduler that is never
+     * closed doesn't keep the JVM running.
+     */
+    private final ExecutorService dispatcherExecutor = Executors.newSingleThreadExecutor(
+            Thread.ofPlatform()
+                    .name("dealer-dispatcher")
+                    .daemon(true)
+                    .factory()
+    );
     /** Whether a dispatch is due and hasn't started yet. Several wakes before it starts make one dispatch. */
     private final AtomicBoolean dispatchDue = new AtomicBoolean();
+    /** Whether the scheduler has closed. A dispatch that starts after that does nothing. */
+    private volatile boolean closed;
 
-    @Autowired
     public Scheduler(final DeckRegistry decks, final DealerProperties properties) {
-        this(
-                decks,
-                properties,
-                Executors.newSingleThreadExecutor(
-                        Thread.ofPlatform()
-                                .name("dealer-dispatcher")
-                                .daemon(true)
-                                .factory()
-                )
-        );
-    }
-
-    /** A scheduler whose dispatches run on {@code dispatcher}: its own thread, or a test's executor. */
-    Scheduler(
-            final DeckRegistry decks,
-            final DealerProperties properties,
-            final ExecutorService dispatcher
-    ) {
         this.decks = decks;
         this.properties = properties;
-        this.dispatcher = dispatcher;
     }
 
-    /** Stops the dispatcher thread, once the dispatches already asked for have run. */
+    /**
+     * Stops the dispatcher thread. A dispatch already running finishes. A dispatch asked for but not started does
+     * nothing, so DEALER takes no new lease from DECK while it shuts down.
+     */
     @PreDestroy
     public void close() {
-        dispatcher.close();
+        closed = true;
+        dispatcherExecutor.close();
     }
 
     /**
@@ -160,7 +156,7 @@ public class Scheduler {
     private void wakeDispatcher() {
         if (dispatchDue.compareAndSet(false, true)) {
             try {
-                dispatcher.execute(this::dispatchOnTheDispatcher);
+                dispatcherExecutor.execute(this::runDueDispatch);
             } catch (RejectedExecutionException exception) {
                 // the scheduler is closed, so nothing is dispatched any more
                 log.debug("Not dispatching: the scheduler is closed");
@@ -168,9 +164,15 @@ public class Scheduler {
         }
     }
 
-    /** One run of the dispatcher thread. A failed dispatch is logged, and the thread waits for the next wake. */
-    private void dispatchOnTheDispatcher() {
+    /**
+     * Runs the dispatch that is due, on the dispatcher thread, unless the scheduler has closed. A failed dispatch is
+     * logged, and the thread waits for the next wake.
+     */
+    private void runDueDispatch() {
         dispatchDue.set(false);
+        if (closed) {
+            return;
+        }
         try {
             dispatch();
         } catch (RuntimeException exception) {
@@ -300,10 +302,10 @@ public class Scheduler {
             // happens outside the lock, because the dispatch() call that later places a lease request needs the lock
             // too. That call runs on the dispatcher thread, which this request wakes (D434).
             //
-            // queuedAhead says whose lease request it is. The owner dispatches the lease request and gets its
-            // placement, which is already counted in flight. So the new lease can't be released or evicted before it's
-            // used. Only the owner cancels the lease request. A request queued behind another request's lease request
-            // waits for it to settle, then tries again.
+            // queuedAhead says whose lease request it is. The owner wakes the dispatcher thread, which places the
+            // lease request. The owner then gets its placement, which is already counted in flight. So the new lease
+            // can't be released or evicted before it's used. Only the owner cancels the lease request. A request
+            // queued behind another request's lease request waits for it to settle, then tries again.
             final boolean queuedAhead;
             synchronized (lock) {
                 if (session.queuedLeaseRequest() != null) {
@@ -355,8 +357,12 @@ public class Scheduler {
                     "{}'s queued request is cancelled: its stream ended while it waited",
                     leaseRequest.session().ref()
             );
-            cancel(leaseRequest);
-            currentThread().interrupt();
+            // the flag goes back after cancel(), so nothing that cancel() calls sees an interrupt meant for this wait
+            try {
+                cancel(leaseRequest);
+            } finally {
+                currentThread().interrupt();
+            }
             throw new LeaseUnavailableException("Interrupted while queued", exception);
         } catch (ExecutionException exception) {
             throw new IllegalStateException("A placement completed with a failure", exception);
@@ -439,7 +445,8 @@ public class Scheduler {
     }
 
     /**
-     * Called when a request's stream ends: accounts usage, and wakes the dispatcher, which applies a pending eviction.
+     * Called when a request's stream ends: accounts usage, and wakes the dispatcher thread, which applies a pending
+     * eviction.
      * It makes no DECK call, so it may run on a thread that the request's client interrupted (#571).
      */
     public void endRequest(
@@ -489,20 +496,19 @@ public class Scheduler {
 
     /**
      * Applies the evictions that are due, places every placeable lease request in priority order, and starts evictions
-     * where client priority allows. It runs on the dispatcher thread; a test may call it directly.
+     * where client priority allows. It runs on the dispatcher thread; a test may call it directly. The evictions come
+     * first, so a session gives up its old lease before the dispatch places a request on another.
      */
     void dispatch() {
         synchronized (lock) {
             // A marked lease is evicted once its session's requests in flight end (D31). endRequest() then wakes the
             // dispatcher, so the eviction's DECK call is made here, on the dispatcher thread (#571).
-            sessions.values()
-                    .stream()
+            sessions.values().stream()
                     .filter(Session::evictionDue)
-                    .toList()
                     .forEach(this::evictLeaseNow);
             // A lease request whose session still holds a lease is a model switch, or a request that came while the
             // lease was being evicted. Once the session's requests in flight end, the old lease goes first: released
-            // here for a model switch, evicted by endRequest() for an eviction. So a session never holds two leases
+            // here for a model switch, evicted in the pass above for an eviction. So a session never holds two leases
             // (#64).
             leaseRequests.forEach(leaseRequest -> {
                 final var releasedLease = leaseRequest.session().clearLeaseForSwitch();
@@ -616,7 +622,7 @@ public class Scheduler {
                         leaseRequest.session().ref(),
                         target.key()
                 );
-                if (victim.inFlight() == 0) {
+                if (victim.evictionDue()) {
                     evictLeaseNow(victim);
                 }
             }
@@ -639,8 +645,8 @@ public class Scheduler {
     }
 
     /**
-     * Releases leases idle for longer than N, then wakes the dispatcher (evictions wait for M to pass). It runs on
-     * Spring's scheduling thread, which no client can interrupt.
+     * Releases leases idle for longer than N, then wakes the dispatcher thread (evictions wait for M to pass). It runs
+     * on Spring's scheduling thread, which no client can interrupt.
      */
     @Scheduled(fixedDelayString = "${dealer.timers.tick-millis}")
     public void tick() {
