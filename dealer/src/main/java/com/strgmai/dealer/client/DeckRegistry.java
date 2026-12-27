@@ -117,7 +117,8 @@ public class DeckRegistry {
                 serverOutages.recordRefreshFailure(serverRef.name(), exception, now());
                 keepLastProfiles(serverRef, next);
             } catch (RuntimeException exception) {
-                // DECK answered with an error. A failure of one server must not stop the others from being refreshed
+                // DECK answered with an error, or with a list that DEALER can't read, such as a profile name in
+                // another form (D432). A failure of one server must not stop the others from being refreshed
                 serverOutages.recordRefreshError(serverRef.name(), exception, now());
                 keepLastProfiles(serverRef, next);
             }

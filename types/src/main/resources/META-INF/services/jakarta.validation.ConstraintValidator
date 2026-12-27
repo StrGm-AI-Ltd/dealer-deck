@@ -1,0 +1,4 @@
+com.strgmai.types.MicroTypePatternValidator
+com.strgmai.types.MicroTypeSizeValidator
+com.strgmai.types.MicroTypeMinValidator
+com.strgmai.types.MicroTypeMaxValidator

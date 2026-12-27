@@ -218,7 +218,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             final HttpStatusCode status,
             final WebRequest request
     ) {
-        final var cause = exception.getMostSpecificCause();
+        // Jackson's exception, not the root cause. When a record refuses a value, its exception is the root cause, and
+        // only Jackson's knows the field (D432)
+        final var cause = exception.getCause();
         if (cause instanceof StreamReadException) {
             return invalidRequest(status, "The request body isn't valid JSON", null);
         }

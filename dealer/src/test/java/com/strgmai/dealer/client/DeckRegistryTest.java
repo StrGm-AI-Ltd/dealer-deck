@@ -213,8 +213,8 @@ class DeckRegistryTest {
         DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
         final var registry = registry(null);
         DECK.stubFor(get("/model-profiles").willReturn(serverError()));
-        final var errorLine = "DECK server stub answered its profile refresh with an error; "
-                + "keeping the profiles it last offered";
+        final var errorLine = "DECK server stub answered its profile refresh with an error, "
+                + "or with a list that DEALER can't read; keeping the profiles it last offered";
         registry.refreshProfiles();
         registry.refreshProfiles();
         assertThat(registry.profiles()).hasSize(1);
@@ -228,6 +228,26 @@ class DeckRegistryTest {
         registry.refreshProfiles();
         assertThat(occurrences(output, "DECK server stub answers its profile refresh again"))
                 .isEqualTo(1);
+    }
+
+    /**
+     * A profile id in another form can't come from DECK, since DECK's database refuses it (D432). If one comes anyway,
+     * DEALER can't read the list, and counts the refresh as an error: it keeps the server's last profiles.
+     */
+    @Test
+    void aProfileNameInAnotherFormIsARefreshError(final CapturedOutput output) {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        final var registry = registry(null);
+        final var inAnotherForm = PROFILES.replace("\"small-a\"", "\"small a\"");
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(inAnotherForm)));
+        registry.refreshProfiles();
+        assertThat(registry.profiles()).hasSize(1);
+        assertThat(registry.profiles().getFirst().profile().id().value()).isEqualTo("small-a");
+        assertThat(output.getOut())
+                .contains(
+                        "DECK server stub answered its profile refresh with an error, "
+                                + "or with a list that DEALER can't read"
+                );
     }
 
     private static int occurrences(final CapturedOutput output, final String text) {

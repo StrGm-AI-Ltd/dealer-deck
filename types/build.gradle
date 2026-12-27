@@ -13,4 +13,10 @@ dependencies {
     // ChatRequest reads a chat request's JSON
     api 'tools.jackson.core:jackson-databind'
     api 'org.jspecify:jspecify'
+    // the validators that let bean validation check a generated constraint on a microtype (D432). A service with bean
+    // validation brings the API at run time, and Java's service loader finds them there
+    compileOnly 'jakarta.validation:jakarta.validation-api'
+    testImplementation 'org.springframework.boot:spring-boot-starter-validation'
+    // GeneratedConstraintsTest validates the operations of every generated server interface
+    testImplementation project(':api')
 }

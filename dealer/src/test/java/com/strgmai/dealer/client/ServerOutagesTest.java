@@ -126,7 +126,8 @@ class ServerOutagesTest {
         serverOutages.recordRefreshError(BOARDS, deckError, at(1000));
         assertThat(serverOutages.reachable(BOARDS)).isTrue();
         assertThat(serverOutages.leaseCallsWaitUntil(BOARDS, at(1000))).isEmpty();
-        final var errorLine = "DECK server boards answered its profile refresh with an error;";
+        final var errorLine = "DECK server boards answered its profile refresh with an error, "
+                + "or with a list that DEALER can't read;";
         assertThat(occurrences(output, errorLine)).isEqualTo(1);
         serverOutages.recordLeaseCallFailure(BOARDS, REFUSED, at(2000));
         serverOutages.recordRefreshError(BOARDS, deckError, at(3000));

@@ -259,6 +259,17 @@ class DeckWebIntegrationTest {
         assertThat(notJson.status()).isEqualTo(400);
         assertThat(notJson.json().path("error").path("message").asString())
                 .isEqualTo("The request body isn't valid JSON");
+        final var badProfileId = send(
+                "POST",
+                "/leases",
+                DECK_KEY,
+                "{\"profileId\": \"small a\", \"sessionRef\": \"agent-a/s-1\"}"
+        );
+        assertThat(badProfileId.status()).isEqualTo(400);
+        assertThat(badProfileId.json().path("error").path("param").asString())
+                .isEqualTo("profileId");
+        assertThat(badProfileId.json().path("error").path("message").asString())
+                .isEqualTo("The request body doesn't match the expected schema at profileId");
         final var incomplete = send("POST", "/leases", DECK_KEY, "{\"profileId\": \"small-a\"}");
         assertThat(incomplete.status()).isEqualTo(400);
         assertThat(incomplete.json().path("error").path("param").asString())
@@ -325,6 +336,19 @@ class DeckWebIntegrationTest {
         assertThat(conflict.status()).isEqualTo(409);
         assertThat(conflict.errorType()).isEqualTo("lease_conflict");
         assertThat(conflict.json().path("blockers").get(0).asString()).isEqualTo("lease-0");
+    }
+
+    /**
+     * A filter's profile name in another form can't name any profile. So DECK refuses it, as it refuses the same name
+     * in a lease body (D432).
+     */
+    @Test
+    void aLeaseFilterWithAProfileNameInAnotherFormIsRejected() throws Exception {
+        final var withASpace = send("GET", "/leases?profileId=small%20a", DECK_KEY, null);
+        assertThat(withASpace.status()).isEqualTo(400);
+        assertThat(withASpace.json().path("error").path("param").asString())
+                .isEqualTo("profileId");
+        assertThat(send("GET", "/leases?profileId=", DECK_KEY, null).status()).isEqualTo(400);
     }
 
     @Test

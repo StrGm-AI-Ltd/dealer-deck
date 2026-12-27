@@ -218,6 +218,9 @@ request if the tests cover less than 90% of its new or changed lines.
     - The priority goes from 1 to 100. Only client priority can evict.
     - `external-routing` says whether the client's sessions may run on external servers. It's off by default.
   - `dealer.servers`: for each DECK server. There are none by default.
+    - its name: 1 to 128 characters from A–Z, a–z, 0–9 and `. _ : / -`, starting with a letter or a digit (D432).
+      The name goes into DEALER's placement headers and comment, so DEALER refuses to start with a name in another
+      form;
     - its URL;
     - its egress class, `local` or `external`, which the operator sets, not the server;
     - its DECK key;
@@ -252,6 +255,8 @@ request if the tests cover less than 90% of its new or changed lines.
     classes from the same migrations, against a PostgreSQL container.
 - **DECK** (`application.yml` in `deck-stub`, `deck-openai` and `deck-local`, and the shared `deck-defaults.yml`):
   - the DECK key;
+  - the server's own name, `deck.server-name`, in the same form as a name in `dealer.servers`. DECK refuses to start
+    with a name in another form;
   - how many recent leases `/metrics/state` reports;
   - for the stub: its time factor, and how long a chat request waits for a lease that's still loading;
   - under `deck.upstream`, the timeouts of a chat request to the provider (#426):
@@ -275,7 +280,23 @@ request if the tests cover less than 90% of its new or changed lines.
 
   `deck-openai/deployment-example` has the Nebius server's migrations, and the stub ships its own
   (`deck-stub/src/main/resources/db/stub-deployment`). Give every row a fixed id, as the examples do. Then a database
-  that's rebuilt from the migrations has the same ids. A profile's id in DECK's API is its name.
+  that's rebuilt from the migrations has the same ids. A profile's id in DECK's API is its name. A profile's name, like
+  a server's name, uses only A–Z, a–z, 0–9 and `. _ : / -`, from 1 to 128 characters, and starts with a letter or a
+  digit (D432). DECK's database refuses a new profile in another form. A migration runs as the same database role,
+  so it could drop that check. DECK would then still refuse the name when it reads the profile.
+
+  A deployment that already holds a name in another form stops DECK's next start. DECK's migration `V5` fails on it,
+  and leaves the database as it was. So check the names before an upgrade. To fix a name:
+  1. Rename the profile while DECK is still on its old version, with a new deployment migration or by hand. A
+     deployment's migrations run after DECK's own, so they can't fix the name in the upgrade that fails. The profile's
+     id in DECK's API changes with its name.
+  2. Change the name in the migration that inserted the profile too. Otherwise a database rebuilt from the migrations
+     fails at that insert, because `V5`'s check exists by then. Then run Flyway's `repair` on each existing database,
+     since that migration's checksum has changed.
+  3. Upgrade DECK.
+
+  Upgrade every DECK server before DEALER. Until then, a new DEALER refuses an old server's whole profile list if one
+  of its names is in another form.
 
   A profile without a price in force isn't offered. To change a price, add a migration that inserts the new price,
   from the date it starts. A server that offers no profile at startup logs a warning.
