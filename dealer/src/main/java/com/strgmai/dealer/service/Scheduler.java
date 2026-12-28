@@ -309,8 +309,8 @@ public class Scheduler {
 
     /**
      * Places a request that the session has counted: on the session's lease, or on a new lease that the session queues
-     * for. See {@link #placeRequest(ClientConfig, SessionId, ModelName, Priority)}. A request that queues again, after
-     * the lease request that it waited for was cancelled, keeps its {@code arrival} (#573).
+     * for. See {@link #placeRequest(ClientConfig, SessionId, ModelName, Priority)}. After the lease request that it
+     * waited for is cancelled, a request queues again and keeps its {@code arrival} (#573).
      */
     private RequestPlacement placeRequest(
             final Session session,

@@ -112,7 +112,10 @@ public final class Session {
         return heldLease != null && !evictPending() && modelName.equals(this.modelName);
     }
 
-    /** Places another request, which arrived at {@code arrival}, on the lease that {@link #canReuseLease} allowed. */
+    /**
+     * Places another request on the lease that {@link #canReuseLease} allowed. The placement keeps the request's
+     * {@code arrival}.
+     */
     public RequestPlacement reuseLease(final RequestArrival arrival) {
         requireNonNull(heldLease, "canReuse() found a lease");
         inFlight++;
