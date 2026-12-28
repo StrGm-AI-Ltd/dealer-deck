@@ -195,11 +195,12 @@ components:
     SessionLeaseState:
       type: string
       description: >-
-        Where a session's lease stands: `none` before its first lease; `loading` and `ready` while it
-        holds one; `evicting` while a higher-priority client waits for its requests in flight to end;
-        `evicted`, `released` (for a model switch) or `released_idle` once it no longer holds one; `lost`
-        once DECK no longer has it (DECK ended it, or lost it in a restart) and the request that found out is
-        being placed again.
+        Where a session's lease stands. `none`: before its first lease. `loading` and `ready`: while it
+        holds one. `evicting`: while a higher-priority client waits for its requests in flight to end. It goes
+        back to `loading` or `ready` if that client's request is cancelled or placed first. `evicted`,
+        `released` (for a model switch) or `released_idle`: once it no longer holds one. `lost`: once DECK no
+        longer has it (DECK ended it, or lost it in a restart), while the request that found out is placed
+        again.
       enum: [none, loading, ready, evicting, evicted, released, released_idle, lost]
       example: ready
     Model:
@@ -338,7 +339,8 @@ components:
       required: [created_at, victim_client, victim_session, deck_server, profile_id, by_client, reason]
       description: >-
         A lease evicted for a higher-priority client. `deck_server` and `profile_id` say where the victim's lease
-        was.
+        was. DEALER lists the eviction when it decides it. It withdraws the eviction if the higher-priority
+        request is cancelled or placed before the lease's requests in flight end.
       properties:
         created_at:
           type: integer

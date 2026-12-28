@@ -6,6 +6,7 @@ import static com.strgmai.dealer.DealerFixtures.PRICES;
 import static com.strgmai.dealer.DealerFixtures.QWEN;
 import static com.strgmai.dealer.DealerFixtures.SMALL_A;
 import static com.strgmai.dealer.DealerFixtures.STUB;
+import static com.strgmai.dealer.DealerFixtures.VIP;
 import static com.strgmai.dealer.api.model.ServerType.LOCAL;
 import static com.strgmai.dealer.api.model.SessionLeaseState.EVICTED;
 import static com.strgmai.dealer.api.model.SessionLeaseState.EVICTING;
@@ -17,6 +18,7 @@ import static com.strgmai.dealer.api.model.SessionLeaseState.RELEASED;
 import static com.strgmai.dealer.api.model.SessionLeaseState.RELEASED_IDLE;
 import static java.time.Instant.now;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.strgmai.dealer.model.Session.HeldLease;
 import com.strgmai.deck.api.model.LeaseState;
@@ -38,9 +40,30 @@ class SessionTest {
     private static final Duration IDLE = Duration.ofSeconds(10);
 
     private final Session session = new Session(AGENT_A, new SessionId("s-1"));
+    /** The higher-priority lease request that the session's lease is marked for. */
+    private final LeaseRequest vipLeaseRequest = new LeaseRequest(
+            new Session(VIP, new SessionId("v-1")),
+            SMALL_MODEL,
+            Priority.DEFAULT_REQUEST,
+            1
+    );
+    private final Eviction eviction = new Eviction(
+            now(),
+            AGENT_A.name(),
+            new SessionId("s-1"),
+            STUB.name(),
+            SMALL_A.profile().id(),
+            VIP.name(),
+            "priority 80 > 50 needs small-a"
+    );
 
     private LeaseRequest leaseRequest(final ModelName modelName) {
         return new LeaseRequest(session, modelName, Priority.DEFAULT_REQUEST, 0);
+    }
+
+    /** Marks the session's lease for eviction at {@code now}, for {@link #vipLeaseRequest}. */
+    private boolean markEvicting(final Instant now) {
+        return session.markEvicting(now, MIN_LEASE, vipLeaseRequest, eviction);
     }
 
     private RequestPlacement placeOnReadyLease(final Instant readyAt) {
@@ -125,7 +148,7 @@ class SessionTest {
         assertThat(session.reuseLease())
                 .isEqualTo(new RequestPlacement(session, SMALL_A, LEASE_ID));
         assertThat(session.inFlight()).isEqualTo(2);
-        session.markEvicting(now(), MIN_LEASE);
+        markEvicting(now());
         assertThat(session.canReuseLease(SMALL_MODEL)).isFalse();
     }
 
@@ -166,12 +189,12 @@ class SessionTest {
     void aLeaseIsEvictedOnlyAfterTheMinimumLeaseAndOnceItsRequestsEnd() {
         final var readyAt = now();
         placeOnReadyLease(readyAt);
-        assertThat(session.markEvicting(readyAt.plus(MIN_LEASE).minusSeconds(1), MIN_LEASE))
+        assertThat(markEvicting(readyAt.plus(MIN_LEASE).minusSeconds(1)))
                 .as("within the minimum lease")
                 .isFalse();
-        assertThat(session.markEvicting(readyAt.plus(MIN_LEASE).plusSeconds(1), MIN_LEASE))
+        assertThat(markEvicting(readyAt.plus(MIN_LEASE).plusSeconds(1)))
                 .isTrue();
-        assertThat(session.markEvicting(readyAt.plus(MIN_LEASE).plusSeconds(2), MIN_LEASE))
+        assertThat(markEvicting(readyAt.plus(MIN_LEASE).plusSeconds(2)))
                 .as("marked already")
                 .isFalse();
         assertThat(session.snapshot(now()).leaseState()).isEqualTo(EVICTING);
@@ -187,6 +210,9 @@ class SessionTest {
         assertThat(snapshot.leaseState()).isEqualTo(EVICTED);
         assertThat(snapshot.evictPending()).isFalse();
         assertThat(session.evictionDue()).isFalse();
+        assertThat(session.isMarkedFor(vipLeaseRequest))
+                .as("the mark ends with the lease")
+                .isFalse();
     }
 
     /** A lease that never became ready has no minimum lease to wait out. */
@@ -197,7 +223,56 @@ class SessionTest {
                 SMALL_A,
                 new DeckLease(LEASE_ID, LeaseState.LOADING, null)
         );
-        assertThat(session.markEvicting(now(), MIN_LEASE)).isTrue();
+        assertThat(markEvicting(now())).isTrue();
+    }
+
+    /**
+     * A mark that its lease request no longer needs is undone (#572). The lease state goes back to what the mark
+     * replaced, and the lease can be reused, and released when idle, again.
+     */
+    @Test
+    void anUnmarkedLeaseGoesBackToItsStateAndCanBeReusedAgain() {
+        placeOnReadyLease(now().minusSeconds(60));
+        markEvicting(now());
+        session.endRequest(0, 0, 0, PRICES);
+        final var later = now().plus(IDLE).plusSeconds(1);
+        assertThat(session.clearLeaseIfIdle(later, IDLE)).as("an eviction pending").isNull();
+        assertThat(session.isMarkedFor(vipLeaseRequest)).isTrue();
+        assertThat(session.isMarkedFor(leaseRequest(SMALL_MODEL))).isFalse();
+        assertThat(session.unmarkEvicting()).isSameAs(eviction);
+        assertThat(session.isMarkedFor(vipLeaseRequest)).isFalse();
+        final var snapshot = session.snapshot(now());
+        assertThat(snapshot.leaseState()).isEqualTo(READY);
+        assertThat(snapshot.evictPending()).isFalse();
+        assertThat(session.canReuseLease(SMALL_MODEL)).isTrue();
+        assertThat(session.evictionDue()).isFalse();
+        assertThat(session.clearLeaseIfIdle(later, IDLE))
+                .isEqualTo(new HeldLease(SMALL_A, LEASE_ID));
+    }
+
+    /** An unmarked lease that was loading goes back to loading, unless DECK reported it ready meanwhile. */
+    @Test
+    void anUnmarkedLeaseKeepsTheReadyStateThatDeckReportedMeanwhile() {
+        session.placeOnLease(
+                leaseRequest(SMALL_MODEL),
+                SMALL_A,
+                new DeckLease(LEASE_ID, LeaseState.LOADING, null)
+        );
+        markEvicting(now());
+        session.unmarkEvicting();
+        assertThat(session.snapshot(now()).leaseState()).isEqualTo(LOADING);
+        markEvicting(now());
+        session.markReady(new DeckLease(LEASE_ID, LeaseState.READY, null));
+        session.unmarkEvicting();
+        assertThat(session.snapshot(now()).leaseState()).isEqualTo(READY);
+    }
+
+    @Test
+    void aLeaseThatIsntMarkedCantBeUnmarked() {
+        placeOnReadyLease(now());
+        assertThatThrownBy(session::unmarkEvicting)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("agent-a/s-1's lease isn't marked for eviction");
     }
 
     /**
