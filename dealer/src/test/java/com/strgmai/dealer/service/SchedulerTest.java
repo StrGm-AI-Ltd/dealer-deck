@@ -979,6 +979,42 @@ class SchedulerTest {
         }
         verify(decks).evictLease(STUB, new LeaseId("lease-1"));
         assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(EVICTED);
+        // the eviction happened, so its entry stays once its request is placed
+        assertThat(scheduler.evictions())
+                .singleElement()
+                .extracting(Eviction::victimSession)
+                .isEqualTo(new SessionId("s-1"));
+    }
+
+    /**
+     * A request that the victim's session queued while its lease was marked takes the lease once the mark is cleared.
+     * Dispatch doesn't release the lease as if the request switched models (#572).
+     */
+    @Test
+    void theVictimsRequestQueuedDuringTheMarkTakesTheLeaseOnceTheMarkIsCleared() throws Exception {
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
+        final var victimRequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
+        when(decks.acquireLease(LARGE, ref(VIP, "v-1")))
+                .thenThrow(new LeaseBlockedException(List.of(new LeaseId("lease-1"))));
+        try (var executor = new InterruptingExecutor()) {
+            final var vipRequest = executor.submit(() -> placeRequest(VIP, "v-1", LARGE_MODEL));
+            awaitAsserted(
+                    () -> assertThat(session(AGENT_A, "s-1").leaseState()).isEqualTo(EVICTING)
+            );
+            final var victimsNextRequest = executor.submit(
+                    () -> placeRequest(AGENT_A, "s-1", SMALL_A_MODEL)
+            );
+            awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(2));
+            vipRequest.cancel(true);
+            assertThat(victimsNextRequest.get(WAIT.toSeconds(), SECONDS).leaseId())
+                    .isEqualTo(new LeaseId("lease-1"));
+            scheduler.endRequest(victimRequestPlacement, 0, 0, 0);
+            scheduler.dispatch();
+        }
+        verify(decks, never()).releaseLease(any(), any());
+        verify(decks, never()).evictLease(any(), any());
+        verify(decks, times(1)).acquireLease(SMALL_A, ref(AGENT_A, "s-1"));
+        assertThat(session(AGENT_A, "s-1").inFlight()).isEqualTo(1);
     }
 
     /**

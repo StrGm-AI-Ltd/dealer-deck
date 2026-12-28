@@ -34,6 +34,16 @@ public final class Session {
     /** The lease that a session holds; its profile and id are set and cleared together. */
     public record HeldLease(ModelProfileRef profileRef, LeaseId id) {}
 
+    /**
+     * A mark on the session's lease for eviction. It holds the lease request that needs the lease's room, the
+     * eviction's entry in DEALER's history, and the lease state that the mark replaced. It ends with the lease (#572).
+     */
+    private record EvictionMark(
+            LeaseRequest markedFor,
+            Eviction eviction,
+            SessionLeaseState leaseStateBefore
+    ) {}
+
     private final ClientConfig clientConfig;
     private final SessionId id;
     /** The model of the session's lease, or of its last one. */
@@ -44,11 +54,8 @@ public final class Session {
     private @Nullable Instant leaseReadyAt;
     private Instant lastActivity = now();
     private int inFlight;
-    /**
-     * Set while the session's lease is marked for eviction: the lease state that the mark replaced, which
-     * {@link #unmarkEvicting} puts back.
-     */
-    private @Nullable SessionLeaseState stateBeforeEvicting;
+    /** Set while the session's lease is marked for eviction. */
+    private @Nullable EvictionMark evictionMark;
     private @Nullable LeaseRequest queuedLeaseRequest;
     private int requests;
     private long promptTokens;
@@ -177,35 +184,48 @@ public final class Session {
     }
 
     private boolean evictPending() {
-        return stateBeforeEvicting != null;
+        return evictionMark != null;
     }
 
     /**
-     * Marks the session's lease for eviction, unless it's marked already or hasn't been ready for the minimum
-     * lease time. Returns whether it was marked.
+     * Marks the session's lease for eviction, for {@code markedFor}, unless it's marked already or hasn't been ready
+     * for the minimum lease time. Returns whether it was marked. {@code eviction} is the eviction's entry in the
+     * history, which {@link #unmarkEvicting} returns.
      */
-    public boolean markEvicting(final Instant now, final Duration minLease) {
+    public boolean markEvicting(
+            final Instant now,
+            final Duration minLease,
+            final LeaseRequest markedFor,
+            final Eviction eviction
+    ) {
         if (evictPending() || withinMinimumLease(now, minLease)) {
             return false;
         }
-        stateBeforeEvicting = leaseState;
+        evictionMark = new EvictionMark(markedFor, eviction, leaseState);
         leaseState = EVICTING;
         return true;
     }
 
+    /** Whether the session's lease is marked for eviction for {@code leaseRequest}. */
+    public boolean isMarkedFor(final LeaseRequest leaseRequest) {
+        return evictionMark != null && evictionMark.markedFor() == leaseRequest;
+    }
+
     /**
      * Undoes {@link #markEvicting}, because the lease request that needed the lease's room was cancelled or placed
-     * elsewhere (#572). The lease state goes back to what the mark replaced, unless DECK has reported the lease ready
-     * since.
+     * (#572). The lease state goes back to what the mark replaced, unless DECK has reported the lease ready since.
+     * Returns the eviction's entry, for the caller to remove from the history.
      */
-    public void unmarkEvicting() {
-        if (stateBeforeEvicting == null) {
+    public Eviction unmarkEvicting() {
+        final var clearedMark = evictionMark;
+        if (clearedMark == null) {
             throw new IllegalStateException(ref() + "'s lease isn't marked for eviction");
         }
         if (leaseState == EVICTING) {
-            leaseState = stateBeforeEvicting;
+            leaseState = clearedMark.leaseStateBefore();
         }
-        stateBeforeEvicting = null;
+        evictionMark = null;
+        return clearedMark.eviction();
     }
 
     /**
@@ -266,7 +286,7 @@ public final class Session {
         final var clearedLease = heldLease;
         if (clearedLease != null) {
             heldLease = null;
-            stateBeforeEvicting = null;
+            evictionMark = null;
             leaseState = state;
         }
         return clearedLease;
@@ -274,13 +294,24 @@ public final class Session {
 
     /** The session's state at {@code now}, for the scheduler's report. */
     public SessionSnapshot snapshot(final Instant now) {
-        return new SessionSnapshot(clientConfig.name(), id, modelName,
+        return new SessionSnapshot(
+                clientConfig.name(),
+                id,
+                modelName,
                 mapNullable(heldLease, currentLease -> currentLease.profileRef().serverRef().name()),
                 mapNullable(heldLease, currentLease -> currentLease.profileRef().serverRef().config().egress()),
                 mapNullable(heldLease, currentLease -> currentLease.profileRef().profile().id()),
                 mapNullable(heldLease, HeldLease::id),
-                leaseState, leaseAge(now), idleTime(now),
-                inFlight, evictPending(), requests,
-                promptTokens, cachedTokens, completionTokens, costUsd);
+                leaseState,
+                leaseAge(now),
+                idleTime(now),
+                inFlight,
+                evictPending(),
+                requests,
+                promptTokens,
+                cachedTokens,
+                completionTokens,
+                costUsd
+        );
     }
 }
