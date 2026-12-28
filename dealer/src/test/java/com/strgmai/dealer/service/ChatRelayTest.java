@@ -26,6 +26,7 @@ import com.strgmai.dealer.exception.DeckStreamFailedException;
 import com.strgmai.dealer.exception.LeaseLostException;
 import com.strgmai.dealer.exception.LeaseUnavailableException;
 import com.strgmai.dealer.model.ModelProfileRef;
+import com.strgmai.dealer.model.RequestArrival;
 import com.strgmai.dealer.model.RequestPlacement;
 import com.strgmai.dealer.model.Session;
 import com.strgmai.deck.client.DeckChatStreams;
@@ -44,6 +45,7 @@ import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -95,7 +97,8 @@ class ChatRelayTest {
     private final RequestPlacement requestPlacement = new RequestPlacement(
             new Session(AGENT_A, new SessionId("s-1")),
             SMALL_A,
-            LEASE_ID
+            LEASE_ID,
+            new RequestArrival(0, Instant.EPOCH)
     );
     private final AtomicReference<RuntimeException> renderedFailure = new AtomicReference<>();
     /** The profile that the response's headers would name: the relay's profile, when its stream starts. */
@@ -391,7 +394,8 @@ class ChatRelayTest {
         final var newRequestPlacement = new RequestPlacement(
                 requestPlacement.session(),
                 SMALL_B,
-                NEW_LEASE_ID
+                NEW_LEASE_ID,
+                requestPlacement.arrival()
         );
         when(decks.openChatStream(eq(SMALL_A.serverRef()), eq(LEASE_ID), any(), any()))
                 .thenThrow(lost(LEASE_ID));
@@ -426,7 +430,8 @@ class ChatRelayTest {
         final var newRequestPlacement = new RequestPlacement(
                 requestPlacement.session(),
                 SMALL_B,
-                NEW_LEASE_ID
+                NEW_LEASE_ID,
+                requestPlacement.arrival()
         );
         doThrow(lost(LEASE_ID)).when(scheduler).awaitReady(requestPlacement);
         when(
@@ -551,7 +556,8 @@ class ChatRelayTest {
         final var newRequestPlacement = new RequestPlacement(
                 requestPlacement.session(),
                 newProfileRef,
-                NEW_LEASE_ID
+                NEW_LEASE_ID,
+                requestPlacement.arrival()
         );
         doAnswer(invocation -> {
             await().until(() -> out.toString(UTF_8).startsWith(KEEP_ALIVE));
@@ -581,7 +587,8 @@ class ChatRelayTest {
         final var newRequestPlacement = new RequestPlacement(
                 requestPlacement.session(),
                 SMALL_B,
-                NEW_LEASE_ID
+                NEW_LEASE_ID,
+                requestPlacement.arrival()
         );
         when(decks.openChatStream(eq(SMALL_A.serverRef()), eq(LEASE_ID), any(), any()))
                 .thenThrow(lost(LEASE_ID));
@@ -616,7 +623,8 @@ class ChatRelayTest {
         final var newRequestPlacement = new RequestPlacement(
                 requestPlacement.session(),
                 SMALL_B,
-                NEW_LEASE_ID
+                NEW_LEASE_ID,
+                requestPlacement.arrival()
         );
         final var placingAgain = new CompletableFuture<Void>();
         final var placedAgain = new CompletableFuture<Void>();

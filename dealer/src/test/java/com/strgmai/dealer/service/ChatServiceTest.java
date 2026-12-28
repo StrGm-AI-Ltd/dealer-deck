@@ -18,6 +18,7 @@ import com.strgmai.dealer.config.DealerProperties;
 import com.strgmai.dealer.config.DealerProperties.Timeouts;
 import com.strgmai.dealer.config.DealerProperties.Timers;
 import com.strgmai.dealer.exception.ModelNotFoundException;
+import com.strgmai.dealer.model.RequestArrival;
 import com.strgmai.dealer.model.RequestPlacement;
 import com.strgmai.dealer.model.Session;
 import com.strgmai.deck.client.DeckChatStreams;
@@ -29,6 +30,7 @@ import com.strgmai.types.Priority;
 import com.strgmai.types.SessionId;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -80,7 +82,8 @@ class ChatServiceTest {
                         new RequestPlacement(
                                 new Session(AGENT_A, sessionId),
                                 SMALL_A,
-                                new LeaseId("lease-1")
+                                new LeaseId("lease-1"),
+                                new RequestArrival(0, Instant.EPOCH)
                         )
                 );
         when(decks.openChatStream(any(), any(), any(), any()))

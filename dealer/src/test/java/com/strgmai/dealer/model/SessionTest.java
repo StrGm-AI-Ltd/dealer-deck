@@ -39,13 +39,15 @@ class SessionTest {
     private static final Duration MIN_LEASE = Duration.ofSeconds(15);
     private static final Duration IDLE = Duration.ofSeconds(10);
 
+    private static final RequestArrival ARRIVAL = new RequestArrival(0, Instant.EPOCH);
+
     private final Session session = new Session(AGENT_A, new SessionId("s-1"));
     /** The higher-priority lease request that the session's lease is marked for. */
     private final LeaseRequest vipLeaseRequest = new LeaseRequest(
             new Session(VIP, new SessionId("v-1")),
             SMALL_MODEL,
             Priority.DEFAULT_REQUEST,
-            1
+            new RequestArrival(1, Instant.EPOCH)
     );
     private final Eviction eviction = new Eviction(
             now(),
@@ -58,7 +60,7 @@ class SessionTest {
     );
 
     private LeaseRequest leaseRequest(final ModelName modelName) {
-        return new LeaseRequest(session, modelName, Priority.DEFAULT_REQUEST, 0);
+        return new LeaseRequest(session, modelName, Priority.DEFAULT_REQUEST, ARRIVAL);
     }
 
     /** Marks the session's lease for eviction at {@code now}, for {@link #vipLeaseRequest}. */
@@ -103,7 +105,8 @@ class SessionTest {
         final var readyAt = now().minusSeconds(5);
         session.queueLeaseRequest(leaseRequest(SMALL_MODEL));
         final var requestPlacement = placeOnReadyLease(readyAt);
-        assertThat(requestPlacement).isEqualTo(new RequestPlacement(session, SMALL_A, LEASE_ID));
+        assertThat(requestPlacement)
+                .isEqualTo(new RequestPlacement(session, SMALL_A, LEASE_ID, ARRIVAL));
         assertThat(session.queuedLeaseRequest()).isNull();
         assertThat(session.isReady()).isTrue();
         assertThat(session.inFlight()).isEqualTo(1);
@@ -145,8 +148,8 @@ class SessionTest {
         placeOnReadyLease(now().minusSeconds(60));
         assertThat(session.canReuseLease(SMALL_MODEL)).isTrue();
         assertThat(session.canReuseLease(new ModelName("large"))).isFalse();
-        assertThat(session.reuseLease())
-                .isEqualTo(new RequestPlacement(session, SMALL_A, LEASE_ID));
+        assertThat(session.reuseLease(ARRIVAL))
+                .isEqualTo(new RequestPlacement(session, SMALL_A, LEASE_ID, ARRIVAL));
         assertThat(session.inFlight()).isEqualTo(2);
         markEvicting(now());
         assertThat(session.canReuseLease(SMALL_MODEL)).isFalse();

@@ -112,11 +112,11 @@ public final class Session {
         return heldLease != null && !evictPending() && modelName.equals(this.modelName);
     }
 
-    /** Places another request on the session's lease, which {@link #canReuseLease} allowed. */
-    public RequestPlacement reuseLease() {
+    /** Places another request, which arrived at {@code arrival}, on the lease that {@link #canReuseLease} allowed. */
+    public RequestPlacement reuseLease(final RequestArrival arrival) {
         requireNonNull(heldLease, "canReuse() found a lease");
         inFlight++;
-        return new RequestPlacement(this, heldLease.profileRef(), heldLease.id());
+        return new RequestPlacement(this, heldLease.profileRef(), heldLease.id(), arrival);
     }
 
     public boolean holdsLease() {
@@ -147,7 +147,7 @@ public final class Session {
         }
         inFlight++;
         queuedLeaseRequest = null;
-        return new RequestPlacement(this, profileRef, grantedLease.id());
+        return new RequestPlacement(this, profileRef, grantedLease.id(), leaseRequest.arrival());
     }
 
     public boolean isReady() {
