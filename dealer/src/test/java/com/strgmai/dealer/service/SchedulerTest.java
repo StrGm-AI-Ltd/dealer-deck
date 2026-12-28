@@ -336,8 +336,11 @@ class SchedulerTest {
     @Test
     void theQueueIsPlacedByClientPriorityThenByArrival() throws Exception {
         final var freeLeases = new AtomicInteger();
+        // only the test's own dispatches take a free lease. A dispatch that a request's wake starts on the dispatcher
+        // thread then can't give it to the wrong request. Mockito answers on the thread that calls the mock
+        final var testThread = currentThread();
         when(decks.acquireLease(eq(SMALL_A), any(SessionRef.class))).thenAnswer(invocation -> {
-            if (freeLeases.getAndDecrement() <= 0) {
+            if (currentThread() != testThread || freeLeases.getAndDecrement() <= 0) {
                 throw new LeaseBlockedException(List.of(new LeaseId("lease-0")));
             }
             return ready("lease-1");
@@ -1094,10 +1097,11 @@ class SchedulerTest {
     @Test
     void aRequestQueuedAgainAfterACancelKeepsItsPlaceInTheQueue() throws Exception {
         final var roomFree = new AtomicBoolean();
+        final var testThread = currentThread();
         when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1")))
-                .thenAnswer(invocation -> grantIfRoomFree(roomFree, "lease-1"));
+                .thenAnswer(invocation -> grantIfRoomFree(roomFree, testThread, "lease-1"));
         when(decks.acquireLease(SMALL_A, ref(AGENT_B, "s-2")))
-                .thenAnswer(invocation -> grantIfRoomFree(roomFree, "lease-2"));
+                .thenAnswer(invocation -> grantIfRoomFree(roomFree, testThread, "lease-2"));
         final var firstOutcome = new AtomicReference<Throwable>();
         try (var executor = new InterruptingExecutor()) {
             final var first = Thread.ofVirtual().start(() -> {
@@ -1134,11 +1138,12 @@ class SchedulerTest {
     @Test
     void aRequestPlacedAgainAfterALostLeaseKeepsItsPlaceInTheQueue() throws Exception {
         final var roomFree = new AtomicBoolean();
+        final var testThread = currentThread();
         when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1")))
                 .thenReturn(ready("lease-1"))
-                .thenAnswer(invocation -> grantIfRoomFree(roomFree, "lease-3"));
+                .thenAnswer(invocation -> grantIfRoomFree(roomFree, testThread, "lease-3"));
         when(decks.acquireLease(SMALL_A, ref(AGENT_B, "s-2")))
-                .thenAnswer(invocation -> grantIfRoomFree(roomFree, "lease-2"));
+                .thenAnswer(invocation -> grantIfRoomFree(roomFree, testThread, "lease-2"));
         final var lostRequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
         try (var executor = new InterruptingExecutor()) {
             final var later = executor.submit(() -> placeRequest(AGENT_B, "s-2", SMALL_A_MODEL));
@@ -1160,14 +1165,17 @@ class SchedulerTest {
     }
 
     /**
-     * Grants {@code leaseId} and takes the room, if the room is free. Otherwise the lease is blocked by a lease that no
-     * session holds, so nothing is evicted.
+     * Grants {@code leaseId} and takes the room, if the room is free and the test's own thread asks. Otherwise the
+     * lease is blocked by a lease that no session holds, so nothing is evicted. A dispatch that a request's wake starts
+     * on the dispatcher thread can then never give the room to the wrong request. Mockito answers on the thread that
+     * calls the mock.
      */
     private static DeckLease grantIfRoomFree(
             final AtomicBoolean roomFree,
+            final Thread testThread,
             final String leaseId
     ) throws LeaseBlockedException {
-        if (roomFree.getAndSet(false)) {
+        if (currentThread() == testThread && roomFree.getAndSet(false)) {
             return ready(leaseId);
         }
         throw new LeaseBlockedException(List.of(new LeaseId("lease-0")));
