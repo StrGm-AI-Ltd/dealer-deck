@@ -17,11 +17,15 @@ A request that was placed before the eviction, because the room came free anothe
 (`Session.clearLease`). `cancel` removed the request's reservation, but nothing knew which marks the request had made.
 
 **Fix:**
-- The scheduler records the leases that each lease request marked, with the eviction's entry in the history.
-- When the request is cancelled or placed, it clears the marks on the leases that haven't ended
-  (`Session.unmarkEvicting`), and removes their entries from the history.
+- A session's mark holds the lease request that made it, the eviction's entry in the history, and the lease state
+  that it replaced. It ends with the lease.
+- When the request is cancelled or placed, the scheduler clears the marks that it made (`Session.unmarkEvicting`),
+  and removes their entries from the history.
 - The lease state goes back to what the mark replaced, unless DECK has reported the lease ready since.
+- A request that the victim's session queued during the mark takes the lease once the mark is cleared. Dispatch
+  doesn't release the lease as if the request switched models. #590's engineer reviewer found that gap in the first
+  version of the fix.
 - Then the dispatcher thread runs again, so that another request that outranks the victim marks it again.
 
-**Prevention:** the tests in `SchedulerTest` for a cancel, a placement and a second request, and in `SessionTest` for
-the unmark. Each scheduler test failed against the scheduler on main.
+**Prevention:** the tests. `SchedulerTest` covers a cancel, a placement, a second request and the victim's own queued
+request. `SessionTest` covers the mark and the unmark. Each scheduler test failed without its part of the fix.
