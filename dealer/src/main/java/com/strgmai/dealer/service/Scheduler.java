@@ -25,6 +25,7 @@ import com.strgmai.dealer.model.Eviction;
 import com.strgmai.dealer.model.LeaseRequest;
 import com.strgmai.dealer.model.LeaseRequestSnapshot;
 import com.strgmai.dealer.model.ModelProfileRef;
+import com.strgmai.dealer.model.RequestArrival;
 import com.strgmai.dealer.model.RequestPlacement;
 import com.strgmai.dealer.model.Session;
 import com.strgmai.dealer.model.SessionSnapshot;
@@ -100,7 +101,7 @@ public class Scheduler {
             reverseOrder()
     )
             .thenComparing(LeaseRequest::requestPriority, reverseOrder())
-            .thenComparingLong(LeaseRequest::arrivalOrder);
+            .thenComparingLong(queued -> queued.arrival().order());
 
     private final DeckRegistry decks;
     private final DealerProperties properties;
@@ -253,20 +254,23 @@ public class Scheduler {
             final Priority requestPriority
     ) {
         final Session session;
+        final RequestArrival arrival;
         synchronized (lock) {
             session = sessions.computeIfAbsent(
                     sessionKey(clientConfig, sessionId),
                     sessionRef -> new Session(clientConfig, sessionId)
             );
             session.recordRequest();
+            arrival = new RequestArrival(nextArrivalOrder++, now());
         }
-        return placeRequest(session, modelName, requestPriority);
+        return placeRequest(session, modelName, requestPriority, arrival);
     }
 
     /**
      * DECK no longer has the lease that {@code lostRequestPlacement} is on (#118), as {@code loss} says. If the session
      * still holds that lease, the session forgets it. Either way, the request is placed again in the same way as
-     * {@link #placeRequest(ClientConfig, SessionId, ModelName, Priority)} places a request, but it isn't counted again.
+     * {@link #placeRequest(ClientConfig, SessionId, ModelName, Priority)} places a request. It isn't counted again,
+     * and it keeps its arrival, so it keeps its place in the queue (#573).
      * Another request that found the same loss may have placed the session on a new lease already: this request then
      * uses that lease. The new placement is counted in flight beside the lost one, which this method's caller ends with
      * {@link #endRequest}.
@@ -289,7 +293,12 @@ public class Scheduler {
                 );
             }
         }
-        return placeRequest(lostRequestPlacement.session(), modelName, requestPriority);
+        return placeRequest(
+                lostRequestPlacement.session(),
+                modelName,
+                requestPriority,
+                lostRequestPlacement.arrival()
+        );
     }
 
     /** What DECK said about a lost lease: its answer, or that it reports the lease as ended. */
@@ -300,12 +309,14 @@ public class Scheduler {
 
     /**
      * Places a request that the session has counted: on the session's lease, or on a new lease that the session queues
-     * for. See {@link #placeRequest(ClientConfig, SessionId, ModelName, Priority)}.
+     * for. See {@link #placeRequest(ClientConfig, SessionId, ModelName, Priority)}. After the lease request that it
+     * waited for is cancelled, a request queues again and keeps its {@code arrival} (#573).
      */
     private RequestPlacement placeRequest(
             final Session session,
             final ModelName modelName,
-            final Priority requestPriority
+            final Priority requestPriority,
+            final RequestArrival arrival
     ) {
         while (true) {
             final LeaseRequest leaseRequest;
@@ -323,14 +334,9 @@ public class Scheduler {
                     leaseRequest = session.queuedLeaseRequest();
                     queuedAhead = true;
                 } else if (session.canReuseLease(modelName)) {
-                    return session.reuseLease();
+                    return session.reuseLease(arrival);
                 } else {
-                    leaseRequest = new LeaseRequest(
-                            session,
-                            modelName,
-                            requestPriority,
-                            nextArrivalOrder++
-                    );
+                    leaseRequest = new LeaseRequest(session, modelName, requestPriority, arrival);
                     leaseRequests.add(leaseRequest);
                     session.queueLeaseRequest(leaseRequest);
                     queuedAhead = false;
@@ -544,7 +550,8 @@ public class Scheduler {
                     if (session.canReuseLease(leaseRequest.modelName())) {
                         queue.remove();
                         session.forgetQueuedLeaseRequest(leaseRequest);
-                        leaseRequest.requestPlacement().complete(session.reuseLease());
+                        leaseRequest.requestPlacement()
+                                .complete(session.reuseLease(leaseRequest.arrival()));
                         log.info(
                                 "Placed {} on its own lease, whose eviction mark was cleared",
                                 session.ref()
@@ -731,9 +738,15 @@ public class Scheduler {
         synchronized (lock) {
             final var now = now();
             return leaseRequests.stream()
-                    .map(leaseRequest -> new LeaseRequestSnapshot(leaseRequest.session().clientConfig().name(), leaseRequest.session().id(),
-                            leaseRequest.modelName(), leaseRequest.session().clientConfig().priority(), leaseRequest.requestPriority(),
-                            Duration.between(leaseRequest.enqueuedAt(), now), reservedProfile(leaseRequest)))
+                    .map(leaseRequest -> new LeaseRequestSnapshot(
+                            leaseRequest.session().clientConfig().name(),
+                            leaseRequest.session().id(),
+                            leaseRequest.modelName(),
+                            leaseRequest.session().clientConfig().priority(),
+                            leaseRequest.requestPriority(),
+                            Duration.between(leaseRequest.arrival().at(), now),
+                            reservedProfile(leaseRequest)
+                    ))
                     .toList();
         }
     }

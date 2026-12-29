@@ -274,6 +274,10 @@ components:
         waiting_ms:
           type: integer
           format: int64
+          description: >-
+            How long the request has waited since it arrived. It keeps its arrival and its place when it queues
+            again. That happens after the request ahead of it in its session is cancelled, or after its lease is
+            lost.
         reserved_profile:
           type: string
           nullable: true

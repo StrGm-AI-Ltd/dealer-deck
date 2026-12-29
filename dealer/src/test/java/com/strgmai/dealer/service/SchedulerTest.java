@@ -336,8 +336,11 @@ class SchedulerTest {
     @Test
     void theQueueIsPlacedByClientPriorityThenByArrival() throws Exception {
         final var freeLeases = new AtomicInteger();
+        // only the test's own dispatches take a free lease. A dispatch that a request's wake starts on the dispatcher
+        // thread then can't give it to the wrong request. Mockito answers on the thread that calls the mock
+        final var testThread = currentThread();
         when(decks.acquireLease(eq(SMALL_A), any(SessionRef.class))).thenAnswer(invocation -> {
-            if (freeLeases.getAndDecrement() <= 0) {
+            if (currentThread() != testThread || freeLeases.getAndDecrement() <= 0) {
                 throw new LeaseBlockedException(List.of(new LeaseId("lease-0")));
             }
             return ready("lease-1");
@@ -1085,6 +1088,97 @@ class SchedulerTest {
             assertThat(behind.get(WAIT.toSeconds(), SECONDS).leaseId())
                     .isEqualTo(new LeaseId("lease-1"));
         }
+    }
+
+    /**
+     * A request that waited behind its session's cancelled request keeps its arrival when it queues again (#573). So
+     * at equal priorities, it's placed before a request of another session that arrived after it.
+     */
+    @Test
+    void aRequestQueuedAgainAfterACancelKeepsItsPlaceInTheQueue() throws Exception {
+        final var roomFree = new AtomicBoolean();
+        final var testThread = currentThread();
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1")))
+                .thenAnswer(invocation -> grantIfRoomFree(roomFree, testThread, "lease-1"));
+        when(decks.acquireLease(SMALL_A, ref(AGENT_B, "s-2")))
+                .thenAnswer(invocation -> grantIfRoomFree(roomFree, testThread, "lease-2"));
+        final var firstOutcome = new AtomicReference<Throwable>();
+        try (var executor = new InterruptingExecutor()) {
+            final var first = Thread.ofVirtual().start(() -> {
+                try {
+                    placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
+                } catch (RuntimeException exception) {
+                    firstOutcome.set(exception);
+                }
+            });
+            awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(1));
+            final var behind = executor.submit(() -> placeRequest(AGENT_A, "s-1", SMALL_A_MODEL));
+            awaitAsserted(() -> assertThat(session(AGENT_A, "s-1").requests()).isEqualTo(2));
+            final var later = executor.submit(() -> placeRequest(AGENT_B, "s-2", SMALL_A_MODEL));
+            awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(2));
+            first.interrupt();
+            assertThat(first.join(WAIT)).isTrue();
+            assertThat(firstOutcome.get()).isInstanceOf(LeaseUnavailableException.class);
+            awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(2));
+            roomFree.set(true);
+            scheduler.dispatch();
+            assertThat(behind.get(WAIT.toSeconds(), SECONDS).leaseId())
+                    .isEqualTo(new LeaseId("lease-1"));
+            assertThat(later.isDone()).isFalse();
+            assertThat(scheduler.queuedLeaseRequests())
+                    .extracting(LeaseRequestSnapshot::sessionId)
+                    .containsExactly(new SessionId("s-2"));
+        }
+    }
+
+    /**
+     * A request placed again after its lease is lost keeps its arrival (#573). So at equal priorities, it's placed
+     * before a request of another session that arrived after it.
+     */
+    @Test
+    void aRequestPlacedAgainAfterALostLeaseKeepsItsPlaceInTheQueue() throws Exception {
+        final var roomFree = new AtomicBoolean();
+        final var testThread = currentThread();
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1")))
+                .thenReturn(ready("lease-1"))
+                .thenAnswer(invocation -> grantIfRoomFree(roomFree, testThread, "lease-3"));
+        when(decks.acquireLease(SMALL_A, ref(AGENT_B, "s-2")))
+                .thenAnswer(invocation -> grantIfRoomFree(roomFree, testThread, "lease-2"));
+        final var lostRequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
+        try (var executor = new InterruptingExecutor()) {
+            final var later = executor.submit(() -> placeRequest(AGENT_B, "s-2", SMALL_A_MODEL));
+            awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(1));
+            final var placedAgain = executor.submit(() -> scheduler.replaceLostLease(
+                    lostRequestPlacement,
+                    lost(lostRequestPlacement),
+                    SMALL_A_MODEL,
+                    Priority.DEFAULT_REQUEST
+            ));
+            awaitAsserted(() -> assertThat(scheduler.queuedLeaseRequests()).hasSize(2));
+            roomFree.set(true);
+            scheduler.dispatch();
+            final var newRequestPlacement = placedAgain.get(WAIT.toSeconds(), SECONDS);
+            assertThat(newRequestPlacement.leaseId()).isEqualTo(new LeaseId("lease-3"));
+            assertThat(newRequestPlacement.arrival()).isEqualTo(lostRequestPlacement.arrival());
+            assertThat(later.isDone()).isFalse();
+        }
+    }
+
+    /**
+     * Grants {@code leaseId} and takes the room, if the room is free and the test's own thread asks. Otherwise the
+     * lease is blocked by a lease that no session holds, so nothing is evicted. A dispatch that a request's wake starts
+     * on the dispatcher thread can then never give the room to the wrong request. Mockito answers on the thread that
+     * calls the mock.
+     */
+    private static DeckLease grantIfRoomFree(
+            final AtomicBoolean roomFree,
+            final Thread testThread,
+            final String leaseId
+    ) throws LeaseBlockedException {
+        if (currentThread() == testThread && roomFree.getAndSet(false)) {
+            return ready(leaseId);
+        }
+        throw new LeaseBlockedException(List.of(new LeaseId("lease-0")));
     }
 
     /**
