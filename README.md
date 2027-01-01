@@ -85,6 +85,34 @@ The build and the servers use these documents:
   the code that streams server-sent events is hand-written, on top of the generated models. The reason is that the
   generated Spring interfaces return a single object.
 
+### Tool calls in chat
+
+The agent executes the function. On the next `POST /v1/chat/completions`, include the assistant's
+call and the result with the same call ID. For example, after calling `lookup`:
+
+```json
+{
+  "model": "auto-32k",
+  "stream": true,
+  "messages": [
+    {"role": "user", "content": "Which book is on display?"},
+    {"role": "assistant", "content": null, "tool_calls": [
+      {"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": "{}"}}
+    ]},
+    {"role": "tool", "tool_call_id": "call_1", "content": "The Time Machine"}
+  ],
+  "tools": [{"type": "function", "function": {"name": "lookup", "parameters": {"type": "object"}}}],
+  "tool_choice": "auto"
+}
+```
+
+For a streamed call, group `delta.tool_calls` by choice and call index. Save the ID and function name
+when they arrive and concatenate the argument fragments before parsing them.
+
+In generated Java code, use the role-specific implementations of `ChatMessage` (for example,
+`UserMessage`). Run `bash gradlew :deck-client:test --tests '*ChatToolContractTest'` to check both
+API documents with sample requests and streams offline.
+
 ## Quick start
 
 Requirements: Java 21+, Docker, and a Nebius Token Factory API key.
