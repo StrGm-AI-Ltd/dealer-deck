@@ -610,7 +610,8 @@ class DeckRegistryTest {
 
     /**
      * A lease call that DECK answers with an error ends the outage: DEALER could connect. A 409 is a blocked lease,
-     * and another error is DECK's, with the client's exception as its cause.
+     * and another error is DECK's, with the client's exception as its cause. An answer outside deck.yaml ends the
+     * outage too, since DECK answered (#211).
      */
     @Test
     void aLeaseCallThatDeckAnswersWithAnErrorEndsTheOutage(
@@ -666,8 +667,23 @@ class DeckRegistryTest {
                             )
                                     .isInstanceOf(LeaseBlockedException.class)
                     );
-            assertThat(occurrences(output, "DECK server stub can't be reached;")).isEqualTo(2);
-            assertThat(occurrences(output, "DECK server stub is reachable again")).isEqualTo(2);
+            deck.stop();
+            assertThatThrownBy(() -> registry.acquireLease(profileRef, SESSION_REF))
+                    .isInstanceOf(DeckUnreachableException.class);
+            deck.start();
+            deck.stubFor(post("/leases").willReturn(okJson("{\"id\": ")));
+            await().atMost(WAIT)
+                    .pollInterval(POLL_INTERVAL)
+                    .ignoreException(DeckUnreachableException.class)
+                    .untilAsserted(
+                            () -> assertThatThrownBy(
+                                    () -> registry.acquireLease(profileRef, SESSION_REF)
+                            )
+                                    .isInstanceOf(DeckContractBrokenException.class)
+                    );
+            assertThat(occurrences(output, "DECK server stub can't be reached;")).isEqualTo(3);
+            assertThat(occurrences(output, "DECK server stub is reachable again")).isEqualTo(3);
+            assertThat(registry.reachable(new ServerName("stub"))).isTrue();
         } finally {
             deck.stop();
         }
