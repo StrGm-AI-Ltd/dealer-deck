@@ -1,7 +1,6 @@
 package com.strgmai.deck.client;
 
 import static com.strgmai.util.Nulls.mapNullable;
-import static java.util.Objects.requireNonNull;
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
@@ -17,6 +16,7 @@ import com.strgmai.deck.api.model.ModelProfile;
 import com.strgmai.deck.client.config.DeckEndpoint;
 import com.strgmai.deck.client.config.DeckTimeouts;
 import com.strgmai.deck.client.exception.DeckConnectionException;
+import com.strgmai.deck.client.exception.DeckContractException;
 import com.strgmai.deck.client.exception.DeckLeaseConflictException;
 import com.strgmai.deck.client.exception.DeckLeaseGoneException;
 import com.strgmai.deck.client.exception.DeckResponseException;
@@ -35,6 +35,7 @@ import com.strgmai.types.TokenPrices;
 import com.strgmai.util.AuthorizationHeaders;
 import com.strgmai.util.IdleTimeoutInputStream;
 import com.strgmai.util.JsonFields;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -42,11 +43,13 @@ import java.time.Instant;
 import java.util.List;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.support.RestClientAdapter;
 import org.springframework.web.service.invoker.HttpServiceProxyFactory;
@@ -64,6 +67,7 @@ import tools.jackson.databind.node.ObjectNode;
  * <li>the mapping between the generated models and the domain types;</li>
  * <li>error statuses, which become {@link DeckResponseException}s;</li>
  * <li>connection failures, which become {@link DeckConnectionException}s;</li>
+ * <li>answers outside deck.yaml, which become {@link DeckContractException}s;</li>
  * <li>a chat completion's server-sent events, which a {@link DeckChatStream} reads.</li>
  * </ul>
  */
@@ -124,7 +128,7 @@ public final class DeckClient {
     /** The model profiles that the server offers. */
     public List<DeckProfile> modelProfiles() {
         final var offeredProfiles = call(
-                () -> requireNonNull(modelProfilesApi.getModelProfiles().getBody(), "no model profiles in the response")
+                () -> body(modelProfilesApi.getModelProfiles(), "model profiles")
         );
         return offeredProfiles.getProfiles().stream()
                 .map(DeckClient::deckProfile)
@@ -156,15 +160,30 @@ public final class DeckClient {
         try {
             return deckLease(
                     call(
-                            () -> requireNonNull(leasesApi.acquireLease(new LeaseRequest(profileId, sessionRef)).getBody(), "no lease in the response")
+                            () -> body(
+                                    leasesApi.acquireLease(new LeaseRequest(profileId, sessionRef)),
+                                    "lease"
+                            )
                     )
             );
         } catch (DeckResponseException exception) {
             if (exception.status() == CONFLICT.value()) {
-                throw new DeckLeaseConflictException(exception.status(), exception.body(),
-                        mapper.readValue(exception.body(), LeaseConflict.class).getBlockers());
+                throw new DeckLeaseConflictException(
+                        exception.status(),
+                        exception.body(),
+                        blockers(exception.body())
+                );
             }
             throw exception;
+        }
+    }
+
+    /** The leases that block a new lease, from DECK's 409. A body that doesn't parse is outside deck.yaml. */
+    private List<LeaseId> blockers(final String conflictBody) {
+        try {
+            return mapper.readValue(conflictBody, LeaseConflict.class).getBlockers();
+        } catch (JacksonException exception) {
+            throw new DeckContractException(baseUrl, exception);
         }
     }
 
@@ -176,7 +195,7 @@ public final class DeckClient {
         try {
             return deckLease(
                     call(
-                            () -> requireNonNull(leasesApi.getLease(leaseId).getBody(), "no lease in the response")
+                            () -> body(leasesApi.getLease(leaseId), "lease")
                     )
             );
         } catch (DeckResponseException exception) {
@@ -198,7 +217,7 @@ public final class DeckClient {
     /** The server's state: what it is, what it has spent, and its profiles and workers. */
     public DeckServerState state() {
         final DeckState deckState = call(
-                () -> requireNonNull(metricsApi.getDeckState().getBody(), "no state in the response")
+                () -> body(metricsApi.getDeckState(), "state")
         );
         final var profiles = deckState.getProfiles().stream()
                 .map(DeckClient::deckProfileState)
@@ -282,10 +301,11 @@ public final class DeckClient {
         }
     }
 
-    /** Makes a request, and turns an error status or a connection failure into this client's exceptions. */
+    /**
+     * Makes a request, and turns its failures into this client's exceptions: an error status, a connection that fails,
+     * and an answer outside deck.yaml.
+     */
     private <T> T call(final Supplier<T> request) {
-        // TODO(#211): a RestClientException caused by an IOException, such as a POST whose connection DECK drops after
-        // the body, becomes a DeckConnectionException too
         try {
             return request.get();
         } catch (RestClientResponseException exception) {
@@ -295,6 +315,26 @@ public final class DeckClient {
             );
         } catch (ResourceAccessException exception) {
             throw new DeckConnectionException(baseUrl, exception);
+        } catch (RestClientException exception) {
+            // Spring reads a POST's status only while it reads the answer. So a connection that DECK drops after the
+            // request fails here, caused by an IOException (spring-web 7.0.9)
+            if (exception.getCause() instanceof IOException) {
+                throw new DeckConnectionException(baseUrl, exception);
+            }
+            // a body that doesn't parse, or a value that deck.yaml doesn't allow, such as a state a newer DECK adds
+            throw new DeckContractException(baseUrl, exception);
+        } catch (IllegalArgumentException exception) {
+            // an answer that isn't HTTP: Spring can't read a status code from it
+            throw new DeckContractException(baseUrl, exception);
         }
+    }
+
+    /** An answer's body. An answer without one is outside deck.yaml. */
+    private <T> T body(final ResponseEntity<T> answer, final String bodyName) {
+        final var answerBody = answer.getBody();
+        if (answerBody == null) {
+            throw new DeckContractException(baseUrl, "no " + bodyName + " in the answer");
+        }
+        return answerBody;
     }
 }

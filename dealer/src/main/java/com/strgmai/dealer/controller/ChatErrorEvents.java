@@ -2,6 +2,7 @@ package com.strgmai.dealer.controller;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.strgmai.dealer.exception.DeckContractBrokenException;
 import com.strgmai.dealer.exception.DeckErrorException;
 import com.strgmai.dealer.exception.DeckStreamFailedException;
 import com.strgmai.dealer.exception.DeckUnreachableException;
@@ -39,6 +40,11 @@ public class ChatErrorEvents {
         }
         if (failure instanceof LeaseUnavailableException || failure instanceof DeckUnreachableException
                 || failure instanceof DeckStreamFailedException) {
+            return serverError(ApiExceptionHandler.message(failure));
+        }
+        if (failure instanceof DeckContractBrokenException) {
+            // DECK answered outside deck.yaml (#211): a failure upstream, which an operator should know about
+            log.warn("Sending an error event: {}", ApiExceptionHandler.message(failure), failure);
             return serverError(ApiExceptionHandler.message(failure));
         }
         log.error("Unhandled error in a chat stream", failure);

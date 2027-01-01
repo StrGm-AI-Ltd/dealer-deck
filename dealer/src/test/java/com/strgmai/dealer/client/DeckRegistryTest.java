@@ -24,12 +24,14 @@ import com.strgmai.dealer.config.DealerProperties;
 import com.strgmai.dealer.config.DealerProperties.DeckServerConfig;
 import com.strgmai.dealer.config.DealerProperties.Timeouts;
 import com.strgmai.dealer.config.DealerProperties.Timers;
+import com.strgmai.dealer.exception.DeckContractBrokenException;
 import com.strgmai.dealer.exception.DeckErrorException;
 import com.strgmai.dealer.exception.DeckUnreachableException;
 import com.strgmai.dealer.exception.LeaseBlockedException;
 import com.strgmai.dealer.exception.LeaseLostException;
 import com.strgmai.dealer.model.ModelProfileRef;
 import com.strgmai.deck.client.exception.DeckConnectionException;
+import com.strgmai.deck.client.exception.DeckContractException;
 import com.strgmai.deck.client.exception.DeckLeaseGoneException;
 import com.strgmai.deck.client.exception.DeckResponseException;
 import com.strgmai.types.ApiKey;
@@ -393,8 +395,7 @@ class DeckRegistryTest {
 
     /**
      * A DECK server that a test stops and starts again. While it's stopped, a call to it is refused, as when DECK is
-     * down. A server that accepts a lease call and then drops it fails otherwise: the client reports Spring's parsing
-     * error (#211). The server keeps one port, because a dynamic port changes when the server starts again.
+     * down. The server keeps one port, because a dynamic port changes when the server starts again.
      */
     private static WireMockServer stoppableDeck() throws IOException {
         final int port;
@@ -609,7 +610,8 @@ class DeckRegistryTest {
 
     /**
      * A lease call that DECK answers with an error ends the outage: DEALER could connect. A 409 is a blocked lease,
-     * and another error is DECK's, with the client's exception as its cause.
+     * and another error is DECK's, with the client's exception as its cause. An answer outside deck.yaml ends the
+     * outage too, since DECK answered (#211).
      */
     @Test
     void aLeaseCallThatDeckAnswersWithAnErrorEndsTheOutage(
@@ -665,11 +667,105 @@ class DeckRegistryTest {
                             )
                                     .isInstanceOf(LeaseBlockedException.class)
                     );
-            assertThat(occurrences(output, "DECK server stub can't be reached;")).isEqualTo(2);
-            assertThat(occurrences(output, "DECK server stub is reachable again")).isEqualTo(2);
+            deck.stop();
+            assertThatThrownBy(() -> registry.acquireLease(profileRef, SESSION_REF))
+                    .isInstanceOf(DeckUnreachableException.class);
+            deck.start();
+            deck.stubFor(post("/leases").willReturn(okJson("{\"id\": ")));
+            await().atMost(WAIT)
+                    .pollInterval(POLL_INTERVAL)
+                    .ignoreException(DeckUnreachableException.class)
+                    .untilAsserted(
+                            () -> assertThatThrownBy(
+                                    () -> registry.acquireLease(profileRef, SESSION_REF)
+                            )
+                                    .isInstanceOf(DeckContractBrokenException.class)
+                    );
+            assertThat(occurrences(output, "DECK server stub can't be reached;")).isEqualTo(3);
+            assertThat(occurrences(output, "DECK server stub is reachable again")).isEqualTo(3);
+            assertThat(registry.reachable(new ServerName("stub"))).isTrue();
         } finally {
             deck.stop();
         }
+    }
+
+    /**
+     * A lease call whose connection DECK drops before it answers starts an outage, as one that can't connect does
+     * (D430, amended for #211). DEALER then waits before it asks that server for a lease again.
+     */
+    @Test
+    void aLeaseCallWhoseConnectionDeckDropsStartsAnOutage(final CapturedOutput output) {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        DECK.stubFor(
+                post("/leases").willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER))
+        );
+        final var registry = registry(DECK.baseUrl(), LONG_BACKOFF, LONG_BACKOFF);
+        final var profileRef = smallA(registry);
+        assertThatThrownBy(() -> registry.acquireLease(profileRef, SESSION_REF))
+                .isInstanceOf(DeckUnreachableException.class)
+                .hasMessage("DECK server stub unreachable")
+                .hasCauseInstanceOf(DeckConnectionException.class);
+        assertThat(registry.reachable(new ServerName("stub"))).isFalse();
+        assertThat(occurrences(output, "DECK server stub can't be reached;")).isEqualTo(1);
+        assertThatThrownBy(() -> registry.acquireLease(profileRef, SESSION_REF))
+                .isInstanceOf(DeckUnreachableException.class)
+                .hasNoCause();
+        DECK.verify(1, postRequestedFor(urlEqualTo("/leases")));
+    }
+
+    /**
+     * An answer outside deck.yaml is DEALER's own exception, with the client's as its cause (#211). It's an answer, so
+     * a lease call that gets one starts no outage.
+     */
+    @Test
+    void anAnswerOutsideDeckYamlIsDealersOwnException() {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        DECK.stubFor(post("/leases").willReturn(okJson("{\"id\": ")));
+        DECK.stubFor(
+                get("/leases/lease-1").willReturn(okJson(LEASE.replace("\"ready\"", "\"frozen\"")))
+        );
+        final var registry = registry(null);
+        final var profileRef = smallA(registry);
+        assertThatThrownBy(() -> registry.acquireLease(profileRef, SESSION_REF))
+                .isInstanceOf(DeckContractBrokenException.class)
+                .hasMessage("DECK server stub answered outside deck.yaml")
+                .hasCauseInstanceOf(DeckContractException.class);
+        assertThat(registry.reachable(new ServerName("stub"))).isTrue();
+        assertThatThrownBy(() -> registry.lease(profileRef.serverRef(), new LeaseId("lease-1")))
+                .isInstanceOf(DeckContractBrokenException.class)
+                .hasCauseInstanceOf(DeckContractException.class);
+    }
+
+    /** A release that meets an answer outside deck.yaml is logged and retried, as one that can't connect is (#211). */
+    @Test
+    void aReleaseThatMeetsAnAnswerOutsideDeckYamlIsRetried(final CapturedOutput output) {
+        DECK.stubFor(get("/model-profiles").willReturn(okJson(PROFILES)));
+        DECK.stubFor(
+                delete("/leases/lease-9")
+                        .inScenario("garbled")
+                        .whenScenarioStateIs(STARTED)
+                        .willReturn(aResponse().withFault(Fault.RANDOM_DATA_THEN_CLOSE))
+                        .willSetStateTo("back")
+        );
+        DECK.stubFor(
+                delete("/leases/lease-9")
+                        .inScenario("garbled")
+                        .whenScenarioStateIs("back")
+                        .willReturn(aResponse().withStatus(204))
+        );
+        final var registry = registry(null);
+        registry.releaseLease(smallA(registry).serverRef(), new LeaseId("lease-9"));
+        registry.retryLeaseEnds();
+        DECK.verify(2, deleteRequestedFor(urlEqualTo("/leases/lease-9")));
+        assertThat(output.getOut())
+                .contains(
+                        "DECK server stub couldn't release lease lease-9, which it keeps holding; retrying"
+                )
+                .contains(
+                        "DeckContractException: DECK server at " + DECK.baseUrl()
+                                + " answered outside deck.yaml"
+                )
+                .contains("DECK server stub confirmed the release of lease lease-9 on a retry");
     }
 
     @Test

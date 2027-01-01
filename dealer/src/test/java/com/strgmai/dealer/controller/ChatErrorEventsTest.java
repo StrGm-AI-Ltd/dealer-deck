@@ -3,6 +3,7 @@ package com.strgmai.dealer.controller;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.strgmai.dealer.exception.DeckContractBrokenException;
 import com.strgmai.dealer.exception.DeckErrorException;
 import com.strgmai.dealer.exception.DeckStreamFailedException;
 import com.strgmai.dealer.exception.DeckUnreachableException;
@@ -69,6 +70,23 @@ class ChatErrorEventsTest {
                 .isEqualTo(serverError("DECK server stub unreachable"));
         assertThat(errorEvent(new DeckStreamFailedException("DECK server stub's stream broke off")))
                 .isEqualTo(serverError("DECK server stub's stream broke off"));
+    }
+
+    /**
+     * DECK answered outside deck.yaml after the stream started: a server error with its message, and a warning for the
+     * operator (#211).
+     */
+    @Test
+    void anAnswerOutsideDeckYamlIsAServerErrorAndAWarning(final CapturedOutput output) {
+        final var message = "DECK server stub answered outside deck.yaml";
+        final var failure = new DeckContractBrokenException(
+                message,
+                new IllegalStateException("frozen")
+        );
+        assertThat(errorEvent(failure)).isEqualTo(serverError(message));
+        assertThat(output.getOut())
+                .contains("Sending an error event: " + message)
+                .doesNotContain("Unhandled error");
     }
 
     @Test

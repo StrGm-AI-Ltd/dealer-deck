@@ -34,7 +34,7 @@ final class ServerOutages {
         this.maxLeaseBackoff = maxLeaseBackoff;
     }
 
-    /** Whether DEALER can connect to the server: the server has no outage. */
+    /** Whether DEALER can reach the server: the server has no outage. */
     synchronized boolean reachable(final ServerName serverName) {
         return !outages.containsKey(serverName);
     }
@@ -83,7 +83,7 @@ final class ServerOutages {
         endOutageIfARefreshAnswerEndsIt(serverName, now);
     }
 
-    /** A refresh couldn't connect to the server. The first such failure starts an outage, and logs it. */
+    /** A refresh couldn't reach the server. The first such failure starts an outage, and logs it. */
     synchronized void recordRefreshFailure(
             final ServerName serverName,
             final DeckConnectionException failure,
@@ -116,7 +116,7 @@ final class ServerOutages {
     }
 
     /**
-     * A lease call couldn't connect to the server. The first such failure starts an outage, and logs it. Each failure
+     * A lease call couldn't reach the server. The first such failure starts an outage, and logs it. Each failure
      * starts the lease calls' wait, or doubles it.
      */
     synchronized void recordLeaseCallFailure(

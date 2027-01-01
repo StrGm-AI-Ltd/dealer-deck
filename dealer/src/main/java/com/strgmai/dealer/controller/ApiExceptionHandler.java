@@ -10,6 +10,7 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
+import com.strgmai.dealer.exception.DeckContractBrokenException;
 import com.strgmai.dealer.exception.DeckErrorException;
 import com.strgmai.dealer.exception.DeckStreamFailedException;
 import com.strgmai.dealer.exception.DeckUnreachableException;
@@ -113,6 +114,17 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             final DeckStreamFailedException exception,
             final HttpServletResponse response
     ) {
+        resetUnsentStream(response);
+        return errorResponse(BAD_GATEWAY, "server_error", message(exception), null);
+    }
+
+    /** DECK answered outside deck.yaml (#211): a failure upstream, which an operator should know about. */
+    @ExceptionHandler(DeckContractBrokenException.class)
+    public ResponseEntity<Object> handle(
+            final DeckContractBrokenException exception,
+            final HttpServletResponse response
+    ) {
+        log.warn("Answering 502: {}", message(exception), exception);
         resetUnsentStream(response);
         return errorResponse(BAD_GATEWAY, "server_error", message(exception), null);
     }

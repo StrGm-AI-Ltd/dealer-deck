@@ -28,6 +28,7 @@ import com.strgmai.api.contract.ApiContract;
 import com.strgmai.deck.client.config.DeckEndpoint;
 import com.strgmai.deck.client.config.DeckTimeouts;
 import com.strgmai.deck.client.exception.DeckConnectionException;
+import com.strgmai.deck.client.exception.DeckContractException;
 import com.strgmai.deck.client.exception.DeckLeaseConflictException;
 import com.strgmai.deck.client.exception.DeckLeaseGoneException;
 import com.strgmai.deck.client.exception.DeckResponseException;
@@ -44,6 +45,7 @@ import com.strgmai.types.ModelProfileId;
 import com.strgmai.types.SessionRef;
 import com.strgmai.types.TokenPrices;
 import com.strgmai.util.IdleTimeoutException;
+import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import java.io.IOException;
 import java.time.Duration;
@@ -54,6 +56,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.springframework.web.client.RestClientException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -321,6 +324,124 @@ class DeckClientTest {
         assertThatThrownBy(unreachable::modelProfiles)
                 .isInstanceOf(DeckConnectionException.class)
                 .hasMessage("DECK server at http://127.0.0.1:1 unreachable");
+    }
+
+    /** An answer without its body is outside deck.yaml (#211). */
+    @Test
+    void anAnswerWithoutItsBodyBreaksTheContract() {
+        responsesFollowTheContract = false;
+        DECK.stubFor(get("/model-profiles").willReturn(aResponse().withStatus(200)));
+        DECK.stubFor(post("/leases").willReturn(aResponse().withStatus(201)));
+        assertThatThrownBy(deckClient::modelProfiles)
+                .isExactlyInstanceOf(DeckContractException.class)
+                .hasMessage(
+                        "DECK server at %s answered outside deck.yaml: no model profiles in the answer"
+                                .formatted(DECK.baseUrl())
+                );
+        assertThatThrownBy(() -> acquireLease("agent-a/s-1"))
+                .isExactlyInstanceOf(DeckContractException.class)
+                .hasMessageEndingWith("answered outside deck.yaml: no lease in the answer");
+    }
+
+    /**
+     * A body that doesn't parse is outside deck.yaml (#211). So is a value that the document doesn't allow, such as a
+     * lease state that a newer DECK adds.
+     */
+    @Test
+    void aBodyThatDoesntParseOrHoldsAnUnknownValueBreaksTheContract() {
+        responsesFollowTheContract = false;
+        DECK.stubFor(get("/leases/lease-1").willReturn(okJson("{\"id\": \"lease-1\", ")));
+        DECK.stubFor(
+                get("/leases/lease-2").willReturn(okJson(LEASE.replace("\"ready\"", "\"frozen\"")))
+        );
+        assertThatThrownBy(() -> deckClient.lease(LEASE_ID))
+                .isExactlyInstanceOf(DeckContractException.class)
+                .hasMessage("DECK server at " + DECK.baseUrl() + " answered outside deck.yaml")
+                .hasCauseInstanceOf(RestClientException.class);
+        assertThatThrownBy(() -> deckClient.lease(new LeaseId("lease-2")))
+                .isExactlyInstanceOf(DeckContractException.class)
+                .hasCauseInstanceOf(RestClientException.class);
+    }
+
+    /**
+     * A lease call whose connection DECK drops before it answers fails as a connection does (#211). Spring reads a
+     * POST's status only while it reads the answer. So this failure comes as Spring's RestClientException, caused by an
+     * IOException.
+     */
+    @Test
+    void aLeaseCallWhoseConnectionDeckDropsIsADeckConnectionException() {
+        responsesFollowTheContract = false;
+        DECK.stubFor(
+                post("/leases")
+                        .withRequestBody(matchingJsonPath("$.sessionRef", equalTo("agent-a/s-1")))
+                        .willReturn(aResponse().withFault(Fault.EMPTY_RESPONSE))
+        );
+        DECK.stubFor(
+                post("/leases")
+                        .withRequestBody(matchingJsonPath("$.sessionRef", equalTo("agent-a/s-2")))
+                        .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER))
+        );
+        assertThatThrownBy(() -> acquireLease("agent-a/s-1"))
+                .isExactlyInstanceOf(DeckConnectionException.class)
+                .hasMessage("DECK server at " + DECK.baseUrl() + " unreachable");
+        assertThatThrownBy(() -> acquireLease("agent-a/s-2"))
+                .isExactlyInstanceOf(DeckConnectionException.class);
+    }
+
+    /**
+     * An answer that isn't HTTP is outside deck.yaml, and so is a 409 whose body isn't DECK's conflict (#211). Spring
+     * can't read a status code from the first, and throws IllegalArgumentException.
+     */
+    @Test
+    void anAnswerThatIsntHttpOrAConflictThatIsntDecksBreaksTheContract() {
+        responsesFollowTheContract = false;
+        DECK.stubFor(
+                get("/leases/lease-1")
+                        .willReturn(aResponse().withFault(Fault.RANDOM_DATA_THEN_CLOSE))
+        );
+        DECK.stubFor(
+                post("/leases")
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(409)
+                                        .withHeader("Content-Type", "text/html")
+                                        .withBody("<html>Conflict</html>")
+                        )
+        );
+        assertThatThrownBy(() -> deckClient.lease(LEASE_ID))
+                .isExactlyInstanceOf(DeckContractException.class)
+                .hasCauseInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> acquireLease("agent-a/s-1"))
+                .isExactlyInstanceOf(DeckContractException.class)
+                .hasMessage("DECK server at " + DECK.baseUrl() + " answered outside deck.yaml");
+    }
+
+    /**
+     * A chunk that breaks off before the answer ends is a connection that fails, on a read and on a lease call alike
+     * (#211).
+     */
+    @Test
+    void anAnswerThatBreaksOffIsADeckConnectionException() {
+        responsesFollowTheContract = false;
+        DECK.stubFor(
+                get("/leases/lease-1")
+                        .willReturn(aResponse().withFault(Fault.MALFORMED_RESPONSE_CHUNK))
+        );
+        DECK.stubFor(
+                post("/leases").willReturn(aResponse().withFault(Fault.MALFORMED_RESPONSE_CHUNK))
+        );
+        assertThatThrownBy(() -> deckClient.lease(LEASE_ID))
+                .isExactlyInstanceOf(DeckConnectionException.class);
+        assertThatThrownBy(() -> acquireLease("agent-a/s-1"))
+                .isExactlyInstanceOf(DeckConnectionException.class);
+    }
+
+    /** Acquires a lease on profile {@code nebius/large} for the session {@code sessionRef} names. */
+    private DeckLease acquireLease(final String sessionRef) {
+        return deckClient.acquireLease(
+                new ModelProfileId("nebius/large"),
+                new SessionRef(sessionRef)
+        );
     }
 
     /**

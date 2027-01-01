@@ -13,6 +13,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.strgmai.dealer.api.model.ErrorResponse;
+import com.strgmai.dealer.exception.DeckContractBrokenException;
 import com.strgmai.dealer.exception.DeckErrorException;
 import com.strgmai.dealer.exception.DeckStreamFailedException;
 import com.strgmai.dealer.exception.DeckUnreachableException;
@@ -27,7 +28,10 @@ import java.net.ConnectException;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.TypeMismatchException;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -132,6 +136,26 @@ class ApiExceptionHandlerTest {
         );
         assertThat(broken.getStatusCode()).isEqualTo(BAD_GATEWAY);
         assertThat(errorBody(broken).getError().getType()).isEqualTo("server_error");
+    }
+
+    /** DECK answered outside deck.yaml: a 502 that names the server, and a warning for the operator (#211). */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void anAnswerOutsideDeckYamlIsA502AndAWarning(final CapturedOutput output) {
+        final var response = unsentStream();
+        final var message = "DECK server stub answered outside deck.yaml";
+        final var springsRefusal = new IllegalArgumentException(
+                "Status code '-1' should be a three-digit positive integer"
+        );
+        final var broken = handler.handle(
+                new DeckContractBrokenException(message, springsRefusal),
+                response
+        );
+        assertThat(broken.getStatusCode()).isEqualTo(BAD_GATEWAY);
+        assertThat(errorBody(broken).getError().getType()).isEqualTo("server_error");
+        assertThat(errorBody(broken).getError().getMessage()).isEqualTo(message);
+        assertThat(response.getHeader("X-Dealer-Server")).isNull();
+        assertThat(output.getOut()).contains("Answering 502: " + message);
     }
 
     /** A response already committed keeps its headers: they're sent, and resetting it would fail. */

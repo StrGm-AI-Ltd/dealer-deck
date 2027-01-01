@@ -6,6 +6,7 @@ import static java.util.Objects.requireNonNull;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 import com.strgmai.dealer.config.DealerProperties;
+import com.strgmai.dealer.exception.DeckContractBrokenException;
 import com.strgmai.dealer.exception.DeckErrorException;
 import com.strgmai.dealer.exception.DeckUnreachableException;
 import com.strgmai.dealer.exception.LeaseBlockedException;
@@ -17,6 +18,7 @@ import com.strgmai.deck.client.DeckClient;
 import com.strgmai.deck.client.config.DeckEndpoint;
 import com.strgmai.deck.client.config.DeckTimeouts;
 import com.strgmai.deck.client.exception.DeckConnectionException;
+import com.strgmai.deck.client.exception.DeckContractException;
 import com.strgmai.deck.client.exception.DeckLeaseConflictException;
 import com.strgmai.deck.client.exception.DeckLeaseGoneException;
 import com.strgmai.deck.client.exception.DeckResponseException;
@@ -141,7 +143,7 @@ public class DeckRegistry {
         return servers;
     }
 
-    /** Whether DEALER can connect to the server: the server is configured, and has no outage (D430). */
+    /** Whether DEALER can reach the server: the server is configured, and has no outage (D430). */
     public boolean reachable(final ServerName serverName) {
         return servers.containsKey(serverName) && serverOutages.reachable(serverName);
     }
@@ -149,9 +151,10 @@ public class DeckRegistry {
     /**
      * Acquires a lease on the profile's server. When the server holds the capacity for other leases, throws
      * {@link LeaseBlockedException}. When the server answers with another error, throws {@link DeckErrorException}.
-     * When the server can't be reached, throws {@link DeckUnreachableException}, and DEALER waits before it asks that
-     * server for a lease again. Until the wait ends, this method throws {@link DeckUnreachableException} without
-     * calling the server (D430).
+     * When the server answers outside deck.yaml, throws {@link DeckContractBrokenException}. Each of these answers
+     * ends an outage. When the server can't be reached, throws {@link DeckUnreachableException}, and DEALER waits
+     * before it asks that server for a lease again. Until the wait ends, this method throws
+     * {@link DeckUnreachableException} without calling the server (D430).
      */
     public DeckLease acquireLease(
             final ModelProfileRef profileRef,
@@ -178,9 +181,12 @@ public class DeckRegistry {
         } catch (DeckResponseException exception) {
             serverOutages.recordLeaseCallAnswer(serverRef.name(), now());
             throw new DeckErrorException(exception.status(), exception.body(), exception);
+        } catch (DeckContractException exception) {
+            // TODO(#211): DECK may have created a lease whose answer DEALER can't read. Nothing releases it until
+            // #211's next pull request releases a lease whose id reads
+            serverOutages.recordLeaseCallAnswer(serverRef.name(), now());
+            throw contractBroken(serverRef, exception);
         } catch (DeckConnectionException exception) {
-            // TODO(#211): DeckClient also turns a connection that DECK drops after the POST into this exception, so
-            // that it starts an outage too. Today it comes as Spring's RestClientException, which no catch here takes
             serverOutages.recordLeaseCallFailure(serverRef.name(), exception, now());
             throw new DeckUnreachableException(
                     "DECK server " + serverRef.name() + " unreachable",
@@ -192,7 +198,7 @@ public class DeckRegistry {
     /**
      * A lease, as its server reports it. When the server doesn't know the lease, throws {@link LeaseLostException}.
      * When the server can't be reached, throws {@link DeckUnreachableException}. When the server refuses otherwise,
-     * throws {@link DeckErrorException}.
+     * throws {@link DeckErrorException}. When it answers outside deck.yaml, throws {@link DeckContractBrokenException}.
      */
     public DeckLease lease(final DeckServerRef serverRef, final LeaseId leaseId) {
         try {
@@ -206,7 +212,20 @@ public class DeckRegistry {
             );
         } catch (DeckResponseException exception) {
             throw new DeckErrorException(exception.status(), exception.body(), exception);
+        } catch (DeckContractException exception) {
+            throw contractBroken(serverRef, exception);
         }
+    }
+
+    /** DEALER's exception for an answer outside deck.yaml, with the client's exception as its cause (#211). */
+    private static DeckContractBrokenException contractBroken(
+            final DeckServerRef serverRef,
+            final DeckContractException exception
+    ) {
+        return new DeckContractBrokenException(
+                "DECK server " + serverRef.name() + " answered outside deck.yaml",
+                exception
+        );
     }
 
     /**
@@ -297,7 +316,7 @@ public class DeckRegistry {
             }
             logUnconfirmed(leaseEnd, firstAttempt, exception);
             return false;
-        } catch (DeckConnectionException exception) {
+        } catch (DeckConnectionException | DeckContractException exception) {
             logUnconfirmed(leaseEnd, firstAttempt, exception);
             return false;
         }

@@ -101,7 +101,9 @@ paths:
         '429':
           $ref: '#/components/responses/Error'
         '502':
-          description: DECK's stream broke off, or ended before the completion did, before anything was sent
+          description: >-
+            Before anything was sent, DECK's stream broke off or ended before the completion did, or DECK answered
+            outside deck.yaml
           content:
             application/json:
               schema:
@@ -378,8 +380,9 @@ components:
         reachable:
           type: boolean
           description: >-
-            Whether DEALER can connect to the server. It's false during an outage, which starts with a call that can't
-            connect (D430). A server that answers with an error can still be reached.
+            Whether DEALER can reach the server. It's false during an outage, which starts with a call that can't reach
+            it (D430). A call can't reach the server when it can't connect, or when its connection drops before DEALER
+            has read the answer. A server that answers with an error can still be reached.
         profiles:
           type: integer
     DealerState:

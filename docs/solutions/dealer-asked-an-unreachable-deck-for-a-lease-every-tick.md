@@ -38,5 +38,5 @@ outage in two maps. A transition that nobody wrote down then let a stale outage 
 To test against a server, stop a real one: a stopped WireMock server refuses the connection, as a stopped DECK does. A
 WireMock fault isn't the same failure for a lease call. Spring's `SimpleClientHttpRequest` reads a POST's status only
 after it writes the body (spring-web 7.0.9). So a connection that the server drops surfaces later, as Spring's
-`RestClientException`, which `DeckClient` doesn't map. That gap is #211's. A stopped WireMock server on a dynamic port
+`RestClientException`, which `DeckClient` didn't map until #211's fix. A stopped WireMock server on a dynamic port
 comes back on another port, so the test gives it a fixed free port.
