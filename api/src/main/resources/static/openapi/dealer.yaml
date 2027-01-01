@@ -101,7 +101,9 @@ paths:
         '429':
           $ref: '#/components/responses/Error'
         '502':
-          description: DECK's stream broke off, or ended before the completion did, before anything was sent
+          description: >-
+            Before anything was sent, DECK's stream broke off or ended before the completion did, or DECK answered
+            outside deck.yaml
           content:
             application/json:
               schema:
