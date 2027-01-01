@@ -8,27 +8,27 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /**
- * An outage of one DECK server: a time when DEALER can't connect to it (D430). It holds when the outage began, and
+ * An outage of one DECK server: a time when DEALER can't reach it (D430). It holds when the outage began, and
  * whether a refresh of the server's profiles failed during it. If a lease call failed during it, it also holds the
  * lease calls' wait.
  */
 record ServerOutage(Instant since, boolean refreshFailed, @Nullable LeaseCallWait leaseCallWait) {
-    /** The outage that a refresh which can't connect starts. */
+    /** The outage that a refresh which can't reach the server starts. */
     static ServerOutage startedByRefresh(final Instant now) {
         return new ServerOutage(now, true, null);
     }
 
-    /** The outage that a lease call which can't connect starts. Lease calls then wait {@code firstBackoff}. */
+    /** The outage that a lease call which can't reach the server starts. Lease calls then wait {@code firstBackoff}. */
     static ServerOutage startedByLeaseCall(final Instant now, final Duration firstBackoff) {
         return new ServerOutage(now, false, LeaseCallWait.first(now, firstBackoff));
     }
 
-    /** The outage after one more refresh that can't connect. */
+    /** The outage after one more refresh that can't reach the server. */
     ServerOutage withFailedRefresh() {
         return new ServerOutage(since, true, leaseCallWait);
     }
 
-    /** The outage after one more lease call that can't connect. The lease calls' wait starts, or doubles. */
+    /** The outage after one more lease call that can't reach the server. The lease calls' wait starts, or doubles. */
     ServerOutage withFailedLeaseCall(
             final Instant now,
             final Duration firstBackoff,

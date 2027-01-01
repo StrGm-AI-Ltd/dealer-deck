@@ -25,9 +25,10 @@ exceptions. They failed in `requireNonNull`, in Spring's check of the status cod
   so DEALER counts it as an outage (D430, amended for #211). Any other is a `DeckContractException`.
 - `call` also turns an `IllegalArgumentException` into a `DeckContractException`. A helper takes each answer's body,
   and another parses the `409`.
-- DEALER's `DeckRegistry` turns `DeckContractException` into `DeckContractBrokenException`, which DEALER answers with a
-  `502` and a warning. A lease call that meets one ends an outage, since DECK answered. A release or an eviction that
-  meets one is retried.
+- DEALER's `DeckRegistry` turns `DeckContractException` into `DeckContractBrokenException`. A request's lease read
+  answers it with a `502` and a warning, or with an error event and a warning once its stream has started. A lease
+  call that meets one ends an outage, since DECK answered, and the dispatcher tries the next candidate. A release or an
+  eviction that meets one is retried.
 - A chat's start doesn't meet one. It uses the JDK's HTTP client, which turns random bytes into a connection failure
   (the same probe).
 

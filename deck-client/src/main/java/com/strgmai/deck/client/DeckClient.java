@@ -178,7 +178,7 @@ public final class DeckClient {
         }
     }
 
-    /** The leases that block a new lease, from DECK's 409. A body that isn't deck.yaml's conflict is outside it. */
+    /** The leases that block a new lease, from DECK's 409. A body that doesn't parse is outside deck.yaml. */
     private List<LeaseId> blockers(final String conflictBody) {
         try {
             return mapper.readValue(conflictBody, LeaseConflict.class).getBlockers();
@@ -330,10 +330,10 @@ public final class DeckClient {
     }
 
     /** An answer's body. An answer without one is outside deck.yaml. */
-    private <T> T body(final ResponseEntity<T> answer, final String what) {
+    private <T> T body(final ResponseEntity<T> answer, final String bodyName) {
         final var answerBody = answer.getBody();
         if (answerBody == null) {
-            throw new DeckContractException(baseUrl, "no " + what + " in the answer");
+            throw new DeckContractException(baseUrl, "no " + bodyName + " in the answer");
         }
         return answerBody;
     }
