@@ -12,6 +12,7 @@ import static org.springframework.http.MediaType.TEXT_PLAIN;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.strgmai.types.SessionId;
 import com.strgmai.dealer.api.model.ErrorResponse;
 import com.strgmai.dealer.exception.DeckContractBrokenException;
 import com.strgmai.dealer.exception.DeckErrorException;
@@ -61,6 +62,8 @@ class ApiExceptionHandlerTest {
     private final ServletWebRequest webRequest = new ServletWebRequest(
             new MockHttpServletRequest()
     );
+    /** A request that DEALER hasn't accepted, so it has no session id. */
+    private final MockHttpServletRequest request = new MockHttpServletRequest();
 
     private record Bounded(@Min(1) int leases) {}
 
@@ -114,6 +117,7 @@ class ApiExceptionHandlerTest {
         final var response = unsentStream();
         final var unavailable = handler.handleUnavailable(
                 new LeaseUnavailableException("Lease lease-1 never became ready"),
+                request,
                 response
         );
         assertThat(unavailable.getStatusCode()).isEqualTo(SERVICE_UNAVAILABLE);
@@ -125,6 +129,7 @@ class ApiExceptionHandlerTest {
                                 "DECK server stub unreachable",
                                 new ConnectException("Connection refused")
                         ),
+                        request,
                         unsentStream()
                 )
                         .getStatusCode()
@@ -132,10 +137,33 @@ class ApiExceptionHandlerTest {
                 .isEqualTo(SERVICE_UNAVAILABLE);
         final var broken = handler.handle(
                 new DeckStreamFailedException("DECK server stub's stream broke off"),
+                request,
                 unsentStream()
         );
         assertThat(broken.getStatusCode()).isEqualTo(BAD_GATEWAY);
         assertThat(errorBody(broken).getError().getType()).isEqualTo("server_error");
+    }
+
+    /** The handler clears the stream's headers, but keeps the session's id, which every answer carries (#606). */
+    @Test
+    void aStreamThatFailedBeforeSendingAnythingKeepsItsSessionId() {
+        final var requestWithSession = new MockHttpServletRequest();
+        requestWithSession.setAttribute(ChatController.SESSION_ID_ATTRIBUTE, new SessionId("s-1"));
+        final var response = unsentStream();
+        handler.handleUnavailable(
+                new LeaseUnavailableException("Lease lease-1 never became ready"),
+                requestWithSession,
+                response
+        );
+        assertThat(response.getHeader("X-Session-Id")).isEqualTo("s-1");
+        assertThat(response.getHeader("X-Dealer-Server")).isNull();
+        final var responseWithoutSession = unsentStream();
+        handler.handle(
+                new DeckStreamFailedException("DECK server stub's stream broke off"),
+                request,
+                responseWithoutSession
+        );
+        assertThat(responseWithoutSession.getHeader("X-Session-Id")).isNull();
     }
 
     /** DECK answered outside deck.yaml: a 502 that names the server, and a warning for the operator (#211). */
@@ -149,6 +177,7 @@ class ApiExceptionHandlerTest {
         );
         final var broken = handler.handle(
                 new DeckContractBrokenException(message, springsRefusal),
+                request,
                 response
         );
         assertThat(broken.getStatusCode()).isEqualTo(BAD_GATEWAY);
@@ -165,10 +194,11 @@ class ApiExceptionHandlerTest {
         response.flushBuffer();
         handler.handle(
                 new DeckStreamFailedException("DECK server stub's stream broke off"),
+                request,
                 response
         );
         assertThat(response.getHeader("X-Dealer-Server")).isEqualTo("stub");
-        assertThat(handler.handle(new IllegalStateException("broken"), response)).isNull();
+        assertThat(handler.handle(new IllegalStateException("broken"), request, response)).isNull();
     }
 
     @Test
@@ -176,12 +206,17 @@ class ApiExceptionHandlerTest {
         final var deckErrorBody = "{\"error\":{\"message\":\"Rate limit reached\",\"type\":\"rate_limit\"}}";
         final var withBody = handler.handle(
                 new DeckErrorException(429, deckErrorBody),
+                request,
                 unsentStream()
         );
         assertThat(withBody.getStatusCode().value()).isEqualTo(429);
         assertThat(withBody.getHeaders().getContentType()).isEqualTo(APPLICATION_JSON);
         assertThat(withBody.getBody()).isEqualTo(deckErrorBody);
-        final var withoutBody = handler.handle(new DeckErrorException(503, ""), unsentStream());
+        final var withoutBody = handler.handle(
+                new DeckErrorException(503, ""),
+                request,
+                unsentStream()
+        );
         assertThat(withoutBody.getBody())
                 .isEqualTo(
                         "{\"error\":{\"message\":\"DECK error 503\",\"type\":\"server_error\"}}"
@@ -191,7 +226,11 @@ class ApiExceptionHandlerTest {
     @Test
     void anUnexpectedFailureIsA500WithoutItsDetails() {
         final var response = unsentStream();
-        final var failure = handler.handle(new IllegalStateException("secret details"), response);
+        final var failure = handler.handle(
+                new IllegalStateException("secret details"),
+                request,
+                response
+        );
         assertThat(failure).isNotNull();
         assertThat(failure.getStatusCode()).isEqualTo(INTERNAL_SERVER_ERROR);
         assertThat(errorBody(failure).getError().getMessage()).isEqualTo("Internal server error");

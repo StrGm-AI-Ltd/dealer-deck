@@ -36,6 +36,7 @@ import com.strgmai.types.SessionId;
 import com.strgmai.types.SessionRef;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -192,14 +193,19 @@ public class Scheduler {
         }
     }
 
-    /** The profiles that a request may use, in preference order. */
+    /**
+     * The profiles that a request may use, in preference order. A profile on an external server is included only if
+     * the client's external-routing flag is on, and the session isn't {@code insideOnly} (D384).
+     */
     // TODO(#62): limit them to the DECK servers and model profiles in the client's stored configuration. Today they're
-    // every profile. A profile on an external server is included only if the client's external-routing flag is on
+    // every profile
     List<ModelProfileRef> candidateProfiles(
             final ClientConfig clientConfig,
+            final boolean insideOnly,
             final ModelName modelName
     ) {
         final var allProfileRefs = decks.profiles();
+        final boolean mayUseExternalProfiles = clientConfig.externalRouting() && !insideOnly;
         final var virtualModelContextWindow = virtualModelContextWindow(modelName);
         if (virtualModelContextWindow.isPresent()) {
             final int minContextWindow = virtualModelContextWindow.getAsInt();
@@ -207,7 +213,7 @@ public class Scheduler {
                     .filter(profileRef -> !profileRef.external() && profileRef.profile().fitsContext(minContextWindow))
                     .sorted(comparingInt(profileRef -> profileRef.profile().contextWindow()))
                     .toList();
-            final var externalProfileRefs = clientConfig.externalRouting()
+            final var externalProfileRefs = mayUseExternalProfiles
                     ? allProfileRefs.stream()
                             .filter(profileRef -> profileRef.external() && profileRef.profile().fitsContext(minContextWindow))
                             .toList()
@@ -218,7 +224,7 @@ public class Scheduler {
         // a client may name a profile by its id as well as by its model
         return allProfileRefs.stream()
                 .filter(profileRef -> profileRef.profile().id().value().equals(modelName.value()) || profileRef.profile().modelName().equals(modelName))
-                .filter(profileRef -> !profileRef.external() || clientConfig.externalRouting())
+                .filter(profileRef -> !profileRef.external() || mayUseExternalProfiles)
                 .toList();
     }
 
@@ -258,12 +264,36 @@ public class Scheduler {
         synchronized (lock) {
             session = sessions.computeIfAbsent(
                     sessionKey(clientConfig, sessionId),
-                    sessionRef -> new Session(clientConfig, sessionId)
+                    sessionRef -> openSession(clientConfig, sessionId)
             );
             session.recordRequest();
+            session.addRequestBeingPlaced();
             arrival = new RequestArrival(nextArrivalOrder++, now());
         }
-        return placeRequest(session, modelName, requestPriority, arrival);
+        // the session counts the request as being placed until here, so the tick can't end the session while the
+        // request waits outside the lock (#606)
+        try {
+            return placeRequest(session, modelName, requestPriority, arrival);
+        } finally {
+            synchronized (lock) {
+                session.removeRequestBeingPlaced();
+            }
+        }
+    }
+
+    /**
+     * A new session. DEALER logs one with an id that it made. An agent set up without {@code X-Session-Id} gets a new
+     * session for every request, so the log shows it (D435).
+     */
+    private static Session openSession(final ClientConfig clientConfig, final SessionId sessionId) {
+        final var session = new Session(clientConfig, sessionId);
+        if (session.insideOnly()) {
+            log.info(
+                    "Opened session {} with an id that DEALER made, which stays inside",
+                    session.ref()
+            );
+        }
+        return session;
     }
 
     /**
@@ -281,24 +311,39 @@ public class Scheduler {
             final ModelName modelName,
             final Priority requestPriority
     ) {
+        final var session = lostRequestPlacement.session();
         synchronized (lock) {
-            if (lostRequestPlacement.session().clearLostLease(lostRequestPlacement.leaseId()) != null) {
+            // the request's client left, and the tick ended the session: a lease queued now would have no session
+            // that the tick visits (#612's review)
+            if (sessions.get(session.ref()) != session) {
+                throw new LeaseUnavailableException(
+                        "Session " + session.ref() + " ended before its request was placed again"
+                );
+            }
+            session.addRequestBeingPlaced();
+            if (session.clearLostLease(lostRequestPlacement.leaseId()) != null) {
                 // once per lost lease, not per request on it. A DECK restart loses every session's lease, so the
                 // warning has no stack trace
                 log.warn(
                         "{} ({}): placing {}'s requests again",
                         loss.getMessage(),
                         lossDetail(loss),
-                        lostRequestPlacement.session().ref()
+                        session.ref()
                 );
             }
         }
-        return placeRequest(
-                lostRequestPlacement.session(),
-                modelName,
-                requestPriority,
-                lostRequestPlacement.arrival()
-        );
+        try {
+            return placeRequest(
+                    session,
+                    modelName,
+                    requestPriority,
+                    lostRequestPlacement.arrival()
+            );
+        } finally {
+            synchronized (lock) {
+                session.removeRequestBeingPlaced();
+            }
+        }
     }
 
     /** What DECK said about a lost lease: its answer, or that it reports the lease as ended. */
@@ -562,7 +607,12 @@ public class Scheduler {
                 ModelProfileRef firstBlocked = null;
                 List<LeaseId> firstBlockers = null;
                 boolean placed = false;
-                for (final var candidate : candidateProfiles(session.clientConfig(), leaseRequest.modelName())) {
+                final var candidates = candidateProfiles(
+                        session.clientConfig(),
+                        session.insideOnly(),
+                        leaseRequest.modelName()
+                );
+                for (final var candidate : candidates) {
                     if (reservedForOther(candidate, leaseRequest)) {
                         continue;
                     }
@@ -709,16 +759,19 @@ public class Scheduler {
     }
 
     /**
-     * Releases leases idle for longer than N, then wakes the dispatcher thread (evictions wait for M to pass). It runs
-     * on Spring's scheduling thread, which no client can interrupt.
+     * Releases leases idle for longer than N, and ends the sessions idle for longer than the session idle time (#99,
+     * #606). Then it wakes the dispatcher thread (evictions wait for M to pass). It runs on Spring's scheduling thread,
+     * which no client can interrupt.
      */
     @Scheduled(fixedDelayString = "${dealer.timers.tick-millis}")
     public void tick() {
+        tick(now());
+    }
+
+    /** The tick at {@code now}, which a test passes instead of waiting for it. */
+    void tick(final Instant now) {
         synchronized (lock) {
             final var idle = Duration.ofSeconds(properties.timers().idleSeconds());
-            final var now = now();
-            // TODO(#99): close the sessions abandoned for longer than a configurable time: no lease, and no request in
-            // flight or queued
             sessions.values().forEach(session -> {
                 final var releasedLease = session.clearLeaseIfIdle(now, idle);
                 if (releasedLease != null) {
@@ -730,8 +783,35 @@ public class Scheduler {
                     );
                 }
             });
+            endIdleSessions(now);
         }
         wakeDispatcher();
+    }
+
+    /**
+     * Ends each session that {@link Session#canEnd} allows. A later request with an ended session's id opens a new
+     * session. The log keeps the ended session's usage, which DEALER keeps nowhere else until usage records (#114).
+     */
+    private void endIdleSessions(final Instant now) {
+        final var sessionIdle = Duration.ofSeconds(properties.timers().sessionIdleSeconds());
+        final var idleSessions = sessions.values().stream()
+                .filter(session -> session.canEnd(now, sessionIdle))
+                .toList();
+        idleSessions.forEach(session -> {
+            sessions.remove(session.ref());
+            final var endedSessionSnapshot = session.snapshot(now);
+            // TODO(#104): log the cost as an amount with its own currency
+            log.info(
+                    "Ended idle session {} after {} requests, {} prompt tokens ({} cached), "
+                            + "{} completion tokens, {} USD",
+                    session.ref(),
+                    endedSessionSnapshot.requests(),
+                    endedSessionSnapshot.promptTokens(),
+                    endedSessionSnapshot.cachedTokens(),
+                    endedSessionSnapshot.completionTokens(),
+                    endedSessionSnapshot.costUsd()
+            );
+        });
     }
 
     public List<LeaseRequestSnapshot> queuedLeaseRequests() {

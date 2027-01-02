@@ -2,6 +2,7 @@ package com.strgmai.dealer.controller;
 
 import static com.strgmai.dealer.api.model.ServerType.EXTERNAL;
 import static com.strgmai.dealer.api.model.ServerType.LOCAL;
+import static com.strgmai.util.Nulls.mapNullable;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
@@ -33,6 +34,14 @@ import tools.jackson.databind.ObjectMapper;
  */
 @RestController
 public class ChatController {
+    /** The header that names a request's session, and that every answer to the request carries (D435). */
+    static final String SESSION_ID_HEADER = "X-Session-Id";
+    /**
+     * The request attribute that holds the session's id, so that an error answer can carry it after its handler
+     * clears the stream's headers (#606).
+     */
+    static final String SESSION_ID_ATTRIBUTE = "dealer.sessionId";
+
     private final ChatService chatService;
     private final ChatErrorEvents chatErrorEvents;
     private final ObjectMapper mapper;
@@ -50,7 +59,7 @@ public class ChatController {
     @PostMapping("/v1/chat/completions")
     public ResponseEntity<StreamingResponseBody> chat(
             @RequestBody final String rawBody,
-            @RequestHeader(value = "X-Session-Id", required = false) final @Nullable String sessionIdHeader,
+            @RequestHeader(value = SESSION_ID_HEADER, required = false) final @Nullable String sessionIdHeader,
             @RequestHeader(value = "X-Request-Priority", required = false) final @Nullable Integer requestPriority,
             final HttpServletRequest servletRequest,
             final HttpServletResponse servletResponse
@@ -85,12 +94,10 @@ public class ChatController {
             );
         }
         // TODO(#111): reject with 400 a request whose messages isn't an array of objects
-        if (sessionIdHeader == null) {
-            throw invalidSessionId(null);
-        }
-        final SessionId sessionId;
+        // without the header, the service opens a session with an id of its own (D435)
+        final @Nullable SessionId sessionId;
         try {
-            sessionId = new SessionId(sessionIdHeader);
+            sessionId = mapNullable(sessionIdHeader, SessionId::new);
         } catch (IllegalArgumentException exception) {
             throw invalidSessionId(exception);
         }
@@ -136,7 +143,11 @@ public class ChatController {
                     servletResponse.setHeader("X-Dealer-Egress", egress(profileRef));
                 }
         );
-        return ResponseEntity.ok().contentType(TEXT_EVENT_STREAM).body(responseBody);
+        servletRequest.setAttribute(SESSION_ID_ATTRIBUTE, chatRelay.sessionId());
+        return ResponseEntity.ok()
+                .header(SESSION_ID_HEADER, chatRelay.sessionId().value())
+                .contentType(TEXT_EVENT_STREAM)
+                .body(responseBody);
     }
 
     /**
@@ -159,12 +170,12 @@ public class ChatController {
         return (profileRef.external() ? EXTERNAL : LOCAL).getValue();
     }
 
-    /** {@code cause}: why the header isn't a valid session id, or null when it's missing. */
-    private static ApiException invalidSessionId(final @Nullable IllegalArgumentException cause) {
+    /** {@code cause}: why the header isn't a valid session id. */
+    private static ApiException invalidSessionId(final IllegalArgumentException cause) {
         return new ApiException(
                 BAD_REQUEST,
                 "invalid_request_error",
-                "Missing or invalid required header X-Session-Id",
+                "Invalid header " + SESSION_ID_HEADER,
                 null,
                 cause
         );

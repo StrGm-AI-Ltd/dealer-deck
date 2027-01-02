@@ -56,13 +56,8 @@ class ChatControllerTest {
         assertThatThrownBy(
                 () -> controller.chat(chatRequest, " ", null, request, new MockHttpServletResponse())
         )
-                .hasMessage("Missing or invalid required header X-Session-Id")
+                .hasMessage("Invalid header X-Session-Id")
                 .hasCauseInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(
-                () -> controller.chat(chatRequest, null, null, request, new MockHttpServletResponse())
-        )
-                .hasMessage("Missing or invalid required header X-Session-Id")
-                .hasNoCause();
         assertThatThrownBy(
                 () -> controller.chat(chatRequest, "s-1", 0, request, new MockHttpServletResponse())
         )

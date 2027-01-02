@@ -36,8 +36,14 @@ dealer:
   # "${DEALER_METRICS_KEY}" as the key. demo/dealer.yml has the demo's keys.
   metrics-key: ${DEALER_METRICS_KEY:}
   timers:
-    min-lease-seconds: 15
+    # the domain model's 10 minutes: a ready lease is safe from a higher-priority client's eviction for that long
+    min-lease-seconds: 600
+    # shorter than the domain model's 15 minutes until the lease handover (#173): with 15 minutes, a new session would
+    # wait that long for the lease of a session that has nothing running
     idle-seconds: 10
+    # a session with nothing running ends after this long without a request: the domain model's 24 hours. It must be
+    # longer than idle-seconds
+    session-idle-seconds: 86400
     # at least the LOCAL DECK server's load timeout (10 minutes), so that DECK's timeout ends a slow load before DEALER
     # stops waiting
     readiness-timeout-seconds: 660

@@ -126,6 +126,7 @@ class ChatRelayTest {
             final Duration keepAliveInterval
     ) {
         return new ChatRelay(
+                new SessionId("s-1"),
                 placeRequest,
                 ChatRequest.parse(
                         "{\"stream\": true, \"stream_options\": {\"include_usage\": " + includeUsage + "}, \"messages\": []}",

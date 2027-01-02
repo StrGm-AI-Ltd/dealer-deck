@@ -1,5 +1,7 @@
 package com.strgmai.dealer.controller;
 
+import static com.strgmai.dealer.controller.ChatController.SESSION_ID_ATTRIBUTE;
+import static com.strgmai.dealer.controller.ChatController.SESSION_ID_HEADER;
 import static com.strgmai.util.Nulls.mapNullable;
 import static java.util.Comparator.comparing;
 import static java.util.stream.Collectors.joining;
@@ -17,6 +19,8 @@ import com.strgmai.dealer.exception.DeckUnreachableException;
 import com.strgmai.dealer.exception.LeaseUnavailableException;
 import com.strgmai.dealer.exception.ModelNotFoundException;
 import com.strgmai.dealer.mapper.DealerApiMapper;
+import com.strgmai.types.SessionId;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -80,11 +84,17 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
      * handler runs, Spring clears the content type and the buffer, but leaves the other headers in place. The stream's
      * placement headers ({@code X-Dealer-Server}, {@code X-Dealer-Profile} and {@code X-Dealer-Egress}) would then
      * name a server for a request that failed. So this method resets all the headers, and the error response carries
-     * only its own headers.
+     * only its own headers. The one it keeps is the session's id, which every answer carries (D435, #606).
      */
-    private static void resetUnsentStream(final HttpServletResponse response) {
+    private static void resetUnsentStream(
+            final HttpServletRequest request,
+            final HttpServletResponse response
+    ) {
         if (!response.isCommitted()) {
             response.reset();
+            if (request.getAttribute(SESSION_ID_ATTRIBUTE) instanceof SessionId sessionId) {
+                response.setHeader(SESSION_ID_HEADER, sessionId.value());
+            }
         }
     }
 
@@ -102,9 +112,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler({LeaseUnavailableException.class, DeckUnreachableException.class})
     public ResponseEntity<Object> handleUnavailable(
             final RuntimeException exception,
+            final HttpServletRequest request,
             final HttpServletResponse response
     ) {
-        resetUnsentStream(response);
+        resetUnsentStream(request, response);
         return errorResponse(SERVICE_UNAVAILABLE, "server_error", message(exception), null);
     }
 
@@ -112,9 +123,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(DeckStreamFailedException.class)
     public ResponseEntity<Object> handle(
             final DeckStreamFailedException exception,
+            final HttpServletRequest request,
             final HttpServletResponse response
     ) {
-        resetUnsentStream(response);
+        resetUnsentStream(request, response);
         return errorResponse(BAD_GATEWAY, "server_error", message(exception), null);
     }
 
@@ -122,10 +134,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(DeckContractBrokenException.class)
     public ResponseEntity<Object> handle(
             final DeckContractBrokenException exception,
+            final HttpServletRequest request,
             final HttpServletResponse response
     ) {
         log.warn("Answering 502: {}", message(exception), exception);
-        resetUnsentStream(response);
+        resetUnsentStream(request, response);
         return errorResponse(BAD_GATEWAY, "server_error", message(exception), null);
     }
 
@@ -133,9 +146,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(DeckErrorException.class)
     public ResponseEntity<Object> handle(
             final DeckErrorException exception,
+            final HttpServletRequest request,
             final HttpServletResponse response
     ) {
-        resetUnsentStream(response);
+        resetUnsentStream(request, response);
         final var responseBody = exception.deckErrorBody().isBlank()
                 ? "{\"error\":{\"message\":\"DECK error " + exception.deckErrorStatus() + "\",\"type\":\"server_error\"}}" : exception.deckErrorBody();
         return ResponseEntity.status(exception.deckErrorStatus())
@@ -163,6 +177,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(Exception.class)
     public @Nullable ResponseEntity<Object> handle(
             final Exception exception,
+            final HttpServletRequest request,
             final HttpServletResponse response
     ) {
         if (response.isCommitted()) {
@@ -170,7 +185,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             return null;
         }
         log.error("Unhandled error", exception);
-        resetUnsentStream(response);
+        resetUnsentStream(request, response);
         return errorResponse(INTERNAL_SERVER_ERROR, "server_error", "Internal server error", null);
     }
 

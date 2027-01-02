@@ -1,5 +1,6 @@
 package com.strgmai.dealer.service;
 
+import static com.strgmai.types.Priority.DEFAULT_REQUEST;
 import static com.strgmai.dealer.DealerFixtures.AGENT_A;
 import static com.strgmai.dealer.DealerFixtures.AGENT_B;
 import static com.strgmai.dealer.DealerFixtures.LARGE;
@@ -28,6 +29,7 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -51,6 +53,7 @@ import com.strgmai.dealer.model.Eviction;
 import com.strgmai.dealer.model.LeaseRequestSnapshot;
 import com.strgmai.dealer.model.ModelProfileRef;
 import com.strgmai.dealer.model.RequestPlacement;
+import com.strgmai.dealer.model.Session;
 import com.strgmai.dealer.model.SessionSnapshot;
 import com.strgmai.deck.api.model.LeaseState;
 import com.strgmai.deck.client.model.DeckLease;
@@ -99,6 +102,8 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 @Tag("concurrency")
 class SchedulerTest {
     private static final ModelName SMALL_A_MODEL = new ModelName("small-a");
+    /** The session idle time in the tests' properties: the domain model's 24 hours. */
+    private static final Duration SESSION_IDLE = Duration.ofSeconds(86400);
     private static final ModelName LARGE_MODEL = new ModelName("large");
     private static final Instant LONG_AGO = now().minusSeconds(3600);
     /**
@@ -155,7 +160,8 @@ class SchedulerTest {
                         1000,
                         5,
                         1000,
-                        30000
+                        30000,
+                        86400
                 ),
                 new Timeouts(5, 10, 5, 300, 5),
                 evictionHistory,
@@ -222,13 +228,132 @@ class SchedulerTest {
 
     @Test
     void aClientNamesAProfileByItsIdOrItsModelAndOnlyReachesExternalOnesWhenAllowed() {
-        assertThat(scheduler.candidateProfiles(AGENT_A, SMALL_A_MODEL)).containsExactly(SMALL_A);
-        assertThat(scheduler.candidateProfiles(AGENT_A, new ModelName("stub/small-a")))
+        assertThat(scheduler.candidateProfiles(AGENT_A, false, SMALL_A_MODEL))
                 .containsExactly(SMALL_A);
-        assertThat(scheduler.candidateProfiles(AGENT_A, new ModelName("nebius/Qwen3")))
+        assertThat(scheduler.candidateProfiles(AGENT_A, false, new ModelName("stub/small-a")))
+                .containsExactly(SMALL_A);
+        assertThat(scheduler.candidateProfiles(AGENT_A, false, new ModelName("nebius/Qwen3")))
                 .containsExactly(QWEN);
-        assertThat(scheduler.candidateProfiles(AGENT_B, new ModelName("nebius/Qwen3"))).isEmpty();
-        assertThat(scheduler.candidateProfiles(AGENT_A, new ModelName("none"))).isEmpty();
+        assertThat(scheduler.candidateProfiles(AGENT_B, false, new ModelName("nebius/Qwen3")))
+                .isEmpty();
+        assertThat(scheduler.candidateProfiles(AGENT_A, false, new ModelName("none"))).isEmpty();
+    }
+
+    /**
+     * A session that stays inside gets no external profile, though its client may run outside. DEALER doesn't know the
+     * conversation's history (D384, #606).
+     */
+    @Test
+    void aSessionThatStaysInsideGetsNoExternalProfile() {
+        assertThat(scheduler.candidateProfiles(AGENT_A, true, new ModelName("auto-32k")))
+                .containsExactly(SMALL_A, SMALL_B, LARGE);
+        assertThat(scheduler.candidateProfiles(AGENT_A, true, new ModelName("nebius/Qwen3")))
+                .isEmpty();
+        assertThat(scheduler.candidateProfiles(AGENT_A, true, SMALL_A_MODEL))
+                .containsExactly(SMALL_A);
+    }
+
+    /**
+     * The tick ends a session idle for longer than the session idle time, with nothing running. Here one tick releases
+     * the idle lease and ends the session. Until then, the session stays. The end logs the session's usage, and a later
+     * request with its id opens a new session (#99, #606).
+     */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aTickEndsASessionIdleForLongerThanTheSessionIdleTime(
+            final CapturedOutput output
+    ) throws LeaseBlockedException {
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
+        final var requestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
+        scheduler.tick(now().plus(SESSION_IDLE).plusSeconds(1));
+        assertThat(session(AGENT_A, "s-1").inFlight())
+                .as("a request in flight keeps its session")
+                .isEqualTo(1);
+        scheduler.endRequest(requestPlacement, 1000, 200, 500);
+        scheduler.tick(now().plusSeconds(60));
+        verify(decks).releaseLease(SMALL_A.serverRef(), new LeaseId("lease-1"));
+        assertThat(session(AGENT_A, "s-1").leaseState())
+                .as("idle below the session idle time: the lease goes, the session stays")
+                .isEqualTo(RELEASED_IDLE);
+        scheduler.tick(now().plus(SESSION_IDLE).plusSeconds(1));
+        assertThat(scheduler.sessions()).isEmpty();
+        assertThat(output.getOut()).contains(
+                "Ended idle session agent-a/s-1 after 1 requests, 1000 prompt tokens (200 cached), "
+                        + "500 completion tokens"
+        );
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-2"));
+        placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
+        assertThat(session(AGENT_A, "s-1").requests())
+                .as("a new session under the same id")
+                .isEqualTo(1);
+    }
+
+    /**
+     * A session with an id that DEALER made waits for the boards, however busy they are. It never takes an external
+     * profile, though its client may run outside. DEALER logs the session when it opens it (D384, D435, #612's review).
+     * Once the waiting request is interrupted, nothing of it is being placed, so the session can end.
+     */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aSessionWithAnIdThatDealerMadeWaitsForTheBoards(
+            final CapturedOutput output
+    ) throws Exception {
+        final var dealersSessionId = Session.newDealerSessionId(now());
+        final var busy = new LeaseBlockedException(List.of(new LeaseId("lease-0")));
+        when(decks.acquireLease(eq(SMALL_A), any())).thenThrow(busy);
+        when(decks.acquireLease(eq(SMALL_B), any())).thenThrow(busy);
+        when(decks.acquireLease(eq(LARGE), any())).thenThrow(busy);
+        when(decks.acquireLease(eq(QWEN), any())).thenReturn(ready("lease-outside"));
+        final var queued = Thread.ofVirtual().start(() -> {
+            try {
+                scheduler.placeRequest(
+                        AGENT_A,
+                        dealersSessionId,
+                        new ModelName("auto-32k"),
+                        DEFAULT_REQUEST
+                );
+            } catch (RuntimeException exception) {
+                // the interrupt below ends the wait
+            }
+        });
+        awaitAsserted(() -> {
+            verify(decks, atLeastOnce()).acquireLease(eq(LARGE), any());
+            assertThat(scheduler.queuedLeaseRequests()).hasSize(1);
+        });
+        verify(decks, never()).acquireLease(eq(QWEN), any());
+        assertThat(output.getOut()).contains(
+                "Opened session agent-a/%s with an id that DEALER made, which stays inside"
+                        .formatted(dealersSessionId)
+        );
+        queued.interrupt();
+        assertThat(queued.join(WAIT)).isTrue();
+        scheduler.tick(now().plus(SESSION_IDLE).plusSeconds(1));
+        assertThat(scheduler.sessions()).isEmpty();
+    }
+
+    /**
+     * A lost lease's request isn't placed again once its client has left and the tick has ended its session. A lease
+     * queued then would belong to no session that the tick visits (#612's review).
+     */
+    @Test
+    void aLostLeasesRequestIsntPlacedAgainForAnEndedSession() throws LeaseBlockedException {
+        when(decks.acquireLease(SMALL_A, ref(AGENT_A, "s-1"))).thenReturn(ready("lease-1"));
+        final var lostRequestPlacement = placeRequest(AGENT_A, "s-1", SMALL_A_MODEL);
+        scheduler.endRequest(lostRequestPlacement, 0, 0, 0);
+        scheduler.tick(now().plus(SESSION_IDLE).plusSeconds(1));
+        assertThat(scheduler.sessions()).isEmpty();
+        final var loss = new LeaseLostException(STUB.name(), new LeaseId("lease-1"));
+        assertThatThrownBy(
+                () -> scheduler.replaceLostLease(
+                        lostRequestPlacement,
+                        loss,
+                        SMALL_A_MODEL,
+                        DEFAULT_REQUEST
+                )
+        )
+                .isInstanceOf(LeaseUnavailableException.class)
+                .hasMessage("Session agent-a/s-1 ended before its request was placed again");
+        assertThat(scheduler.queuedLeaseRequests()).isEmpty();
     }
 
     /**
@@ -237,16 +362,16 @@ class SchedulerTest {
      */
     @Test
     void aVirtualModelIsEveryProfileWithAContextWindowLargeEnough() {
-        assertThat(scheduler.candidateProfiles(AGENT_A, new ModelName("auto-32k")))
+        assertThat(scheduler.candidateProfiles(AGENT_A, false, new ModelName("auto-32k")))
                 .containsExactly(SMALL_A, SMALL_B, LARGE, QWEN);
-        assertThat(scheduler.candidateProfiles(AGENT_B, new ModelName("auto-32k")))
+        assertThat(scheduler.candidateProfiles(AGENT_B, false, new ModelName("auto-32k")))
                 .containsExactly(SMALL_A, SMALL_B, LARGE);
-        assertThat(scheduler.candidateProfiles(AGENT_B, new ModelName("auto-128k")))
+        assertThat(scheduler.candidateProfiles(AGENT_B, false, new ModelName("auto-128k")))
                 .containsExactly(LARGE);
         // not a tier: N thousand tokens
-        assertThat(scheduler.candidateProfiles(AGENT_B, new ModelName("auto-100k")))
+        assertThat(scheduler.candidateProfiles(AGENT_B, false, new ModelName("auto-100k")))
                 .containsExactly(LARGE);
-        assertThat(scheduler.candidateProfiles(AGENT_A, new ModelName("auto-200k")))
+        assertThat(scheduler.candidateProfiles(AGENT_A, false, new ModelName("auto-200k")))
                 .containsExactly(QWEN);
     }
 
@@ -473,9 +598,9 @@ class SchedulerTest {
                 )
         );
         when(decks.profiles()).thenReturn(List.of(LARGE, almost, SMALL_A));
-        assertThat(scheduler.candidateProfiles(AGENT_B, new ModelName("auto-32k")))
+        assertThat(scheduler.candidateProfiles(AGENT_B, false, new ModelName("auto-32k")))
                 .containsExactly(SMALL_A, LARGE);
-        assertThat(scheduler.candidateProfiles(AGENT_B, new ModelName("auto-31k")))
+        assertThat(scheduler.candidateProfiles(AGENT_B, false, new ModelName("auto-31k")))
                 .containsExactly(almost, SMALL_A, LARGE);
     }
 
@@ -899,6 +1024,11 @@ class SchedulerTest {
                 .hasCauseInstanceOf(InterruptedException.class);
         assertThat(stillInterrupted).isTrue();
         assertThat(scheduler.queuedLeaseRequests()).isEmpty();
+        scheduler.tick(now().plus(SESSION_IDLE).plusSeconds(1));
+        assertThat(scheduler.sessions())
+                .as("an interrupted placement leaves nothing being placed, so the session can end")
+                .extracting(SessionSnapshot::sessionId)
+                .doesNotContain(new SessionId("v-1"));
         assertThat(placeRequest(AGENT_B, "s-2", new ModelName("small-b")).leaseId())
                 .isEqualTo(new LeaseId("lease-5"));
         blocked.set(false);
@@ -1183,7 +1313,8 @@ class SchedulerTest {
 
     /**
      * A request can wait behind its session's queued request. When the waiting request is interrupted, it stops and
-     * keeps its interrupt. The queued request stays.
+     * keeps its interrupt. The queued request stays. Once both are interrupted, nothing of the session is being placed,
+     * so the tick can end it (#612's review).
      */
     @Test
     void aRequestWaitingBehindItsSessionsQueuedOneStopsWhenInterrupted() throws Exception {
@@ -1212,6 +1343,10 @@ class SchedulerTest {
             assertThat(stillInterrupted).isTrue();
             assertThat(scheduler.queuedLeaseRequests()).hasSize(1);
         }
+        scheduler.tick(now().plus(SESSION_IDLE).plusSeconds(1));
+        assertThat(scheduler.sessions())
+                .as("both interrupted placements leave nothing being placed, so the session ends")
+                .isEmpty();
     }
 
     /**
@@ -1246,7 +1381,7 @@ class SchedulerTest {
                 decks,
                 new DealerProperties(
                         new ApiKey("metrics-key-of-at-least-32-characters"),
-                        new Timers(10, 0, 1, 5, 500, 1000, 5, 1000, 30000),
+                        new Timers(10, 0, 1, 5, 500, 1000, 5, 1000, 30000, 86400),
                         new Timeouts(5, 10, 5, 300, 5),
                         10,
                         List.of(AGENT_A),

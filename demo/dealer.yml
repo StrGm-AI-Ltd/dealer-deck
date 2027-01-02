@@ -8,6 +8,10 @@ DEALER_METRICS_KEY: demo-metrics-key-published-in-this-repository
 DECK_STUB_KEY: demo-deck-stub-key-published-in-this-repository
 DECK_NEBIUS_KEY: demo-deck-nebius-key-published-in-this-repository
 dealer:
+  # the demo's vip evicts the agents within its 80-second scenario, so a ready lease may be evicted after 15 seconds,
+  # not the 10 minutes of application.yml
+  timers:
+    min-lease-seconds: 15
   clients:
     - name: agent-a
       key: demo-agent-a-key-published-in-this-repository

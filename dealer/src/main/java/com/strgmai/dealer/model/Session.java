@@ -8,6 +8,7 @@ import static com.strgmai.dealer.api.model.SessionLeaseState.READY;
 import static com.strgmai.dealer.api.model.SessionLeaseState.RELEASED;
 import static com.strgmai.dealer.api.model.SessionLeaseState.RELEASED_IDLE;
 import static com.strgmai.util.Nulls.mapNullable;
+import static com.strgmai.util.Uuids.uuidV7;
 import static java.lang.Math.max;
 import static java.time.Instant.now;
 import static java.util.Objects.requireNonNull;
@@ -31,6 +32,9 @@ import org.jspecify.annotations.Nullable;
  * under its lock.
  */
 public final class Session {
+    /** What every session id that DEALER makes starts with (D435). */
+    public static final String DEALER_SESSION_ID_PREFIX = "dealer-";
+
     /** The lease that a session holds; its profile and id are set and cleared together. */
     public record HeldLease(ModelProfileRef profileRef, LeaseId id) {}
 
@@ -46,6 +50,11 @@ public final class Session {
 
     private final ClientConfig clientConfig;
     private final SessionId id;
+    /**
+     * The domain model's inside-only mark: DEALER doesn't know the conversation's history, so the session never runs
+     * outside (D384). In v0.6 its one cause is an id that DEALER made (D435).
+     */
+    private final boolean insideOnly;
     /** The model of the session's lease, or of its last one. */
     private @Nullable ModelName modelName;
     private @Nullable HeldLease heldLease;
@@ -57,6 +66,11 @@ public final class Session {
     /** Set while the session's lease is marked for eviction. */
     private @Nullable EvictionMark evictionMark;
     private @Nullable LeaseRequest queuedLeaseRequest;
+    /**
+     * The session's requests that are still being placed, some of them waiting outside the scheduler's lock. The tick
+     * doesn't end a session while one is (#606).
+     */
+    private int requestsBeingPlaced;
     private int requests;
     private long promptTokens;
     private long cachedTokens;
@@ -67,6 +81,21 @@ public final class Session {
     public Session(final ClientConfig clientConfig, final SessionId id) {
         this.clientConfig = clientConfig;
         this.id = id;
+        this.insideOnly = isDealerSessionId(id);
+    }
+
+    /**
+     * A new session's id, for a request without {@code X-Session-Id}: {@value #DEALER_SESSION_ID_PREFIX} and a UUID
+     * v7 (D435). The prefix keeps the session inside when a client sends the id again, even after the session has
+     * ended or DEALER has restarted.
+     */
+    public static SessionId newDealerSessionId(final Instant at) {
+        return new SessionId(DEALER_SESSION_ID_PREFIX + uuidV7(at));
+    }
+
+    /** Whether DEALER made {@code sessionId}. A client that uses the prefix itself only keeps its session inside. */
+    public static boolean isDealerSessionId(final SessionId sessionId) {
+        return sessionId.value().startsWith(DEALER_SESSION_ID_PREFIX);
     }
 
     public ClientConfig clientConfig() {
@@ -75,6 +104,10 @@ public final class Session {
 
     public SessionId id() {
         return id;
+    }
+
+    public boolean insideOnly() {
+        return insideOnly;
     }
 
     /** The reference that DECK knows the session by. */
@@ -86,6 +119,31 @@ public final class Session {
     public void recordRequest() {
         requests++;
         lastActivity = now();
+    }
+
+    /** A request starts being placed, or placed again after a lost lease, so the session can't end meanwhile. */
+    public void addRequestBeingPlaced() {
+        requestsBeingPlaced++;
+    }
+
+    /** A request that {@link #addRequestBeingPlaced} counted is placed, or its placement failed. */
+    public void removeRequestBeingPlaced() {
+        if (requestsBeingPlaced == 0) {
+            throw new IllegalStateException("Session " + ref() + " has no request being placed");
+        }
+        requestsBeingPlaced--;
+    }
+
+    /**
+     * Whether the session can end at {@code now}. It can when it holds no lease, and none of its requests runs, waits
+     * or is being placed. It must also have been idle for longer than {@code sessionIdle} (#99, #606).
+     */
+    public boolean canEnd(final Instant now, final Duration sessionIdle) {
+        return heldLease == null
+                && inFlight == 0
+                && queuedLeaseRequest == null
+                && requestsBeingPlaced == 0
+                && idleTime(now).compareTo(sessionIdle) > 0;
     }
 
     /** The session's queued lease request, if any. */

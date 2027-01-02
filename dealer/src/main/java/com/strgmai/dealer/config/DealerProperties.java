@@ -161,6 +161,8 @@ public record DealerProperties(
      * <li>{@code unreachableBackoffMillis}: after a lease call can't reach a DECK server, how long DEALER waits before
      * it asks that server for a lease again. Each further failure doubles the wait, up to
      * {@code unreachableBackoffMaxMillis} (#463).</li>
+     * <li>{@code sessionIdleSeconds}: how long a session can have no request running or waiting before it ends,
+     * longer than N (#606). DEALER binds its properties leniently until #485, so a misspelt key keeps the default.</li>
      * </ul>
      */
     public record Timers(
@@ -172,9 +174,13 @@ public record DealerProperties(
             int deckRefreshMillis,
             int keepAliveSeconds,
             int unreachableBackoffMillis,
-            int unreachableBackoffMaxMillis
+            int unreachableBackoffMaxMillis,
+            int sessionIdleSeconds
     ) {
-        /** A first wait of 0 would turn the wait off, and a maximum below it would shrink the wait (D430). */
+        /**
+         * A first wait of 0 would turn the wait off, and a maximum below it would shrink the wait (D430). The domain
+         * model's session idle time is longer than its lease idle time, N.
+         */
         public Timers {
             if (unreachableBackoffMillis <= 0) {
                 throw new IllegalArgumentException(
@@ -186,6 +192,12 @@ public record DealerProperties(
                 throw new IllegalArgumentException(
                         "dealer.timers.unreachable-backoff-max-millis is %s, less than unreachable-backoff-millis, %s"
                                 .formatted(unreachableBackoffMaxMillis, unreachableBackoffMillis)
+                );
+            }
+            if (sessionIdleSeconds <= idleSeconds) {
+                throw new IllegalArgumentException(
+                        "dealer.timers.session-idle-seconds is %s, but it must be longer than idle-seconds, %s"
+                                .formatted(sessionIdleSeconds, idleSeconds)
                 );
             }
         }
