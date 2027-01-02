@@ -1313,7 +1313,8 @@ class SchedulerTest {
 
     /**
      * A request can wait behind its session's queued request. When the waiting request is interrupted, it stops and
-     * keeps its interrupt. The queued request stays.
+     * keeps its interrupt. The queued request stays. Once both are interrupted, nothing of the session is being placed,
+     * so the tick can end it (#612's review).
      */
     @Test
     void aRequestWaitingBehindItsSessionsQueuedOneStopsWhenInterrupted() throws Exception {
@@ -1342,6 +1343,10 @@ class SchedulerTest {
             assertThat(stillInterrupted).isTrue();
             assertThat(scheduler.queuedLeaseRequests()).hasSize(1);
         }
+        scheduler.tick(now().plus(SESSION_IDLE).plusSeconds(1));
+        assertThat(scheduler.sessions())
+                .as("both interrupted placements leave nothing being placed, so the session ends")
+                .isEmpty();
     }
 
     /**
