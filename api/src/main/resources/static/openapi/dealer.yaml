@@ -55,9 +55,10 @@ paths:
           in: header
           required: false
           description: >-
-            Names one of the client's open sessions: the tool's own id, or the id that DEALER returned. Without it,
-            DEALER opens a new session with an id of its own, which stays inside (D435). Every answer returns the
-            session's id.
+            Names one of the client's open sessions: the tool's own id, or the id that DEALER returned. An id that
+            names no open session opens a new session under that id. Without the header, DEALER opens a new session
+            with an id of its own: `dealer-` and a UUID v7. A session whose id has that prefix stays inside (D435).
+            Every answer after DEALER accepts the request returns the session's id.
           schema:
             $ref: 'common.yaml#/components/schemas/SessionId'
         - name: X-Request-Priority
@@ -80,7 +81,10 @@ paths:
             where it ran instead.
           headers:
             X-Session-Id:
-              $ref: '#/components/headers/SessionId'
+              required: true
+              description: The session's id, which the client sends to continue the session (D435)
+              schema:
+                $ref: 'common.yaml#/components/schemas/SessionId'
             X-Dealer-Server:
               description: The DECK server's name (D432)
               schema:
@@ -175,13 +179,13 @@ components:
     SessionId:
       description: >-
         The session's id: the tool's own id if the request sent one, otherwise the id that DEALER made (D435). An
-        error answer carries it when DEALER had opened the session. A 401 and a 404 come before that, without it.
-        So does a 400 for the request itself: its body, its model, its priority or its session id.
+        error answer carries it once DEALER has accepted the request: a 500, 502, 503 or 504, or DECK's error passed
+        on. A 401, a 404 and a 400 for the request itself come before that, without it.
       schema:
         $ref: 'common.yaml#/components/schemas/SessionId'
   responses:
     ChatError:
-      description: OpenAI-style error, with the session's id when DEALER had opened the session
+      description: OpenAI-style error, with the session's id once DEALER has accepted the request
       headers:
         X-Session-Id:
           $ref: '#/components/headers/SessionId'
@@ -191,7 +195,7 @@ components:
             $ref: 'common.yaml#/components/schemas/ErrorResponse'
     ChatInternalError:
       description: >-
-        An unexpected failure, with the session's id when DEALER had opened the session. The cause is logged; the
+        An unexpected failure, with the session's id once DEALER has accepted the request. The cause is logged; the
         response leaks none of its details.
       headers:
         X-Session-Id:

@@ -130,10 +130,12 @@ Any OpenAI SDK works the same way. Set the base URL to `http://localhost:8080/v1
 and send the `X-Session-Id` header. The demo's client keys are in `demo/dealer.yml`, such as
 `demo-agent-a-key-published-in-this-repository`.
 
-`X-Session-Id` keeps a conversation on one lease. Without it, DEALER opens a new session for the request, with an id
-of its own, and the session stays inside (D435). Every answer returns the session's id in `X-Session-Id`, so a client
-can continue that session. DEALER logs each session that it opens this way. So an agent set up without the header,
-which gets a new session for every request, shows in the log.
+`X-Session-Id` keeps a conversation in one session, and a session holds one lease at a time. Without the header,
+DEALER opens a new session for the request, with an id of its own: `dealer-` and a UUID v7. A session whose id has that
+prefix stays inside (D435), even after it has ended and the id comes back. Every answer after DEALER accepts the
+request returns the session's id in `X-Session-Id`, so a client can continue that session. DEALER logs each session
+that it opens with its own id. An agent set up without the header gets a new session for every request, and the log
+shows it.
 
 Each subagent of a coding agent needs a session id of its own. A session holds one lease at a time, and DEALER runs
 the session's requests on it. So subagents that share an id share one instance.
@@ -147,9 +149,10 @@ With these settings and pi-subagents:
   parent's messages. A live check on 2027-01-01 showed it, with Pi 0.85.1 and pi-subagents 0.68.0 (#595).
 - So each subagent gets a lease of its own, and the lease's instance may have to load the model first (#607).
 - Pi's summary requests, for compaction and for branch summaries, carry no header. DEALER serves each one in a new
-  session of its own (#606). Until the lease handover (#173), such a request waits for a lease, about 10 to 15 seconds
-  on the boards. It gets one once the conversation's lease has been idle for `idle-seconds`. The conversation's next
-  request waits the same way.
+  session of its own (#606). Until the lease handover (#173), that session needs a lease of its own. If a board has
+  room, DECK starts an instance there, which loads the model first (#607). If no board has room, the summary waits
+  until the conversation's lease has been idle for `idle-seconds`, then takes its place. The conversation's next request
+  waits the same way.
 
 ## Build and run each service
 
@@ -259,12 +262,13 @@ request if the tests cover less than 90% of its new or changed lines.
     - its DECK key;
     - for an external server, the environment variable that holds the provider credential.
   - `dealer.timers`:
-    - the minimum lease time before a lease can be evicted;
+    - the minimum lease time before a lease can be evicted: the domain model's 10 minutes. The demo's settings use 15
+      seconds, so that its vip can evict the agents within the scenario;
     - the idle time after which a lease is released. It's 10 seconds until the lease handover (#173), against the
       domain model's 15 minutes. With the longer time, a new session would wait minutes for an idle lease;
-    - `session-idle-seconds`: how long a session with nothing running can go without a request before it ends, 24
-      hours by default. It must be longer than the lease idle time. The end logs the session's requests, tokens and
-      cost, and `/metrics/state` lists open sessions only (#606);
+    - `session-idle-seconds`: how long a session can have no request running or waiting before it ends, 24 hours by
+      default. It must be longer than the lease idle time. The end logs the session's requests, tokens and cost, and
+      `/metrics/state` lists open sessions only (#606);
     - how long a request waits for its lease to be ready, and how often it asks DECK meanwhile;
     - how often idle leases are released and the queue is dispatched;
     - how often DEALER refreshes the DECK servers' model profiles;

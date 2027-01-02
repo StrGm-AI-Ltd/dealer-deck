@@ -14,9 +14,10 @@ as a cache session id (`openai-completions.js:200-201`). So the request carries 
 request without the header with 400, although v0.6's domain model says that such a request starts a new session
 (`Domain-Model-v0.6.md:320`).
 
-**Fix:** a request without `X-Session-Id` opens a session with an id that DEALER makes, a UUID v7. The session stays
-inside (D384), and every chat answer returns the session's id in `X-Session-Id` (D435). Sessions idle for 24 hours end,
-so that summaries' sessions don't pile up. A count of the requests being placed keeps a waiting request's session.
+**Fix:** a request without `X-Session-Id` opens a session with an id that DEALER makes: `dealer-` and a UUID v7. A
+session whose id has that prefix stays inside (D384), even after the session ends. Every chat answer after DEALER
+accepts the request returns the session's id in `X-Session-Id` (D435). Sessions idle for 24 hours end, so that
+summaries' sessions don't pile up. A count of the requests being placed keeps a waiting request's session.
 
 **Prevention:** `DealerIntegrationTest.aRequestWithoutASessionIdGetsASessionOfItsOwn` sends a request without the
 header. #531's list before v0.6 goes onto the boards has a live run
