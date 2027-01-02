@@ -356,6 +356,9 @@ server's keys for the boards' workers and inference servers are files: for now, 
 only that they aren't empty (#537). DEALER's clients and their keys are in `dealer.clients`, which is empty until the
 deployment sets it. The database passwords have no default either: set `DEALER_DB_PASSWORD` and `DECK_DB_PASSWORD`.
 
+A key may hold only visible ASCII characters, from `!` to `~`, and so may a provider credential that DEALER forwards.
+A space, a tab or a line break in one stops its service at startup, and the message doesn't show the value (#599).
+
 The demo's settings are in `demo/`, one file for each service that the quick start runs. They set the demo's keys,
 DEALER's three clients, and the demo's two DECK servers. Their keys are published in this repository, so the files
 stay out of the jars: no setting on a real deployment can turn them on. A service loads its file only when it's asked
