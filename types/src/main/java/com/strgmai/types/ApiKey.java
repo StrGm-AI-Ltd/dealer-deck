@@ -9,9 +9,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A key that one of our services accepts or sends (#527): a DECK server's key, DEALER's metrics key, or a client's key.
- * It has at least {@value #MIN_LENGTH} characters. That's a length, not a measure of randomness. A long guessable key
- * still passes, and so does a demo key, which is published in the repository. What keeps a published key off a real
- * deployment is that no key has a default (#413).
+ * It has at least {@value #MIN_LENGTH} characters, each one that a header can carry ({@link #isSendable}). That's a
+ * length, not a measure of randomness. A long guessable key still passes, and so does a demo key, which is published in
+ * the repository. What keeps a published key off a real deployment is that no key has a default (#413).
  *
  * <p>Unlike a {@link MicroType}, it never shows its value: {@code toString()} hides it, and JSON leaves it out. A
  * configuration record binds its key as text and makes it an {@code ApiKey} in its own constructor, with {@link
@@ -27,6 +27,10 @@ public record ApiKey(String value) {
     /** The fewest characters a key may have. {@code openssl rand -hex 32} prints 64. */
     public static final int MIN_LENGTH = 32;
 
+    /** The first and the last visible ASCII characters: {@code !} (0x21) and {@code ~} (0x7E). */
+    private static final char FIRST_VISIBLE_ASCII = '!';
+    private static final char LAST_VISIBLE_ASCII = '~';
+
     public ApiKey {
         requireNonNull(value, "value");
         if (value.isBlank() || value.length() < MIN_LENGTH) {
@@ -34,6 +38,26 @@ public record ApiKey(String value) {
                     "An API key needs at least " + MIN_LENGTH + " characters, for example from `openssl rand -hex 32`"
             );
         }
+        if (!isSendable(value)) {
+            throw new IllegalArgumentException(
+                    "An API key may hold only visible ASCII characters, from ! to ~,"
+                            + " with no space, tab or line break"
+            );
+        }
+    }
+
+    /**
+     * Whether an {@code Authorization} header can carry {@code token}: each of its characters is visible ASCII. The
+     * JDK refuses a header value with a line break, and its exception holds the whole value (#599). A space would split
+     * a bearer token. A provider credential is a bearer token too, so it follows the same rule.
+     */
+    public static boolean isSendable(final String token) {
+        return token.chars()
+                .allMatch(ApiKey::isVisibleAscii);
+    }
+
+    private static boolean isVisibleAscii(final int character) {
+        return character >= FIRST_VISIBLE_ASCII && character <= LAST_VISIBLE_ASCII;
     }
 
     /**

@@ -366,9 +366,18 @@ Each key needs at least 32 characters, for example from `openssl rand -hex 32`. 
 randomness: a long guessable key still starts a service. Without its variable, a key is empty, and a service with an
 empty or shorter key doesn't start. Since no key has a default, a deployment that forgets a key never falls back to one
 that's published here (#413). A key that's refused is never printed in the report of the failed start. The LOCAL
-server's keys for the boards' workers and inference servers are files: for now, the worker and the LOCAL server check
-only that they aren't empty (#537). DEALER's clients and their keys are in `dealer.clients`, which is empty until the
-deployment sets it. The database passwords have no default either: set `DEALER_DB_PASSWORD` and `DECK_DB_PASSWORD`.
+server's keys for the boards' workers and inference servers are files. For now, the worker checks that its own key
+isn't empty (#537). It also checks that the inference key file holds the key alone, on one line. DEALER's
+clients and their keys are in `dealer.clients`, which is empty until the deployment sets it. The database passwords
+have no default either: set `DEALER_DB_PASSWORD` and `DECK_DB_PASSWORD`.
+
+A key that a service reads from its configuration may hold only visible ASCII characters, from `!` to `~`. So may a
+provider credential that DEALER forwards. A space, a tab or a line break in one stops its service at startup, and the
+message doesn't show the value (#599). A credential variable that's empty or holds only white space counts as no
+credential, so DECK refuses that server's chats.
+
+The LOCAL server checks the boards' file keys the same way, each time it reads one. A call that reads such a key fails
+before it reaches the board, and neither its message nor its log line holds the key.
 
 The demo's settings are in `demo/`, one file for each service that the quick start runs. They set the demo's keys,
 DEALER's three clients, and the demo's two DECK servers. Their keys are published in this repository, so the files
