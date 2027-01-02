@@ -59,16 +59,196 @@ components:
       maximum: 100
       description: A client's or a request's priority, from 1 to 100. Higher goes first, and only a client's priority evicts.
       example: 80
+    ContentPart:
+      oneOf:
+        - $ref: '#/components/schemas/TextPart'
+        - $ref: '#/components/schemas/ImagePart'
+    TextPart:
+      type: object
+      required: [type, text]
+      properties:
+        type:
+          type: string
+          enum: [text]
+        text:
+          type: string
+    ImagePart:
+      type: object
+      required: [type, image_url]
+      properties:
+        type:
+          type: string
+          enum: [image_url]
+        image_url:
+          type: object
+          required: [url]
+          properties:
+            url:
+              type: string
+              description: Image URL or data URL
+            detail:
+              type: string
+              enum: [auto, low, high]
+    MessageContent:
+      oneOf:
+        - type: string
+        - type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ContentPart'
+    FunctionCall:
+      type: object
+      required: [name, arguments]
+      properties:
+        name:
+          type: string
+        arguments:
+          type: string
+          description: The arguments as a JSON-encoded string
+    ToolCall:
+      type: object
+      required: [id, type, function]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        type:
+          type: string
+          enum: [function]
+        function:
+          $ref: '#/components/schemas/FunctionCall'
+    ToolDefinition:
+      type: object
+      required: [type, function]
+      properties:
+        type:
+          type: string
+          enum: [function]
+        function:
+          type: object
+          required: [name]
+          properties:
+            name:
+              type: string
+            description:
+              type: string
+            parameters:
+              type: object
+              additionalProperties: true
+              description: JSON Schema for the function arguments
+            strict:
+              type: boolean
+    ToolChoice:
+      oneOf:
+        - type: string
+          enum: [none, auto, required]
+        - type: object
+          required: [type, function]
+          properties:
+            type:
+              type: string
+              enum: [function]
+            function:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
     ChatMessage:
+      discriminator:
+        propertyName: role
+        mapping:
+          user: '#/components/schemas/UserMessage'
+          developer: '#/components/schemas/DeveloperMessage'
+          system: '#/components/schemas/SystemMessage'
+          assistant: '#/components/schemas/AssistantMessage'
+          tool: '#/components/schemas/ToolMessage'
+      oneOf:
+        - $ref: '#/components/schemas/UserMessage'
+        - $ref: '#/components/schemas/DeveloperMessage'
+        - $ref: '#/components/schemas/SystemMessage'
+        - $ref: '#/components/schemas/AssistantMessage'
+        - $ref: '#/components/schemas/ToolMessage'
+    # One subtype per role so generated clients preserve the discriminator on serialization.
+    UserMessage:
       type: object
       required: [role, content]
       properties:
         role:
           type: string
-          example: user
-        content:
+          enum: [user]
+        name:
           type: string
-          example: Explain virtual threads in one paragraph.
+        content:
+          $ref: '#/components/schemas/MessageContent'
+    DeveloperMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role:
+          type: string
+          enum: [developer]
+        name:
+          type: string
+        content:
+          $ref: '#/components/schemas/MessageContent'
+    SystemMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role:
+          type: string
+          enum: [system]
+        name:
+          type: string
+        content:
+          $ref: '#/components/schemas/MessageContent'
+    AssistantContent:
+      description: May be null or omitted when the assistant calls tools.
+      oneOf:
+        - type: string
+          nullable: true
+        - type: array
+          items:
+            $ref: '#/components/schemas/ContentPart'
+    AssistantMessage:
+      type: object
+      required: [role]
+      anyOf:
+        - required: [tool_calls]
+          additionalProperties: true
+        - required: [content]
+          additionalProperties: true
+          properties:
+            content:
+              $ref: '#/components/schemas/MessageContent'
+      properties:
+        role:
+          type: string
+          enum: [assistant]
+        name:
+          type: string
+        content:
+          $ref: '#/components/schemas/AssistantContent'
+        tool_calls:
+          x-jackson-json-include-policy: NON_EMPTY
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ToolCall'
+    ToolMessage:
+      type: object
+      required: [role, tool_call_id, content]
+      properties:
+        role:
+          type: string
+          enum: [tool]
+        tool_call_id:
+          type: string
+          minLength: 1
+          description: The id of the assistant tool call this message answers
+        content:
+          $ref: '#/components/schemas/MessageContent'
     StreamOptions:
       type: object
       properties:
@@ -89,6 +269,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ChatMessage'
+        tools:
+          x-jackson-json-include-policy: NON_EMPTY
+          type: array
+          items:
+            $ref: '#/components/schemas/ToolDefinition'
+        tool_choice:
+          $ref: '#/components/schemas/ToolChoice'
         stream:
           type: boolean
           example: true
@@ -101,6 +288,27 @@ components:
           type: number
           format: double
           example: 0.2
+    ToolCallDelta:
+      type: object
+      required: [index]
+      description: Correlate fragments by index. Later chunks can carry only the next argument fragment.
+      properties:
+        index:
+          type: integer
+          minimum: 0
+        id:
+          type: string
+        type:
+          type: string
+          enum: [function]
+        function:
+          type: object
+          properties:
+            name:
+              type: string
+            arguments:
+              type: string
+              description: Concatenate fragments in arrival order before parsing the JSON.
     ChunkDelta:
       type: object
       properties:
@@ -110,7 +318,13 @@ components:
           example: assistant
         content:
           type: string
+          nullable: true
           example: 'Here '
+        tool_calls:
+          x-jackson-json-include-policy: NON_EMPTY
+          type: array
+          items:
+            $ref: '#/components/schemas/ToolCallDelta'
     ChunkChoice:
       type: object
       properties:
@@ -122,7 +336,8 @@ components:
         finish_reason:
           type: string
           nullable: true
-          description: Null until the last chunk of the answer, then `stop`
+          enum: [stop, length, tool_calls, content_filter, function_call, null]
+          description: Null until the choice finishes. A tool call ends with tool_calls.
           example: stop
     PromptTokensDetails:
       type: object
