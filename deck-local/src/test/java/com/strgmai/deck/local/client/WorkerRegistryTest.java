@@ -458,7 +458,7 @@ class WorkerRegistryTest {
 
     /**
      * A key that a header can't carry, here over two lines, leaves the worker unavailable before any call. The message
-     * names only the file, so the key never reaches a log (#599).
+     * names only the file, and the exception has no cause that could hold the key (#599).
      */
     @Test
     void aWorkerWhoseKeyAHeaderCantCarryIsUnavailable() throws IOException {
