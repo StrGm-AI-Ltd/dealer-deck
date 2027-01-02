@@ -265,8 +265,8 @@ class DealerPropertiesTest {
     }
 
     /**
-     * A session idle time that isn't longer than the lease idle time stops DEALER. So does 0, which is what a misspelt
-     * key leaves: my inference from the lenient binding (#485). The default is the domain model's 24 hours (#606).
+     * A session idle time that isn't longer than the lease idle time stops DEALER, 0 included, which a configuration
+     * that replaces application.yml would leave. The default is the domain model's 24 hours (#606).
      */
     @Test
     void aSessionIdleTimeNoLongerThanTheLeaseIdleTimeStopsDealer() {

@@ -1,7 +1,5 @@
 package com.strgmai.dealer.model;
 
-import static com.strgmai.dealer.model.SessionOrigin.CLIENT;
-import static com.strgmai.dealer.model.SessionOrigin.DEALER;
 import static com.strgmai.dealer.DealerFixtures.AGENT_A;
 import static com.strgmai.dealer.DealerFixtures.NEBIUS;
 import static com.strgmai.dealer.DealerFixtures.PRICES;
@@ -32,6 +30,7 @@ import com.strgmai.types.SessionId;
 import com.strgmai.types.SessionRef;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 /** A session's lease over its life: placed, reused, idle, evicted or switched, and what it reports at each step. */
@@ -43,10 +42,10 @@ class SessionTest {
 
     private static final RequestArrival ARRIVAL = new RequestArrival(0, Instant.EPOCH);
 
-    private final Session session = new Session(AGENT_A, new SessionId("s-1"), CLIENT);
+    private final Session session = new Session(AGENT_A, new SessionId("s-1"));
     /** The higher-priority lease request that the session's lease is marked for. */
     private final LeaseRequest vipLeaseRequest = new LeaseRequest(
-            new Session(VIP, new SessionId("v-1"), CLIENT),
+            new Session(VIP, new SessionId("v-1")),
             SMALL_MODEL,
             Priority.DEFAULT_REQUEST,
             new RequestArrival(1, Instant.EPOCH)
@@ -100,11 +99,11 @@ class SessionTest {
      */
     @Test
     void aRequestBeingPlacedKeepsItsSession() {
-        session.recordRequest();
+        session.addRequestBeingPlaced();
         assertThat(session.canEnd(pastSessionIdle(), SESSION_IDLE)).isFalse();
-        session.endPlacing();
+        session.removeRequestBeingPlaced();
         assertThat(session.canEnd(pastSessionIdle(), SESSION_IDLE)).isTrue();
-        assertThatThrownBy(session::endPlacing)
+        assertThatThrownBy(session::removeRequestBeingPlaced)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Session agent-a/s-1 has no request being placed");
     }
@@ -129,10 +128,29 @@ class SessionTest {
         assertThat(session.canEnd(pastSessionIdle(), SESSION_IDLE)).isTrue();
     }
 
+    /** A request still in flight keeps its session after DECK loses the lease under it (#118). */
     @Test
-    void aSessionKnowsWhoNamedIt() {
-        assertThat(session.origin()).isEqualTo(CLIENT);
-        assertThat(new Session(AGENT_A, new SessionId("s-2"), DEALER).origin()).isEqualTo(DEALER);
+    void aRequestInFlightKeepsItsSessionAfterItsLeaseIsLost() {
+        placeOnReadyLease(now());
+        session.clearLostLease(LEASE_ID);
+        assertThat(session.holdsLease()).isFalse();
+        assertThat(session.canEnd(pastSessionIdle(), SESSION_IDLE)).isFalse();
+    }
+
+    /**
+     * A session whose id DEALER made is inside only, and so is any session whose id has DEALER's prefix. So the mark
+     * comes back with the id, after the session has ended or DEALER has restarted (D384, D435).
+     */
+    @Test
+    void aSessionWithAnIdThatDealerMadeIsInsideOnly() {
+        final var dealersSessionId = Session.newDealerSessionId(now());
+        assertThat(dealersSessionId.value()).startsWith("dealer-");
+        final var uuid = UUID.fromString(dealersSessionId.value().substring("dealer-".length()));
+        assertThat(uuid.version()).isEqualTo(7);
+        assertThat(new Session(AGENT_A, dealersSessionId).insideOnly()).isTrue();
+        final var clientsIdWithThePrefix = new SessionId("dealer-the-clients-own");
+        assertThat(new Session(AGENT_A, clientsIdWithThePrefix).insideOnly()).isTrue();
+        assertThat(session.insideOnly()).isFalse();
     }
 
     @Test

@@ -62,6 +62,8 @@ class ApiExceptionHandlerTest {
     private final ServletWebRequest webRequest = new ServletWebRequest(
             new MockHttpServletRequest()
     );
+    /** A request that DEALER hasn't accepted, so it has no session id. */
+    private final MockHttpServletRequest request = new MockHttpServletRequest();
 
     private record Bounded(@Min(1) int leases) {}
 
@@ -84,9 +86,6 @@ class ApiExceptionHandlerTest {
     }
 
     /** A response as a chat stream leaves it before the stream fails: its headers are set, and nothing is sent. */
-    /** A request whose session DEALER hasn't opened: it has no session id. */
-    private final MockHttpServletRequest request = new MockHttpServletRequest();
-
     private static MockHttpServletResponse unsentStream() {
         final var response = new MockHttpServletResponse();
         response.setHeader("X-Dealer-Server", "stub");

@@ -8,6 +8,7 @@ import static com.strgmai.dealer.api.model.SessionLeaseState.READY;
 import static com.strgmai.dealer.api.model.SessionLeaseState.RELEASED;
 import static com.strgmai.dealer.api.model.SessionLeaseState.RELEASED_IDLE;
 import static com.strgmai.util.Nulls.mapNullable;
+import static com.strgmai.util.Uuids.uuidV7;
 import static java.lang.Math.max;
 import static java.time.Instant.now;
 import static java.util.Objects.requireNonNull;
@@ -31,6 +32,9 @@ import org.jspecify.annotations.Nullable;
  * under its lock.
  */
 public final class Session {
+    /** What every session id that DEALER makes starts with (D435). */
+    public static final String DEALER_SESSION_ID_PREFIX = "dealer-";
+
     /** The lease that a session holds; its profile and id are set and cleared together. */
     public record HeldLease(ModelProfileRef profileRef, LeaseId id) {}
 
@@ -46,7 +50,11 @@ public final class Session {
 
     private final ClientConfig clientConfig;
     private final SessionId id;
-    private final SessionOrigin origin;
+    /**
+     * The domain model's inside-only mark: DEALER doesn't know the conversation's history, so the session never runs
+     * outside (D384). In v0.6 its one cause is an id that DEALER made (D435).
+     */
+    private final boolean insideOnly;
     /** The model of the session's lease, or of its last one. */
     private @Nullable ModelName modelName;
     private @Nullable HeldLease heldLease;
@@ -70,14 +78,24 @@ public final class Session {
     // TODO(#104): a money amount with its currency, instead of a bare double. Only the name costUsd gives the currency
     private double costUsd;
 
-    public Session(
-            final ClientConfig clientConfig,
-            final SessionId id,
-            final SessionOrigin origin
-    ) {
+    public Session(final ClientConfig clientConfig, final SessionId id) {
         this.clientConfig = clientConfig;
         this.id = id;
-        this.origin = origin;
+        this.insideOnly = isDealerSessionId(id);
+    }
+
+    /**
+     * A new session's id, for a request without {@code X-Session-Id}: {@value #DEALER_SESSION_ID_PREFIX} and a UUID
+     * v7 (D435). The prefix keeps the session inside when a client sends the id again, even after the session has
+     * ended or DEALER has restarted.
+     */
+    public static SessionId newDealerSessionId(final Instant at) {
+        return new SessionId(DEALER_SESSION_ID_PREFIX + uuidV7(at));
+    }
+
+    /** Whether DEALER made {@code sessionId}. A client that uses the prefix itself only keeps its session inside. */
+    public static boolean isDealerSessionId(final SessionId sessionId) {
+        return sessionId.value().startsWith(DEALER_SESSION_ID_PREFIX);
     }
 
     public ClientConfig clientConfig() {
@@ -88,8 +106,8 @@ public final class Session {
         return id;
     }
 
-    public SessionOrigin origin() {
-        return origin;
+    public boolean insideOnly() {
+        return insideOnly;
     }
 
     /** The reference that DECK knows the session by. */
@@ -97,15 +115,19 @@ public final class Session {
         return SessionRef.of(clientConfig.name(), id);
     }
 
-    /** Counts a new request, restarts the session's idle time, and counts the request as being placed. */
+    /** Counts a new request, and restarts the session's idle time. */
     public void recordRequest() {
         requests++;
         lastActivity = now();
+    }
+
+    /** A request starts being placed, or placed again after a lost lease, so the session can't end meanwhile. */
+    public void addRequestBeingPlaced() {
         requestsBeingPlaced++;
     }
 
-    /** A request that {@link #recordRequest} counted is placed, or its placement failed. */
-    public void endPlacing() {
+    /** A request that {@link #addRequestBeingPlaced} counted is placed, or its placement failed. */
+    public void removeRequestBeingPlaced() {
         if (requestsBeingPlaced == 0) {
             throw new IllegalStateException("Session " + ref() + " has no request being placed");
         }

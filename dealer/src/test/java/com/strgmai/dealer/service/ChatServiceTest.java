@@ -1,7 +1,5 @@
 package com.strgmai.dealer.service;
 
-import static com.strgmai.dealer.model.SessionOrigin.CLIENT;
-import static com.strgmai.dealer.model.SessionOrigin.DEALER;
 import static com.strgmai.types.Priority.DEFAULT_REQUEST;
 import static com.strgmai.dealer.DealerFixtures.AGENT_A;
 import static com.strgmai.dealer.DealerFixtures.AGENT_B;
@@ -37,9 +35,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -75,20 +70,19 @@ class ChatServiceTest {
     @Test
     void aModelThatAProfileServesIsPlacedInsideItsStream() throws IOException {
         final var sessionId = new SessionId("s-1");
-        when(scheduler.candidateProfiles(AGENT_A, CLIENT, new ModelName("small-a")))
+        when(scheduler.candidateProfiles(AGENT_A, false, new ModelName("small-a")))
                 .thenReturn(List.of(SMALL_A));
         when(
                 scheduler.placeRequest(
                         AGENT_A,
                         sessionId,
-                        CLIENT,
                         new ModelName("small-a"),
                         Priority.DEFAULT_REQUEST
                 )
         )
                 .thenReturn(
                         new RequestPlacement(
-                                new Session(AGENT_A, sessionId, CLIENT),
+                                new Session(AGENT_A, sessionId),
                                 SMALL_A,
                                 new LeaseId("lease-1"),
                                 new RequestArrival(0, Instant.EPOCH)
@@ -103,31 +97,26 @@ class ChatServiceTest {
                 Priority.DEFAULT_REQUEST,
                 CHAT_REQUEST
         );
-        verify(scheduler, never()).placeRequest(any(), any(), any(), any(), any());
+        verify(scheduler, never()).placeRequest(any(), any(), any(), any());
         final var out = new ByteArrayOutputStream();
         chatRelay.relayTo(out, failure -> new byte[0], profileRef -> new byte[0], profileRef -> {});
         assertThat(out.toString(UTF_8)).isEqualTo("data: [DONE]\n\n");
         verify(scheduler).placeRequest(
                 AGENT_A,
                 sessionId,
-                CLIENT,
                 new ModelName("small-a"),
                 Priority.DEFAULT_REQUEST
         );
     }
 
     /**
-     * A request without a session id gets a session of DEALER's own, a UUID v7 that the relay returns. The session is
-     * placed as one that stays inside. The log says so, since an agent set up without the header gets one per request
-     * (D435).
+     * A request without a session id gets a session of DEALER's own, whose id the relay returns: DEALER's prefix and a
+     * UUID v7. Its candidates are those of a session that stays inside (D435).
      */
     @Test
-    @ExtendWith(OutputCaptureExtension.class)
-    void aRequestWithoutASessionIdGetsASessionOfDealersOwn(
-            final CapturedOutput output
-    ) throws IOException {
+    void aRequestWithoutASessionIdGetsASessionOfDealersOwn() throws IOException {
         final var modelName = new ModelName("small-a");
-        when(scheduler.candidateProfiles(AGENT_A, DEALER, modelName)).thenReturn(List.of(SMALL_A));
+        when(scheduler.candidateProfiles(AGENT_A, true, modelName)).thenReturn(List.of(SMALL_A));
         when(decks.openChatStream(any(), any(), any(), any()))
                 .thenReturn(DeckChatStreams.of("data: [DONE]\n\n"));
         final var chatRelay = chatService.openChatStream(
@@ -138,14 +127,13 @@ class ChatServiceTest {
                 CHAT_REQUEST
         );
         final var sessionId = chatRelay.sessionId();
-        assertThat(UUID.fromString(sessionId.value()).version()).isEqualTo(7);
-        assertThat(output.getOut()).contains(
-                "Opened session agent-a/%s for a request without X-Session-Id".formatted(sessionId)
-        );
-        when(scheduler.placeRequest(AGENT_A, sessionId, DEALER, modelName, DEFAULT_REQUEST))
+        assertThat(sessionId.value()).startsWith("dealer-");
+        final var uuid = UUID.fromString(sessionId.value().substring("dealer-".length()));
+        assertThat(uuid.version()).isEqualTo(7);
+        when(scheduler.placeRequest(AGENT_A, sessionId, modelName, DEFAULT_REQUEST))
                 .thenReturn(
                         new RequestPlacement(
-                                new Session(AGENT_A, sessionId, DEALER),
+                                new Session(AGENT_A, sessionId),
                                 SMALL_A,
                                 new LeaseId("lease-1"),
                                 new RequestArrival(0, Instant.EPOCH)
@@ -157,14 +145,19 @@ class ChatServiceTest {
                 profileRef -> new byte[0],
                 profileRef -> {}
         );
-        verify(scheduler).placeRequest(AGENT_A, sessionId, DEALER, modelName, DEFAULT_REQUEST);
+        verify(scheduler).placeRequest(AGENT_A, sessionId, modelName, DEFAULT_REQUEST);
     }
 
-    /** A request without a session id can't reach an external profile, and the refusal says why (D384). */
+    /**
+     * A request without a session id, or with an id that DEALER made, can't reach an external profile. So a model that
+     * only an external profile serves gets the 404 at once, with the reason (D384, #612's review).
+     */
     @Test
-    void aRequestWithoutASessionIdThatOnlyAnExternalProfileServesIsNotFound() {
+    void aSessionThatStaysInsideGetsA404ForAModelOnlyAnExternalProfileServes() {
         final var modelName = QWEN.profile().modelName();
-        when(scheduler.candidateProfiles(AGENT_A, DEALER, modelName)).thenReturn(List.of());
+        when(scheduler.candidateProfiles(AGENT_A, true, modelName)).thenReturn(List.of());
+        final var refusal = "No model profile serves \"nebius/Qwen3\" for client agent-a"
+                + " (a session with an id that DEALER made stays inside)";
         assertThatThrownBy(
                 () -> chatService.openChatStream(
                         AGENT_A,
@@ -175,10 +168,20 @@ class ChatServiceTest {
                 )
         )
                 .isInstanceOf(ModelNotFoundException.class)
-                .hasMessage(
-                        "No model profile serves \"nebius/Qwen3\" for client agent-a"
-                                + " (a request without X-Session-Id stays inside)"
-                );
+                .hasMessage(refusal);
+        final var dealersSessionId = Session.newDealerSessionId(Instant.EPOCH);
+        assertThatThrownBy(
+                () -> chatService.openChatStream(
+                        AGENT_A,
+                        dealersSessionId,
+                        modelName,
+                        DEFAULT_REQUEST,
+                        CHAT_REQUEST
+                )
+        )
+                .isInstanceOf(ModelNotFoundException.class)
+                .hasMessage(refusal);
+        verify(scheduler, never()).placeRequest(any(), any(), any(), any());
     }
 
     /**
@@ -187,9 +190,9 @@ class ChatServiceTest {
      */
     @Test
     void aModelThatNoProfileServesForTheClientIsNotFound() {
-        when(scheduler.candidateProfiles(AGENT_B, CLIENT, QWEN.profile().modelName()))
+        when(scheduler.candidateProfiles(AGENT_B, false, QWEN.profile().modelName()))
                 .thenReturn(List.of());
-        when(scheduler.candidateProfiles(AGENT_A, CLIENT, new ModelName("none")))
+        when(scheduler.candidateProfiles(AGENT_A, false, new ModelName("none")))
                 .thenReturn(List.of());
         assertThatThrownBy(
                 () -> chatService.openChatStream(AGENT_B, new SessionId("s-1"), QWEN.profile().modelName(), Priority.DEFAULT_REQUEST, CHAT_REQUEST)
@@ -202,6 +205,6 @@ class ChatServiceTest {
                 () -> chatService.openChatStream(AGENT_A, new SessionId("s-1"), new ModelName("none"), Priority.DEFAULT_REQUEST, CHAT_REQUEST)
         )
                 .hasMessage("No model profile serves \"none\" for client agent-a");
-        verify(scheduler, never()).placeRequest(any(), any(), any(), any(), any());
+        verify(scheduler, never()).placeRequest(any(), any(), any(), any());
     }
 }

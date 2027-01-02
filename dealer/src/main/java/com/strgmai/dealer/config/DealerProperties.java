@@ -161,8 +161,8 @@ public record DealerProperties(
      * <li>{@code unreachableBackoffMillis}: after a lease call can't reach a DECK server, how long DEALER waits before
      * it asks that server for a lease again. Each further failure doubles the wait, up to
      * {@code unreachableBackoffMaxMillis} (#463).</li>
-     * <li>{@code sessionIdleSeconds}: how long a session can be idle before it ends, longer than N (#606). DEALER binds
-     * its properties leniently until #485, so a misspelt key leaves it at 0, which the check below refuses.</li>
+     * <li>{@code sessionIdleSeconds}: how long a session can have no request running or waiting before it ends,
+     * longer than N (#606). DEALER binds its properties leniently until #485, so a misspelt key keeps the default.</li>
      * </ul>
      */
     public record Timers(
@@ -178,9 +178,8 @@ public record DealerProperties(
             int sessionIdleSeconds
     ) {
         /**
-         * A first wait of 0 would turn the wait off, and a maximum below it would shrink the wait (D430). A session
-         * idle time of N or less could end a session whose lease DEALER still holds. The domain model's session idle
-         * time is longer than its lease idle time.
+         * A first wait of 0 would turn the wait off, and a maximum below it would shrink the wait (D430). The domain
+         * model's session idle time is longer than its lease idle time, N.
          */
         public Timers {
             if (unreachableBackoffMillis <= 0) {

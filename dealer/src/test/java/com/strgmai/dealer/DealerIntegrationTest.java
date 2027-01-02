@@ -531,8 +531,8 @@ class DealerIntegrationTest {
     }
 
     /**
-     * A request without {@code X-Session-Id} gets a session of DEALER's own, whose id the answer returns. Two such
-     * requests get two sessions, and the client continues one by sending its id (D435).
+     * A request without {@code X-Session-Id} gets a session of DEALER's own, whose id the answer returns: DEALER's
+     * prefix and a UUID v7. Two such requests get two sessions, and the client continues one by sending its id (D435).
      */
     @Test
     void aRequestWithoutASessionIdGetsASessionOfItsOwn() throws Exception {
@@ -544,7 +544,9 @@ class DealerIntegrationTest {
         assertThat(first.body()).isEqualTo(CHUNK + DONE);
         final var firstSessionId = first.headers().firstValue("X-Session-Id").orElseThrow();
         final var secondSessionId = second.headers().firstValue("X-Session-Id").orElseThrow();
-        assertThat(UUID.fromString(firstSessionId).version()).isEqualTo(7);
+        assertThat(firstSessionId).startsWith("dealer-");
+        final var firstUuid = UUID.fromString(firstSessionId.substring("dealer-".length()));
+        assertThat(firstUuid.version()).isEqualTo(7);
         assertThat(secondSessionId).isNotEqualTo(firstSessionId);
         final var continued = chat(body, "X-Session-Id", firstSessionId);
         assertThat(continued.headers().firstValue("X-Session-Id")).hasValue(firstSessionId);

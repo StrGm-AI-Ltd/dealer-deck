@@ -2,6 +2,7 @@ package com.strgmai.dealer.controller;
 
 import static com.strgmai.dealer.api.model.ServerType.EXTERNAL;
 import static com.strgmai.dealer.api.model.ServerType.LOCAL;
+import static com.strgmai.util.Nulls.mapNullable;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
@@ -58,7 +59,7 @@ public class ChatController {
     @PostMapping("/v1/chat/completions")
     public ResponseEntity<StreamingResponseBody> chat(
             @RequestBody final String rawBody,
-            @RequestHeader(value = "X-Session-Id", required = false) final @Nullable String sessionIdHeader,
+            @RequestHeader(value = SESSION_ID_HEADER, required = false) final @Nullable String sessionIdHeader,
             @RequestHeader(value = "X-Request-Priority", required = false) final @Nullable Integer requestPriority,
             final HttpServletRequest servletRequest,
             final HttpServletResponse servletResponse
@@ -96,7 +97,7 @@ public class ChatController {
         // without the header, the service opens a session with an id of its own (D435)
         final @Nullable SessionId sessionId;
         try {
-            sessionId = sessionIdHeader == null ? null : new SessionId(sessionIdHeader);
+            sessionId = mapNullable(sessionIdHeader, SessionId::new);
         } catch (IllegalArgumentException exception) {
             throw invalidSessionId(exception);
         }

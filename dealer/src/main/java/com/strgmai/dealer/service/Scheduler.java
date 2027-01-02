@@ -28,7 +28,6 @@ import com.strgmai.dealer.model.ModelProfileRef;
 import com.strgmai.dealer.model.RequestArrival;
 import com.strgmai.dealer.model.RequestPlacement;
 import com.strgmai.dealer.model.Session;
-import com.strgmai.dealer.model.SessionOrigin;
 import com.strgmai.dealer.model.SessionSnapshot;
 import com.strgmai.types.LeaseId;
 import com.strgmai.types.ModelName;
@@ -196,19 +195,17 @@ public class Scheduler {
 
     /**
      * The profiles that a request may use, in preference order. A profile on an external server is included only if
-     * the client's external-routing flag is on, and the session may run outside. A session that DEALER opened for a
-     * request without {@code X-Session-Id} stays inside (D384).
+     * the client's external-routing flag is on, and the session isn't {@code insideOnly} (D384).
      */
     // TODO(#62): limit them to the DECK servers and model profiles in the client's stored configuration. Today they're
     // every profile
     List<ModelProfileRef> candidateProfiles(
             final ClientConfig clientConfig,
-            final SessionOrigin sessionOrigin,
+            final boolean insideOnly,
             final ModelName modelName
     ) {
         final var allProfileRefs = decks.profiles();
-        final boolean mayRunOutside = clientConfig.externalRouting()
-                && sessionOrigin.mayRunOutside();
+        final boolean mayUseExternalProfiles = clientConfig.externalRouting() && !insideOnly;
         final var virtualModelContextWindow = virtualModelContextWindow(modelName);
         if (virtualModelContextWindow.isPresent()) {
             final int minContextWindow = virtualModelContextWindow.getAsInt();
@@ -216,7 +213,7 @@ public class Scheduler {
                     .filter(profileRef -> !profileRef.external() && profileRef.profile().fitsContext(minContextWindow))
                     .sorted(comparingInt(profileRef -> profileRef.profile().contextWindow()))
                     .toList();
-            final var externalProfileRefs = mayRunOutside
+            final var externalProfileRefs = mayUseExternalProfiles
                     ? allProfileRefs.stream()
                             .filter(profileRef -> profileRef.external() && profileRef.profile().fitsContext(minContextWindow))
                             .toList()
@@ -227,7 +224,7 @@ public class Scheduler {
         // a client may name a profile by its id as well as by its model
         return allProfileRefs.stream()
                 .filter(profileRef -> profileRef.profile().id().value().equals(modelName.value()) || profileRef.profile().modelName().equals(modelName))
-                .filter(profileRef -> !profileRef.external() || mayRunOutside)
+                .filter(profileRef -> !profileRef.external() || mayUseExternalProfiles)
                 .toList();
     }
 
@@ -259,7 +256,6 @@ public class Scheduler {
     public RequestPlacement placeRequest(
             final ClientConfig clientConfig,
             final SessionId sessionId,
-            final SessionOrigin sessionOrigin,
             final ModelName modelName,
             final Priority requestPriority
     ) {
@@ -268,9 +264,10 @@ public class Scheduler {
         synchronized (lock) {
             session = sessions.computeIfAbsent(
                     sessionKey(clientConfig, sessionId),
-                    sessionRef -> new Session(clientConfig, sessionId, sessionOrigin)
+                    sessionRef -> openSession(clientConfig, sessionId)
             );
             session.recordRequest();
+            session.addRequestBeingPlaced();
             arrival = new RequestArrival(nextArrivalOrder++, now());
         }
         // the session counts the request as being placed until here, so the tick can't end the session while the
@@ -279,16 +276,31 @@ public class Scheduler {
             return placeRequest(session, modelName, requestPriority, arrival);
         } finally {
             synchronized (lock) {
-                session.endPlacing();
+                session.removeRequestBeingPlaced();
             }
         }
     }
 
     /**
+     * A new session. DEALER logs one with an id that it made. An agent set up without {@code X-Session-Id} gets a new
+     * session for every request, so the log shows it (D435).
+     */
+    private static Session openSession(final ClientConfig clientConfig, final SessionId sessionId) {
+        final var session = new Session(clientConfig, sessionId);
+        if (session.insideOnly()) {
+            log.info(
+                    "Opened session {} with an id that DEALER made, which stays inside",
+                    session.ref()
+            );
+        }
+        return session;
+    }
+
+    /**
      * DECK no longer has the lease that {@code lostRequestPlacement} is on (#118), as {@code loss} says. If the session
      * still holds that lease, the session forgets it. Either way, the request is placed again in the same way as
-     * {@link #placeRequest(ClientConfig, SessionId, SessionOrigin, ModelName, Priority)} places a request. It
-     * isn't counted again, and it keeps its arrival, so it keeps its place in the queue (#573).
+     * {@link #placeRequest(ClientConfig, SessionId, ModelName, Priority)} places a request. It isn't counted again,
+     * and it keeps its arrival, so it keeps its place in the queue (#573).
      * Another request that found the same loss may have placed the session on a new lease already: this request then
      * uses that lease. The new placement is counted in flight beside the lost one, which this method's caller ends with
      * {@link #endRequest}.
@@ -299,24 +311,39 @@ public class Scheduler {
             final ModelName modelName,
             final Priority requestPriority
     ) {
+        final var session = lostRequestPlacement.session();
         synchronized (lock) {
-            if (lostRequestPlacement.session().clearLostLease(lostRequestPlacement.leaseId()) != null) {
+            // the request's client left, and the tick ended the session: a lease queued now would have no session
+            // that the tick visits (#612's review)
+            if (sessions.get(session.ref()) != session) {
+                throw new LeaseUnavailableException(
+                        "Session " + session.ref() + " ended before its request was placed again"
+                );
+            }
+            session.addRequestBeingPlaced();
+            if (session.clearLostLease(lostRequestPlacement.leaseId()) != null) {
                 // once per lost lease, not per request on it. A DECK restart loses every session's lease, so the
                 // warning has no stack trace
                 log.warn(
                         "{} ({}): placing {}'s requests again",
                         loss.getMessage(),
                         lossDetail(loss),
-                        lostRequestPlacement.session().ref()
+                        session.ref()
                 );
             }
         }
-        return placeRequest(
-                lostRequestPlacement.session(),
-                modelName,
-                requestPriority,
-                lostRequestPlacement.arrival()
-        );
+        try {
+            return placeRequest(
+                    session,
+                    modelName,
+                    requestPriority,
+                    lostRequestPlacement.arrival()
+            );
+        } finally {
+            synchronized (lock) {
+                session.removeRequestBeingPlaced();
+            }
+        }
     }
 
     /** What DECK said about a lost lease: its answer, or that it reports the lease as ended. */
@@ -327,8 +354,8 @@ public class Scheduler {
 
     /**
      * Places a request that the session has counted: on the session's lease, or on a new lease that the session queues
-     * for. See {@link #placeRequest(ClientConfig, SessionId, SessionOrigin, ModelName, Priority)}. After the lease
-     * request that it waited for is cancelled, a request queues again and keeps its {@code arrival} (#573).
+     * for. See {@link #placeRequest(ClientConfig, SessionId, ModelName, Priority)}. After the lease request that it
+     * waited for is cancelled, a request queues again and keeps its {@code arrival} (#573).
      */
     private RequestPlacement placeRequest(
             final Session session,
@@ -582,7 +609,7 @@ public class Scheduler {
                 boolean placed = false;
                 final var candidates = candidateProfiles(
                         session.clientConfig(),
-                        session.origin(),
+                        session.insideOnly(),
                         leaseRequest.modelName()
                 );
                 for (final var candidate : candidates) {
@@ -772,16 +799,17 @@ public class Scheduler {
                 .toList();
         idleSessions.forEach(session -> {
             sessions.remove(session.ref());
-            final var endedSession = session.snapshot(now);
+            final var endedSessionSnapshot = session.snapshot(now);
+            // TODO(#104): log the cost as an amount with its own currency
             log.info(
                     "Ended idle session {} after {} requests, {} prompt tokens ({} cached), "
                             + "{} completion tokens, {} USD",
                     session.ref(),
-                    endedSession.requests(),
-                    endedSession.promptTokens(),
-                    endedSession.cachedTokens(),
-                    endedSession.completionTokens(),
-                    endedSession.costUsd()
+                    endedSessionSnapshot.requests(),
+                    endedSessionSnapshot.promptTokens(),
+                    endedSessionSnapshot.cachedTokens(),
+                    endedSessionSnapshot.completionTokens(),
+                    endedSessionSnapshot.costUsd()
             );
         });
     }

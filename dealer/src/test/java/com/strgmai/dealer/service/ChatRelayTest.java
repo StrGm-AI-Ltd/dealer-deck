@@ -1,6 +1,5 @@
 package com.strgmai.dealer.service;
 
-import static com.strgmai.dealer.model.SessionOrigin.CLIENT;
 import static com.strgmai.dealer.DealerFixtures.AGENT_A;
 import static com.strgmai.dealer.DealerFixtures.QWEN;
 import static com.strgmai.dealer.DealerFixtures.SMALL_A;
@@ -96,7 +95,7 @@ class ChatRelayTest {
     private final Scheduler scheduler = mock(Scheduler.class);
     private final DeckRegistry decks = mock(DeckRegistry.class);
     private final RequestPlacement requestPlacement = new RequestPlacement(
-            new Session(AGENT_A, new SessionId("s-1"), CLIENT),
+            new Session(AGENT_A, new SessionId("s-1")),
             SMALL_A,
             LEASE_ID,
             new RequestArrival(0, Instant.EPOCH)
