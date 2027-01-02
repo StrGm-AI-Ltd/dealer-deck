@@ -14,8 +14,13 @@ message holds the value:
 from a file for example, passed startup. The first call to DECK then built the `Authorization` header, and the JDK's
 exception carried the whole key to whatever logged it.
 
-**Fix:** `ApiKey.isSendable` allows only visible ASCII, from `!` to `~`. `ApiKey`'s constructor and `DeckEndpoint`'s
-constructor refuse a value that fails it, at startup, with a message that never holds the value.
+The boards' file keys had the same gap. DECK strips each one it reads, but `strip` keeps a line break inside the key.
+#610's review found it: a worker key over two lines reached the JDK's refusal, which `Reconciler` logs with its causes.
 
-**Prevention:** `ApiKeyTest` and `DeckEndpointTest` assert each refusal's exact message. The boards' file keys are
-still text: DECK strips them, but a space inside one would pass. #537 gives them a type, which uses the same check.
+**Fix:** `ApiKey.isSendable` allows only visible ASCII, from `!` to `~`. `ApiKey`'s constructor and `DeckEndpoint`'s
+constructor refuse a value that fails it, at startup, with a message that never holds the value. DECK checks a worker
+key or an inference key the same way, where it reads the key file, before any call.
+
+**Prevention:** `ApiKeyTest`, `DeckEndpointTest`, `WorkerRegistryTest` and `InferenceServerRegistryTest` assert each
+refusal's exact message. The two DECK tests failed before the fix, with the key in the JDK's message. #537 gives the
+boards' keys a type, which keeps the check.

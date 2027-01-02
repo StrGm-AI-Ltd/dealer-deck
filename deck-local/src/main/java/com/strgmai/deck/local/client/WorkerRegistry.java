@@ -27,6 +27,7 @@ import com.strgmai.deck.local.model.WorkerReading;
 import com.strgmai.deck.local.service.WorkerPrograms;
 import com.strgmai.deck.model.Worker;
 import com.strgmai.deck.model.WorkerId;
+import com.strgmai.types.ApiKey;
 import com.strgmai.types.ModelInstanceId;
 import java.io.IOException;
 import java.net.URI;
@@ -215,6 +216,13 @@ public class WorkerRegistry implements WorkerPrograms {
             throw new WorkerUnavailableException(
                     worker.name(),
                     "its key file " + worker.keyFile() + " is empty"
+            );
+        }
+        // the JDK refuses a header that can't carry the key, and its exception would hold the key (#599)
+        if (!ApiKey.isSendable(workerKey)) {
+            throw new WorkerUnavailableException(
+                    worker.name(),
+                    "its key file " + worker.keyFile() + " holds a character outside visible ASCII, from ! to ~"
             );
         }
         return workerKey;

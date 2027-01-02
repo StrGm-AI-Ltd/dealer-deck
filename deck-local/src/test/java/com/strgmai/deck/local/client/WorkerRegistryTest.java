@@ -456,6 +456,25 @@ class WorkerRegistryTest {
                 .hasNoCause();
     }
 
+    /**
+     * A key that a header can't carry, here over two lines, leaves the worker unavailable before any call. The message
+     * names only the file, so the key never reaches a log (#599).
+     */
+    @Test
+    void aWorkerWhoseKeyAHeaderCantCarryIsUnavailable() throws IOException {
+        final var keyFile = directory.resolve("board-1.key");
+        Files.writeString(keyFile, "the-first-line-of-the-key\nthe-second-line-of-the-key\n");
+
+        assertThatThrownBy(() -> registry.inferenceServerInstances(worker))
+                .isExactlyInstanceOf(WorkerUnavailableException.class)
+                .hasMessage(
+                        "Worker board-1 is unavailable: its key file %s holds a character outside visible ASCII, %s"
+                                .formatted(keyFile, "from ! to ~")
+                )
+                .hasNoCause();
+        assertThat(WORKER.getAllServeEvents()).isEmpty();
+    }
+
     /** A worker program's answer at a path it has no endpoint for, in worker.yaml's error body. */
     private static ResponseDefinitionBuilder unknownPath(final String path) {
         return aResponse()
