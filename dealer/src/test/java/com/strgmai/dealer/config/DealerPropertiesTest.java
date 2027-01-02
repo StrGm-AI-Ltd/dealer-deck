@@ -265,8 +265,8 @@ class DealerPropertiesTest {
     }
 
     /**
-     * A session idle time that isn't longer than the lease idle time stops DEALER, 0 included, which a configuration
-     * that replaces application.yml would leave. The default is the domain model's 24 hours (#606).
+     * A session idle time that isn't longer than the lease idle time stops DEALER, 0 included. The default is the
+     * domain model's 24 hours (#606).
      */
     @Test
     void aSessionIdleTimeNoLongerThanTheLeaseIdleTimeStopsDealer() {
