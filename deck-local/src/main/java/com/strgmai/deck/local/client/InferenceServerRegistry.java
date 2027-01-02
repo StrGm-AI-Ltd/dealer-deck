@@ -12,6 +12,7 @@ import com.strgmai.deck.model.Engine;
 import com.strgmai.deck.model.ModelProfile;
 import com.strgmai.deck.model.WorkerName;
 import com.strgmai.deck.service.UpstreamChatStream;
+import com.strgmai.types.ApiKey;
 import com.strgmai.types.ChatRequest;
 import com.strgmai.types.InferenceServerAddress;
 import com.strgmai.types.ModelInstanceId;
@@ -129,6 +130,20 @@ public class InferenceServerRegistry implements InferenceServerChats {
             );
             throw new UpstreamConfigurationException(
                     "The inference key for instance " + instanceId + " is empty"
+            );
+        }
+        // the JDK refuses a header that can't carry the key, and its exception would hold the key (#599)
+        if (!ApiKey.isSendable(key)) {
+            log.error(
+                    "The inference key file {} for instance {} on worker {} holds a character outside visible ASCII,"
+                            + " from ! to ~",
+                    keyFile,
+                    instanceId,
+                    workerName
+            );
+            throw new UpstreamConfigurationException(
+                    "The inference key for instance " + instanceId
+                            + " holds a character outside visible ASCII, from ! to ~"
             );
         }
         return key;

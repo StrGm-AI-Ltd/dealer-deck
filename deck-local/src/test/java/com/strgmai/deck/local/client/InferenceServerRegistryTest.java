@@ -241,6 +241,31 @@ class InferenceServerRegistryTest {
         assertThat(INFERENCE_SERVER.getAllServeEvents()).isEmpty();
     }
 
+    /**
+     * A key that a header can't carry, here over two lines, is the deployment's mistake, found before any call. Neither
+     * the exception nor the log holds the key (#599).
+     */
+    @Test
+    void aKeyThatAHeaderCantCarryIsTheDeploymentsMistake(
+            final CapturedOutput output
+    ) throws IOException {
+        Files.writeString(keyFile, "the-first-line-of-the-key\nthe-second-line-of-the-key\n");
+
+        assertThatThrownBy(this::chat)
+                .isInstanceOf(UpstreamConfigurationException.class)
+                .hasMessage(
+                        "The inference key for instance %s holds a character outside visible ASCII, from ! to ~"
+                                .formatted(INSTANCE_ID)
+                );
+        assertThat(output.toString())
+                .contains(
+                        "The inference key file %s for instance %s on worker board-1 holds a character outside %s"
+                                .formatted(keyFile, INSTANCE_ID, "visible ASCII, from ! to ~")
+                )
+                .doesNotContain("the-second-line-of-the-key");
+        assertThat(INFERENCE_SERVER.getAllServeEvents()).isEmpty();
+    }
+
     /** A port nothing listens on: one the system gave out, and that's closed again. */
     private static int unusedPort() throws IOException {
         try (var socket = new ServerSocket(0)) {

@@ -30,6 +30,10 @@ class DealerPropertiesTest {
     private static final String SHORT_KEY_MESSAGE =
             "An API key needs at least 32 characters, for example from `openssl rand -hex 32`";
 
+    /** What {@link ApiKey} says of a key that a header can't carry (#599). */
+    private static final String UNSENDABLE_KEY_MESSAGE =
+            "An API key may hold only visible ASCII characters, from ! to ~, with no space, tab or line break";
+
     /**
      * DEALER's configuration as it starts: its application.yml, and what a test adds. The machine's environment is
      * left out, so a key variable exported there can't change a test's result.
@@ -347,6 +351,22 @@ class DealerPropertiesTest {
         assertThat(output.toString())
                 .contains("APPLICATION FAILED TO START")
                 .doesNotContain(SHORT_REAL_KEY);
+    }
+
+    /** A key that a header can't carry stops DEALER's start, and the report never prints it (#599). */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aKeyWithALineBreakStopsTheStartWithoutBeingPrinted(final CapturedOutput output) {
+        final var keyWithALineBreak = "the-metrics-key-of-at-least-32-characters\n";
+        assertThatThrownBy(() -> start(
+                "--dealer.metrics-key=" + keyWithALineBreak,
+                "--dealer.clients=",
+                "--dealer.servers="
+        ))
+                .hasRootCauseMessage(UNSENDABLE_KEY_MESSAGE);
+        assertThat(output.toString())
+                .contains("APPLICATION FAILED TO START")
+                .doesNotContain(keyWithALineBreak.strip());
     }
 
     /** A configuration without the metrics key at all, for example one that replaces the jar's application.yml. */

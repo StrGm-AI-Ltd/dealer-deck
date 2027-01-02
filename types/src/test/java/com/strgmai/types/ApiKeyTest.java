@@ -29,6 +29,33 @@ class ApiKeyTest {
                 );
     }
 
+    /** A key that a header can't carry never starts a server, and the message never repeats it (#599). */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            KEY + "\n",
+            KEY + "\r\n",
+            "0123456789abcdef 0123456789abcdef",
+            "0123456789abcdef\t0123456789abcdef",
+            "0123456789abcdef0123456789abcdeé"
+    })
+    void aKeyThatAHeaderCantCarryIsRefused(final String value) {
+        assertThatThrownBy(() -> new ApiKey(value))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(
+                        "An API key may hold only visible ASCII characters, from ! to ~,"
+                                + " with no space, tab or line break"
+                );
+    }
+
+    /** A header carries each visible ASCII character, from ! (0x21) to ~ (0x7E), and none outside them. */
+    @Test
+    void onlyVisibleAsciiIsSendable() {
+        assertThat(ApiKey.isSendable("!~azAZ09-._+/=")).isTrue();
+        assertThat(ApiKey.isSendable(" ")).isFalse();
+        assertThat(ApiKey.isSendable("\u007f")).isFalse();
+        assertThat(ApiKey.isSendable("é")).isFalse();
+    }
+
     @Test
     void aKeyOf32CharactersIsTaken() {
         assertThat(new ApiKey(KEY).value()).isEqualTo(KEY);
