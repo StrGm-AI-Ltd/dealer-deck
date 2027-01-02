@@ -12,13 +12,12 @@ import org.jspecify.annotations.Nullable;
  */
 // TODO(#537): the provider credential gets a type of its own, and the check moves with it
 public record DeckEndpoint(String baseUrl, ApiKey apiKey, @Nullable String providerCredential) {
-    private static final String UNSENDABLE_CREDENTIAL =
-            "The provider credential for the DECK server at %s may hold only visible"
-                    + " ASCII characters, from ! to ~, with no space, tab or line break";
-
     public DeckEndpoint {
         if (providerCredential != null && !ApiKey.isSendable(providerCredential)) {
-            throw new IllegalArgumentException(UNSENDABLE_CREDENTIAL.formatted(baseUrl));
+            throw new IllegalArgumentException(
+                    "The provider credential for the DECK server at " + baseUrl
+                            + " may hold only visible ASCII characters, from ! to ~, with no space, tab or line break"
+            );
         }
     }
 }

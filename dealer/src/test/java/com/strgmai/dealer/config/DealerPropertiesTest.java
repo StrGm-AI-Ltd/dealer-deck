@@ -30,6 +30,10 @@ class DealerPropertiesTest {
     private static final String SHORT_KEY_MESSAGE =
             "An API key needs at least 32 characters, for example from `openssl rand -hex 32`";
 
+    /** What {@link ApiKey} says of a key that a header can't carry (#599). */
+    private static final String UNSENDABLE_KEY_MESSAGE =
+            "An API key may hold only visible ASCII characters, from ! to ~, with no space, tab or line break";
+
     /**
      * DEALER's configuration as it starts: its application.yml, and what a test adds. The machine's environment is
      * left out, so a key variable exported there can't change a test's result.
@@ -359,10 +363,7 @@ class DealerPropertiesTest {
                 "--dealer.clients=",
                 "--dealer.servers="
         ))
-                .hasRootCauseMessage(
-                        "An API key may hold only visible ASCII characters, from ! to ~,"
-                                + " with no space, tab or line break"
-                );
+                .hasRootCauseMessage(UNSENDABLE_KEY_MESSAGE);
         assertThat(output.toString())
                 .contains("APPLICATION FAILED TO START")
                 .doesNotContain(keyWithALineBreak.strip());
