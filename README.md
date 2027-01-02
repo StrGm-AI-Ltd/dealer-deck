@@ -130,6 +130,16 @@ Any OpenAI SDK works the same way. Set the base URL to `http://localhost:8080/v1
 and send the `X-Session-Id` header. The demo's client keys are in `demo/dealer.yml`, such as
 `demo-agent-a-key-published-in-this-repository`.
 
+Each subagent of a coding agent needs a session id of its own. DEALER runs all of a session's requests on the
+session's one lease, so subagents that share an id share one instance.
+
+**Pi** sends the header when its provider's `compat` in `~/.pi/agent/models.json` sets
+`"sendSessionAffinityHeaders": true` and `"sessionAffinityFormat": "openrouter"`:
+- With pi-subagents, each subagent sends an id of its own, whether it's fresh or forked. That was checked on
+  2027-01-01, with Pi 0.85.1 and pi-subagents 0.68.0 (#595).
+- So each subagent gets a lease of its own, and its instance may have to load the model first (#607).
+- Pi's compaction requests don't carry the header yet, so DEALER refuses them (#606).
+
 ## Build and run each service
 
 ```bash
