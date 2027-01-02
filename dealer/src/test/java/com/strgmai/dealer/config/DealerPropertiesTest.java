@@ -22,6 +22,7 @@ import org.springframework.boot.test.context.ConfigDataApplicationContextInitial
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.StandardEnvironment;
 
 /** DEALER's keys come from its deployment, or from the demo's settings. Its application.yml has none (#413). */
@@ -60,7 +61,7 @@ class DealerPropertiesTest {
     private static DealerProperties withClients(final ClientConfig... clientConfigs) {
         return new DealerProperties(
                 new ApiKey("the-metrics-key-of-at-least-32-characters"),
-                new Timers(10, 10, 5, 5, 500, 1000, 5, 1000, 30000),
+                new Timers(10, 10, 5, 5, 500, 1000, 5, 1000, 30000, 86400),
                 new Timeouts(5, 10, 5, 300, 5),
                 10,
                 List.of(clientConfigs),
@@ -261,6 +262,35 @@ class DealerPropertiesTest {
                                 "dealer.timers.unreachable-backoff-max-millis is 500, less than "
                                         + "unreachable-backoff-millis, 1000"
                         ));
+    }
+
+    /**
+     * A session idle time that isn't longer than the lease idle time stops DEALER. So does 0, which is what a misspelt
+     * key leaves: my inference from the lenient binding (#485). The default is the domain model's 24 hours (#606).
+     */
+    @Test
+    void aSessionIdleTimeNoLongerThanTheLeaseIdleTimeStopsDealer() {
+        final var refusal = "dealer.timers.session-idle-seconds is %s, but it must be longer than "
+                + "idle-seconds, 10";
+        List.of(10, 0).forEach(sessionIdleSeconds -> dealerContextRunner.withPropertyValues(
+                        METRICS_KEY_SETTING,
+                        "dealer.timers.session-idle-seconds=" + sessionIdleSeconds
+                )
+                .run(context -> assertThat(context)
+                        .getFailure()
+                        .rootCause()
+                        .hasMessage(refusal.formatted(sessionIdleSeconds))));
+        dealerContextRunner.withPropertyValues(
+                        METRICS_KEY_SETTING,
+                        "dealer.timers.session-idle-seconds=11"
+                )
+                .run(context -> assertThat(sessionIdleSeconds(context)).isEqualTo(11));
+        dealerContextRunner.withPropertyValues(METRICS_KEY_SETTING)
+                .run(context -> assertThat(sessionIdleSeconds(context)).isEqualTo(86400));
+    }
+
+    private static int sessionIdleSeconds(final ApplicationContext context) {
+        return context.getBean(DealerProperties.class).timers().sessionIdleSeconds();
     }
 
     /** DEALER has no clients and no DECK servers until its deployment sets them. */

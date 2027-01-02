@@ -1,5 +1,7 @@
 package com.strgmai.dealer.model;
 
+import static com.strgmai.dealer.model.SessionOrigin.CLIENT;
+import static com.strgmai.dealer.model.SessionOrigin.DEALER;
 import static com.strgmai.dealer.DealerFixtures.AGENT_A;
 import static com.strgmai.dealer.DealerFixtures.NEBIUS;
 import static com.strgmai.dealer.DealerFixtures.PRICES;
@@ -41,10 +43,10 @@ class SessionTest {
 
     private static final RequestArrival ARRIVAL = new RequestArrival(0, Instant.EPOCH);
 
-    private final Session session = new Session(AGENT_A, new SessionId("s-1"));
+    private final Session session = new Session(AGENT_A, new SessionId("s-1"), CLIENT);
     /** The higher-priority lease request that the session's lease is marked for. */
     private final LeaseRequest vipLeaseRequest = new LeaseRequest(
-            new Session(VIP, new SessionId("v-1")),
+            new Session(VIP, new SessionId("v-1"), CLIENT),
             SMALL_MODEL,
             Priority.DEFAULT_REQUEST,
             new RequestArrival(1, Instant.EPOCH)
@@ -74,6 +76,63 @@ class SessionTest {
                 SMALL_A,
                 new DeckLease(LEASE_ID, LeaseState.READY, readyAt)
         );
+    }
+
+    /** The session idle time of the domain model: 24 hours. */
+    private static final Duration SESSION_IDLE = Duration.ofHours(24);
+
+    /** At {@code now}, a moment one second past the session idle time since the session's last activity. */
+    private static Instant pastSessionIdle() {
+        return now().plus(SESSION_IDLE).plusSeconds(1);
+    }
+
+    /** An idle session with nothing running can end once the session idle time has passed, and not before (#99). */
+    @Test
+    void anIdleSessionCanEndOnlyAfterTheSessionIdleTime() {
+        final var belowSessionIdle = now().plus(SESSION_IDLE).minusSeconds(60);
+        assertThat(session.canEnd(belowSessionIdle, SESSION_IDLE)).isFalse();
+        assertThat(session.canEnd(pastSessionIdle(), SESSION_IDLE)).isTrue();
+    }
+
+    /**
+     * A request being placed keeps its session, however long it waits. It may wait outside the scheduler's lock, behind
+     * another request's lease request that is then cancelled (#606).
+     */
+    @Test
+    void aRequestBeingPlacedKeepsItsSession() {
+        session.recordRequest();
+        assertThat(session.canEnd(pastSessionIdle(), SESSION_IDLE)).isFalse();
+        session.endPlacing();
+        assertThat(session.canEnd(pastSessionIdle(), SESSION_IDLE)).isTrue();
+        assertThatThrownBy(session::endPlacing)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Session agent-a/s-1 has no request being placed");
+    }
+
+    @Test
+    void aQueuedLeaseRequestKeepsItsSession() {
+        final var queuedLeaseRequest = leaseRequest(SMALL_MODEL);
+        session.queueLeaseRequest(queuedLeaseRequest);
+        assertThat(session.canEnd(pastSessionIdle(), SESSION_IDLE)).isFalse();
+        session.forgetQueuedLeaseRequest(queuedLeaseRequest);
+        assertThat(session.canEnd(pastSessionIdle(), SESSION_IDLE)).isTrue();
+    }
+
+    /** A request in flight keeps its session, and so does the lease after the request ends, until it's released. */
+    @Test
+    void aRequestInFlightOrAHeldLeaseKeepsItsSession() {
+        placeOnReadyLease(now());
+        assertThat(session.canEnd(pastSessionIdle(), SESSION_IDLE)).isFalse();
+        session.endRequest(0, 0, 0, SMALL_A.profile().prices());
+        assertThat(session.canEnd(pastSessionIdle(), SESSION_IDLE)).isFalse();
+        session.clearLeaseIfIdle(pastSessionIdle(), IDLE);
+        assertThat(session.canEnd(pastSessionIdle(), SESSION_IDLE)).isTrue();
+    }
+
+    @Test
+    void aSessionKnowsWhoNamedIt() {
+        assertThat(session.origin()).isEqualTo(CLIENT);
+        assertThat(new Session(AGENT_A, new SessionId("s-2"), DEALER).origin()).isEqualTo(DEALER);
     }
 
     @Test

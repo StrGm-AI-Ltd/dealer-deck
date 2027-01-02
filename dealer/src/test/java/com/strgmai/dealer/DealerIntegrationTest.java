@@ -36,6 +36,7 @@ import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -483,22 +484,15 @@ class DealerIntegrationTest {
                         .asString()
         )
                 .startsWith("DEALER streams only");
-        assertThat(
-                chat("{\"model\": \"small-a\", \"stream\": true, \"messages\": []}")
-                        .error()
-                        .path("message")
-                        .asString()
-        )
-                .isEqualTo("Missing or invalid required header X-Session-Id");
-        assertThat(
-                chat(
-                        "{\"model\": \"small-a\", \"stream\": true, \"messages\": []}",
-                        "X-Session-Id",
-                        " "
-                )
-                        .status()
-        )
-                .isEqualTo(400);
+        final var invalidSessionId = chat(
+                "{\"model\": \"small-a\", \"stream\": true, \"messages\": []}",
+                "X-Session-Id",
+                " "
+        );
+        assertThat(invalidSessionId.status()).isEqualTo(400);
+        assertThat(invalidSessionId.error().path("message").asString())
+                .isEqualTo("Invalid header X-Session-Id");
+        assertThat(invalidSessionId.headers().firstValue("X-Session-Id")).isEmpty();
         final var badPriority = chat(
                 "{\"model\": \"small-a\", \"stream\": true, \"messages\": []}",
                 "X-Session-Id",
@@ -533,6 +527,41 @@ class DealerIntegrationTest {
         final var response = chatFor("no-such-model");
         assertThat(response.status()).isEqualTo(404);
         assertThat(response.error().path("type").asString()).isEqualTo("model_not_found");
+        assertThat(response.headers().firstValue("X-Session-Id")).isEmpty();
+    }
+
+    /**
+     * A request without {@code X-Session-Id} gets a session of DEALER's own, whose id the answer returns. Two such
+     * requests get two sessions, and the client continues one by sending its id (D435).
+     */
+    @Test
+    void aRequestWithoutASessionIdGetsASessionOfItsOwn() throws Exception {
+        deckChatAnswers(events(CHUNK + DONE));
+        final var body = "{\"model\": \"small-a\", \"stream\": true, \"messages\": []}";
+        final var first = chat(body);
+        final var second = chat(body);
+        assertThat(first.status()).isEqualTo(200);
+        assertThat(first.body()).isEqualTo(CHUNK + DONE);
+        final var firstSessionId = first.headers().firstValue("X-Session-Id").orElseThrow();
+        final var secondSessionId = second.headers().firstValue("X-Session-Id").orElseThrow();
+        assertThat(UUID.fromString(firstSessionId).version()).isEqualTo(7);
+        assertThat(secondSessionId).isNotEqualTo(firstSessionId);
+        final var continued = chat(body, "X-Session-Id", firstSessionId);
+        assertThat(continued.headers().firstValue("X-Session-Id")).hasValue(firstSessionId);
+        assertThat(sessionState(firstSessionId).path("requests").asInt()).isEqualTo(2);
+    }
+
+    /** A request that names its session gets its own id back (D435). */
+    @Test
+    void aRequestThatNamesItsSessionGetsItsIdBack() throws Exception {
+        deckChatAnswers(events(CHUNK + DONE));
+        final var sessionId = newSessionId();
+        final var response = chat(
+                "{\"model\": \"small-a\", \"stream\": true, \"messages\": []}",
+                "X-Session-Id",
+                sessionId
+        );
+        assertThat(response.headers().firstValue("X-Session-Id")).hasValue(sessionId);
     }
 
     /** DECK's refusal reaches the client with DECK's status and body, as plain JSON, without the stream's headers. */
@@ -545,10 +574,18 @@ class DealerIntegrationTest {
                         .withHeader("Content-Type", "application/json")
                         .withBody(deckErrorBody)
         );
-        final var response = chatFor("small-a");
+        final var sessionId = newSessionId();
+        final var response = chat(
+                "{\"model\": \"small-a\", \"stream\": true, \"messages\": []}",
+                "X-Session-Id",
+                sessionId
+        );
         assertThat(response.status()).isEqualTo(429);
         assertThat(response.contentType()).startsWith("application/json");
         assertThat(response.headers().firstValue("X-Dealer-Server")).isEmpty();
+        assertThat(response.headers().firstValue("X-Session-Id"))
+                .as("the handler clears the stream's headers, but keeps the session's id (#606)")
+                .hasValue(sessionId);
         assertThat(response.body()).isEqualTo(deckErrorBody);
     }
 

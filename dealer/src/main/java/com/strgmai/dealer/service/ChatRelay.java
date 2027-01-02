@@ -21,6 +21,7 @@ import com.strgmai.types.ChatRequest;
 import com.strgmai.types.ModelName;
 import com.strgmai.types.Priority;
 import com.strgmai.types.ServerName;
+import com.strgmai.types.SessionId;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.time.Duration;
@@ -58,6 +59,8 @@ public final class ChatRelay {
     /** How many of DECK's events can wait for a slow client before the reader stops reading DECK. */
     private static final int QUEUED_EVENTS = 16;
 
+    /** The session's id: the client's own, or the one that DEALER made for a request without one (D435). */
+    private final SessionId sessionId;
     private final ChatRequest chatRequest;
     /**
      * The model that the client asked for, and the request's priority. A lost lease's request is placed again with
@@ -83,6 +86,7 @@ public final class ChatRelay {
     private boolean ended;
 
     ChatRelay(
+            final SessionId sessionId,
             final Supplier<RequestPlacement> placeRequest,
             final ChatRequest chatRequest,
             final ModelName modelName,
@@ -91,6 +95,7 @@ public final class ChatRelay {
             final DeckRegistry decks,
             final Duration keepAliveInterval
     ) {
+        this.sessionId = sessionId;
         this.placeRequest = placeRequest;
         this.chatRequest = chatRequest;
         this.modelName = modelName;
@@ -98,6 +103,11 @@ public final class ChatRelay {
         this.scheduler = scheduler;
         this.decks = decks;
         this.keepAliveInterval = keepAliveInterval;
+    }
+
+    /** The session's id, which every answer to the request carries in {@code X-Session-Id} (D435). */
+    public SessionId sessionId() {
+        return sessionId;
     }
 
     /** The DECK server serving the completion. DECK's stream opens only once the request is placed. */

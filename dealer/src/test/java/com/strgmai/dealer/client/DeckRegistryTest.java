@@ -148,7 +148,8 @@ class DeckRegistryTest {
                                 1000,
                                 5,
                                 (int) firstLeaseBackoff.toMillis(),
-                                (int) maxLeaseBackoff.toMillis()
+                                (int) maxLeaseBackoff.toMillis(),
+                                86400
                         ),
                         new Timeouts(1, 5, 1, 60, 1),
                         10,
@@ -166,7 +167,7 @@ class DeckRegistryTest {
         final var registry = new DeckRegistry(
                 new DealerProperties(
                         METRICS_KEY,
-                        new Timers(10, 10, 5, 5, 500, 1000, 5, 1000, 30000),
+                        new Timers(10, 10, 5, 5, 500, 1000, 5, 1000, 30000, 86400),
                         new Timeouts(1, 5, 1, 60, 1),
                         10,
                         List.of(),

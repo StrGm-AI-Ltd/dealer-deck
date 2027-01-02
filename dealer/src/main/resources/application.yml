@@ -38,6 +38,9 @@ dealer:
   timers:
     min-lease-seconds: 15
     idle-seconds: 10
+    # a session with nothing running ends after this long without a request: the domain model's 24 hours. It must be
+    # longer than idle-seconds
+    session-idle-seconds: 86400
     # at least the LOCAL DECK server's load timeout (10 minutes), so that DECK's timeout ends a slow load before DEALER
     # stops waiting
     readiness-timeout-seconds: 660

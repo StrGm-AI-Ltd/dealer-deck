@@ -46,6 +46,7 @@ public final class Session {
 
     private final ClientConfig clientConfig;
     private final SessionId id;
+    private final SessionOrigin origin;
     /** The model of the session's lease, or of its last one. */
     private @Nullable ModelName modelName;
     private @Nullable HeldLease heldLease;
@@ -57,6 +58,11 @@ public final class Session {
     /** Set while the session's lease is marked for eviction. */
     private @Nullable EvictionMark evictionMark;
     private @Nullable LeaseRequest queuedLeaseRequest;
+    /**
+     * The session's requests that are still being placed, some of them waiting outside the scheduler's lock. The tick
+     * doesn't end a session while one is (#606).
+     */
+    private int requestsBeingPlaced;
     private int requests;
     private long promptTokens;
     private long cachedTokens;
@@ -64,9 +70,14 @@ public final class Session {
     // TODO(#104): a money amount with its currency, instead of a bare double. Only the name costUsd gives the currency
     private double costUsd;
 
-    public Session(final ClientConfig clientConfig, final SessionId id) {
+    public Session(
+            final ClientConfig clientConfig,
+            final SessionId id,
+            final SessionOrigin origin
+    ) {
         this.clientConfig = clientConfig;
         this.id = id;
+        this.origin = origin;
     }
 
     public ClientConfig clientConfig() {
@@ -77,15 +88,40 @@ public final class Session {
         return id;
     }
 
+    public SessionOrigin origin() {
+        return origin;
+    }
+
     /** The reference that DECK knows the session by. */
     public SessionRef ref() {
         return SessionRef.of(clientConfig.name(), id);
     }
 
-    /** Counts a new request, and restarts the session's idle time. */
+    /** Counts a new request, restarts the session's idle time, and counts the request as being placed. */
     public void recordRequest() {
         requests++;
         lastActivity = now();
+        requestsBeingPlaced++;
+    }
+
+    /** A request that {@link #recordRequest} counted is placed, or its placement failed. */
+    public void endPlacing() {
+        if (requestsBeingPlaced == 0) {
+            throw new IllegalStateException("Session " + ref() + " has no request being placed");
+        }
+        requestsBeingPlaced--;
+    }
+
+    /**
+     * Whether the session can end at {@code now}. It can when it holds no lease, and none of its requests runs, waits
+     * or is being placed. It must also have been idle for longer than {@code sessionIdle} (#99, #606).
+     */
+    public boolean canEnd(final Instant now, final Duration sessionIdle) {
+        return heldLease == null
+                && inFlight == 0
+                && queuedLeaseRequest == null
+                && requestsBeingPlaced == 0
+                && idleTime(now).compareTo(sessionIdle) > 0;
     }
 
     /** The session's queued lease request, if any. */

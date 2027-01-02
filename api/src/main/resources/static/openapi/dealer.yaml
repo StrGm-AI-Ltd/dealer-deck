@@ -53,8 +53,11 @@ paths:
       parameters:
         - name: X-Session-Id
           in: header
-          required: true
-          description: The agent session; scoped to the client
+          required: false
+          description: >-
+            Names one of the client's open sessions: the tool's own id, or the id that DEALER returned. Without it,
+            DEALER opens a new session with an id of its own, which stays inside (D435). Every answer returns the
+            session's id.
           schema:
             $ref: 'common.yaml#/components/schemas/SessionId'
         - name: X-Request-Priority
@@ -76,6 +79,8 @@ paths:
             it runs when the stream starts, if it's placed by then; a later `: dealer-placement` comment names
             where it ran instead.
           headers:
+            X-Session-Id:
+              $ref: '#/components/headers/SessionId'
             X-Dealer-Server:
               description: The DECK server's name (D432)
               schema:
@@ -93,17 +98,20 @@ paths:
               schema:
                 $ref: 'common.yaml#/components/schemas/ChatCompletionChunk'
         '400':
-          $ref: '#/components/responses/Error'
+          $ref: '#/components/responses/ChatError'
         '401':
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
         '429':
-          $ref: '#/components/responses/Error'
+          $ref: '#/components/responses/ChatError'
         '502':
           description: >-
             Before anything was sent, DECK's stream broke off or ended before the completion did, or DECK answered
             outside deck.yaml
+          headers:
+            X-Session-Id:
+              $ref: '#/components/headers/SessionId'
           content:
             application/json:
               schema:
@@ -111,9 +119,12 @@ paths:
               example:
                 error: {message: "DECK server stub's stream broke off", type: server_error, code: null, param: null}
         '503':
-          $ref: '#/components/responses/Error'
+          $ref: '#/components/responses/ChatError'
         '504':
           description: DECK's provider couldn't be reached; DECK's error body is passed through
+          headers:
+            X-Session-Id:
+              $ref: '#/components/headers/SessionId'
           content:
             application/json:
               schema:
@@ -121,7 +132,7 @@ paths:
               example:
                 error: {message: 'Provider nebius unreachable: request timed out', type: upstream_error, code: null, param: null}
         '500':
-          $ref: '#/components/responses/InternalError'
+          $ref: '#/components/responses/ChatInternalError'
   /v1/models:
     get:
       tags: [Models]
@@ -160,7 +171,37 @@ components:
       type: http
       scheme: bearer
       description: A client API key (or the metrics key, for /metrics only), of at least 32 characters
+  headers:
+    SessionId:
+      description: >-
+        The session's id: the tool's own id if the request sent one, otherwise the id that DEALER made (D435). An
+        error answer carries it when DEALER had opened the session. A 401 and a 404 come before that, without it.
+        So does a 400 for the request itself: its body, its model, its priority or its session id.
+      schema:
+        $ref: 'common.yaml#/components/schemas/SessionId'
   responses:
+    ChatError:
+      description: OpenAI-style error, with the session's id when DEALER had opened the session
+      headers:
+        X-Session-Id:
+          $ref: '#/components/headers/SessionId'
+      content:
+        application/json:
+          schema:
+            $ref: 'common.yaml#/components/schemas/ErrorResponse'
+    ChatInternalError:
+      description: >-
+        An unexpected failure, with the session's id when DEALER had opened the session. The cause is logged; the
+        response leaks none of its details.
+      headers:
+        X-Session-Id:
+          $ref: '#/components/headers/SessionId'
+      content:
+        application/json:
+          schema:
+            $ref: 'common.yaml#/components/schemas/ErrorResponse'
+          example:
+            error: {message: Internal server error, type: server_error, code: null, param: null}
     InternalError:
       description: >-
         An unexpected failure. The cause is logged; the response leaks none of its details.
