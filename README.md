@@ -150,7 +150,7 @@ With these settings and pi-subagents:
 - So each subagent gets a lease of its own, and the lease's instance may have to load the model first (#607).
 - Pi's summary requests, for compaction and for branch summaries, carry no header. DEALER serves each one in a new
   session of its own (#606). Until the lease handover (#173), that session needs a lease of its own. If a board has
-  room, DECK starts an instance there, which loads the model first (#607). If no board has room, the summary waits
+  room, DECK may start an instance there, which loads the model first (#607). If no board has room, the summary waits
   until the conversation's lease has been idle for `idle-seconds`, then takes its place. The conversation's next request
   waits the same way.
 
